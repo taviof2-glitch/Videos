@@ -128,3 +128,32 @@ describe('melamina de 15 mm', () => {
     expect(quoterSettings({ quoter: { cfg: { esp: 18 } } } as never).cfg.esp).toBe(18)
   })
 })
+
+import { priceFromCost } from './quoter'
+describe('barra de recepción', () => {
+  const rec = (values: Record<string, number>): BaseState => {
+    const t = templateOf('recepcion')
+    return { key: 'recepcion', values: { ...defaultValues(t), ...values }, opts: { esp: 15, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto', estilo: 'A' } }
+  }
+  const price = (s: BaseState) => { const r = calcBase(s, DEFAULT_CONFIG); return { r, cents: priceFromCost(DEFAULT_CONFIG, r.material, r.hours).priceCents } }
+  it('recta con 1 cajonera: LED, fuente, lambrín y 3 cajones; todo cabe en la hoja', () => {
+    const { r } = price(rec({}))
+    expect(r.built.cajones).toBe(3)
+    expect(r.board.tooBig).toHaveLength(0)
+    expect(r.built.extras!.map((x) => [x.name, x.qty])).toEqual([['Tira LED con perfil y difusor', 2.4], ['Fuente para LED', 1], ['Lambrín para el frente', 2.4]])
+    expect(r.parts.map(([n]) => n)).toEqual(expect.arrayContaining(['Tira LED con perfil y difusor', 'Fuente para LED', 'Lambrín para el frente']))
+  })
+  it('en L y con 2 cajoneras cuesta más; sin LED ni lambrín cuesta menos', () => {
+    const recta = price(rec({})).cents
+    const ele = price(rec({ retorno: 1500 }))
+    const ele2 = price(rec({ retorno: 1500, cajoneras: 2 }))
+    expect(ele.cents).toBeGreaterThan(recta)
+    expect(ele2.cents).toBeGreaterThan(ele.cents)
+    expect(ele2.r.built.cajones).toBe(6)
+    expect(ele.r.built.extras![0].qty).toBe(3.9)
+    expect(ele.r.board.tooBig).toHaveLength(0)
+    const lisa = price(rec({ led: 0, lambrin: 0 }))
+    expect(lisa.r.built.extras ?? []).toHaveLength(0)
+    expect(lisa.cents).toBeLessThan(recta)
+  })
+})

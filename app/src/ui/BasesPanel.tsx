@@ -238,6 +238,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           {r.mdf.sheets.length > 0 && <li>{r.mdf.sheets.length} hoja{r.mdf.sheets.length === 1 ? '' : 's'} de fondo de 3 mm</li>}
           <li>Canto delgado: {r.edge.d.toFixed(1)} m · canto grueso: {r.edge.g.toFixed(1)} m <small className="muted">(con 10 % de desperdicio)</small></li>
           {hardwareList(r.built.hw, r.tornillos, state.opts.suave, r, state.opts.pushOpen).map((h) => <li key={h}>{h}</li>)}
+          {(r.built.extras ?? []).map((x) => <li key={x.name}>{x.qty} {x.unit} de {x.name.toLowerCase()}</li>)}
           {r.tapas > 0 && <li>{r.tapas} tapa tornillos{r.clavos ? ` · ${r.clavos} clavos de 1" para fondos` : ''}{r.deslizadores ? ` · ${r.deslizadores} deslizadores` : ''}</li>}
           <li>{Math.round(r.hours * 10) / 10} horas de trabajo (con instalación)</li>
         </ul>

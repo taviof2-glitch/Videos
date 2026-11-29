@@ -18,6 +18,7 @@ Cómo elegir:
 - Usa solo una clave de la lista. Las claves dicen de dónde son: sin prefijo = mueble de Bases (despiece exacto); "cot_…" = trabajo de Cotizar (closet, cocina, mueble de TV, escritorio, librero, baño, closet sencillo…); "srv_…" = servicio de obra; "prod_…" = un producto que el negocio ya vende; "tabla_picar" = tabla de picar.
 - Si la foto es claramente uno de los productos del inventario (mismo tipo de pieza), elige ese "prod_…".
 - Para closets, cocinas, muebles de TV, libreros y muebles de baño completos prefiere su "cot_…" (se cotizan por medidas). Usa un mueble de Bases cuando es un mueble suelto que está en Bases (cajonera, repisa, buró, ropero por torres, etc.).
+- Para barras o mostradores de recepción (clínicas, consultorios, negocios) usa "recepcion": retorno = 0 si es recta o el largo del lado corto si es en L; cuenta las cajoneras (0, 1 o 2); led = 1 si se ve luz abajo del frente, 2 si también hay bajo la cubierta alta; lambrin = 1 si el frente lleva tablillas verticales.
 - Para trabajos de construcción (muros o plafones de tablaroca y similares) usa el "srv_…" que corresponda.
 - Si nada se parece, usa "caja_libre" (si está) o lo más parecido.
 

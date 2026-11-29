@@ -75,7 +75,9 @@ export type CubiertaTipo = 'post' | 'piedra' | 'solido'
 export const CUBIERTA_LABEL: Record<CubiertaTipo, string> = { post: 'Postformado', piedra: 'Piedra (cuarzo, granito, mármol)', solido: 'Superficie sólida' }
 
 export type Field = { k: string; label: string; def: number; min?: number; max?: number; choices?: [number, string][] }
-export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[] }
+/** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
+export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2'; hours?: 'hLed' | 'hLambrin' }
+export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[] }
 export type Preset = { name: string; v: Record<string, number> }
 
 export type Template = {
@@ -726,6 +728,56 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
+    key: 'recepcion', name: 'Barra de recepción (recta o en L)', group: 'Mostradores', fondo: 'sobrepuesto', piso: true,
+    fields: [
+      f('ancho', 'Largo del frente', 2400, 1200, 4800), f('alto', 'Alto del mostrador', 1100, 950, 1250), f('fondo', 'Fondo', 600, 450, 800),
+      f('retorno', 'Retorno de la L (0 = recta)', 0, 0, 2400),
+      { k: 'cajoneras', label: 'Cajoneras', def: 1, choices: [[0, 'Sin cajonera'], [1, '1 cajonera'], [2, '2 cajoneras']] }, f('cajones', 'Cajones por cajonera', 3, 1, 4),
+      { k: 'led', label: 'Luz LED', def: 1, choices: [[0, 'Sin luz'], [1, 'Abajo del frente'], [2, 'Abajo del frente y bajo la cubierta alta']] },
+      { k: 'lambrin', label: 'Frente con lambrín (tablillas)', def: 1, choices: [[0, 'No, liso'], [1, 'Sí']] },
+    ],
+    tips: ['El frente alto tapa el escritorio de trabajo (a 75 cm); arriba va la cubierta de atención.', 'La tira LED va en perfil de aluminio con difusor, remetida en el zoclo; deja la fuente accesible dentro del mueble.', 'El lambrín se pega sobre el frente liso; el frente detrás puede ser del color más económico.', 'Para la L, el retorno se arma aparte y se une en obra.'],
+    presets: [{ name: 'Recta 2.40 con 1 cajonera', v: { ancho: 2400, retorno: 0, cajoneras: 1 } }, { name: 'En L 2.40 × 1.50 con 1 cajonera', v: { ancho: 2400, retorno: 1500, cajoneras: 1 } }, { name: 'En L 2.40 × 1.50 con 2 cajoneras', v: { ancho: 2400, retorno: 1500, cajoneras: 2 } }, { name: 'Recta 1.80 con 2 cajoneras', v: { ancho: 1800, retorno: 0, cajoneras: 2 } }],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const R = clamp(v.retorno || 0, 0, 2400)
+      const zoclo = 100
+      const work = 750 // alto del escritorio de trabajo
+      const out: BPiece[] = []
+      // Tramos de hasta 2.40 m para que quepan en la hoja.
+      const run = (len: number, tag: string) => {
+        const n = Math.max(1, Math.ceil(len / 2400))
+        const l = fl(len / n)
+        out.push(
+          { n: `Frente alto${tag}`, l: Math.max(l, H - zoclo), a: Math.min(l, H - zoclo), q: n, e: 'D-DD' },
+          { n: `Cubierta de atención${tag}`, l, a: 300, q: n, e: 'GGGG' },
+          { n: `Cubierta de trabajo${tag}`, l: l - e, a: D - 60, q: n, e: 'G---' },
+          { n: `Zoclo${tag}`, l, a: zoclo, q: n, e: '----' },
+          { n: `Amarre${tag}`, l: l - 2 * e, a: 100, q: 2 * n, e: '----' },
+        )
+      }
+      run(W, '')
+      if (R > 0) run(R, ' (retorno)')
+      const sides = 2 + Math.max(0, Math.ceil(W / 2400) - 1) + (R > 0 ? Math.ceil(R / 2400) : 0)
+      out.push({ n: 'Costado', l: H, a: D, q: 2, e: 'DD-D' }, { n: 'Soporte intermedio', l: work - e, a: D - 80, q: Math.max(0, sides - 2) + 1, e: 'D---' })
+      const hw = noHw()
+      const nCaj = clamp(int(v.cajoneras), 0, 2)
+      const nc = clamp(int(v.cajones), 1, 4)
+      if (nCaj) {
+        out.push({ n: 'Lateral de cajonera', l: work - e, a: D - 80, q: 2 * nCaj, e: 'D---' }, { n: 'Base y techo de cajonera', l: 450 - 2 * e, a: D - 80, q: 2 * nCaj, e: 'D---' }, { n: 'Fondo de cajonera', l: work - e - 10, a: 440, q: nCaj, e: '----', mdf: true })
+        for (let i = 0; i < nCaj; i++) drawers(nc, { wh: 450 - 2 * e, dint: D - 80, tapaW: 446, tapaH: clamp(fl((work - e - 3 * (nc + 1)) / nc), 120, 300), e, holg: v.__holg, hw, out })
+      }
+      const front = (W + R) / 1000
+      const extras: Extra[] = []
+      const ledM = v.led === 2 ? front * 2 : v.led === 1 ? front : 0
+      if (ledM > 0) extras.push({ name: 'Tira LED con perfil y difusor', qty: Math.ceil(ledM * 10) / 10, unit: 'metros', price: 'ledML', hours: 'hLed' }, { name: 'Fuente para LED', qty: Math.max(1, Math.ceil(ledM / 5)), unit: 'piezas', price: 'ledFuente' })
+      if (v.lambrin === 1) extras.push({ name: 'Lambrín para el frente', qty: Math.ceil(front * ((H - zoclo) / 1000) * 10) / 10, unit: 'm²', price: 'lambrinM2', hours: 'hLambrin' })
+      return { pieces: out, hw, puertas: 0, cajones: nCaj * nc, notes: R > 0 ? ['En L: el frente y el retorno se arman por separado y se unen en obra con tornillo de unión.'] : [], extras }
+    },
+  },
+  {
     key: 'mostrador', name: 'Mostrador', group: 'Mostradores', fondo: 'sobrepuesto', cubierta: true, piso: true,
     fields: [f('ancho', 'Ancho', 1500, 800, 3000), f('alto', 'Alto', 1000, 850, 1150), f('fondo', 'Fondo', 500, 350, 700), f('repisas', 'Repisas por dentro', 2, 0, 4), f('puertas', 'Puertas por dentro', 0, 0, 4)],
     tips: ['El frente va cerrado hacia el cliente y las repisas hacia ti.', 'Con «Incluir cubierta» se cobra la cubierta comprada en lugar de la de melamina.'],
@@ -1055,6 +1107,7 @@ export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'>): B
   return {
     pieces: mergePieces(b.pieces.filter((p) => p.q > 0 && p.l > 0 && p.a > 0).map(normalize)).map((p) => ({ ...p, q: p.q * n })),
     hw: scaleHw(b.hw, n), puertas: b.puertas * n, cajones: b.cajones * n, notes: b.notes,
+    ...(b.extras?.length && { extras: b.extras.filter((x) => x.qty > 0).map((x) => ({ ...x, qty: Math.round(x.qty * n * 10) / 10 })) }),
   }
 }
 
@@ -1224,12 +1277,13 @@ export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
     ['Tapa tornillos', tapas * cfg.tapa],
     ['Clavos para fondos', clavos * cfg.clavo],
     ['Deslizadores', deslizadores * cfg.deslz],
+    ...(built.extras ?? []).map((x): [string, number] => [x.name, x.qty * cfg[x.price]]),
     ['Cubierta', t.cubierta && s.opts.cubierta ? (s.key === 'cocina' ? counterMeters(modulesOf(s.kitchen ?? DEFAULT_KITCHEN)) : W / 1000) * cubPrice(cfg, s.opts.cubiertaTipo) * n : 0],
   ]
   const material = parts.reduce((a, [, v]) => a + v, 0)
   // Instalación: una vez por mueble; en la cocina, una por módulo.
   const installs = s.key === 'cocina' ? modulesOf(s.kitchen ?? DEFAULT_KITCHEN).filter((m) => moduleState(m, s.opts)).length : 1
-  const hours = count * cfg.hPieza + built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta + cfg.hInst * n * installs + finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0)
+  const hours = count * cfg.hPieza + built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta + cfg.hInst * n * installs + finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0)
   return { built, board, mdf, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours }
 }
 
@@ -1287,6 +1341,7 @@ export function cutText(s: BaseState, r: BaseResult, cfg: Pick<QuoterConfig, 'ho
     '',
     `Hojas de ${cfg.hojaL}×${cfg.hojaA}: ${r.board.sheets.length}`,
     r.mdf.sheets.length ? `Hojas de fondo 3 mm: ${r.mdf.sheets.length}` : '',
+    ...(r.built.extras ?? []).map((x) => `${x.name}: ${x.qty} ${x.unit}`),
     r.edge.d + r.edge.g > 0 ? `Canto delgado: ${r.edge.d.toFixed(1)} m · Canto grueso: ${r.edge.g.toFixed(1)} m` : '',
   ].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n')
 }

@@ -32,6 +32,7 @@ export function baseItems(s: BaseState, cfg: QuoterConfig): ShoppingItem[] {
   add('Soportes de tubo', r.built.hw.sop, 'piezas')
   add('Riel para puertas corredizas', r.built.hw.riel, 'metros')
   add('Pistones', r.built.hw.piston, 'piezas')
+  for (const x of r.built.extras ?? []) add(x.name, x.qty, x.unit === 'm²' ? 'metros' : x.unit)
   add('Patas niveladoras', s.opts.apoyo && s.opts.apoyo !== 'normal' ? 0 : r.built.hw.pata, 'piezas')
   return out
 }
