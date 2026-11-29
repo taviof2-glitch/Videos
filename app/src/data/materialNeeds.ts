@@ -7,7 +7,7 @@ import { listJobs, shoppingList, type JobItem, type ShoppingItem } from './jobs'
 import { bestPrice, listMaterials } from './materials'
 import { matchMaterial } from './materialUse'
 import { listQuotes } from './quotes'
-import { jobOf, quoterSettings, type QuoterConfig, type QuoterForm } from './quoter'
+import { jobOf, quoterSettings, RECEPTION_KEY, receptionState, type QuoterConfig, type QuoterForm } from './quoter'
 import type { Business, Quote, WorkMaterial } from './types'
 
 const WHOLE = ['hojas', 'piezas', 'pares', 'cajas']
@@ -49,6 +49,7 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
   const { cfg, types } = quoterSettings(business)
   const items: NeedItem[] = [...shoppingList(q, cfg)]
   if (s.base) items.push(...baseItems(s.base, cfg))
+  if (s.type === RECEPTION_KEY && s.recep) items.push(...baseItems(receptionState(s.recep, cfg, s.q, s.suave), cfg))
   for (const p of s.parts ?? []) if (p.base) items.push(...baseItems(p.base, cfg))
   if (!items.length) {
     const t = jobOf(types, s as unknown as QuoterForm, cfg)

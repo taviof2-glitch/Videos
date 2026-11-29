@@ -222,6 +222,24 @@ export function simpleJob(s: SimpleCloset, cfg: QuoterConfig = DEFAULT_CONFIG): 
 export type DeskSpec = { largo: number; fondo: number; alto: number; cajones: number }
 export const DESK_KEY = 'escritorio'
 
+/** Barra de recepción en Cotizar: mismas opciones y mismo cálculo que el mueble «recepcion» de Bases (medidas en cm). */
+export const RECEPTION_KEY = 'barra_recepcion'
+export type ReceptionSpec = { largo: number; alto: number; fondo: number; retorno: number; cajoneras: number; cajones: number; led: number; lambrin: boolean }
+export const DEFAULT_RECEPTION: ReceptionSpec = { largo: 240, alto: 110, fondo: 60, retorno: 0, cajoneras: 1, cajones: 3, led: 1, lambrin: true }
+export const LED_LABEL = ['Sin luz', 'Abajo del frente', 'Abajo del frente y bajo la cubierta alta']
+
+/** El mueble de Bases que corresponde (mm), con «cuántos iguales» = la cantidad. */
+export function receptionState(r: ReceptionSpec, cfg: QuoterConfig, q = 1, suave = true): import('./bases').BaseState {
+  const t = templateOf('recepcion')
+  return {
+    key: 'recepcion',
+    values: { ...defaultValues(t), ancho: r.largo * 10, alto: r.alto * 10, fondo: r.fondo * 10, retorno: r.retorno * 10, cajoneras: r.cajoneras, cajones: r.cajones, led: r.led, lambrin: r.lambrin ? 1 : 0 },
+    opts: { ...defaultOpts(cfg, t), suave, iguales: Math.max(1, Math.round(q || 1)) },
+  }
+}
+
+export const receptionSummary = (r: ReceptionSpec) => `${r.retorno > 0 ? `en L de ${r.largo} × ${r.retorno} cm` : `recta de ${r.largo} cm`}, ${r.alto} cm de alto, ${r.fondo} de fondo, ${r.cajoneras ? `${r.cajoneras} cajonera${r.cajoneras > 1 ? 's' : ''} de ${r.cajones} cajones` : 'sin cajonera'}${r.led ? `, luz LED ${r.led === 2 ? 'abajo y bajo la cubierta' : 'abajo del frente'}` : ''}${r.lambrin ? ', frente de lambrín' : ''}`
+
 /** Tablas de picar: precio directo por cm² de madera (ancho × largo, con el mango si lleva), no por costo. */
 export const BOARD_KEY = 'tabla_picar'
 export const BOARD_COST_KEYS = ['tablaPino', 'tablaParota', 'tablaCedro', 'tablaRedonda', 'may1Q', 'may1Pct', 'may2Q', 'may2Pct', 'may3Q', 'may3Pct'] as const satisfies readonly (keyof QuoterConfig)[]
@@ -337,6 +355,7 @@ export function measuredJob(spec: CutSpec, cfg: QuoterConfig = DEFAULT_CONFIG, b
 
 /** El trabajo que se cotiza: uno de la lista (por metro o por medidas) o el escritorio a la medida. */
 export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple'>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
+  if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) return { n: 'Barra de recepción', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === BOARD_KEY && !types[BOARD_KEY]) return { n: 'Tabla de picar', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === DESK_KEY && !types[DESK_KEY]) return deskJob(f.desk ?? DEFAULT_DESK, cfg)
   if (f.type === SIMPLE_KEY && !types[SIMPLE_KEY]) return simpleJob(f.simple ?? DEFAULT_SIMPLE, cfg)
@@ -352,6 +371,8 @@ export type QuoterForm = {
   mat?: string
   /** Tabla de picar (cm). */
   board?: BoardSpec
+  /** Barra de recepción (cm). */
+  recep?: ReceptionSpec
   desk?: DeskSpec
   /** Medidas del mueble, si se cotiza por medidas. */
   med?: CutSpec
@@ -399,6 +420,13 @@ export type QuoterResult = {
 /** El precio sale de lo que cuesta (material + sueldo + taller + gasolina) más el margen, redondeado hacia arriba a $50. */
 export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, mats: Mat[] = [], over?: JobOverrides): QuoterResult {
   const cfg = costsFor(cfg0, over, f.type)
+  if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) {
+    // Igual que en Bases: material y horas del despiece (con «cuántos iguales» = cantidad) y el precio de costo + margen.
+    const b = calcBase(receptionState(f.recep ?? DEFAULT_RECEPTION, cfg, f.q, f.suave), cfg)
+    const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: f.suave, pint: false, cub: false, xmat: b.material + Math.max(0, f.xmat || 0), xhrs: b.hours + Math.max(0, f.xhrs || 0) }, [])
+    const q = Math.max(1, Math.round(f.q || 1))
+    return { ...r, perUnitCents: Math.round(r.priceCents / q) }
+  }
   if (f.type === BOARD_KEY && !types[BOARD_KEY]) {
     const list = boardUnitCents(cfg, f.board ?? DEFAULT_BOARD)
     const q = Math.max(0, Math.round(f.q || 0))
@@ -469,7 +497,7 @@ export type MessageExtras = { customer: string; description: string; delivery: s
 /** El texto de la cotización para mandar por WhatsApp. */
 export function quoteMessage(business: Pick<Business, 'name' | 'currency'>, cfg: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, r: QuoterResult, x: MessageExtras): string {
   const t = jobOf(types, f, cfg) ?? Object.values(types)[0]
-  const desk = f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
+  const desk = f.type === RECEPTION_KEY && f.recep ? receptionSummary(f.recep) : f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
   const money = (c: number) => formatMoney(c, business.currency)
   const extras = [desk, f.mat ?? '', r.withPaint && !t.pint ? 'acabado pintado' : '', r.withTop ? 'con cubierta' : '', f.suave && (t.b || t.c) ? 'herrajes de cierre suave' : ''].filter(Boolean).join(', ')
   const project = x.project ?? []
@@ -541,7 +569,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0)
   const taxRate = x.iva ? x.ivaRate : 0
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0), ...(f.mat && { mat: f.mat }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
+  const snapshot: QuoterSnapshot = { type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0), ...(f.mat && { mat: f.mat }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
   const input = {
     title: extras.length ? `${t.n} y ${extras.length === 1 ? extras[0].name.toLowerCase() : `${extras.length} muebles más`}` : t.n,
     contactId: contact.id,
@@ -549,7 +577,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
     taxRate,
     advanceCents: Math.round((total * cfg.anticipo) / 100),
     notes: [x.delivery.trim() && `Entrega aprox.: ${x.delivery.trim()}`].filter(Boolean).join('\n'),
-    items: [{ name: `${t.n} · ${f.q} ${f.q === 1 ? unitName(t.u) : t.u}${f.type === BOARD_KEY && f.board ? ` · ${boardSummary(f.board)}` : f.type === DESK_KEY && f.desk ? ` · ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? ` · ${simpleSummary(f.simple)}` : isMeasured(types, f) ? ` · ${medSummary(f.med!)}` : ''}${f.mat ? ` · ${f.mat}` : ''}${x.description.trim() ? ` · ${x.description.trim()}` : ''}`, quantity: 1, unitPriceCents: r.priceCents }, ...extras.map((e) => ({ name: `${e.name} · 1 pieza · ${e.summary}${f.mat ? ` · ${f.mat}` : ''}`, quantity: 1, unitPriceCents: e.result.priceCents }))],
+    items: [{ name: `${t.n} · ${f.q} ${f.q === 1 ? unitName(t.u) : t.u}${f.type === RECEPTION_KEY && f.recep ? ` · ${receptionSummary(f.recep)}` : f.type === BOARD_KEY && f.board ? ` · ${boardSummary(f.board)}` : f.type === DESK_KEY && f.desk ? ` · ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? ` · ${simpleSummary(f.simple)}` : isMeasured(types, f) ? ` · ${medSummary(f.med!)}` : ''}${f.mat ? ` · ${f.mat}` : ''}${x.description.trim() ? ` · ${x.description.trim()}` : ''}`, quantity: 1, unitPriceCents: r.priceCents }, ...extras.map((e) => ({ name: `${e.name} · 1 pieza · ${e.summary}${f.mat ? ` · ${f.mat}` : ''}`, quantity: 1, unitPriceCents: e.result.priceCents }))],
     quoter: snapshot,
   }
   // Las tablas de picar van con su cantidad y su precio por pieza.

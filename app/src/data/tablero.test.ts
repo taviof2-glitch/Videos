@@ -157,3 +157,24 @@ describe('barra de recepción', () => {
     expect(lisa.cents).toBeLessThan(recta)
   })
 })
+
+import { DEFAULT_RECEPTION, RECEPTION_KEY, receptionState } from './quoter'
+describe('barra de recepción en Cotizar', () => {
+  const form = (recep = DEFAULT_RECEPTION, q = 1) => ({ type: RECEPTION_KEY, q, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, recep })
+  it('da el mismo precio que el mueble de Bases', () => {
+    for (const r of [DEFAULT_RECEPTION, { ...DEFAULT_RECEPTION, retorno: 150, cajoneras: 2 }, { ...DEFAULT_RECEPTION, led: 0, lambrin: false, cajoneras: 0 }]) {
+      const b = calcBase(receptionState(r, DEFAULT_CONFIG), DEFAULT_CONFIG)
+      expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, form(r)).priceCents).toBe(priceFromCost(DEFAULT_CONFIG, b.material, b.hours).priceCents)
+    }
+  })
+  it('el texto dice forma, cajoneras, LED y lambrín; 2 barras cuestan más', () => {
+    const f = form({ ...DEFAULT_RECEPTION, retorno: 150, cajoneras: 2 })
+    const r = calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, f)
+    const text = quoteMessage({ name: 'House Lite', currency: 'MXN' }, DEFAULT_CONFIG, DEFAULT_TYPES, f, r, { customer: 'Ana', description: '', delivery: '2 semanas', iva: false, ivaRate: 16 })
+    expect(text).toContain('Barra de recepción')
+    expect(text).toContain('en L de 240 × 150 cm')
+    expect(text).toContain('2 cajoneras de 3 cajones')
+    expect(text).toContain('luz LED')
+    expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, { ...f, q: 2 }).priceCents).toBeGreaterThan(r.priceCents)
+  })
+})

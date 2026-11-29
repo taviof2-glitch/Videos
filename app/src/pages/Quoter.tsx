@@ -9,7 +9,7 @@ import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
 import { dayKey } from '../data/dates'
 import { formatMoney } from '../data/money'
 import {
-  costsFor, PER_JOB_KEYS, SIMPLE_KEY, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName,
+  costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName,
   type JobOverrides, type JobType, type QuoterConfig, type QuoterForm,
 } from '../data/quoter'
 import { getQuote, listQuotes } from '../data/quotes'
@@ -22,7 +22,7 @@ import { simpleClosetSketch } from '../data/sketch'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
-import { baseTitle, initialBase, SHEET_PRESETS, type BaseState } from '../data/bases'
+import { baseTitle, calcBase, initialBase, SHEET_PRESETS, type BaseState } from '../data/bases'
 import ServicesPanel from '../ui/ServicesPanel'
 import { isOn, serviceDefaults, servicePrices, serviceTitle, SERVICES, type Part, type ServConfig, type ServState } from '../data/services'
 
@@ -61,6 +61,7 @@ export default function Quoter({ business }: { business: Business }) {
   const [quoteId, setQuoteId] = useState<string>()
   // Pestaña Bases: el mueble que se está armando y el que se pasó al cotizador (se guarda con la cotización).
   const [board, setBoard] = useState<BoardSpec>(DEFAULT_BOARD)
+  const [recep, setRecep] = useState<ReceptionSpec>(DEFAULT_RECEPTION)
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
   const [photoMsg, setPhotoMsg] = useState<string>()
@@ -83,6 +84,8 @@ export default function Quoter({ business }: { business: Business }) {
   // El escritorio a la medida siempre está en la lista (salvo que el negocio ya tenga un trabajo propio con esa clave).
   const hasDesk = !(DESK_KEY in types)
   const isDesk = hasDesk && f.type === DESK_KEY
+  const hasRecep = !(RECEPTION_KEY in types)
+  const isRecep = hasRecep && f.type === RECEPTION_KEY
   const hasBoard = !(BOARD_KEY in types)
   const isBoard = hasBoard && f.type === BOARD_KEY
   const hasSimple = !(SIMPLE_KEY in types)
@@ -94,10 +97,10 @@ export default function Quoter({ business }: { business: Business }) {
   const medKind = f.type in types || builtin ? MEASURED_KIND[f.type] : undefined
   const isMed = !!medKind && (byMed || builtin)
   const medSpec: CutSpec | undefined = medKind && toMedSpec(medKind, med)
-  const form: QuoterForm = { ...(isBoard && { board }), type: f.type in types || isDesk || isSimple || isBoard || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
+  const form: QuoterForm = { ...(isBoard && { board }), ...(isRecep && { recep }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
   const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15 } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
-  const r = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, f, desk, simple, med, byMed, mat, board]) // eslint-disable-line react-hooks/exhaustive-deps
+  const r = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, f, desk, simple, med, byMed, mat, board, recep]) // eslint-disable-line react-hooks/exhaustive-deps
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
   const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
   const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, moreSpecs, mats, over) : []), [cfg, types, mats, over, f, mat, sumMore, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -124,6 +127,7 @@ export default function Quoter({ business }: { business: Business }) {
       setByMed(!!s.med || !(s.type in MEASURED_KIND))
       if (s.simple) setSimple(Object.fromEntries(Object.entries(s.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
       if (s.board) setBoard(s.board)
+      if (s.recep) setRecep(s.recep)
       if (s.desk) setDesk({ largo: String(s.desk.largo), fondo: String(s.desk.fondo), alto: String(s.desk.alto), cajones: String(s.desk.cajones) })
       const c = await getContact(q.contactId)
       setCustomer(c?.name ?? '')
@@ -207,7 +211,11 @@ export default function Quoter({ business }: { business: Business }) {
       {(tab === 'cotizar' || tab === 'bases' || tab === 'servicios') && (
         <PhotoQuote business={business} products={products} baseOpts={base.opts} onIntent={(i: PhotoIntent) => {
           setPhotoMsg(undefined)
-          if (i.kind === 'base') { setBase(i.state); setBasesKey((k) => k + 1); setTab('bases') }
+          if (i.kind === 'base' && i.state.key === 'recepcion' && hasRecep) {
+            const v = i.state.values
+            setRecep({ largo: (v.ancho || 2400) / 10, alto: (v.alto || 1100) / 10, fondo: (v.fondo || 600) / 10, retorno: (v.retorno || 0) / 10, cajoneras: v.cajoneras ?? 1, cajones: v.cajones || 3, led: v.led ?? 1, lambrin: v.lambrin !== 0 })
+            setF({ ...f, type: RECEPTION_KEY, q: '1' }); setTab('cotizar')
+          } else if (i.kind === 'base') { setBase(i.state); setBasesKey((k) => k + 1); setTab('bases') }
           else if (i.kind === 'board') { setBoard(i.board); setF({ ...f, type: BOARD_KEY, q: String(i.q) }); setTab('cotizar') }
           else if (i.kind === 'cotizar') {
             setF({ ...f, type: i.type, q: String(i.q) })
@@ -249,6 +257,7 @@ export default function Quoter({ business }: { business: Business }) {
                 {Object.entries(types).map(([k, t]) => <option key={k} value={k}>{t.n}</option>)}
                 {hasDesk && <option value={DESK_KEY}>Escritorio a la medida</option>}
                 {hasBoard && <option value={BOARD_KEY}>Tabla de picar</option>}
+                {hasRecep && <option value={RECEPTION_KEY}>Barra de recepción (recta o en L)</option>}
                 {hasSimple && <option value={SIMPLE_KEY}>Closet sencillo abierto (con tubos)</option>}
                 {Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
               </select>
@@ -283,6 +292,33 @@ export default function Quoter({ business }: { business: Business }) {
                 <small className="muted">Los precios por cm² y el % de las redondas se cambian en «Mis costos».</small>
               </fieldset>
             )}
+            {isRecep && (() => {
+              const b = calcBase(receptionState(recep, cfg, num(f.q), f.suave), cfg)
+              const n = (k: keyof ReceptionSpec) => (e: React.ChangeEvent<HTMLInputElement>) => setRecep({ ...recep, [k]: num(e.target.value) })
+              return (
+                <fieldset className="desk-box">
+                  <legend>Barra de recepción <small className="muted">(cm)</small></legend>
+                  <div className="chips wrap" role="group" aria-label="Forma">
+                    <button type="button" className={`chip ${recep.retorno ? '' : 'on'}`} aria-pressed={!recep.retorno} onClick={() => setRecep({ ...recep, retorno: 0 })}>Recta</button>
+                    <button type="button" className={`chip ${recep.retorno ? 'on' : ''}`} aria-pressed={!!recep.retorno} onClick={() => setRecep({ ...recep, retorno: recep.retorno || 150 })}>En L</button>
+                  </div>
+                  <div className="three">
+                    <label>Largo del frente<input value={recep.largo || ''} onChange={n('largo')} inputMode="decimal" /></label>
+                    <label>Alto<input value={recep.alto || ''} onChange={n('alto')} inputMode="decimal" /></label>
+                    <label>Fondo<input value={recep.fondo || ''} onChange={n('fondo')} inputMode="decimal" /></label>
+                  </div>
+                  {recep.retorno > 0 && <label>Retorno de la L<input value={recep.retorno || ''} onChange={n('retorno')} inputMode="decimal" /></label>}
+                  <div className="two">
+                    <label>Cajoneras<select value={recep.cajoneras} onChange={(e) => setRecep({ ...recep, cajoneras: Number(e.target.value) })}><option value={0}>Sin cajonera</option><option value={1}>1 cajonera</option><option value={2}>2 cajoneras</option></select></label>
+                    {recep.cajoneras > 0 && <label>Cajones por cajonera<select value={recep.cajones} onChange={(e) => setRecep({ ...recep, cajones: Number(e.target.value) })}>{[1, 2, 3, 4].map((x) => <option key={x} value={x}>{x}</option>)}</select></label>}
+                  </div>
+                  <label>Luz LED<select value={recep.led} onChange={(e) => setRecep({ ...recep, led: Number(e.target.value) })}>{LED_LABEL.map((l, i) => <option key={l} value={i}>{l}</option>)}</select></label>
+                  <label className="check"><input type="checkbox" checked={recep.lambrin} onChange={(e) => setRecep({ ...recep, lambrin: e.target.checked })} /><span>Frente con lambrín (tablillas)</span></label>
+                  <p className="note-box">Lleva: {b.board.sheets.length} hoja{b.board.sheets.length === 1 ? '' : 's'} de melamina{b.mdf.sheets.length ? ` y ${b.mdf.sheets.length} de fondo` : ''}{(b.built.extras ?? []).map((x) => `, ${x.qty} ${x.qty === 1 && x.unit === 'piezas' ? 'pieza' : x.unit} de ${x.name.toLowerCase()}`).join('')}{b.built.cajones ? `, ${b.built.cajones} cajones con correderas` : ''}. {Math.round(b.hours * 10) / 10} h de trabajo.</p>
+                  <small className="muted">Es el mismo cálculo que el mueble «Barra de recepción» de Bases (ahí ves el despiece y el acomodo en hojas). Los precios de LED y lambrín están en «Mis costos».</small>
+                </fieldset>
+              )
+            })()}
             {isSimple && (
               <fieldset className="desk-box">
                 <legend>Medidas del closet <small className="muted">(cm)</small></legend>
@@ -340,7 +376,7 @@ export default function Quoter({ business }: { business: Business }) {
               </label>}
             </div>
             {!isBoard && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
-            {mats.length > 0 && !isBoard && (
+            {mats.length > 0 && !isBoard && !isRecep && (
               <label>
                 Material
                 <select value={form.mat ?? ''} onChange={(e) => { setMat(e.target.value); if (/mdf/i.test(e.target.value) && !f.pint) setF({ ...f, pint: true }) }}>
@@ -362,7 +398,7 @@ export default function Quoter({ business }: { business: Business }) {
                 <small className="muted">Los demás muebles se agregan y se quitan en la pestaña «Despiece».</small>
               </div>
             )}
-            {!type.pint && !isBoard && <label className="check"><input type="checkbox" checked={f.pint} onChange={(e) => setF({ ...f, pint: e.target.checked })} /><span>Acabado pintado (laca con pistola)</span></label>}
+            {!type.pint && !isBoard && !isRecep && <label className="check"><input type="checkbox" checked={f.pint} onChange={(e) => setF({ ...f, pint: e.target.checked })} /><span>Acabado pintado (laca con pistola)</span></label>}
             {type.cub ? <label className="check"><input type="checkbox" checked={f.cub} onChange={(e) => setF({ ...f, cub: e.target.checked })} /><span>Incluye cubierta</span></label> : null}
             {!isBoard && <div className="two">
               <label>

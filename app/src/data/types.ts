@@ -415,6 +415,8 @@ export interface Offcut {
 export interface QuoterSnapshot {
   /** Tabla de picar (cm). */
   board?: import('./quoter').BoardSpec
+  /** Barra de recepción (cm). */
+  recep?: import('./quoter').ReceptionSpec
   type: string
   q: number
   suave: boolean
