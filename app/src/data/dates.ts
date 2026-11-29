@@ -107,6 +107,12 @@ const label = (key: string, opts: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', ...opts }).format(utcMs(key) + 12 * 3_600_000)
 
 export const formatDay = (key: string) => label(key, { day: 'numeric', month: 'short', year: 'numeric' })
+/** «sábado 5 de diciembre» (con el año si no es el actual). */
+export function formatDayLong(key: string, thisYear = new Date().getFullYear()): string {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(key)) return ''
+  const txt = label(key.slice(0, 10), { weekday: 'long', day: 'numeric', month: 'long', ...(Number(key.slice(0, 4)) !== thisYear && { year: 'numeric' }) })
+  return txt.replace(/,/g, '')
+}
 export const weekdayShort = (key: string) => label(key, { weekday: 'short' }).replace('.', '')
 export const dayNumber = (key: string) => label(key, { day: 'numeric' })
 

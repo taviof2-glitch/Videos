@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { formatMoney, parseMoney } from '../data/money'
@@ -162,7 +163,7 @@ export default function PurchaseForm({ business }: { business: Business }) {
         )}
         <label>
           Fecha y hora
-          <input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         <label>
           Notas (opcional)

@@ -1,3 +1,4 @@
+import DateInput from './DateInput'
 /** Contado / a crédito, con fecha límite opcional. Lo usan la venta (fiado) y el gasto (a crédito). */
 export default function CreditFields(props: {
   credit: boolean
@@ -21,7 +22,7 @@ export default function CreditFields(props: {
         <>
           <label>
             Fecha límite de pago (opcional)
-            <input type="date" value={props.due} onChange={(e) => props.onDue(e.target.value)} />
+            <DateInput value={props.due} onChange={(e) => props.onDue(e.target.value)} />
           </label>
           <p className="muted">Elige abajo {props.contactWord} para llevar la cuenta. El dinero cuenta en el balance cuando se registre el pago.</p>
         </>

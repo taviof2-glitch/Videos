@@ -784,3 +784,5 @@ textarea { resize: vertical; line-height: 1.45; }
 .need-table td { vertical-align: top; }
 .mat-row { display: grid; gap: .35rem; padding: .5rem 0; border-bottom: 1px solid var(--line, #e3e5e1); }
 .mat-row select, .mat-row input { min-width: 0; }
+.date-day { display: block; margin-top: .2rem; color: var(--brand, #2f4d40); font-weight: 650; font-size: .85rem; }
+.date-day::first-letter { text-transform: uppercase; }

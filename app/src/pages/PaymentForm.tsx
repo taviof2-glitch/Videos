@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
 import { notifyPayment } from '../ui/jobNotify'
 import { useState } from 'react'
@@ -80,7 +81,7 @@ export default function PaymentForm({ business }: { business: Business }) {
         </label>
         <label>
           Fecha y hora
-          <input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn sale" type="submit" disabled={saving || balance === 0}>{saving ? 'Guardando…' : receivable ? 'Registrar abono' : 'Registrar pago'}</button>

@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getContact } from '../data/contacts'
@@ -125,7 +126,7 @@ export default function DebtDetail({ business }: { business: Business }) {
                 {editing?.batchId === b.batchId && (
                   <div className="form payment-edit">
                     <div className="two">
-                      <label>Fecha y hora<input type="datetime-local" value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} /></label>
+                      <label>Fecha y hora<DateInput time value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} /></label>
                       <label>Forma de pago<select value={editing.method} onChange={(e) => setEditing({ ...editing, method: e.target.value as PaymentMethod })}>{METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
                     </div>
                     <div className="quick">

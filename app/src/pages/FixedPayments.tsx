@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -136,7 +137,7 @@ function PayForm({ business, row, anchor, today, onDone }: { business: Business;
     <form className="form fixed-form" onSubmit={(e) => void submit(e)}>
       <div className="two">
         <label>Cuánto pagaste<input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" autoFocus /></label>
-        <label>Fecha<input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
+        <label>Fecha<DateInput value={date} max={today} onChange={(e) => setDate(e.target.value)} /></label>
       </div>
       <label>
         Forma de pago

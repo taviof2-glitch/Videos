@@ -62,3 +62,12 @@ describe('plan de la semana', () => {
     expect(jobs.find((j) => j.title === 'Closet')!.job.planDays).toBeUndefined()
   })
 })
+
+import { formatDayLong } from './dates'
+describe('día de la semana en las fechas', () => {
+  it('dice el día completo', () => {
+    expect(formatDayLong('2026-12-05', 2026)).toBe('sábado 5 de diciembre')
+    expect(formatDayLong('2027-01-04T10:30', 2026)).toBe('lunes 4 de enero de 2027')
+    expect(formatDayLong('')).toBe('')
+  })
+})

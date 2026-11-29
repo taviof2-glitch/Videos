@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
 import { ensureCategory, listCategories } from '../data/categories'
@@ -129,7 +130,7 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
         <JobSelect businessId={business.id} value={jobId} onChange={setJobId} />
         <label>
           Fecha y hora
-          <input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn expense" type="submit" disabled={saving}>

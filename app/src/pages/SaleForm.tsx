@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
 import { notifyNewJob, notifySale } from '../ui/jobNotify'
 import { useState } from 'react'
@@ -303,7 +304,7 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
         <ContactSelect businessId={business.id} type="customer" value={contactId} onChange={setContactId} newName={newContact} onNewName={setNewContact} />
         <label>
           Fecha y hora
-          <input type="datetime-local" value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
 
         {error && <p className="error" role="alert">{error}</p>}

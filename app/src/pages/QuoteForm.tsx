@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { docNumber } from '../data/folio'
@@ -196,7 +197,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
         <ContactSelect businessId={business.id} type="customer" value={contactId} onChange={setContactId} newName={newContact} onNewName={setNewContact} />
         <label>
           Vigencia hasta
-          <input type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+          <DateInput value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
         </label>
 
         <h2>Artículos</h2>
@@ -321,7 +322,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
         </div>
         <label>
           Fecha estimada de pago (opcional)
-          <input type="date" value={payBy} onChange={(e) => setPayBy(e.target.value)} />
+          <DateInput value={payBy} onChange={(e) => setPayBy(e.target.value)} />
         </label>
 
         <label>

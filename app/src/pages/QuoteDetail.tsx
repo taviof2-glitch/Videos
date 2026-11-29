@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
 import { notifyNewJob, notifySale } from '../ui/jobNotify'
 import { AdvanceField } from '../ui/AdvanceField'
@@ -262,7 +263,7 @@ function ConvertPanel(props: {
           <AdvanceField label="Anticipo recibido ahora" totalCents={props.total} value={advance} onChange={setAdvance} currency={props.business.currency} allowNone />
           <label>
             Fecha límite para el resto (opcional)
-            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+            <DateInput value={due} onChange={(e) => setDue(e.target.value)} />
           </label>
         </>
       ) : null}

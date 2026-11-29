@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { QuickPayment } from '../ui/AdvanceField'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
-import { addDays, addMonths, dayKey, dayNumber, formatDay, monthStart, periodLabel, weekStart } from '../data/dates'
+import { weekdayShort, addDays, addMonths, dayKey, dayNumber, formatDay, monthStart, periodLabel, weekStart } from '../data/dates'
 import { docNumber } from '../data/folio'
 import { addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, isDelivered, isLate, jobProfit, listJobs, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, trackUrl, setJobPaid, setJobStage, STAGE_LABEL, STAGES, startJob, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
@@ -164,7 +165,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
       </div>
       <div className="row-between">
         <small className="muted">{item.title} · {item.folio}{item.quote?.color ? ` · 🎨 ${item.quote.color}` : ''}</small>
-        {job.deliveryDate && <span className={`badge ${isLate(job, today) ? 'out' : isDelivered(job) ? 'ok' : 'muted'}`}>{isLate(job, today) ? 'Atrasada · ' : isDelivered(job) ? 'Entregada · ' : 'Entrega '}{formatDay(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)}</span>}
+        {job.deliveryDate && <span className={`badge ${isLate(job, today) ? 'out' : isDelivered(job) ? 'ok' : 'muted'}`}>{isLate(job, today) ? 'Atrasada · ' : isDelivered(job) ? 'Entregada · ' : 'Entrega '}{weekdayShort(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)} {formatDay(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)}</span>}
       </div>
       <div className="meter" aria-hidden><span style={{ width: `${((i + 1) / STAGES.length) * 100}%` }} /></div>
       {short.length > 0 && <p className="note-box bad">⚠️ No alcanza para cortar: {short.map((x) => x.missing ? `${x.name} (no está en Material del taller)` : `${x.name}: faltan ${Math.round((x.need - x.have) * 10) / 10} ${x.unit}`).join('; ')}.</p>}
@@ -217,7 +218,7 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
   return (
     <div className="form fixed-form">
       <div className="two">
-        <label>Fecha de entrega<input type="date" value={job.deliveryDate ?? ''} onChange={(e) => save({ deliveryDate: e.target.value || undefined })} /></label>
+        <label>Fecha de entrega<DateInput value={job.deliveryDate ?? ''} onChange={(e) => save({ deliveryDate: e.target.value || undefined })} /></label>
         <label>Garantía <small className="muted">(meses)</small><input value={warranty} onChange={(e) => setWarranty(e.target.value)} onBlur={() => save({ warrantyMonths: parseInt(warranty) || undefined })} inputMode="numeric" placeholder="Ej. 12" /></label>
       </div>
       {until && <p className="note-box">Entregada el {formatDay(job.deliveredAt!)}. La garantía cubre hasta el <strong>{formatDay(until)}</strong>.</p>}
@@ -344,7 +345,7 @@ function AddJob({ business, names, onDone }: { business: Business; names: Map<st
                 : quotes.map((q) => <option key={q.id} value={q.id}>{docNumber(q)} · {names.get(q.contactId) ?? 'Cliente'} · {q.title} · {money(q.totalCents)}</option>)}
             </select>
           </label>
-          <label>Fecha de entrega <small className="muted">(opcional)</small><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+          <label>Fecha de entrega <small className="muted">(opcional)</small><DateInput value={date} onChange={(e) => setDate(e.target.value)} /></label>
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}

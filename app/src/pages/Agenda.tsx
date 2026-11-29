@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, MapPin, Navigation, Phone } from 'lucide-react'
@@ -209,7 +210,7 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
         {KINDS.map((k) => <button key={k} type="button" className={`chip ${kind === k ? 'on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABEL[k]}</button>)}
       </div>
       <div className="two">
-        <label>Día<input type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
+        <label>Día<DateInput value={date} onChange={(e) => setDate(e.target.value)} required /></label>
         <label>Hora <small className="muted">(opcional)</small><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
       </div>
       <ContactSelect businessId={business.id} type="customer" value={contactId} onChange={(id) => void pickContact(id)} newName={newContact} onNewName={setNewContact} />
