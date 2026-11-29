@@ -114,13 +114,14 @@ export default function Jobs({ business }: { business: Business }) {
         </section>
       )}
 
+      {jobs.length > 0 && active.length === 0 && !adding && <p className="muted">No hay obras en curso. Las terminadas están abajo.</p>}
       {jobs.length === 0 && !adding && (
         <section className="card empty-state">
           <p>Todavía no tienes obras. Cuando un cliente acepte una cotización o te deje un encargo fiado, pásalo a obra para seguirlo hasta entregarlo y cobrarlo.</p>
         </section>
       )}
 
-      {STAGES.map((stage) => {
+      {STAGES.filter((stage) => stage !== 'liquidado').map((stage) => {
         const here = jobs.filter((q) => q.job.stage === stage)
         if (!here.length) return null
         return (
@@ -134,6 +135,22 @@ export default function Jobs({ business }: { business: Business }) {
           </section>
         )
       })}
+
+      {(() => {
+        // Las terminadas (instaladas y liquidadas) ya no estorban en la lista: quedan aquí guardadas por si se ocupan.
+        const done = jobs.filter((q) => q.job.stage === 'liquidado').sort((a, b) => (b.job.deliveredAt ?? b.job.startedAt ?? '').localeCompare(a.job.deliveredAt ?? a.job.startedAt ?? ''))
+        if (!done.length) return null
+        return (
+          <details className="card job-done">
+            <summary><strong>Terminadas</strong> <small className="muted">({done.length}) · ya entregadas y pagadas</small></summary>
+            <ul className="fixed-list">
+              {done.map((q) => (
+                <JobCard key={q.id} business={business} item={q} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
+              ))}
+            </ul>
+          </details>
+        )
+      })()}
 
       {adding ? <AddJob business={business} names={names} onDone={() => setAdding(false)} /> : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Agregar obra</button>}
     </>
