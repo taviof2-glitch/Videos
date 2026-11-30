@@ -128,3 +128,38 @@ describe('cambios a media obra', () => {
     expect((await getQuote(job.id))!.totalCents).toBe(650000)
   })
 })
+
+import { angleCut, boardFeet, diagonal, drawerStack, edgeBanding, finishLiters, inchToMm, ledPower, levelAngles, mmToInch, piecesPerSheet, shelfSag, slats, slidingDoors } from './shopCalc2'
+describe('más cálculos de taller', () => {
+  it('pie tablar: grueso × ancho × largo ÷ 12', () => {
+    expect(boardFeet({ gruesoIn: 1, anchoIn: 8, largoFt: 8, piezas: 1, precioPt: 35 })).toEqual({ each: 5.33, total: 5.33, costEach: 186.67, cost: 186.67 })
+    expect(boardFeet({ gruesoIn: 2, anchoIn: 6, largoFt: 10, piezas: 3, precioPt: 40 })).toMatchObject({ each: 10, total: 30, cost: 1200 })
+  })
+  it('cajones, corredizas, escuadra y tablillas', () => {
+    expect(drawerStack({ alto: 720, cajones: 4, luz: 3, extraAbajo: 0 })).toMatchObject({ each: 176.2, tops: [3, 182.2, 361.4, 540.6] })
+    expect(drawerStack({ alto: 720, cajones: 3, luz: 3, extraAbajo: 60 })).toMatchObject({ each: 216, bottom: 276 })
+    expect(slidingDoors({ ancho: 2400, alto: 2400, hojas: 3, traslape: 50, descAlto: 40 })).toEqual({ w: 834, h: 2360, riel: 2400 })
+    expect(diagonal(300, 400)).toBe(500)
+    expect(slats({ muro: 2400, tablilla: 40, separacion: 20 })).toEqual({ n: 40, gap: 20.5 })
+    expect(angleCut(400, 400)).toEqual({ largo: 565.7, ang: 45, comp: 45 })
+  })
+  it('repisa, hoja, canto, LED, barniz y pulgadas', () => {
+    expect(shelfSag({ largo: 600, fondo: 400, esp: 15, load: 'libros', board: 'melamina' }).ok).toBe(true)
+    expect(shelfSag({ largo: 900, fondo: 400, esp: 15, load: 'libros', board: 'melamina' }).ok).toBe(false)
+    expect(piecesPerSheet({ largo: 600, ancho: 400, hojaL: 2440, hojaA: 1220, sierra: 4, refile: 0, girar: true }).n).toBe(12)
+    expect(edgeBanding([{ largo: 1000, ancho: 500, cant: 2, largos: 2, cortos: 1 }])).toEqual({ net: 5, total: 5.5 })
+    expect(ledPower({ metros: 6, wattsM: 14.4, volts: 12 })).toMatchObject({ watts: 86.4, fuente: 150, tramos: 2 })
+    expect(finishLiters({ m2: 10, manos: 3, rinde: 10 })).toBe(3.3)
+    expect(mmToInch(19.05)).toBe('3/4"')
+    expect(mmToInch(38.1)).toBe('1 1/2"')
+    expect(inchToMm('1 1/2')).toBe(38.1)
+    expect(inchToMm('5/8"')).toBe(15.9)
+    expect(inchToMm('abc')).toBeUndefined()
+  })
+  it('nivel: acostado y de canto', () => {
+    expect(levelAngles(0, 0, 9.8)).toMatchObject({ flat: true, x: 0, y: 0 })
+    expect(levelAngles(0.171, 0, 9.8).x).toBeCloseTo(1, 0)
+    expect(levelAngles(0, 9.8, 0)).toMatchObject({ flat: false, roll: 0 })
+    expect(levelAngles(9.8, 0.2, 0).roll).toBeCloseTo(-1.2, 0)
+  })
+})

@@ -12,11 +12,12 @@ import { listQuotes } from '../data/quotes'
 import { calcDoor, calcDrawer, calcSpaces, DOOR_KIND, type DoorKind } from '../data/shopCalc'
 import type { Business } from '../data/types'
 import { worth } from '../data/worth'
+import { Level, MoreCalcs } from './ToolsMore'
 import { loadImage } from '../ui/logo'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 
-type Tab = 'calc' | 'conviene' | 'medidas' | 'montaje'
-const TABS: [Tab, string][] = [['calc', 'Medidas de taller'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
+type Tab = 'calc' | 'mas' | 'nivel' | 'conviene' | 'medidas' | 'montaje'
+const TABS: [Tab, string][] = [['calc', 'Medidas de taller'], ['mas', 'Más cálculos'], ['nivel', 'Nivel'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0
 
 /** Herramientas del taller: calculadora de puertas y cajones, ¿me conviene?, foto con medidas y el mueble en la foto del cliente. */
@@ -27,6 +28,8 @@ export default function Tools({ business }: { business: Business }) {
       <h1><Wrench className="i-inline" aria-hidden /> Herramientas</h1>
       <div className="chips wrap" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'calc' && <Calc business={business} />}
+      {tab === 'mas' && <MoreCalcs business={business} />}
+      {tab === 'nivel' && <Level />}
       {tab === 'conviene' && <WorthIt business={business} />}
       {tab === 'medidas' && <MeasurePhoto business={business} />}
       {tab === 'montaje' && <Montage business={business} />}

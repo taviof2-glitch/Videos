@@ -814,3 +814,14 @@ textarea { resize: vertical; line-height: 1.45; }
 .warn-list .dato { background: #ebedea; color: #4a524e; }
 .cut-nav { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; margin: .5rem 0; }
 .cut-mode > .btn.small { display: flex; width: 100%; margin-bottom: .5rem; }
+.edge-row { display: grid; grid-template-columns: repeat(5, 1fr) auto; gap: .35rem; align-items: end; }
+.edge-row label { font-weight: 500; }
+.edge-row input { padding-inline: .4rem; }
+.level { display: grid; place-items: center; padding: 1rem 0; }
+.level-round { position: relative; width: 240px; height: 240px; border-radius: 50%; background: #dfe8c9; border: 3px solid #6b7a4a; display: grid; place-items: center; }
+.level-ring { position: absolute; width: 74px; height: 74px; border-radius: 50%; border: 2px solid #3d4a25; }
+.level-bar { position: relative; width: 300px; height: 70px; border-radius: 35px; background: #dfe8c9; border: 3px solid #6b7a4a; display: grid; place-items: center; }
+.level-mark { position: absolute; left: calc(50% - 36px); top: 0; bottom: 0; border-left: 2px solid #3d4a25; }
+.level-mark.r { left: calc(50% + 34px); }
+.level-bubble { width: 62px; height: 62px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #c9d86a 70%); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); transition: transform .08s linear; }
+.level.ok .level-round, .level.ok .level-bar { background: #b9e4c4; border-color: #1f8f4e; }
