@@ -38,7 +38,10 @@ export default function Tools({ business }: { business: Business }) {
 }
 
 function Calc({ business }: { business: Business }) {
-  const { cfg } = quoterSettings(business)
+  const { cfg: cfg0 } = quoterSettings(business)
+  const [espText, setEspText] = useState(String(cfg0.esp))
+  // El grosor se puede cambiar aquí (MDF de 9 o 12, tablero de 18…) sin tocar el de «Mis costos».
+  const cfg = { ...cfg0, esp: num(espText) > 0 ? num(espText) : cfg0.esp }
   const [d, setD] = useState({ ancho: '800', alto: '700', puertas: '2', luz: '3' })
   const [kind, setKind] = useState<DoorKind>('completa')
   const [c, setC] = useState({ ancho: '450', fondo: '520', alto: '180', holg: '12.7', atras: String(cfg.holgCajon ?? 20) })
@@ -50,6 +53,11 @@ function Calc({ business }: { business: Business }) {
   const spaces = calcSpaces({ total: num(sp.total), espacios: num(sp.n) || 1, esp: cfg.esp, exterior: ext })
   return (
     <>
+      <section className="card form">
+        <label>Grosor del tablero (mm)<input value={espText} onChange={(e) => setEspText(e.target.value)} inputMode="decimal" /></label>
+        <div className="chips wrap" role="group" aria-label="Grosores comunes">{[3, 6, 9, 12, 15, 18].map((g) => <button key={g} type="button" className={`chip ${num(espText) === g ? 'on' : ''}`} onClick={() => setEspText(String(g))}>{g} mm</button>)}</div>
+        <small className="muted">Se usa en los tres cálculos de esta pantalla.</small>
+      </section>
       <section className="card form">
         <h2><Calculator className="i-inline" aria-hidden /> Espacios iguales</h2>
         <p className="muted">Para repartir divisiones, repisas o torres. En mm, con tablero de {cfg.esp} mm.</p>
