@@ -42,7 +42,12 @@ export function calcDrawer(i: DrawerInput): DrawerResult {
     { n: 'Fondo (3 mm)', l: lateral - 22, a: caja - 2 * i.esp + 16, q: 1, e: '----', mdf: true },
     { n: 'Tapa del cajón', l: Math.round(i.ancho + 2 * i.esp - 3), a: Math.round(i.altoFrente), q: 1, e: 'GGGG' },
   ]
-  const notes = [`Corredera de ${lc} mm (la más larga que cabe dejando ${i.atras} mm atrás).`, `La caja mide ${caja} mm de ancho por fuera: el hueco menos ${i.holgura} mm por lado.`, 'Fondo en ranura de 4 × 8 mm a 18 mm del borde de abajo.']
+  const notes = [
+    `Laterales completos: ${lateral} mm de largo, no se les descuenta la holgura${i.atras > 0 ? ` (solo quedan ${i.atras} mm libres atrás)` : ''}.`,
+    `Los ${i.holgura} mm por lado de la corredera se le quitan al frente, al contrafrente y al fondo: van entre los laterales.`,
+    `Corredera de ${lc} mm. La caja armada mide ${caja} mm de ancho por fuera.`,
+    'Fondo en ranura de 4 × 8 mm a 18 mm del borde de abajo.',
+  ]
   if (i.fondo - i.atras < 250) notes.push('El fondo es muy corto: no cabe ni la corredera de 250 mm.')
   if (caja - 2 * i.esp < 100) notes.push('El cajón queda muy angosto: revisa las medidas.')
   return { slide: lc, pieces, notes }

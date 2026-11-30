@@ -38,9 +38,9 @@ function Calc({ business }: { business: Business }) {
   const { cfg } = quoterSettings(business)
   const [d, setD] = useState({ ancho: '800', alto: '700', puertas: '2', luz: '3' })
   const [kind, setKind] = useState<DoorKind>('completa')
-  const [c, setC] = useState({ ancho: '450', fondo: '520', alto: '180', holg: '12.7' })
+  const [c, setC] = useState({ ancho: '450', fondo: '520', alto: '180', holg: '12.7', atras: String(cfg.holgCajon ?? 20) })
   const door = calcDoor({ ancho: num(d.ancho), alto: num(d.alto), esp: cfg.esp, puertas: num(d.puertas) || 1, kind, luz: num(d.luz) })
-  const drawer = calcDrawer({ ancho: num(c.ancho), fondo: num(c.fondo), altoFrente: num(c.alto), esp: cfg.esp, holgura: num(c.holg), atras: cfg.holgCajon || 20 })
+  const drawer = calcDrawer({ ancho: num(c.ancho), fondo: num(c.fondo), altoFrente: num(c.alto), esp: cfg.esp, holgura: num(c.holg), atras: Math.max(0, num(c.atras)) })
   const inp = (v: string, on: (s: string) => void) => <input value={v} onChange={(e) => on(e.target.value)} inputMode="decimal" />
   return (
     <>
@@ -63,7 +63,8 @@ function Calc({ business }: { business: Business }) {
           <label>Ancho del hueco{inp(c.ancho, (v) => setC({ ...c, ancho: v }))}</label>
           <label>Fondo libre{inp(c.fondo, (v) => setC({ ...c, fondo: v }))}</label>
           <label>Alto de la tapa{inp(c.alto, (v) => setC({ ...c, alto: v }))}</label>
-          <label>Holgura por lado{inp(c.holg, (v) => setC({ ...c, holg: v }))}</label>
+          <label>Holgura de corredera por lado{inp(c.holg, (v) => setC({ ...c, holg: v }))}</label>
+          <label>Libre atrás del cajón{inp(c.atras, (v) => setC({ ...c, atras: v }))}</label>
         </div>
         <table className="cut-table">
           <thead><tr><th>Pieza</th><th>Cant.</th><th>Medida (mm)</th><th>Cantos</th></tr></thead>
