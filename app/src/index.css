@@ -786,3 +786,31 @@ textarea { resize: vertical; line-height: 1.45; }
 .mat-row select, .mat-row input { min-width: 0; }
 .date-day { display: block; margin-top: .2rem; color: var(--brand, #2f4d40); font-weight: 650; font-size: .85rem; }
 .date-day::first-letter { text-transform: uppercase; }
+
+/* Taller de la obra */
+.bar { height: 8px; background: #e8ebe6; border-radius: 999px; overflow: hidden; margin-top: .6rem; }
+.bar span { display: block; height: 100%; background: var(--brand, #2f4d40); border-radius: 999px; transition: width .25s ease; }
+.sheet-map { width: 100%; height: auto; border-radius: 8px; margin: .5rem 0; }
+.cut-now { text-align: center; padding: .4rem 0 .7rem; }
+.cut-size { font-size: clamp(2.2rem, 11vw, 3.4rem); font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.cut-size small { font-size: 1rem; font-weight: 600; }
+.big-btn { min-height: 60px; font-size: 1.1rem; }
+.drill-svg { width: 100%; height: auto; margin: .5rem 0; }
+.notes { margin: .3rem 0 0; padding-left: 1.1rem; font-size: .92rem; }
+.assembly { margin: 0; padding: 0; list-style: none; }
+.assembly li { padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.assembly li:last-child { border-bottom: 0; }
+.assembly li.done { opacity: .55; }
+.assembly p { margin: .25rem 0; }
+.chips.wrap { flex-wrap: wrap; }
+/* Herramientas */
+.measure-stage { position: relative; touch-action: none; border-radius: 12px; overflow: hidden; background: #111; }
+.measure-stage canvas { display: block; width: 100%; height: auto; }
+.result-big { font-size: 1.8rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.warn-list { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.warn-list li { border-radius: 10px; padding: .5rem .7rem; font-size: .93rem; }
+.warn-list .error { background: var(--expense-soft); color: #8f1c13; font-weight: 600; }
+.warn-list .aviso { background: var(--gold-soft); color: var(--gold-ink); }
+.warn-list .dato { background: #ebedea; color: #4a524e; }
+.cut-nav { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; margin: .5rem 0; }
+.cut-mode > .btn.small { display: flex; width: 100%; margin-bottom: .5rem; }

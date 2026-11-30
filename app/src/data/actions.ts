@@ -1,4 +1,5 @@
 // Acciones que prepara el asistente (además de la venta, ver assistant.ts): se describen para confirmarlas y solo se hacen al confirmar.
+import { addChange } from './changes'
 import { ensureCategory, listCategories } from './categories'
 import { createContact, listContacts, updateContact } from './contacts'
 import { addDays, dayKey } from './dates'
@@ -27,7 +28,7 @@ export type AppAction =
   | { type: 'abono'; nombre: string; contacto_id: string; de: 'cliente' | 'proveedor'; monto: number; metodo: Metodo }
   | { type: 'cotizacion'; cliente: string; cliente_id: string; telefono: string; titulo: string; lineas: { nombre: string; producto_id: string; cantidad: number; precio: number }[]; anticipo: number; iva: boolean; vigencia_dias: number }
   | { type: 'estado_cotizacion'; numero: number; estado: 'aceptada' | 'rechazada' | 'obra' }
-  | { type: 'obra'; referencia: string; etapa: '' | JobStage; fecha_entrega: string; nota: string; liquidado: '' | 'si' | 'no'; horas_reales?: number; material_real?: number }
+  | { type: 'obra'; referencia: string; etapa: '' | JobStage; fecha_entrega: string; nota: string; liquidado: '' | 'si' | 'no'; horas_reales?: number; material_real?: number; cambio?: string; cambio_monto?: number }
   | { type: 'cita'; tipo: AppointmentKind; fecha: string; hora: string; cliente: string; cliente_id: string; titulo: string; direccion: string; nota: string }
   | { type: 'estado_cita'; cita_id: string; hecha: boolean }
   | { type: 'material'; nombre: string; cambio: number; existencia: number; minimo: number; unidad: string }
@@ -43,7 +44,7 @@ export type AppAction =
 export const ACTION_TYPES = ['gasto', 'abono', 'cotizacion', 'estado_cotizacion', 'obra', 'pago_taller', 'producto', 'contacto', 'cita', 'estado_cita', 'material', 'retazo', 'mensaje', 'abrir_pantalla', 'meta_mes', 'precio_linea']
 
 /** Pantallas a las que el asistente puede llevar. */
-export const SCREENS: Record<string, [string, string]> = { inicio: ['/', 'Inicio'], agenda: ['/agenda', 'Agenda'], obras: ['/obras', 'Obras'], cotizaciones: ['/cotizaciones', 'Cotizaciones'], cotizador: ['/cotizador', 'Cotizador'], material: ['/material', 'Material del taller'], campanas: ['/campanas', 'Campañas'], galeria: ['/galeria', 'Galería'], corte: ['/corte', 'Corte y meta'], estadisticas: ['/estadisticas', 'Estadísticas'], pedidos: ['/pedidos', 'Pedidos'], clientes: ['/clientes', 'Clientes'], proveedores: ['/proveedores', 'Proveedores'], inventario: ['/inventario', 'Inventario'], compras: ['/compras', 'Compras'], pagos: ['/pagos', 'Pagos del taller'], deudas: ['/deudas', 'Deudas'], negocio: ['/negocio', 'Datos del negocio'], mas: ['/mas', 'Más'], catalogo: ['/catalogo', 'Catálogo'], balance: ['/balance', 'Balance'], cuenta: ['/cuenta', 'Cuenta y nube'], plan: ['/plan', 'Plan de la semana'], buscar: ['/buscar', 'Buscar'], material_necesario: ['/material-necesario', 'Material necesario'] }
+export const SCREENS: Record<string, [string, string]> = { inicio: ['/', 'Inicio'], agenda: ['/agenda', 'Agenda'], obras: ['/obras', 'Obras'], cotizaciones: ['/cotizaciones', 'Cotizaciones'], cotizador: ['/cotizador', 'Cotizador'], material: ['/material', 'Material del taller'], campanas: ['/campanas', 'Campañas'], galeria: ['/galeria', 'Galería'], corte: ['/corte', 'Corte y meta'], estadisticas: ['/estadisticas', 'Estadísticas'], pedidos: ['/pedidos', 'Pedidos'], clientes: ['/clientes', 'Clientes'], proveedores: ['/proveedores', 'Proveedores'], inventario: ['/inventario', 'Inventario'], compras: ['/compras', 'Compras'], pagos: ['/pagos', 'Pagos del taller'], deudas: ['/deudas', 'Deudas'], negocio: ['/negocio', 'Datos del negocio'], mas: ['/mas', 'Más'], catalogo: ['/catalogo', 'Catálogo'], balance: ['/balance', 'Balance'], cuenta: ['/cuenta', 'Cuenta y nube'], plan: ['/plan', 'Plan de la semana'], buscar: ['/buscar', 'Buscar'], material_necesario: ['/material-necesario', 'Material necesario'], herramientas: ['/herramientas', 'Herramientas'] }
 
 /** Lo que se muestra para confirmar y la función que lo hace. */
 /** `job`: la obra que se movió o entró al taller, para avisar al equipo. */
@@ -141,6 +142,7 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       const job = jobs.find((j) => norm(j.folio) === ref || norm(j.folio).includes(ref)) ?? jobs.find((j) => norm(`${names.get(j.contactId ?? '') ?? ''} ${j.title}`).includes(ref))
       if (!job) throw new Error(`No encontré la obra «${a.referencia}».`)
       const changes = [a.etapa && `Etapa: ${STAGE_LABEL[a.etapa]}`, a.fecha_entrega && `Entrega: ${a.fecha_entrega}`, a.nota && `Nota: ${a.nota}`, a.liquidado === 'si' && 'Ya está liquidada', a.liquidado === 'no' && 'Quitar «liquidada»', (a.horas_reales ?? -1) >= 0 && `Horas reales: ${a.horas_reales}`, (a.material_real ?? -1) >= 0 && `Material real: ${money(cents(a.material_real!))}`].filter(Boolean) as string[]
+      if (a.cambio?.trim()) changes.push(`Cambio pedido: ${a.cambio.trim()}${(a.cambio_monto ?? 0) > 0 ? ` (+${money(cents(a.cambio_monto!))})` : ' (sin costo)'}`)
       if (!changes.length) throw new Error('No dijiste qué cambiar de la obra.')
       return {
         title: 'Cambio de obra por confirmar',
@@ -151,6 +153,7 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
           const patch = { ...(a.fecha_entrega && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha_entrega) && { deliveryDate: a.fecha_entrega }), ...(a.nota && { note: a.nota }), ...((a.horas_reales ?? -1) >= 0 && { realHours: a.horas_reales }), ...((a.material_real ?? -1) >= 0 && { realMaterialCents: cents(a.material_real!) }) }
           if (Object.keys(patch).length) await updateJob(job.id, patch)
           if (a.liquidado) await setJobPaid(job.id, a.liquidado === 'si')
+          if (a.cambio?.trim()) await addChange((await listJobs(business.id)).find((j) => j.id === job.id) ?? job, a.cambio, cents(a.cambio_monto ?? 0))
           return { message: 'Obra actualizada.', link: '/obras', ...(a.etapa && { job: { customer: names.get(job.contactId ?? '') ?? '', title: job.title, stageLabel: STAGE_LABEL[a.etapa] } }) }
         },
       }

@@ -36,7 +36,9 @@ Tablas de picar (clave "tabla_picar", si está en la lista): úsala para tablas 
 - ancho y largo: del cuerpo de la tabla SIN el mango, en milímetros (el largo es el lado mayor). Si es redonda, ancho = largo = diámetro.
 - redonda: 1 si es redonda u ovalada, 0 si es rectangular (esquinas redondeadas sigue siendo 0).
 - mango: 1 si tiene mango o agarradera que sobresale; mangoLargo = lo que sobresale el mango, en mm (si no se ve la medida, estima unos 100 a 150 mm por proporción).
-- piezas: cuántas tablas piden (si no dicen, 1). Medidas típicas si no dan ninguna: 250 × 350 mm.`
+- piezas: cuántas tablas piden (si no dicen, 1). Medidas típicas si no dan ninguna: 250 × 350 mm.
+
+Conversaciones: a veces, en vez de una foto del mueble, te pegan el texto de un chat de WhatsApp o una captura de pantalla de la conversación con el cliente. Lee todo el chat, saca qué quiere y sus medidas (las últimas que diga mandan) y cotiza eso. Además llena "cliente" con lo que aparezca en el chat: nombre (como venga escrito), telefono (solo dígitos), cuando (cuándo lo quiere o cuándo se puede ir a medir, tal como lo dijo), direccion y resumen (una o dos frases de lo que pidió, con color y detalles). Lo que no aparezca déjalo como texto vacío; nunca inventes nombre ni teléfono. Si no es una conversación, deja todos los campos de "cliente" vacíos.`
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
@@ -67,7 +69,7 @@ export type AnalyzeBody = { image?: string; mediaType?: string; text?: string; c
 export async function analyze(body: AnalyzeBody): Promise<Response> {
   const image = typeof body.image === 'string' ? body.image : ''
   const mediaType = body.mediaType === 'image/png' ? 'image/png' : 'image/jpeg'
-  const text = typeof body.text === 'string' ? body.text.slice(0, 1500) : ''
+  const text = typeof body.text === 'string' ? body.text.slice(0, 6000) : ''
   const catalog = (Array.isArray(body.catalog) ? body.catalog : []).filter((c) => c && /^[A-Za-z0-9_]{2,40}$/.test(c.key) && Array.isArray(c.fields)).slice(0, MAX_CATALOG)
   if (!image && !text.trim()) return json({ error: 'peticion', message: 'Manda una foto o describe el mueble.' }, 400)
   if (image.length > MAX_IMAGE) return json({ error: 'largo', message: 'La foto pesa demasiado. Toma otra o recórtala.' }, 413)
@@ -87,8 +89,9 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
       explicacion: { type: 'string' },
       supuestos: { type: 'array', items: { type: 'string' } },
       confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
+      cliente: { type: 'object', properties: { nombre: { type: 'string' }, telefono: { type: 'string' }, cuando: { type: 'string' }, direccion: { type: 'string' }, resumen: { type: 'string' } }, required: ['nombre', 'telefono', 'cuando', 'direccion', 'resumen'], additionalProperties: false },
     },
-    required: ['clave', 'campos', 'explicacion', 'supuestos', 'confianza'],
+    required: ['clave', 'campos', 'explicacion', 'supuestos', 'confianza', 'cliente'],
     additionalProperties: false,
   }
 
@@ -107,13 +110,16 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No pude analizar esa foto. Prueba con otra.' }, 200)
     if (response.stop_reason === 'max_tokens') return json({ error: 'corte', message: 'La respuesta salió incompleta. Intenta de nuevo.' }, 502)
     const raw = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
-    const out = JSON.parse(raw) as { clave: string; campos: { campo: string; valor: number }[]; explicacion: string; supuestos: string[]; confianza: string }
+    const out = JSON.parse(raw) as { clave: string; campos: { campo: string; valor: number }[]; explicacion: string; supuestos: string[]; confianza: string; cliente?: { nombre?: string; telefono?: string; cuando?: string; direccion?: string; resumen?: string } }
     const item = catalog.find((c) => c.key === out.clave)
     if (!item) return json({ error: 'api', message: 'El asistente eligió un mueble que no está en la lista. Intenta de nuevo.' }, 502)
     const known = new Set(item.fields.map((f) => f.k))
     const values = Object.fromEntries(out.campos.filter((c) => known.has(c.campo) && Number.isFinite(c.valor) && c.valor >= 0 && c.valor < 100_000).map((c) => [c.campo, Math.round(c.valor * 100) / 100]))
     // Si mandan una tabla de picar, la app la cotiza aparte (Cotizar → Tabla de picar).
-    return json({ key: item.key, values, explanation: out.explicacion, assumptions: out.supuestos.slice(0, 8), confidence: out.confianza })
+    const c = out.cliente ?? {}
+    const cut = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '')
+    const who = { name: cut(c.nombre, 80), phone: cut(c.telefono, 20).replace(/\D/g, ''), when: cut(c.cuando, 120), address: cut(c.direccion, 160), summary: cut(c.resumen, 400) }
+    return json({ key: item.key, values, explanation: out.explicacion, assumptions: out.supuestos.slice(0, 8), confidence: out.confianza, ...(Object.values(who).some(Boolean) && { client: who }) })
   } catch (error) {
     if (error instanceof SyntaxError) return json({ error: 'api', message: 'No se entendió la respuesta del asistente. Intenta de nuevo.' }, 502)
     if (error instanceof Anthropic.AuthenticationError) return json({ error: 'llave', message: 'La llave de Anthropic del servidor no es válida. Revísala en Vercel.' }, 503)

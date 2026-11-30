@@ -291,6 +291,8 @@ export type QuoteStatus = 'pending' | 'accepted' | 'rejected' | 'converted'
 export interface Quote extends Row {
   /** Color o acabado que escogió el cliente (del muestrario). */
   color?: string
+  /** Fotos del espacio con las medidas marcadas encima (JPEG reducido; máximo 2). */
+  measurePhotos?: string[]
   /** Consecutivo por negocio; no se reutiliza al borrar. */
   number: number
   /** T15: número provisional (creada sin conexión); el servidor asigna el definitivo al subirla. */
@@ -385,6 +387,24 @@ export interface QuoteJob {
   /** Postventa: día en que se le pidió reseña y en que se le ofreció el ajuste de los 6 meses. */
   reviewAsked?: string
   adjustOffered?: string
+  /** Avance de cada pieza del despiece (clave = número de etiqueta): 1 cortada, 2 enchapada, 3 armada. */
+  pieceState?: Record<string, number>
+  /** Cambios que pidió el cliente a media obra, con su precio. */
+  changes?: JobChangeOrder[]
+}
+
+/** Cambio pedido a media obra («orden de cambio»). `applied`: ya se sumó a la cotización. */
+export interface JobChangeOrder {
+  id: string
+  at: string
+  text: string
+  /** Lo que se cobra de más (con IVA si la cotización lleva), en centavos; puede ser 0. */
+  cents: number
+  status: 'pendiente' | 'aceptado' | 'rechazado'
+  acceptedAt?: string
+  /** Lo aceptó el cliente desde su enlace. */
+  online?: boolean
+  applied?: boolean
 }
 
 export interface MaterialUse {

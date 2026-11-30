@@ -16,7 +16,7 @@ Código en `app/` (Vite + React + TS + Dexie, PWA local-first, sincroniza con Su
 - Tras crear funciones RPC: `notify pgrst, 'reload schema';`.
 - Datos de la app: tabla `sync_row (business_id, tbl, id, data jsonb, deleted_at)`. Una tabla nueva de Dexie debe ir en
   `sync_table_kind()` (última versión en `0009_appointments.sql`), en `src/sync/tables.ts` (ROW_TABLES) y en `BACKUP_TABLES`.
-- Migraciones en `app/supabase/migrations/` (0001…0016; 0014 = cotizador en línea y respaldos `business_backup`; 0015 = txn de 8 días para el resumen del domingo; 0016 = galería con foto de antes). Aplicarlas a mano con la API de arriba.
+- Migraciones en `app/supabase/migrations/` (0001…0017; 0014 = cotizador en línea y respaldos `business_backup`; 0015 = txn de 8 días para el resumen del domingo; 0016 = galería con foto de antes). Aplicarlas a mano con la API de arriba.
 
 ## Secretos en Vercel (nunca pedirlos por chat; generarlos y subirlos con curl sin imprimirlos)
 `ANTHROPIC_API_KEY`, `VAPID_PUBLIC_KEY/PRIVATE_KEY/SUBJECT` (avisos push), `DIGEST_KEY` (hash en tabla `digest_key`),
@@ -47,6 +47,10 @@ etiquetas de piezas `labels.ts` · plano acotado `ui/Plan2D.tsx` · muestrario `
 material automático al pasar a Corte `autoUseOnCut` en `materialUse.ts` · antes/después `QuoteJob.before` · resumen del domingo `buildWeekly` en `digest.ts`.
 Material necesario `materialNeeds.ts` (/material-necesario: obras por cortar del Cotizador, Bases, estimado por metro (`est`) y `QuoteJob.extraMaterial` a mano; `QuoteJob.materialList` = lista editada (manda sobre el cálculo, con `materialId` del taller; se descuenta al pasar a Corte) — tarjeta `ui/JobMaterial.tsx` en cada obra contra Material del taller, reparto por fecha, pedido por proveedor) ·
 Buscador general `search.ts` (/buscar, lupa en el encabezado) · plan de la semana `weekPlan.ts` (/plan, `QuoteJob.planDays`).
+Taller de la obra `workshop.ts` + `pages/Shop.tsx` (/taller/<id>: modo corte paso a paso y por voz, avance por pieza en `QuoteJob.pieceState`, etiquetas con QR `qr.ts` + `ui/printHtml.ts` que abren /taller/<id>?p=<n>, plano de perforaciones, hoja de armado) ·
+cambios a media obra `changes.ts` + `ui/JobChanges.tsx` (`QuoteJob.changes`; el cliente acepta en /s/<token>, RPC `public_accept_change`, migración 0017; al aceptar se suma un renglón «Cambio: …» a la cotización) · /s/<token> también muestra garantía, cuidados y servicio (QR para pegar en el mueble desde el enlace de seguimiento) ·
+Herramientas `pages/Tools.tsx` (/herramientas: calculadora de puertas y cajones `shopCalc.ts`, ¿me conviene? `worth.ts`, foto con medidas → `Quote.measurePhotos` (`measurePhotos.ts`), montaje del mueble sobre la foto) ·
+revisión antes de enviar `quoteCheck.ts` + `ui/QuoteCheckCard.tsx` (reglas locales, sin IA) · chat de WhatsApp → cotización: `api/furniture.ts` regresa `client` y `ui/PhotoQuote.tsx` guarda al cliente y agenda.
 Barra de abajo: Inicio, Balance, asistente, Deudas, Cotizador, Más (el dueño pidió Cotizador en vez de Inventario).
 Vista 3D: `ui/Furniture3D.tsx` (en Bases). Ficha del cliente: `ui/ClientHistory.tsx`. Historial de precios: `WorkMaterial.history` + `priceRises`.
 

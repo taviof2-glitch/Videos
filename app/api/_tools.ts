@@ -70,7 +70,7 @@ export const TOOLS: Anthropic.Tool[] = [
     numero: num('El número de la cotización (#n del resumen).'),
     estado: { type: 'string', enum: ['aceptada', 'rechazada', 'obra'] },
   }),
-  tool('proponer_obra', 'Cambia una obra del taller: su etapa, fecha de entrega, nota, o marcar que ya la liquidaron.', {
+  tool('proponer_obra', 'Cambia una obra del taller: su etapa, fecha de entrega, nota, marcar que ya la liquidaron, o anotar un cambio que pidió el cliente a media obra (con su precio).', {
     referencia: str('Cómo identificarla: folio (#n), cliente o título, tal como viene en el resumen.'),
     etapa: { type: 'string', enum: ['', 'anticipo', 'material', 'corte', 'armado', 'listo', 'instalado', 'liquidado'], description: 'Nueva etapa; vacío para no cambiarla. anticipo = pedido recibido.' },
     fecha_entrega: str('Nueva fecha AAAA-MM-DD; vacío para no cambiarla.'),
@@ -78,6 +78,8 @@ export const TOOLS: Anthropic.Tool[] = [
     liquidado: { type: 'string', enum: ['', 'si', 'no'], description: 'si = ya pagó todo; vacío para no cambiarlo.' },
     horas_reales: num('Horas de trabajo reales que llevó la obra; -1 para no cambiarlas.'),
     material_real: num('Lo que costó de verdad el material en pesos; -1 para no cambiarlo.'),
+    cambio: str('Si el cliente pidió un cambio a media obra: qué cambio (p. ej. «dos cajones más»); vacío si no.'),
+    cambio_monto: num('Cuánto se cobra de más por ese cambio, en pesos; 0 si no cuesta o no hay cambio.'),
   }),
   tool('proponer_pago_taller', 'Registra un pago habitual del taller (renta, luz, sueldos…) de la lista del resumen.', {
     nombre: str('Nombre del pago habitual tal como viene en el resumen.'),
@@ -134,7 +136,7 @@ export const TOOLS: Anthropic.Tool[] = [
     texto: str('El mensaje completo, cordial y corto.'),
   }),
   tool('abrir_pantalla', 'Lleva a una pantalla de la app cuando lo que piden se hace mejor ahí (ver la ruta del día, lista para instalar, campañas, Bases y despiece, retacera, vista 3D, galería, corte, estadísticas, respaldos, datos del negocio, etc.).', {
-    pantalla: { type: 'string', enum: ['inicio', 'agenda', 'obras', 'cotizaciones', 'cotizador', 'material', 'campanas', 'galeria', 'corte', 'estadisticas', 'pedidos', 'clientes', 'proveedores', 'inventario', 'compras', 'pagos', 'deudas', 'negocio', 'mas', 'catalogo', 'balance', 'cuenta', 'plan', 'buscar', 'material_necesario'] },
+    pantalla: { type: 'string', enum: ['inicio', 'agenda', 'obras', 'cotizaciones', 'cotizador', 'material', 'campanas', 'galeria', 'corte', 'estadisticas', 'pedidos', 'clientes', 'proveedores', 'inventario', 'compras', 'pagos', 'deudas', 'negocio', 'mas', 'catalogo', 'balance', 'cuenta', 'plan', 'buscar', 'material_necesario', 'herramientas'] },
     motivo: str('Qué va a encontrar ahí, en una frase.'),
   }),
   tool('proponer_meta_mes', 'Pone o cambia la meta de ventas del mes.', { monto: num('Meta en pesos; 0 para quitarla.') }),

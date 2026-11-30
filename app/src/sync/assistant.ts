@@ -32,7 +32,7 @@ export async function askAssistant(messages: ChatMessage[], context: string): Pr
   }
 }
 
-export type FurnitureGuess = { key: string; values: Record<string, number>; explanation: string; assumptions: string[]; confidence: 'alta' | 'media' | 'baja' }
+export type FurnitureGuess = { key: string; values: Record<string, number>; explanation: string; assumptions: string[]; confidence: 'alta' | 'media' | 'baja'; /** Si era un chat: lo que se supo del cliente. */ client?: { name: string; phone: string; when: string; address: string; summary: string } }
 export type CatalogItem = { key: string; name: string; group?: string; fields: { k: string; label: string; def: number; choices?: [number, string][] }[] }
 
 /** Manda la foto (base64 sin encabezado) y las medidas; regresa qué mueble de Bases es y cómo llenarlo. */

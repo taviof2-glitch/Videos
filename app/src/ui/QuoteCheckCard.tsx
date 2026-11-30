@@ -1,0 +1,34 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { ShieldCheck } from 'lucide-react'
+import { formatMoney } from '../data/money'
+import { removeMeasurePhoto } from '../data/measurePhotos'
+import { checkQuote } from '../data/quoteCheck'
+import { listQuotes } from '../data/quotes'
+import type { Business, Contact, Quote, QuoteItem } from '../data/types'
+
+/** Revisión antes de enviar: errores, olvidos y si el precio se sale de lo que sí has vendido. Y las fotos con medidas. */
+export default function QuoteCheckCard({ business, quote, items, contact, today }: { business: Business; quote: Quote; items: QuoteItem[]; contact?: Contact; today: string }) {
+  const all = useLiveQuery(() => listQuotes(business.id), [business.id])
+  const warns = all ? checkQuote({ quote, items, business, all, today, hasPhone: !!contact?.phone, fmt: (c) => formatMoney(c, business.currency) }) : []
+  const open = quote.status === 'pending' || quote.status === 'accepted'
+  return (
+    <>
+      {open && all && (
+        <section className="card">
+          <h2><ShieldCheck className="i-inline" aria-hidden /> Revisión antes de enviar</h2>
+          {warns.length === 0 ? <p className="note-box">✓ Todo en orden: no encontré nada raro.</p> : <ul className="warn-list">{warns.map((w, i) => <li key={i} className={w.level}>{w.level === 'error' ? '⛔ ' : w.level === 'aviso' ? '⚠️ ' : ''}{w.text}</li>)}</ul>}
+        </section>
+      )}
+      {(quote.measurePhotos?.length ?? 0) > 0 && (
+        <section className="card">
+          <h2>Fotos con medidas</h2>
+          <div className="job-photos">
+            {quote.measurePhotos!.map((src, i) => (
+              <figure key={i}><a href={src} target="_blank" rel="noopener noreferrer"><img src={src} alt={`Foto con medidas ${i + 1}`} /></a><button type="button" className="btn small ghost" onClick={() => void removeMeasurePhoto(quote.id, i)}>Quitar</button></figure>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
+  )
+}

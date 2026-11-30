@@ -19,6 +19,9 @@ import { capacity } from '../data/capacity'
 import { notifyNewJob } from '../ui/jobNotify'
 import MaterialUseCard from '../ui/MaterialUseCard'
 import JobMaterial from '../ui/JobMaterial'
+import JobChanges from '../ui/JobChanges'
+import { qrSvg } from '../data/qr'
+import { escHtml, openPrint } from '../ui/printHtml'
 import { autoUseOnCut, materialShortage } from '../data/materialUse'
 import { fromCutPieces, labelsPdf } from '../data/labels'
 import { downloadBlob } from '../ui/share'
@@ -302,6 +305,10 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
 
       <h3>Lo que lleva la obra</h3>
       <JobMaterial business={business} item={item} customer={customer} />
+      {item.quote?.quoter && <Link to={`/taller/${item.id}`} className="btn primary">Taller: corte, piezas, perforaciones y armado</Link>}
+
+      <h3>Cambios que pidió el cliente</h3>
+      <JobChanges business={business} item={item} />
       {msg && <p className="success" role="status">{msg}</p>}
       <div className="quick">
         <Link to="/agenda" state={{ cita: { kind: 'instalar', contactId: item.contactId, title: item.title, linkId: item.id, date: job.deliveryDate } }} className="btn ghost">Agendar instalación</Link>
@@ -396,6 +403,7 @@ function TrackShare({ business, item, customer }: { business: Business; item: Jo
             <a className="btn sale" href={whatsappLink(text, phone, business.country)} target="_blank" rel="noopener noreferrer">Mandar por WhatsApp</a>
             <button type="button" className="btn ghost" onClick={() => void navigator.clipboard.writeText(url).then(() => setMsg('Enlace copiado.'), () => setMsg('No se pudo copiar.'))}>Copiar</button>
           </div>
+          <button type="button" className="btn ghost" onClick={() => void openPrint(`Etiqueta · ${item.title}`, `<div class="row"><div class="big">${qrSvg(url, 190)}<b>${escHtml(business.name)}</b><span>Escanea para ver tu garantía, cómo cuidar tu mueble y pedir servicio.</span><small>${escHtml(item.title)}</small></div></div>`)}>Imprimir QR para pegar dentro del mueble</button>
           <p className="muted">Se ve una vez que este teléfono suba los cambios a la nube (con la sesión iniciada).</p>
           <button type="button" className="link danger-link" onClick={() => void updateJob(item.id, { trackToken: undefined }).then(() => setMsg('Enlace desactivado: el anterior ya no funciona.'))}>Desactivar enlace</button>
         </>
