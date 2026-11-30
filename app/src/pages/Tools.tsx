@@ -9,14 +9,14 @@ import { formatMoney, parseMoney } from '../data/money'
 import { addMeasurePhoto, MAX_MEASURE_PHOTOS } from '../data/measurePhotos'
 import { calcQuote, quoterSettings, type QuoterForm } from '../data/quoter'
 import { listQuotes } from '../data/quotes'
-import { calcDoor, calcDrawer, DOOR_KIND, type DoorKind } from '../data/shopCalc'
+import { calcDoor, calcDrawer, calcSpaces, DOOR_KIND, type DoorKind } from '../data/shopCalc'
 import type { Business } from '../data/types'
 import { worth } from '../data/worth'
 import { loadImage } from '../ui/logo'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 
 type Tab = 'calc' | 'conviene' | 'medidas' | 'montaje'
-const TABS: [Tab, string][] = [['calc', 'Puertas y cajones'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
+const TABS: [Tab, string][] = [['calc', 'Medidas de taller'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0
 
 /** Herramientas del taller: calculadora de puertas y cajones, ¿me conviene?, foto con medidas y el mueble en la foto del cliente. */
@@ -42,8 +42,26 @@ function Calc({ business }: { business: Business }) {
   const door = calcDoor({ ancho: num(d.ancho), alto: num(d.alto), esp: cfg.esp, puertas: num(d.puertas) || 1, kind, luz: num(d.luz) })
   const drawer = calcDrawer({ ancho: num(c.ancho), fondo: num(c.fondo), altoFrente: num(c.alto), esp: cfg.esp, holgura: num(c.holg), atras: Math.max(0, num(c.atras)) })
   const inp = (v: string, on: (s: string) => void) => <input value={v} onChange={(e) => on(e.target.value)} inputMode="decimal" />
+  const [sp, setSp] = useState({ total: '1800', n: '5' })
+  const [ext, setExt] = useState(true)
+  const spaces = calcSpaces({ total: num(sp.total), espacios: num(sp.n) || 1, esp: cfg.esp, exterior: ext })
   return (
     <>
+      <section className="card form">
+        <h2><Calculator className="i-inline" aria-hidden /> Espacios iguales</h2>
+        <p className="muted">Para repartir divisiones, repisas o torres. En mm, con tablero de {cfg.esp} mm.</p>
+        <div className="two">
+          <label>Medida total{inp(sp.total, (v) => setSp({ ...sp, total: v }))}</label>
+          <label>Espacios{inp(sp.n, (v) => setSp({ ...sp, n: v }))}</label>
+        </div>
+        <label className="check"><input type="checkbox" checked={ext} onChange={(e) => setExt(e.target.checked)} /><span>La medida es por fuera (incluye los dos laterales)</span></label>
+        {spaces.each > 0 ? (
+          <>
+            <div className="note-box"><small>Cada espacio mide</small><div className="result-big">{spaces.each} mm</div>{spaces.divisiones > 0 ? `Lleva ${spaces.divisiones} ${spaces.divisiones === 1 ? 'división' : 'divisiones'} de ${cfg.esp} mm.` : 'Sin divisiones.'}</div>
+            {spaces.marks.length > 0 && <ul className="notes"><li>Marca dónde empieza cada división, midiendo desde {ext ? 'la orilla de afuera' : 'el lateral'}: <strong>{spaces.marks.join(', ')} mm</strong>.</li>{spaces.sobra > 0 && <li>Sobra {spaces.sobra} mm por el redondeo: déjalo en el último espacio.</li>}</ul>}
+          </>
+        ) : <p className="note-box bad">No caben tantos espacios en esa medida.</p>}
+      </section>
       <section className="card form">
         <h2><Calculator className="i-inline" aria-hidden /> Puertas</h2>
         <p className="muted">Pon el hueco libre por dentro del mueble (de lateral a lateral y de base a techo), en mm. Tablero de {cfg.esp} mm.</p>

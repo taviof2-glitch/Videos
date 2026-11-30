@@ -9,7 +9,7 @@ import { qrSvg } from './qr'
 import { checkQuote } from './quoteCheck'
 import { quoterSettings } from './quoter'
 import { createQuote, getQuote, getQuoteItems, listQuotes } from './quotes'
-import { calcDoor, calcDrawer } from './shopCalc'
+import { calcDoor, calcDrawer, calcSpaces } from './shopCalc'
 import type { Business } from './types'
 import { assemblySteps, cutPlan, drillPlans, hingePositions, nextState, pieceProgress, setPieceState, shopData, shopUnits } from './workshop'
 import { worth } from './worth'
@@ -68,6 +68,10 @@ describe('taller de la obra', () => {
 })
 
 describe('calculadora', () => {
+  it('espacios iguales', () => {
+    expect(calcSpaces({ total: 1800, espacios: 5, esp: 15, exterior: true })).toEqual({ each: 342, divisiones: 4, marks: [357, 714, 1071, 1428], sobra: 0 })
+    expect(calcSpaces({ total: 1000, espacios: 3, esp: 15, exterior: false }).each).toBe(323.3)
+  })
   it('puertas sobrepuestas, medias e interiores', () => {
     const base = { ancho: 770, alto: 690, esp: 15, puertas: 2, luz: 3 }
     expect(calcDoor({ ...base, kind: 'completa' })).toMatchObject({ w: 397, h: 717, hinges: 2 })

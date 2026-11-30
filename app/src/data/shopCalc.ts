@@ -52,3 +52,17 @@ export function calcDrawer(i: DrawerInput): DrawerResult {
   if (caja - 2 * i.esp < 100) notes.push('El cajón queda muy angosto: revisa las medidas.')
   return { slide: lc, pieces, notes }
 }
+
+export type SpacesInput = { total: number; espacios: number; esp: number; /** La medida es por fuera (incluye los dos laterales). */ exterior: boolean }
+export type SpacesResult = { each: number; divisiones: number; /** Dónde empieza cada división, medido desde la orilla de donde se mide. */ marks: number[]; sobra: number }
+
+/** Espacios iguales: cuánto mide cada hueco y dónde marcar cada división (repisas, divisiones verticales, torres). */
+export function calcSpaces(i: SpacesInput): SpacesResult {
+  const n = Math.max(1, Math.round(i.espacios))
+  const tablas = i.exterior ? n + 1 : n - 1
+  const libre = i.total - tablas * i.esp
+  const each = Math.floor((libre / n) * 10) / 10
+  const start = i.exterior ? i.esp : 0
+  const marks = Array.from({ length: n - 1 }, (_, k) => Math.round((start + (k + 1) * each + k * i.esp) * 10) / 10)
+  return { each, divisiones: n - 1, marks, sobra: Math.round((libre - each * n) * 10) / 10 }
+}
