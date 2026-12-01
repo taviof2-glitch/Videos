@@ -1,0 +1,149 @@
+// Cocina en 3D: acomoda los módulos de la cocina (los de Bases → Cocina completa) en sus paredes y saca las cajas
+// para verlos en 3D: bajos con zoclo y cubierta, alacenas, torre, refri, estufa y tarja. Medidas en mm.
+import type { Box } from './design'
+import { KIND_NAME, modulesOf, planKitchen, walls, type KitchenState, type KKind, type KModule, type Pared } from './kitchen'
+
+const ZOCLO = 100, CAJA = 780, CUB = 30, FONDO = 550, CUB_FONDO = 600
+const ALA_Y = ZOCLO + CAJA + CUB + 540, ALA_H = 700, ALA_D = 300
+const TORRE_H = 2100, TORRE_D = 600, REFRI_H = 1750, REFRI_D = 650, PASILLO = 1200
+export const COUNTER_KINDS: KKind[] = ['bajo', 'cajonera', 'fregadero', 'estufa', 'esquinero', 'ajuste']
+export const UPPER: KKind[] = ['alacena']
+export const isUpper = (m: KModule) => UPPER.includes(m.kind)
+
+/** Cómo corre cada pared en el plano: origen, dirección y hacia dónde queda el frente de los muebles. */
+type Frame = { ox: number; oz: number; dx: number; dz: number; nx: number; nz: number; start: number }
+export function frames(k: KitchenState): Partial<Record<Pared, Frame>> {
+  const { A, B } = k.paredes
+  switch (k.forma) {
+    case 'lineal': return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 } }
+    case 'paralela': return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 }, B: { ox: 0, oz: PASILLO + 2 * FONDO, dx: 1, dz: 0, nx: 0, nz: -1, start: 0 } }
+    case 'L': return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 }, B: { ox: A, oz: 0, dx: 0, dz: 1, nx: -1, nz: 0, start: 900 } }
+    case 'U': return {
+      A: { ox: 0, oz: A, dx: 0, dz: -1, nx: 1, nz: 0, start: 0 },
+      B: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 },
+      C: { ox: B, oz: 0, dx: 0, dz: 1, nx: -1, nz: 0, start: 900 },
+    }
+    default: return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 } }
+  }
+}
+
+/** Caja alineada a los ejes a partir de una posición en la pared: `pos` a lo largo, `ancho`, `y`, `alto` y profundidad desde la pared. */
+function boxAt(f: Frame, pos: number, ancho: number, y: number, alto: number, fondoDesde: number, fondo: number, b: Omit<Box, 'x' | 'y' | 'z' | 'w' | 'h' | 'd'>): Box {
+  const a0 = f.ox + f.dx * pos, a1 = f.ox + f.dx * (pos + ancho)
+  const c0 = f.oz + f.dz * pos, c1 = f.oz + f.dz * (pos + ancho)
+  // Profundidad hacia el frente (normal).
+  const p0x = f.nx * fondoDesde, p1x = f.nx * (fondoDesde + fondo)
+  const p0z = f.nz * fondoDesde, p1z = f.nz * (fondoDesde + fondo)
+  const xs = f.dx !== 0 ? [a0, a1] : [f.ox + p0x, f.ox + p1x]
+  const zs = f.dz !== 0 ? [c0, c1] : [f.oz + p0z, f.oz + p1z]
+  const x = Math.min(...xs), z = Math.min(...zs)
+  return { ...b, x, y, z, w: Math.abs(xs[1] - xs[0]), h: alto, d: Math.abs(zs[1] - zs[0]) }
+}
+
+const face = (f: Frame): Box['face'] => (f.nz === 1 ? '+z' : f.nz === -1 ? '-z' : f.nx === 1 ? '+x' : '-x')
+
+export type KitchenLayout = { boxes: Box[]; W: number; D: number; H: number; placed: { m: KModule; pos: number }[] }
+
+export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
+  const mods = modulesOf(k)
+  const fr = frames(k)
+  const boxes: Box[] = []
+  const placed: { m: KModule; pos: number }[] = []
+  for (const pared of walls(k)) {
+    const f = fr[pared]
+    if (!f) continue
+    const len = k.paredes[pared] || 0
+    // Pared de atrás, para dar contexto.
+    boxes.push(boxAt(f, 0, len, 0, 2400, -40, 40, { name: 'Pared', role: 'pared' }))
+    const fc = face(f)
+    let at = f.start
+    const lower = mods.filter((m) => m.pared === pared && !isUpper(m))
+    const upper = mods.filter((m) => m.pared === pared && isUpper(m))
+    const slots: number[] = []
+    for (const m of lower) {
+      const pos = at
+      placed.push({ m, pos })
+      const w = m.ancho
+      at += w
+      const front = (n: number, kind: 'door' | 'drawer', y: number, h: number, depthFrom: number) => {
+        const each = (w - 3 * (n + 1)) / n
+        for (let i = 0; i < n; i++) {
+          const fh = kind === 'drawer' ? (h - 3 * (n + 1)) / n : h - 6
+          const fy = kind === 'drawer' ? y + 3 + i * (fh + 3) : y + 3
+          const bw = kind === 'drawer' ? w - 6 : each
+          const bp = kind === 'drawer' ? pos + 3 : pos + 3 + i * (each + 3)
+          boxes.push({ ...boxAt(f, bp, bw, fy, fh, depthFrom, esp, { name: kind === 'drawer' ? 'Cajón' : 'Puerta', role: 'frente', drawer: kind === 'drawer', hinge: n === 2 && (i === 1) !== (fc === '-z') ? 'r' : 'l', face: fc }) })
+        }
+      }
+      switch (m.kind) {
+        case 'refri':
+          boxes.push(boxAt(f, pos + 25, w - 50, 0, REFRI_H, 0, REFRI_D, { name: 'Refri', role: 'aparato' }))
+          break
+        case 'torre':
+          boxes.push(boxAt(f, pos, w, 0, TORRE_H, 0, TORRE_D, { name: 'Torre', role: 'casco' }))
+          front(2, 'door', 0, TORRE_H, TORRE_D)
+          break
+        default: {
+          boxes.push(boxAt(f, pos + 2, w - 4, 0, ZOCLO, 60, FONDO - 120, { name: 'Zoclo', role: 'zoclo' }))
+          boxes.push(boxAt(f, pos, w, ZOCLO, CAJA, 0, FONDO, { name: KIND_NAME[m.kind], role: 'casco' }))
+          if (m.kind === 'cajonera') front(3, 'drawer', ZOCLO, CAJA, FONDO)
+          else if (m.kind === 'esquinero') front(1, 'door', ZOCLO, CAJA, FONDO)
+          else if (m.kind !== 'ajuste') front(w >= 600 ? 2 : 1, 'door', ZOCLO, CAJA, FONDO)
+          if (m.kind === 'bajo' || m.kind === 'cajonera' || m.kind === 'fregadero') slots.push(pos)
+          if (m.kind === 'fregadero') boxes.push(boxAt(f, pos + w / 2 - Math.min(380, w / 2 - 60), Math.min(760, w - 120), ZOCLO + CAJA + CUB - 2, 4, 90, 420, { name: 'Tarja', role: 'tarja' }))
+          if (m.kind === 'estufa') boxes.push(boxAt(f, pos + 30, w - 60, ZOCLO + CAJA + CUB - 1, 8, 60, 480, { name: 'Parrilla', role: 'parrilla' }))
+        }
+      }
+    }
+    // Cubierta corrida sobre los bajos (tramos seguidos).
+    const runs: [number, number][] = []
+    for (const { m, pos } of placed.filter((x) => x.m.pared === pared && COUNTER_KINDS.includes(x.m.kind))) {
+      const last = runs[runs.length - 1]
+      if (last && Math.abs(last[1] - pos) < 1) last[1] = pos + m.ancho
+      else runs.push([pos, pos + m.ancho])
+    }
+    for (const [a, b] of runs) boxes.push(boxAt(f, a, b - a, ZOCLO + CAJA, CUB, 0, CUB_FONDO, { name: 'Cubierta', role: 'cubierta' }))
+    // Alacenas: sobre los bajos que las llevan, en orden; las que sobren, seguidas.
+    let ap = slots.length ? slots[slots.length - 1] : f.start
+    upper.forEach((m, i) => {
+      const pos = slots[i] ?? ap
+      ap = pos + m.ancho
+      placed.push({ m, pos })
+      boxes.push(boxAt(f, pos, m.ancho, ALA_Y, ALA_H, 0, ALA_D, { name: 'Alacena', role: 'casco' }))
+      const n = m.ancho >= 600 ? 2 : 1
+      const each = (m.ancho - 3 * (n + 1)) / n
+      for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + 3 + j * (each + 3), each, ALA_Y + 3, ALA_H - 6, ALA_D, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
+    })
+  }
+  const solid = boxes.filter((b) => b.role !== 'pared')
+  const W = Math.max(1000, ...solid.map((b) => b.x + b.w)) - Math.min(0, ...solid.map((b) => b.x))
+  const D = Math.max(800, ...solid.map((b) => b.z + b.d)) - Math.min(0, ...solid.map((b) => b.z))
+  return { boxes, W, D, H: 2400, placed }
+}
+
+/** Para editar: fija la lista de módulos (si se repartía sola) y la regresa. */
+export const frozen = (k: KitchenState): KModule[] => k.modules ?? planKitchen(k)
+
+let n = 0
+export const newModule = (pared: Pared, kind: KKind, ancho: number): KModule => ({ id: `e${Date.now().toString(36)}${++n}`, pared, kind, ancho })
+
+/** Mover un módulo un lugar a la izquierda (-1) o derecha (+1) dentro de su pared y su fila (bajos o alacenas). */
+export function moveModule(list: KModule[], id: string, dir: -1 | 1): KModule[] {
+  const m = list.find((x) => x.id === id)
+  if (!m) return list
+  const same = list.filter((x) => x.pared === m.pared && isUpper(x) === isUpper(m))
+  const i = same.findIndex((x) => x.id === id), j = i + dir
+  if (j < 0 || j >= same.length) return list
+  const a = list.indexOf(same[i]), b = list.indexOf(same[j])
+  const next = [...list]
+  ;[next[a], next[b]] = [next[b], next[a]]
+  return next
+}
+
+/** Lo que ocupan los bajos de una pared contra lo que mide (para avisar si sobra o falta). */
+export function wallFit(k: KitchenState, pared: Pared): { used: number; len: number; diff: number } {
+  const start = frames(k)[pared]?.start ?? 0
+  const used = start + frozen(k).filter((m) => m.pared === pared && !isUpper(m)).reduce((s, m) => s + m.ancho, 0)
+  const len = k.paredes[pared] || 0
+  return { used, len, diff: len - used }
+}

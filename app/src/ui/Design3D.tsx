@@ -3,13 +3,13 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Box } from '../data/design'
 
-type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void }
+type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina' }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente' }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number } | null>(null)
 
@@ -54,15 +54,15 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     if (!s) return
     // Distancia para que quepa todo el mueble con margen (alto o ancho, lo que pida más).
     const fov = (s.camera.fov * Math.PI) / 180
-    const need = Math.max(H / 1000, (W / 1000 + D / 2000) / Math.max(0.5, s.camera.aspect)) * 1.25
+    const need = (view === 'cocina' ? Math.max(D / 1000 + 1, W / 1000 / Math.max(0.5, s.camera.aspect)) : Math.max(H / 1000, (W / 1000 + D / 2000) / Math.max(0.5, s.camera.aspect))) * 1.25
     const dist = need / (2 * Math.tan(fov / 2)) + D / 1000
-    const dir = new THREE.Vector3(0.45, 0.28, 1).normalize()
+    const dir = view === 'cocina' ? new THREE.Vector3(0.35, 0.75, 1).normalize() : new THREE.Vector3(0.45, 0.28, 1).normalize()
     s.controls.target.set(0, H / 2000, 0)
     s.camera.position.set(dir.x * dist, H / 2000 + dir.y * dist, dir.z * dist)
     s.controls.minDistance = dist * 0.3
     s.controls.maxDistance = dist * 3
     s.controls.update()
-  }, [W, H, D])
+  }, [W, H, D, view])
 
   // Piezas del mueble.
   useEffect(() => {
@@ -83,6 +83,10 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const back = new THREE.MeshStandardMaterial({ color: 0xcfc9bd, roughness: 0.9 })
     const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.8, roughness: 0.3 })
     const edge = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 })
+    const counter = new THREE.MeshStandardMaterial({ color: new THREE.Color(counterColor ?? '#d8d4cc'), roughness: 0.35 })
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc9cdd1, metalness: 0.6, roughness: 0.35 })
+    const cook = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.2 })
+    const wall = new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: 1 })
     const m = (v: number) => v / 1000
     // Centro del mueble en x y z.
     const cx = (x: number, w: number) => m(x + w / 2 - W / 2)
@@ -95,33 +99,42 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         s.group.add(rod)
         continue
       }
-      const geo = new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d))
-      const mesh = new THREE.Mesh(geo, b.role === 'fondo' ? back : b.role === 'frente' ? front : mat)
-      mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
       if (b.role === 'frente') {
-        // Jaladera.
-        const pull = new THREE.Mesh(new THREE.BoxGeometry(b.drawer ? m(Math.min(160, b.w * 0.4)) : m(12), b.drawer ? m(12) : m(Math.min(160, b.h * 0.3)), m(14)), metal)
-        pull.position.set(b.drawer ? 0 : (b.hinge === 'r' ? -1 : 1) * (m(b.w) / 2 - m(30)), b.drawer ? m(b.h) / 2 - m(Math.min(40, b.h / 3)) : 0, m(b.d) / 2 + m(7))
+        // El frente se arma como si viera hacia +z y luego se gira hacia donde ve de verdad.
+        const side = !b.face || b.face === '+z' || b.face === '-z'
+        const fw = side ? b.w : b.d, th = side ? b.d : b.w
+        const holder = new THREE.Group()
+        holder.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
+        holder.rotation.y = b.face === '+x' ? Math.PI / 2 : b.face === '-x' ? -Math.PI / 2 : b.face === '-z' ? Math.PI : 0
+        const geo = new THREE.BoxGeometry(m(fw), m(b.h), m(th))
+        const mesh = new THREE.Mesh(geo, front)
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
+        const pull = new THREE.Mesh(new THREE.BoxGeometry(b.drawer ? m(Math.min(160, fw * 0.4)) : m(12), b.drawer ? m(12) : m(Math.min(160, b.h * 0.3)), m(14)), metal)
+        pull.position.set(b.drawer ? 0 : (b.hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(30)), b.drawer ? m(b.h) / 2 - m(Math.min(40, b.h / 3)) : 0, m(th) / 2 + m(7))
         mesh.add(pull)
-        if (!b.drawer) {
+        if (b.drawer) {
+          mesh.position.z = open ? m(Math.min(450, D * 0.45)) : 0
+          holder.add(mesh)
+        } else {
           // La puerta gira sobre su bisagra.
           const pivot = new THREE.Group()
-          const hx = b.hinge === 'r' ? b.x + b.w : b.x
-          pivot.position.set(m(hx - W / 2), m(b.y + b.h / 2), cz(b.z, b.d) - m(b.d) / 2)
-          mesh.position.set((b.hinge === 'r' ? -1 : 1) * m(b.w) / 2, 0, m(b.d) / 2)
+          pivot.position.set((b.hinge === 'r' ? 1 : -1) * m(fw) / 2, 0, -m(th) / 2)
+          mesh.position.set((b.hinge === 'r' ? -1 : 1) * m(fw) / 2, 0, m(th) / 2)
           pivot.rotation.y = open ? (b.hinge === 'r' ? 1 : -1) * Math.PI * 0.55 : 0
           pivot.add(mesh)
-          s.group.add(pivot)
-          continue
+          holder.add(pivot)
         }
-        mesh.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d) + (open ? m(D * 0.45) : 0))
-        s.group.add(mesh)
+        s.group.add(holder)
         continue
       }
+      const geo = new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d))
+      const look = b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : mat
+      const mesh = new THREE.Mesh(geo, look)
+      if (b.role !== 'pared') mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
       mesh.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
       s.group.add(mesh)
     }
-  }, [boxes, W, D, color, texture, open])
+  }, [boxes, W, D, color, texture, open, counterColor])
 
   return <div ref={host} className="design-3d" />
 }

@@ -459,3 +459,39 @@ describe('diseñador 3D por módulos', () => {
     expect(shopUnits(q, biz).length).toBe(r.built.pieces.reduce((s, p) => s + p.q, 0))
   })
 })
+
+import { DEFAULT_KITCHEN, planKitchen } from './kitchen'
+import { frames, layoutKitchen, moveModule, newModule, wallFit } from './kitchen3d'
+describe('cocina en 3D', () => {
+  it('acomoda los módulos en sus paredes con cubierta, alacenas y aparatos', () => {
+    const L = layoutKitchen(DEFAULT_KITCHEN)
+    expect(L.boxes.some((b) => b.role === 'cubierta')).toBe(true)
+    expect(L.boxes.some((b) => b.role === 'aparato')).toBe(true)
+    expect(L.boxes.some((b) => b.role === 'tarja')).toBe(true)
+    expect(L.boxes.some((b) => b.role === 'parrilla')).toBe(true)
+    expect(L.boxes.filter((b) => b.name === 'Alacena').length).toBeGreaterThan(0)
+    // En L la pared B ve hacia la izquierda (-x) y empieza después del esquinero.
+    expect(frames(DEFAULT_KITCHEN).B).toMatchObject({ nx: -1, start: 900 })
+    expect(L.boxes.filter((b) => b.role === 'frente' && b.face === '-x').length).toBeGreaterThan(0)
+    for (const f of ['lineal', 'U', 'paralela'] as const) expect(layoutKitchen({ ...DEFAULT_KITCHEN, forma: f }).boxes.length).toBeGreaterThan(5)
+  })
+  it('editar módulos: mover, agregar y lo que cierra en la pared', () => {
+    const mods = planKitchen(DEFAULT_KITCHEN)
+    const a = mods.filter((m) => m.pared === 'A' && m.kind !== 'alacena')
+    const moved = moveModule(mods, a[0].id, 1)
+    expect(moved.filter((m) => m.pared === 'A' && m.kind !== 'alacena')[1].id).toBe(a[0].id)
+    const fit = wallFit(DEFAULT_KITCHEN, 'A')
+    expect(Math.abs(fit.diff)).toBeLessThanOrEqual(100)
+    const more = { ...DEFAULT_KITCHEN, modules: [...mods, newModule('A', 'bajo', 600)] }
+    expect(wallFit(more, 'A').diff).toBe(fit.diff - 600)
+  })
+  it('precio y cotización con la cocina editada', async () => {
+    const { saveQuoterQuote } = await import('./quoter')
+    const mods = planKitchen(DEFAULT_KITCHEN)
+    const st = { key: 'cocina', values: {}, opts: { esp: 15, veta: false, suave: true, cubierta: true, iguales: 1, fondo: 'embutido' as const, estilo: 'A' as const }, kitchen: { ...DEFAULT_KITCHEN, modules: mods } }
+    const r = calcBase2(st, quoterSettings(biz).cfg)
+    expect(r.material).toBeGreaterThan(0)
+    const q = await saveQuoterQuote(biz, { type: 'otro', q: 1, km: 0, suave: true, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: st }, { customer: 'Ana', phone: '', description: 'Cocina', delivery: '', iva: false, ivaRate: 16 })
+    expect(q.quoter?.base?.kitchen?.modules).toHaveLength(mods.length)
+  })
+})
