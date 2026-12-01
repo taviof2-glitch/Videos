@@ -193,7 +193,7 @@ export function MoreCalcs({ business }: { business: Business }) {
   const { cfg } = quoterSettings(business)
   return (
     <section className="card form">
-      <label>Qué quieres calcular<select value={k} onChange={(e) => setK(e.target.value)}>{[...CALCS.slice(0, 1), ...CALCS3.slice(0, 2), ...CALCS.slice(1), ...CALCS3.slice(2)].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label>Qué quieres calcular<select value={k} onChange={(e) => setK(e.target.value)}>{[...CALCS.slice(0, 1), ...CALCS3.slice(1, 3), ...CALCS.slice(1), ...CALCS3.slice(3), CALCS3[0]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       {k === 'pie' && <BoardFeet business={business} />}
       {k === 'cajones' && <Stack />}
       {k === 'corredizas' && <Sliding />}

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
 import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
-import { arcRadius, baseboards, counterHeight, drumDoor, jointFor, linearCut, panelDoor, solidTop, stairs, STANDARD_SIZES, tableSeats, tvPlacement, WOOD_MOVE, woodMovement } from '../data/shopCalc3'
+import { arcRadius, baseboards, counterHeight, drumDoor, jointFor, linearCut, panelDoor, solidTop, stairs, STANDARD_SIZES, tableSeats, mortarMix, type MixPart, tvPlacement, WOOD_MOVE, woodMovement } from '../data/shopCalc3'
 import type { Business } from '../data/types'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -154,7 +154,31 @@ function Standards() {
   </>)
 }
 
+function Mortar() {
+  const f = useFields({ arena: '5', cemento: '3', agua: '2', cantidad: '20', porBulto: '' })
+  const [de, setDe] = useState<MixPart>('arena')
+  const r = mortarMix({ arena: f.n('arena'), cemento: f.n('cemento'), agua: f.n('agua'), de, cantidad: f.n('cantidad'), porBulto: f.n('porBulto') })
+  const UNIT: Record<MixPart, string> = { arena: 'paladas de arena', cemento: 'cucharadas de cemento', agua: 'litros de agua', bultos: 'bultos de cemento' }
+  return (<>
+    <h3>Tu receta</h3>
+    <div className="two">{f.field('arena', 'Arena (paladas)')}{f.field('cemento', 'Cemento (cucharadas)')}{f.field('agua', 'Agua (litros)')}{f.field('porBulto', 'Cucharadas por bulto (opcional)')}</div>
+    <h3>Lo que vas a gastar</h3>
+    <div className="chips wrap" role="group" aria-label="De qué sabes cuánto vas a gastar">{(['arena', 'cemento', 'agua', 'bultos'] as MixPart[]).map((k) => <button key={k} type="button" className={`chip ${de === k ? 'on' : ''}`} onClick={() => setDe(k)}>{k === 'arena' ? 'Arena' : k === 'cemento' ? 'Cemento' : k === 'agua' ? 'Agua' : 'Bultos'}</button>)}</div>
+    {f.field('cantidad', `Cuántas ${UNIT[de]}`)}
+    {r ? (<>
+      <Big small="Ocupas" after={`Es ${r.mezclas} veces la receta.`}>{de === 'cemento' || de === 'bultos' ? `${r.arena} paladas de arena` : `${r.cemento} cucharadas de cemento`}</Big>
+      <ul className="moves">
+        <li><span>Arena</span><strong>{r.arena} paladas</strong></li>
+        <li><span>Cemento</span><strong>{r.cemento} cucharadas{r.bultos !== undefined ? ` (${r.bultos} bultos, compra ${Math.ceil(r.bultos)})` : ''}</strong></li>
+        <li><span>Agua</span><strong>{r.agua} litros</strong></li>
+      </ul>
+    </>) : <Bad>{de === 'bultos' ? 'Para calcular por bultos, pon cuántas cucharadas de cemento salen de un bulto.' : 'Revisa la receta y la cantidad.'}</Bad>}
+    <small className="muted">Es regla de tres con tu receta. Para saber los bultos, cuenta una vez cuántas cucharadas te salen de un bulto y ponlo arriba. El agua puede variar un poco si la arena viene mojada.</small>
+  </>)
+}
+
 export const CALCS3: [string, string][] = [
+  ['mezcla', 'Mezcla de cemento (arena, cemento y agua)'],
   ['tambor', 'Puerta de tambor y su marco'], ['marco', 'Puerta de marco y tablero'], ['barras', 'Cortes en barras y tablones'], ['cubierta', 'Cubierta de madera maciza'],
   ['movimiento', 'Movimiento de la madera'], ['union', 'Tornillo y unión correctos'], ['escalera', 'Escaleras'], ['zoclo', 'Zoclos y molduras de un cuarto'],
   ['mesa', 'Mesas y arcos'], ['estandar', 'Medidas estándar'],
@@ -163,6 +187,7 @@ export const CALCS3: [string, string][] = [
 export function Calc3({ k, business }: { k: string; business: Business }) {
   const { cfg } = quoterSettings(business)
   return (<>
+    {k === 'mezcla' && <Mortar />}
     {k === 'tambor' && <DrumDoor />}
     {k === 'marco' && <PanelDoor />}
     {k === 'barras' && <Linear sierra={cfg.sierra} />}

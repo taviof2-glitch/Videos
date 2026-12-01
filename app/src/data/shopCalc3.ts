@@ -189,3 +189,20 @@ export const STANDARD_SIZES: [string, string][] = [
   ['Mueble de baño', '80–85 cm de alto a la cubierta'], ['Zoclo', '10 cm de alto, metido 5–7 cm'],
   ['Pasillo entre muebles', 'mínimo 90 cm; en cocina 100–120 cm'], ['Repisa de libros', '25–30 cm de fondo, 30–35 cm entre repisas'],
 ]
+
+// ── Mezcla de cemento ─────────────────────────────────────────────────────────────────────────────────────────────
+export type MixPart = 'arena' | 'cemento' | 'agua' | 'bultos'
+/**
+ * Regla de tres con la receta de la mezcla (por ejemplo 5 paladas de arena, 3 cucharadas de cemento y 2 litros de agua):
+ * de lo que vas a gastar de una cosa sale cuánto ocupas de lo demás. Con «cucharadas por bulto» también salen los bultos.
+ */
+export function mortarMix(i: { arena: number; cemento: number; agua: number; de: MixPart; cantidad: number; porBulto?: number }): { arena: number; cemento: number; agua: number; mezclas: number; bultos?: number } | null {
+  if (!(i.arena > 0) || !(i.cemento > 0) || !(i.agua >= 0) || !(i.cantidad > 0)) return null
+  const pb = i.porBulto && i.porBulto > 0 ? i.porBulto : undefined
+  if (i.de === 'bultos' && !pb) return null
+  const base = i.de === 'arena' ? i.arena : i.de === 'cemento' ? i.cemento : i.de === 'agua' ? i.agua : i.cemento / pb!
+  if (!(base > 0)) return null
+  const mezclas = i.cantidad / base
+  const cemento = r1(i.cemento * mezclas)
+  return { arena: r1(i.arena * mezclas), cemento, agua: r1(i.agua * mezclas), mezclas: r1(mezclas), ...(pb && { bultos: r1(cemento / pb) }) }
+}
