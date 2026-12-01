@@ -311,3 +311,31 @@ describe('lote 23: más cálculos y precios de hoy', () => {
     expect(r.priceNowCents).toBeGreaterThan(then.priceCents)
   })
 })
+
+import { doorCut, houseTemplate, houseTotal, linePrice, lineQty, saveHouseQuote } from './house'
+describe('cotizar una casa', () => {
+  it('plantilla, precios por metro y por pieza, y una sola cotización', async () => {
+    const lines = houseTemplate()
+    expect(lines.filter((l) => l.on).length).toBeGreaterThan(6)
+    const closet = lines.find((l) => l.type === 'closet')!
+    expect(lineQty(biz, closet)).toEqual({ q: 2.4, unit: 'm lineales' })
+    const door = lines.find((l) => l.type === 'puerta')!
+    expect(lineQty(biz, door).unit).toBe('pieza')
+    expect(linePrice(biz, door).cents).toBeGreaterThan(0)
+    expect(doorCut({ ...door, ancho: 0.9, alto: 2.1 })).toBe('Puerta 825 × 2055 mm · cabecera 900 mm · marcos 2070 mm')
+    const bath = lines.find((l) => l.name === 'Mueble de baño' && l.on)!
+    expect(linePrice(biz, bath)).toEqual({ cents: 0, auto: false })
+    await expect(saveHouseQuote(biz, { customer: 'Ana', phone: '', lines, iva: false, ivaRate: 16, km: 0 })).rejects.toThrow(/no tiene precio/)
+    bath.manualCents = 450000
+    const sub = houseTotal(biz, lines)
+    const q = await saveHouseQuote(biz, { customer: 'Ana', phone: '3781112233', lines, iva: true, ivaRate: 16, km: 10 })
+    const km = Math.round(10 * 2 * quoterSettings(biz).cfg.km * 100)
+    expect(q.subtotalCents).toBe(sub + km)
+    expect(q.totalCents).toBe(Math.round((sub + km) * 1.16))
+    expect(q.house).toHaveLength(lines.length)
+    expect((await getQuoteItems(q.id)).length).toBe(lines.filter((l) => l.on).length + 1)
+    const again = await saveHouseQuote(biz, { customer: 'Ana', phone: '', lines: lines.map((l) => (l.id === closet.id ? { ...l, on: false } : l)), iva: false, ivaRate: 16, km: 0, quoteId: q.id })
+    expect(again.id).toBe(q.id)
+    expect(again.totalCents).toBe(sub - linePrice(biz, closet).cents)
+  })
+})

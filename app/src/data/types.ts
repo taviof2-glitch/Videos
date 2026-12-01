@@ -293,6 +293,8 @@ export type QuoteStatus = 'pending' | 'accepted' | 'rejected' | 'converted'
 export interface Quote extends Row {
   /** Color o acabado que escogió el cliente (del muestrario). */
   color?: string
+  /** Si se hizo en «Cotizar una casa»: sus renglones, para volver a abrirla ahí. */
+  house?: HouseLine[]
   /** Hoja de visita llenada al ir a medir. */
   visit?: VisitSheet
   /** Fotos del espacio con las medidas marcadas encima (JPEG reducido; máximo 2). */
@@ -605,4 +607,23 @@ export interface Machine {
   id: string
   name: string
   tasks: MachineTask[]
+}
+
+/** Un renglón de «Cotizar una casa»: algo que se midió en la visita (puerta, closet, cocina…). */
+export interface HouseLine {
+  id: string
+  /** Si se va a poner (los apagados no se cobran pero se conservan). */
+  on: boolean
+  /** Clave del trabajo en el cotizador (closet, cocina_inf, puerta…) u «otro» con precio a mano. */
+  type: string
+  /** Qué es y dónde va: «Closet», «Recámara principal». */
+  name: string
+  place: string
+  /** Medidas en metros. */
+  ancho: number
+  alto: number
+  qty: number
+  note: string
+  /** Precio puesto a mano por pieza (centavos); si falta, lo calcula el cotizador. */
+  manualCents?: number
 }

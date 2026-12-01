@@ -137,6 +137,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
         image={async () => ({ blob: await quoteImage(doc, business.logo), filename: quoteImageName(doc) })}
       />
       <Link to={`/presentar/${quote.id}`} className="btn ghost">Enseñar al cliente (sin costos)</Link>
+      {quote.house && open && <Link to={`/casa?id=${quote.id}`} className="btn ghost">Seguir editando la casa</Link>}
       <QuoteCheckCard business={business} quote={quote} items={items} contact={contact} today={today} />
       <DeliveryHint business={business} quote={quote} today={today} />
       <QuoteColor business={business} quote={quote} />

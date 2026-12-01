@@ -32,6 +32,7 @@ import WeekPlan from './pages/WeekPlan'
 import Shop from './pages/Shop'
 import Tools from './pages/Tools'
 import Present from './pages/Present'
+import House from './pages/House'
 import MaterialNeeds from './pages/MaterialNeeds'
 import Gallery from './pages/Gallery'
 import CashCut from './pages/CashCut'
@@ -128,6 +129,7 @@ export default function App() {
         <Route path="buscar" element={<Search business={business} />} />
         <Route path="taller/:id" element={<Shop business={business} />} />
         <Route path="presentar/:id" element={<Present business={business} />} />
+        <Route path="casa" element={<House business={business} />} />
         <Route path="herramientas" element={<Tools business={business} />} />
         <Route path="plan" element={<WeekPlan business={business} />} />
         <Route path="material-necesario" element={<MaterialNeeds business={business} />} />
