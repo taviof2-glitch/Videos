@@ -339,3 +339,70 @@ describe('cotizar una casa', () => {
     expect(again.totalCents).toBe(sub - linePrice(biz, closet).cents)
   })
 })
+
+import { boxLabels, BUILTIN_TEMPLATES, byRoom, duplicateLine, installPlan, listHouseTemplates, moveLine, multiHouse, pricePerM2, saveHouseTemplate, volumeDiscount } from './house2'
+import { fitOne, planTrips } from './truck'
+import { parseForecast, weatherWarn } from './weather'
+describe('casa: plantillas, cuartos, varias casas, plan, etiquetas, camioneta y clima', () => {
+  it('cocina en L descuenta la esquina', () => {
+    const k = { id: 'k', on: true, type: 'cocina_inf', name: 'Cocina', place: 'Cocina', ancho: 5, alto: 0.9, qty: 1, note: '', corners: 1 }
+    expect(lineQty(biz, k).q).toBe(4.4)
+    expect(lineQty(biz, { ...k, type: 'cocina_sup', corners: 2 }).q).toBe(4.3)
+  })
+  it('plantillas, cuartos, duplicar y mover', async () => {
+    for (const t of BUILTIN_TEMPLATES) expect(t.make().length).toBeGreaterThan(5)
+    const lines = BUILTIN_TEMPLATES[1].make()
+    await saveHouseTemplate(biz.id, 'Los Pinos', lines)
+    const own = listHouseTemplates((await db.business.get(biz.id))!)
+    expect(own[0]).toMatchObject({ name: 'Los Pinos' })
+    expect(own[0].lines).toHaveLength(lines.length)
+    const rooms = byRoom(biz, lines)
+    expect(rooms[0].room).toBe('Entrada')
+    expect(rooms.find((r) => r.room === 'Cocina')!.lines).toHaveLength(2)
+    const d = duplicateLine(lines, lines[0].id)
+    expect(d).toHaveLength(lines.length + 1)
+    expect(d[1].name).toBe(lines[0].name)
+    expect(d[1].id).not.toBe(lines[0].id)
+    expect(moveLine(lines, lines[1].id, -1)[0].id).toBe(lines[1].id)
+  })
+  it('varias casas, precio por m², plan de instalación y etiquetas', async () => {
+    const lines = BUILTIN_TEMPLATES[1].make().filter((l) => l.type !== 'otro')
+    expect(volumeDiscount(10)).toBe(10)
+    const one = houseTotal(biz, lines)
+    const m = multiHouse(biz, lines, 10, 10)
+    expect(m.totalCents).toBe(Math.round(one * 10 * 0.9))
+    expect(m.savedCents).toBe(one * 10 - m.totalCents)
+    expect(m.hours).toBeGreaterThan(0)
+    const q = await saveHouseQuote(biz, { customer: 'Constructora', phone: '', lines, iva: false, ivaRate: 16, km: 0, m2: 60, casas: 10, descPct: 10 })
+    expect(q.subtotalCents).toBe(m.totalCents)
+    expect(q.houseInfo).toEqual({ m2: 60, casas: 10, descPct: 10 })
+    // El anticipo sale del total ya con el descuento.
+    expect(q.advanceCents).toBe(Math.round((q.totalCents * quoterSettings(biz).cfg.anticipo) / 100))
+    expect(pricePerM2([q]).avgCents).toBe(Math.round(m.totalCents / 600))
+    const plan = installPlan(biz, lines, '2026-12-05', 8, 25)
+    expect(plan[0].date).toBe('2026-12-05')
+    expect(plan.every((d) => new Date(`${d.date}T12:00:00Z`).getUTCDay() !== 0)).toBe(true)
+    expect(plan.flatMap((d) => d.lines)).toHaveLength(lines.length)
+    const labels = boxLabels([{ ...lines[0], cajas: 2, qty: 1 }, { ...lines[1], qty: 2 }], 'Ana')
+    expect(labels).toHaveLength(4)
+    expect(labels[1]).toMatchObject({ n: 2, of: 2, customer: 'Ana' })
+  })
+  it('camioneta: acomoda, sobresale o no cabe', () => {
+    const t = { l: 2400, a: 1500, h: 1200, kg: 1000 }
+    // Un closet de 2.40 no cabe parado en una caja de 1.20: va acostado.
+    expect(fitOne(t, { id: '1', name: 'Closet', l: 900, a: 600, h: 2400, kg: 80 })).toMatchObject({ ok: true, dims: [2400, 600, 900] })
+    expect(fitOne({ ...t, l: 2000 }, { id: '1', name: 'Closet', l: 900, a: 600, h: 2400, kg: 80 }).why).toMatch(/Sobresale 40 cm/)
+    expect(fitOne(t, { id: '2', name: 'Barra', l: 3500, a: 600, h: 1100, kg: 90 }).ok).toBe(false)
+    const r = planTrips(t, Array.from({ length: 6 }, (_, i) => ({ id: String(i), name: 'Bajo', l: 1000, a: 600, h: 900, kg: 40 })))
+    expect(r.trips.length).toBe(2)
+    expect(planTrips({ ...t, kg: 100 }, [{ id: 'a', name: 'x', l: 500, a: 500, h: 500, kg: 80 }, { id: 'b', name: 'y', l: 500, a: 500, h: 500, kg: 80 }]).trips).toHaveLength(2)
+  })
+  it('clima: lee el pronóstico y avisa', () => {
+    const w = parseForecast({ daily: { time: ['2026-12-05', '2026-12-06'], precipitation_probability_max: [70, 5], precipitation_sum: [8, 0], relative_humidity_2m_max: [60, 90], temperature_2m_max: [24, 22], temperature_2m_min: [10, 12] } })
+    expect(w[0]).toMatchObject({ date: '2026-12-05', rainPct: 70, rainMm: 8 })
+    expect(weatherWarn(w[0])).toMatchObject({ rain: true, finish: false })
+    expect(weatherWarn(w[1])).toMatchObject({ rain: false, finish: true })
+    expect(weatherWarn({ ...w[1], humidity: 50 })).toBeUndefined()
+    expect(parseForecast(null)).toEqual([])
+  })
+})

@@ -31,6 +31,10 @@ export interface Business {
   machines?: Machine[]
   /** Herramientas del taller (factura, garantía, a quién se prestó). */
   tools?: ShopTool[]
+  /** Plantillas propias de «Cotizar una casa». */
+  houseTemplates?: HouseTemplate[]
+  /** Medidas de la caja de la camioneta (mm) y carga en kg. */
+  truck?: { l: number; a: number; h: number; kg: number }
   /** Código del enlace público de la galería de trabajos (/g/<código>). */
   galleryToken?: string
   /** Enlace para dejar reseña en Google (se manda a los clientes después de entregar). */
@@ -295,6 +299,7 @@ export interface Quote extends Row {
   color?: string
   /** Si se hizo en «Cotizar una casa»: sus renglones, para volver a abrirla ahí. */
   house?: HouseLine[]
+  houseInfo?: HouseInfo
   /** Hoja de visita llenada al ir a medir. */
   visit?: VisitSheet
   /** Fotos del espacio con las medidas marcadas encima (JPEG reducido; máximo 2). */
@@ -626,4 +631,13 @@ export interface HouseLine {
   note: string
   /** Precio puesto a mano por pieza (centavos); si falta, lo calcula el cotizador. */
   manualCents?: number
+  /** Cocina en L (1) o en U (2): esquinas que no se cobran dos veces. */
+  corners?: number
+  /** Cajas o paquetes en que se lleva (para las etiquetas). */
+  cajas?: number
 }
+
+export interface HouseTemplate { id: string; name: string; lines: HouseLine[] }
+
+/** Datos de la casa guardados con la cotización. */
+export interface HouseInfo { m2?: number; casas?: number; descPct?: number }

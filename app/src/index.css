@@ -843,3 +843,6 @@ textarea { resize: vertical; line-height: 1.45; }
 .house-head span { overflow-wrap: anywhere; }
 .house-price { white-space: nowrap; }
 .house-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.house-room > h2 { margin: 1rem .2rem .4rem; font-size: 1.05rem; }
+.house-tools { display: flex; gap: 1rem; align-items: center; }
+.house-tools .link { display: inline-flex; gap: .25rem; align-items: center; }

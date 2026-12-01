@@ -1,7 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ClipboardList, Hammer, Lightbulb, Timer } from 'lucide-react'
+import { ClipboardList, Hammer, Lightbulb, Plus, Timer } from 'lucide-react'
+import { calcBase, defaultValues, templateOf } from '../data/bases'
+import { db } from '../data/db'
+import { DEFAULT_TRUCK, planTrips, type Load } from '../data/truck'
+import { furnitureWeight } from '../data/workshop'
 import { dayKey, formatDay } from '../data/dates'
 import { applyHours, hoursLearning, wasteByJob, whatIf } from '../data/insights'
 import { listJobs } from '../data/jobs'
@@ -282,6 +286,62 @@ export function BusinessCard({ business }: { business: Business }) {
           <small className="muted">El de WhatsApp abre un chat contigo. {!business.galleryToken && 'Activa la galería pública en Galería para que salga su QR. '}{!business.leadToken && 'Activa el cotizador en línea en Pedidos para que salga su QR.'}</small>
         </>
       )}
+    </section>
+  )
+}
+
+/** ¿Cabe en la camioneta? Muebles armados de las obras (o a mano) contra la caja de la camioneta. */
+export function TruckFit({ business }: { business: Business }) {
+  const saved = business.truck ?? DEFAULT_TRUCK
+  const [t, setT] = useState({ l: String(saved.l), a: String(saved.a), h: String(saved.h), kg: String(saved.kg) })
+  const [items, setItems] = useState<Load[]>([])
+  const [f, setF] = useState({ name: '', l: '', a: '', h: '', kg: '' })
+  const [msg, setMsg] = useState('')
+  const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
+  const truck = { l: num(t.l), a: num(t.a), h: num(t.h), kg: num(t.kg) || 1000 }
+  const r = planTrips(truck, items)
+  const fromJob = (id: string) => {
+    const j = jobs?.find((x) => x.id === id)
+    const base = j?.quote?.quoter?.base
+    if (!j || !base) return setMsg('Esa obra no viene de Bases: agrégala a mano con sus medidas.')
+    const tpl = templateOf(base.key)
+    const [W, H, D] = tpl.dims({ ...defaultValues(tpl), ...base.values })
+    const w = furnitureWeight(calcBase(base, quoterSettings(business).cfg).built.pieces, quoterSettings(business).cfg.esp, base.opts.tablero ?? 'melamina')
+    const n = Math.max(1, Math.round(base.opts.iguales || 1))
+    setItems([...items, ...Array.from({ length: n }, (_, i) => ({ id: crypto.randomUUID(), name: `${j.title}${n > 1 ? ` (${i + 1})` : ''}`, l: W, a: D || 400, h: H, kg: Math.round(w.kg / n) }))])
+    setMsg('')
+  }
+  return (
+    <section className="card form">
+      <h2>¿Cabe en la camioneta?</h2>
+      <p className="muted">Medidas de la caja por dentro, en mm.</p>
+      <div className="two">
+        <label>Largo<input value={t.l} onChange={(e) => setT({ ...t, l: e.target.value })} inputMode="numeric" /></label>
+        <label>Ancho<input value={t.a} onChange={(e) => setT({ ...t, a: e.target.value })} inputMode="numeric" /></label>
+        <label>Alto (redilas o caja)<input value={t.h} onChange={(e) => setT({ ...t, h: e.target.value })} inputMode="numeric" /></label>
+        <label>Carga (kg)<input value={t.kg} onChange={(e) => setT({ ...t, kg: e.target.value })} inputMode="numeric" /></label>
+      </div>
+      <button type="button" className="btn ghost small" onClick={() => void db.business.update(business.id, { truck, updatedAt: new Date().toISOString() }).then(() => setMsg('Medidas de la camioneta guardadas.'))}>Guardar mi camioneta</button>
+      {jobs && jobs.some((j) => j.quote?.quoter?.base && j.job.stage !== 'liquidado') && (
+        <label>Agregar una obra<select value="" onChange={(e) => fromJob(e.target.value)}><option value="">Elige…</option>{jobs.filter((j) => j.quote?.quoter?.base && j.job.stage !== 'liquidado').map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</select></label>
+      )}
+      <div className="edge-row" style={{ gridTemplateColumns: '2fr repeat(4, 1fr) auto' }}>
+        <label><small>Mueble</small><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+        <label><small>Largo</small><input value={f.l} onChange={(e) => setF({ ...f, l: e.target.value })} inputMode="numeric" /></label>
+        <label><small>Fondo</small><input value={f.a} onChange={(e) => setF({ ...f, a: e.target.value })} inputMode="numeric" /></label>
+        <label><small>Alto</small><input value={f.h} onChange={(e) => setF({ ...f, h: e.target.value })} inputMode="numeric" /></label>
+        <label><small>kg</small><input value={f.kg} onChange={(e) => setF({ ...f, kg: e.target.value })} inputMode="numeric" /></label>
+        <button type="button" className="btn primary small" disabled={!(num(f.l) && num(f.a) && num(f.h))} onClick={() => { setItems([...items, { id: crypto.randomUUID(), name: f.name.trim() || 'Mueble', l: num(f.l), a: num(f.a), h: num(f.h), kg: num(f.kg) }]); setF({ name: '', l: '', a: '', h: '', kg: '' }) }}><Plus size={16} aria-hidden /></button>
+      </div>
+      {items.length > 0 && (
+        <>
+          <p className="note-box"><span className="result-big">{r.trips.length} {r.trips.length === 1 ? 'viaje' : 'viajes'}</span>{r.noFit.length ? ` y ${r.noFit.length} que no caben armados` : ''}</p>
+          {r.trips.map((tr, i) => <div key={i}><strong>Viaje {i + 1}</strong> <small className="muted">({tr.reduce((s, x) => s + x.kg, 0)} kg)</small><ul className="moves">{tr.map((x) => <li key={x.id}><span>{x.name}<br /><small className="muted">acomodado {x.dims[0]} × {x.dims[1]} mm de piso, {x.dims[2]} mm de alto{x.why ? ` · ${x.why}` : ''}</small></span><button type="button" className="link danger-link" onClick={() => setItems(items.filter((y) => y.id !== x.id))}>Quitar</button></li>)}</ul></div>)}
+          {r.noFit.map((x) => <p key={x.id} className="note-box bad">{x.name}: {x.why}.</p>)}
+          <small className="muted">Es un acomodo aproximado por el piso de la caja (deja 15 % para amarres y cobijas). Los muebles altos los toma acostados si no caben parados.</small>
+        </>
+      )}
+      {msg && <p className="success" role="status">{msg}</p>}
     </section>
   )
 }

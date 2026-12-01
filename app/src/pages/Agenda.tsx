@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, MapPin, Navigation, Phone } from 'lucide-react'
 import { createAppointment, formatTime, KIND_LABEL, KINDS, listAppointments, mapsLink, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput } from '../data/agenda'
@@ -15,6 +15,7 @@ import type { Appointment, AppointmentKind, Business, Contact } from '../data/ty
 import { notifyTeam } from '../sync/push'
 import { useActor } from '../ui/actor'
 import { appointmentIcs } from '../data/ics'
+import { forecast, weatherWarn, type DayWeather } from '../data/weather'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import ContactSelect from '../ui/ContactSelect'
 import { resolveContactId } from '../ui/forms'
@@ -37,6 +38,9 @@ export default function Agenda({ business }: { business: Business }) {
   const contacts = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c])), [business.id])
   const jobs = useLiveQuery(async () => new Map((await listJobs(business.id)).map((j) => [j.id, j])), [business.id])
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
+  // Clima de Tepatitlán para los próximos 7 días (si hay internet); avisa en los días con instalación o entrega.
+  const [wx, setWx] = useState<DayWeather[]>([])
+  useEffect(() => { if (navigator.onLine) void forecast().then(setWx, () => setWx([])) }, [])
 
   return (
     <>
@@ -78,7 +82,8 @@ export default function Agenda({ business }: { business: Business }) {
           const route = dayRoute(here)
           return (
             <section key={d} className={`agenda-day ${d === today ? 'today' : ''}`}>
-              <h2>{dayTitle(d, today)}</h2>
+              <h2>{dayTitle(d, today)}{(() => { const w = wx.find((x) => x.date === d); return w ? <small className="muted wx"> · {w.rainPct >= 50 ? '🌧' : w.rainPct >= 25 ? '🌦' : '☀️'} {Math.round(w.max)}°{w.rainPct ? ` · ${w.rainPct} %` : ''}</small> : null })()}</h2>
+              {(() => { const w = weatherWarn(wx.find((x) => x.date === d)); return w && here.some((a) => a.kind === 'instalar' || a.kind === 'entregar') && (w.rain || w.finish) ? <p className="note-box bad">⚠️ {w.text}.</p> : null })()}
               {route && (route.stops.length > 1 || d === today) && (
                 <div className="note-box">
                   <strong>Ruta {d === today ? 'de hoy' : 'del día'}:</strong> {route.stops.map((a, i) => `${i + 1}. ${formatTime(a.time)} ${contacts?.get(a.contactId ?? '')?.name ?? a.title}`).join(' → ')}

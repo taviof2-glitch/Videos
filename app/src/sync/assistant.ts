@@ -77,3 +77,25 @@ export async function readTicket(input: { image: string; mediaType?: string; mat
     clearTimeout(timer)
   }
 }
+
+export type PlanRead = { lines: { type: string; name: string; place: string; ancho: number; alto: number; qty: number; corners: number; note: string }[]; m2: number; assumptions: string[]; confidence: 'alta' | 'media' | 'baja' }
+
+/** Manda la foto del plano; regresa los renglones de la casa con sus medidas. */
+export async function readHousePlan(input: { image: string; mediaType?: string; text: string; types: { key: string; name: string }[] }): Promise<PlanRead> {
+  if (!navigator.onLine) throw new AssistantError('Sin conexión. El asistente necesita internet.')
+  const token = await sessionToken().catch(() => undefined)
+  if (!token) throw new AssistantError('Entra a tu cuenta en «Cuenta y nube» para usar el asistente.')
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+  try {
+    const res = await fetch('/api/plan', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(input), signal: ctrl.signal })
+    const body = (await res.json().catch(() => null)) as (PlanRead & { message?: string }) | null
+    if (body && Array.isArray(body.lines)) return body
+    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el plano. Intenta de nuevo.')
+  } catch (e) {
+    if (e instanceof AssistantError) throw e
+    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
+  } finally {
+    clearTimeout(timer)
+  }
+}

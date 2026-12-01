@@ -13,13 +13,13 @@ import { calcDoor, calcDrawer, calcSpaces, DOOR_KIND, type DoorKind } from '../d
 import type { Business } from '../data/types'
 import { worth } from '../data/worth'
 import { Level, MoreCalcs } from './ToolsMore'
-import { BusinessCard, Insights, Timers, ToolsInv, Visit } from './ToolsShop'
+import { BusinessCard, Insights, Timers, ToolsInv, TruckFit, Visit } from './ToolsShop'
 import { useWakeLock } from '../ui/useTilt'
 import { loadImage } from '../ui/logo'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 
-type Tab = 'calc' | 'mas' | 'nivel' | 'visita' | 'tiempos' | 'herr' | 'negocio' | 'tarjeta' | 'conviene' | 'medidas' | 'montaje'
-const TABS: [Tab, string][] = [['calc', 'Medidas de taller'], ['mas', 'Más cálculos'], ['nivel', 'Nivel y ángulos'], ['visita', 'Hoja de visita'], ['tiempos', 'Secado y pegado'], ['herr', 'Mis herramientas'], ['negocio', 'La app aprende'], ['tarjeta', 'Tarjeta QR'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
+type Tab = 'calc' | 'mas' | 'nivel' | 'visita' | 'tiempos' | 'herr' | 'negocio' | 'tarjeta' | 'camioneta' | 'conviene' | 'medidas' | 'montaje'
+const TABS: [Tab, string][] = [['calc', 'Medidas de taller'], ['mas', 'Más cálculos'], ['nivel', 'Nivel y ángulos'], ['visita', 'Hoja de visita'], ['tiempos', 'Secado y pegado'], ['herr', 'Mis herramientas'], ['negocio', 'La app aprende'], ['tarjeta', 'Tarjeta QR'], ['camioneta', '¿Cabe en la camioneta?'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0
 
 /** Herramientas del taller: calculadora de puertas y cajones, ¿me conviene?, foto con medidas y el mueble en la foto del cliente. */
@@ -38,6 +38,7 @@ export default function Tools({ business }: { business: Business }) {
       {tab === 'herr' && <ToolsInv business={business} />}
       {tab === 'negocio' && <Insights business={business} />}
       {tab === 'tarjeta' && <BusinessCard business={business} />}
+      {tab === 'camioneta' && <TruckFit business={business} />}
       {tab === 'conviene' && <WorthIt business={business} />}
       {tab === 'medidas' && <MeasurePhoto business={business} />}
       {tab === 'montaje' && <Montage business={business} />}
