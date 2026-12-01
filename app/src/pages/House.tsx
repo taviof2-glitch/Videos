@@ -82,12 +82,13 @@ export default function House({ business }: { business: Business }) {
         return (
           <section key={l.id} className={`card form house-line ${l.on ? '' : 'off'}`}>
             <div className="row-between">
-              <label className="check grow"><input type="checkbox" checked={l.on} onChange={(e) => set(l.id, { on: e.target.checked })} /><input className="house-name" aria-label="Qué es" value={l.name} onChange={(e) => set(l.id, { name: e.target.value })} /></label>
-              <strong>{l.on ? money(p.cents) : 'No va'}</strong>
+              <label className="check house-head"><input type="checkbox" checked={l.on} aria-label={`Se pone: ${l.name}`} onChange={(e) => set(l.id, { on: e.target.checked })} /><span>{l.name || 'Mueble'}{l.place ? <small className="muted"> · {l.place}</small> : null}</span></label>
+              <strong className="house-price">{l.on ? money(p.cents) : 'No va'}</strong>
               <button type="button" className="btn ghost small" aria-label={`Quitar ${l.name}`} onClick={() => setLines(lines.filter((x) => x.id !== l.id))}><X size={16} aria-hidden /></button>
             </div>
             {l.on && (
               <>
+                <label>Qué es<input value={l.name} onChange={(e) => set(l.id, { name: e.target.value })} placeholder="Ej. Closet" /></label>
                 <label>Dónde va<input value={l.place} onChange={(e) => set(l.id, { place: e.target.value })} placeholder="Ej. Recámara principal" /></label>
                 <div className="house-nums">
                   <label>Ancho (m)<input defaultValue={l.ancho || ''} onChange={(e) => set(l.id, { ancho: num(e.target.value) })} inputMode="decimal" /></label>
