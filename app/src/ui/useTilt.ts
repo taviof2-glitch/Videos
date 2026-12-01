@@ -9,7 +9,7 @@ export type Tilt = ReturnType<typeof levelAngles>
 export function useTilt() {
   const [on, setOn] = useState(false)
   const [err, setErr] = useState('')
-  const [a, setA] = useState<Tilt>({ flat: true, x: 0, y: 0, roll: 0, slope: 0, edge: 0 })
+  const [a, setA] = useState<Tilt>({ flat: true, x: 0, y: 0, roll: 0, slope: 0, edge: 0, side: 1 })
   const smooth = useRef<[number, number, number] | undefined>(undefined)
   const got = useRef(false)
 

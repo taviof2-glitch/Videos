@@ -152,7 +152,7 @@ export function boardFeet(i: { gruesoIn: number; anchoIn: number; largoFt: numbe
 }
 
 /** Nivel: de la gravedad que mide el teléfono a grados. Acostado: inclinación a los lados y al frente; de canto: giro. */
-export function levelAngles(ax: number, ay: number, az: number): { flat: boolean; x: number; y: number; roll: number; /** Inclinación total de la cara (acostado). */ slope: number; /** Ángulo del lado largo del teléfono contra el piso, 0 a 90 (de canto). */ edge: number } {
+export function levelAngles(ax: number, ay: number, az: number): { flat: boolean; x: number; y: number; roll: number; /** Inclinación total de la cara (acostado). */ slope: number; /** Ángulo del lado largo del teléfono contra el piso, 0 a 90 (de canto). */ edge: number; /** De qué lado está acostado de canto: 1 o -1 (según la gravedad en x). */ side: 1 | -1 } {
   const g = Math.hypot(ax, ay, az) || 1
   const flat = Math.abs(az) / g > 0.75
   const deg = (v: number) => (v * 180) / Math.PI
@@ -164,5 +164,5 @@ export function levelAngles(ax: number, ay: number, az: number): { flat: boolean
   const slope = deg(Math.acos(Math.min(1, Math.abs(az) / g)))
   let v = Math.abs(deg(Math.atan2(ax, ay)))
   if (v > 90) v = 180 - v
-  return { flat, x: r1(x), y: r1(y), roll: r1(roll), slope: r1(slope), edge: r1(90 - v) }
+  return { flat, x: r1(x), y: r1(y), roll: r1(roll), slope: r1(slope), edge: r1(90 - v), side: ax >= 0 ? 1 : -1 }
 }

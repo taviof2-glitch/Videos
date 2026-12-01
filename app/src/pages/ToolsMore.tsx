@@ -224,6 +224,8 @@ export function Level() {
   const off = a.flat ? Math.max(Math.abs(x), Math.abs(y)) : Math.abs(roll)
   const ok = off <= 0.3
   const clamp = (v: number) => Math.max(-1, Math.min(1, v / 10))
+  // De canto sobre el lado largo (teléfono acostado de lado) y con la pantalla sin girar: el nivel se acuesta para quedar a lo largo.
+  const turned = on && !a.flat && a.edge < 45 && (typeof window === 'undefined' || window.innerHeight >= window.innerWidth)
   // La burbuja va al lado más alto. iPhone y Android reportan la gravedad con el signo al revés.
   const sign = /iPhone|iPad|iPod/.test(navigator.userAgent) ? -1 : 1
   return (
@@ -249,14 +251,17 @@ export function Level() {
             )
           })()}
           {mode === 'nivel' && <>
-          <div className={`level ${ok ? 'ok' : ''}`} role="img" aria-label={ok ? 'A nivel' : `Desnivel de ${off.toFixed(1)} grados`}>
+          <div className={`level ${ok ? 'ok' : ''} ${turned ? 'turned' : ''}`} role="img" aria-label={ok ? 'A nivel' : `Desnivel de ${off.toFixed(1)} grados`}>
             {a.flat ? (
               <div className="level-round"><span className="level-ring" /><span className="level-bubble" style={{ transform: `translate(${sign * clamp(x) * 90}px, ${-sign * clamp(y) * 90}px)` }} /></div>
             ) : (
-              <div className="level-bar"><span className="level-mark" /><span className="level-mark r" /><span className="level-bubble" style={{ transform: `translateX(${clamp(roll) * 110}px)` }} /></div>
+              <div className="level-turn" style={turned ? { transform: `rotate(${a.side * 90}deg)` } : undefined}>
+                <div className="level-bar"><span className="level-mark" /><span className="level-mark r" /><span className="level-bubble" style={{ transform: `translateX(${clamp(roll) * (turned ? 150 : 110)}px)` }} /></div>
+                {turned && <div className="result-big level-deg">{off.toFixed(1)}°</div>}
+              </div>
             )}
           </div>
-          <div className="result-big" style={{ textAlign: 'center' }}>{off.toFixed(1)}°</div>
+          {!turned && <div className="result-big" style={{ textAlign: 'center' }}>{off.toFixed(1)}°</div>}
           <p className="muted" style={{ textAlign: 'center' }}>{ok ? '✓ A nivel' : a.flat ? `Inclinado ${Math.abs(x).toFixed(1)}° a los lados y ${Math.abs(y).toFixed(1)}° al frente. La burbuja se va al lado más alto.` : 'De canto: la burbuja se va al lado más alto.'}</p>
           <div className="quick">
             <button type="button" className="btn ghost" onClick={() => setZero({ x: a.x, y: a.y, roll: a.roll })}>Poner en cero aquí</button>

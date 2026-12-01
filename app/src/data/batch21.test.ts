@@ -161,6 +161,11 @@ describe('más cálculos de taller', () => {
     expect(levelAngles(0.171, 0, 9.8).x).toBeCloseTo(1, 0)
     expect(levelAngles(0, 9.8, 0)).toMatchObject({ flat: false, roll: 0 })
     expect(levelAngles(9.8, 0.2, 0).roll).toBeCloseTo(-1.2, 0)
+    // Acostado de lado (sobre el lado largo): edge casi 0 y side según el lado.
+    expect(levelAngles(9.8, 0.2, 0)).toMatchObject({ flat: false, side: 1 })
+    expect(levelAngles(9.8, 0.2, 0).edge).toBeLessThan(5)
+    expect(levelAngles(-9.8, 0.2, 0).side).toBe(-1)
+    expect(levelAngles(0, 9.8, 0).edge).toBe(90)
   })
 })
 
