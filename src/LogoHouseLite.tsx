@@ -45,7 +45,7 @@ const useSeconds = () => {
 };
 
 /** Logo nuevo trazado en SVG (misma geometría que public/logo-nuevo.png). */
-const NewLogoMark: React.FC<{
+export const NewLogoMark: React.FC<{
   size: number;
   progress?: number;
   roofColor?: string;
