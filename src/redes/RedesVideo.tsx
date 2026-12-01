@@ -1,5 +1,4 @@
 import { Audio } from "@remotion/media";
-import { loadFont } from "@remotion/google-fonts/Montserrat";
 import {
   AbsoluteFill,
   Easing,
@@ -11,16 +10,7 @@ import {
 } from "remotion";
 import { NewLogoMark } from "../LogoHouseLite";
 import { ILLOS } from "./illos";
-
-const { fontFamily } = loadFont("normal", {
-  weights: ["500", "700", "800"],
-  subsets: ["latin"],
-});
-
-const GOLD = "#E4B672";
-const BG = "#1D1D1F";
-const WHITE = "#FFFFFF";
-const WHATSAPP = "#22A85A";
+import { C, fontFamily } from "./theme";
 
 const clamp = {
   extrapolateLeft: "clamp",
@@ -29,9 +19,15 @@ const clamp = {
 const easeOut = Easing.bezier(0.16, 1, 0.3, 1);
 
 export type RedesScene = {
-  i?: string;
+  /** Etiqueta de la pastilla superior. */
   k?: string;
+  /** Título: `|` separa líneas y `*` marca la línea naranja. */
   t?: string;
+  /** Texto de la pastilla oscura inferior. */
+  c?: string;
+  /** Clave de la ilustración en ILLOS. */
+  i?: string;
+  /** Narración. */
   n: string;
   cta?: boolean;
 };
@@ -43,6 +39,8 @@ export type RedesVideoProps = {
   starts: number[];
   /** Duración total en segundos. */
   duration: number;
+  /** Si existe public/redes/<id>.mp3. */
+  voice: boolean;
 };
 
 const useSeconds = () => {
@@ -51,131 +49,161 @@ const useSeconds = () => {
   return frame / fps;
 };
 
-/** Ilustración de línea que se dibuja sola. */
-const Illustration: React.FC<{ name: string }> = ({ name }) => {
+const SceneCard: React.FC<{
+  scene: RedesScene;
+  index: number;
+  count: number;
+  seconds: number;
+}> = ({ scene, index, count, seconds }) => {
   const t = useSeconds();
-  if (name === "hlogo") {
-    return (
-      <NewLogoMark
-        size={760}
-        progress={interpolate(t, [0.1, 1.2], [0, 1], clamp)}
-      />
-    );
-  }
-  const illo = ILLOS[name];
-  const paths = [
-    ...illo.w.map((d) => ({ d, color: WHITE })),
-    ...illo.g.map((d) => ({ d, color: GOLD })),
-  ];
-  const step = Math.min(0.14, 0.7 / paths.length);
-  return (
-    <svg viewBox="0 0 100 100" width={520} height={520}>
-      {paths.map((p, index) => {
-        const progress = interpolate(
-          t,
-          [0.1 + index * step, 0.75 + index * step],
-          [0, 1],
-          { ...clamp, easing: Easing.bezier(0.65, 0, 0.35, 1) },
-        );
-        return (
-          <path
-            key={index}
-            d={p.d}
-            fill="none"
-            stroke={p.color}
-            strokeWidth={4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            pathLength={1}
-            strokeDasharray="1 1"
-            strokeDashoffset={1 - progress}
-            opacity={progress > 0 ? 1 : 0}
-          />
-        );
-      })}
-    </svg>
-  );
-};
-
-const SceneCard: React.FC<{ scene: RedesScene; seconds: number }> = ({
-  scene,
-  seconds,
-}) => {
-  const t = useSeconds();
+  const Illo = ILLOS[scene.i ?? "check"];
+  const hook = index === 0;
+  const chipColor = hook ? C.red : index === count - 1 ? C.green : C.orange;
+  const lines = (scene.t ?? "").split("|");
   return (
     <AbsoluteFill
       style={{
-        opacity: interpolate(t, [seconds - 0.2, seconds], [1, 0], clamp),
+        fontFamily,
+        opacity: interpolate(t, [seconds - 0.18, seconds], [1, 0], clamp),
       }}
     >
       <div
         style={{
           position: "absolute",
-          top: 330,
-          left: 190,
-          width: 700,
-          height: 700,
-          borderRadius: 350,
-          backgroundColor: "rgba(255,255,255,0.05)",
-          border: "2px solid rgba(255,255,255,0.08)",
+          top: 150,
+          width: "100%",
           display: "flex",
+          flexDirection: "column",
           alignItems: "center",
-          justifyContent: "center",
-          scale: interpolate(t, [0, 0.5], [0.9, 1], {
-            ...clamp,
-            easing: easeOut,
-          }),
-          opacity: interpolate(t, [0, 0.25], [0, 1], clamp),
+          gap: 34,
         }}
       >
-        <Illustration name={scene.i ?? "check"} />
+        <div
+          style={{
+            fontWeight: 800,
+            fontSize: hook ? 76 : 40,
+            letterSpacing: hook ? 0 : 2,
+            color: C.white,
+            backgroundColor: chipColor,
+            borderRadius: hook ? 28 : 999,
+            padding: hook ? "14px 44px" : "12px 36px",
+            scale: interpolate(t, [0, 0.35], [0.6, 1], {
+              ...clamp,
+              easing: Easing.out(Easing.back(1.8)),
+            }),
+            opacity: interpolate(t, [0, 0.15], [0, 1], clamp),
+          }}
+        >
+          {scene.k}
+        </div>
+        <div
+          style={{
+            fontWeight: 800,
+            fontSize: lines.some((l) => l.length > 18) ? 68 : 78,
+            lineHeight: 1.12,
+            textAlign: "center",
+            textTransform: "uppercase",
+            color: C.ink,
+            opacity: interpolate(t, [0.08, 0.35], [0, 1], clamp),
+            translate: interpolate(t, [0.08, 0.5], ["0px 26px", "0px 0px"], {
+              ...clamp,
+              easing: easeOut,
+            }),
+          }}
+        >
+          {lines.map((line) => (
+            <div
+              key={line}
+              style={{ color: line.startsWith("*") ? C.orange : C.ink }}
+            >
+              {line.replace(/\*/g, "")}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div
+        style={{
+          position: "absolute",
+          left: 90,
+          top: 570,
+          width: 900,
+          height: 660,
+          backgroundColor: C.wall,
+          overflow: "hidden",
+        }}
+      >
+        <svg viewBox="0 0 900 660" width={900} height={660}>
+          <Illo />
+        </svg>
       </div>
       <div
         style={{
           position: "absolute",
-          top: 1110,
-          left: 80,
-          width: 920,
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 36,
-          opacity: interpolate(t, [0.1, 0.4], [0, 1], clamp),
-          translate: interpolate(t, [0.1, 0.6], ["0px 30px", "0px 0px"], {
-            ...clamp,
-            easing: easeOut,
-          }),
+          left: 90,
+          top: 1230,
+          width: 900,
+          height: 40,
+          backgroundColor: C.floor,
         }}
-      >
-        {scene.k ? (
-          <div
-            style={{
-              fontFamily,
-              fontWeight: 800,
-              fontSize: 40,
-              letterSpacing: 5,
-              color: BG,
-              backgroundColor: GOLD,
-              borderRadius: 999,
-              padding: "12px 40px",
-            }}
-          >
-            {scene.k}
-          </div>
-        ) : null}
+      />
+
+      {scene.c ? (
         <div
           style={{
-            fontFamily,
-            fontWeight: 800,
-            fontSize: 78,
-            lineHeight: 1.14,
-            color: WHITE,
-            textAlign: "center",
-            textWrap: "balance",
+            position: "absolute",
+            top: 1330,
+            width: "100%",
+            display: "flex",
+            justifyContent: "center",
           }}
         >
-          {scene.t}
+          <div
+            style={{
+              maxWidth: 860,
+              fontWeight: 600,
+              fontSize: 50,
+              lineHeight: 1.25,
+              textAlign: "center",
+              textWrap: "balance",
+              color: C.white,
+              backgroundColor: C.ink,
+              borderRadius: 26,
+              padding: "26px 44px",
+              opacity: interpolate(t, [0.45, 0.7], [0, 1], clamp),
+              scale: interpolate(t, [0.45, 0.8], [0.9, 1], {
+                ...clamp,
+                easing: easeOut,
+              }),
+            }}
+          >
+            {scene.c}
+          </div>
         </div>
+      ) : null}
+
+      <div
+        style={{
+          position: "absolute",
+          top: 1700,
+          width: "100%",
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: 26,
+        }}
+      >
+        {Array.from({ length: count }, (_, dot) => (
+          <div
+            key={dot}
+            style={{
+              width: dot === index ? 22 : 14,
+              height: dot === index ? 22 : 14,
+              borderRadius: 11,
+              backgroundColor: dot <= index ? C.orange : "#D5C9BC",
+            }}
+          />
+        ))}
       </div>
     </AbsoluteFill>
   );
@@ -198,32 +226,67 @@ const CtaCard: React.FC = () => {
     <AbsoluteFill
       style={{
         fontFamily,
-        color: WHITE,
+        color: C.white,
+        backgroundColor: C.ink,
         alignItems: "center",
         textAlign: "center",
-        paddingTop: 250,
+        paddingTop: 200,
+        opacity: interpolate(t, [0, 0.2], [0, 1], clamp),
       }}
     >
       <div style={rise(0)}>
-        <NewLogoMark size={400} />
+        <NewLogoMark size={330} />
       </div>
-      <div style={{ ...rise(0.1), fontWeight: 800, fontSize: 112 }}>
+      <div style={{ ...rise(0.1), fontWeight: 800, fontSize: 116 }}>
         HOUSE LITE
-      </div>
-      <div style={{ ...rise(0.2), fontWeight: 500, fontSize: 52, color: GOLD }}>
-        Carpintería y muebles a la medida
       </div>
       <div
         style={{
-          ...rise(0.35),
-          marginTop: 90,
-          width: 880,
-          borderRadius: 70,
-          backgroundColor: WHATSAPP,
-          padding: "44px 0 50px",
+          ...rise(0.2),
+          fontWeight: 700,
+          fontSize: 50,
+          color: C.logoGold,
         }}
       >
-        <div style={{ fontWeight: 700, fontSize: 54 }}>Cotiza por WhatsApp</div>
+        Carpintería y muebles
+      </div>
+      <div
+        style={{
+          ...rise(0.3),
+          width: 200,
+          height: 8,
+          borderRadius: 4,
+          backgroundColor: C.orange,
+          marginTop: 50,
+        }}
+      />
+      <div
+        style={{ ...rise(0.35), marginTop: 50, fontWeight: 700, fontSize: 48 }}
+      >
+        Diseñamos y fabricamos a la medida
+      </div>
+      <div
+        style={{
+          ...rise(0.4),
+          marginTop: 12,
+          fontWeight: 600,
+          fontSize: 42,
+          color: "rgba(255,255,255,0.8)",
+        }}
+      >
+        Hecho en nuestro taller de Tepatitlán
+      </div>
+      <div
+        style={{
+          ...rise(0.5),
+          marginTop: 70,
+          width: 880,
+          borderRadius: 60,
+          backgroundColor: C.green,
+          padding: "40px 0 46px",
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: 52 }}>Cotiza por WhatsApp</div>
         <div
           style={{
             fontWeight: 800,
@@ -240,10 +303,10 @@ const CtaCard: React.FC = () => {
       </div>
       <div
         style={{
-          ...rise(0.55),
-          marginTop: 70,
-          fontWeight: 500,
-          fontSize: 46,
+          ...rise(0.65),
+          marginTop: 60,
+          fontWeight: 600,
+          fontSize: 44,
           color: "rgba(255,255,255,0.85)",
         }}
       >
@@ -251,11 +314,11 @@ const CtaCard: React.FC = () => {
       </div>
       <div
         style={{
-          ...rise(0.65),
+          ...rise(0.75),
           marginTop: 14,
           fontWeight: 700,
           fontSize: 46,
-          color: GOLD,
+          color: C.orange,
         }}
       >
         Envío gratis en Tepatitlán
@@ -264,99 +327,41 @@ const CtaCard: React.FC = () => {
   );
 };
 
-/** Encabezado de marca + barra de avance tipo historia. */
-const Header: React.FC<{ starts: number[]; duration: number }> = ({
-  starts,
-  duration,
-}) => {
-  const t = useSeconds();
-  const ends = [...starts.slice(1), duration];
-  const ctaStart = starts[starts.length - 1];
-  return (
-    <>
-      <div
-        style={{
-          position: "absolute",
-          top: 70,
-          left: 60,
-          width: 960,
-          display: "flex",
-          gap: 12,
-        }}
-      >
-        {starts.map((start, index) => (
-          <div
-            key={start}
-            style={{
-              flex: 1,
-              height: 8,
-              borderRadius: 4,
-              backgroundColor: "rgba(255,255,255,0.2)",
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                height: "100%",
-                backgroundColor: GOLD,
-                width: `${interpolate(t, [start, ends[index]], [0, 100], clamp)}%`,
-              }}
-            />
-          </div>
-        ))}
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          top: 120,
-          width: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 6,
-          fontFamily,
-          fontWeight: 800,
-          fontSize: 40,
-          letterSpacing: 6,
-          color: WHITE,
-          opacity: interpolate(t, [ctaStart - 0.2, ctaStart], [1, 0], clamp),
-        }}
-      >
-        <NewLogoMark size={110} />
-        HOUSE LITE
-      </div>
-    </>
-  );
-};
-
 export const RedesVideo: React.FC<RedesVideoProps> = ({
   id,
   scenes,
   starts,
   duration,
+  voice,
 }) => {
   const { fps } = useVideoConfig();
+  const count = scenes.filter((scene) => !scene.cta).length;
   return (
-    <AbsoluteFill style={{ backgroundColor: BG }}>
+    <AbsoluteFill style={{ backgroundColor: C.bg }}>
       {scenes.map((scene, index) => {
-        const seconds = (starts[index + 1] ?? duration) - starts[index];
+        const from = Math.round(starts[index] * fps);
+        const to = Math.round((starts[index + 1] ?? duration) * fps);
         return (
           <Sequence
             key={index}
             name={scene.cta ? "Cierre WhatsApp" : (scene.t ?? "Escena")}
-            from={Math.round(starts[index] * fps)}
-            durationInFrames={Math.round(seconds * fps)}
+            from={from}
+            durationInFrames={to - from}
           >
             {scene.cta ? (
               <CtaCard />
             ) : (
-              <SceneCard scene={scene} seconds={seconds} />
+              <SceneCard
+                scene={scene}
+                index={index}
+                count={count}
+                seconds={(to - from) / fps}
+              />
             )}
           </Sequence>
         );
       })}
-      <Header starts={starts} duration={duration} />
-      <Audio src={staticFile(`redes/${id}.mp3`)} />
+      {voice ? <Audio src={staticFile(`redes/${id}.mp3`)} /> : null}
     </AbsoluteFill>
   );
 };

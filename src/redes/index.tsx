@@ -11,7 +11,7 @@ export const RedesCompositions: React.FC = () => {
     <>
       {(videos as { id: string; scenes: RedesScene[] }[]).map((video) => {
         const timing = (
-          timings as Record<string, { starts: number[]; duration: number }>
+          timings as Record<string, { starts: number[]; duration: number; voice: boolean }>
         )[video.id];
         return (
           <Composition
@@ -27,6 +27,7 @@ export const RedesCompositions: React.FC = () => {
               scenes: video.scenes,
               starts: timing.starts,
               duration: timing.duration,
+              voice: timing.voice,
             }}
           />
         );

@@ -1,185 +1,329 @@
 [
  {
-  "id": "01-medir-cocina",
+  "id": "01-isla-en-tu-cocina",
   "scenes": [
    {
-    "i": "tape",
-    "t": "Mide tu cocina en 3 pasos",
-    "n": "¿Vas a pedir tu cocina? Mídela bien en tres pasos."
+    "k": "¡OJO!",
+    "t": "¿Una isla|*en tu cocina?*",
+    "c": "Primero revisa si cabe",
+    "i": "isla1",
+    "n": "¿Quieres una isla en tu cocina? Primero revisa si cabe."
    },
    {
-    "i": "window",
-    "k": "PASO 1",
-    "t": "Cada pared, de esquina a esquina",
-    "n": "Uno: mide cada pared, de esquina a esquina."
+    "k": "LA REGLA",
+    "t": "1 metro libre|*alrededor*",
+    "c": "Para pasar y abrir puertas",
+    "i": "isla2",
+    "n": "Necesitas más o menos un metro libre alrededor, para pasar y abrir puertas."
    },
    {
-    "i": "stove",
-    "k": "PASO 2",
-    "t": "Marca ventanas, puertas, contactos y tomas de agua",
-    "n": "Dos: marca dónde están las ventanas, las puertas, los contactos y las tomas de agua."
+    "k": "PLAN B",
+    "t": "¿No cabe?|*Una barra*",
+    "c": "Pegada a la pared te da casi lo mismo",
+    "i": "isla3",
+    "n": "Si no cabe, una barra pegada a la pared te da casi lo mismo."
    },
    {
-    "i": "height",
-    "k": "PASO 3",
-    "t": "Altura de piso a techo",
-    "n": "Tres: mide la altura, del piso al techo."
+    "k": "ASÍ LO HACEMOS",
+    "t": "La dibujamos|*en tu espacio*",
+    "c": "Antes de fabricar",
+    "i": "plan",
+    "n": "Nosotros la dibujamos en tu espacio antes de fabricar."
    },
    {
     "cta": true,
-    "n": "Mándanos tus medidas por WhatsApp y te cotizamos sin compromiso. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Mándanos tus medidas por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "02-materiales",
+  "id": "02-altura-de-las-alacenas",
   "scenes": [
    {
-    "i": "layers",
-    "t": "¿Melamina, MDF o madera?",
-    "n": "¿Melamina, eme de efe o madera? Te lo explicamos fácil."
+    "k": "¿SABÍAS?",
+    "t": "¿A qué altura|*van las alacenas?*",
+    "c": "Las de arriba, sobre la cubierta",
+    "i": "alac1",
+    "n": "¿A qué altura van las alacenas de arriba?"
    },
    {
-    "i": "palette",
-    "k": "MELAMINA",
-    "t": "Resistente, fácil de limpiar y con muchos colores",
-    "n": "Melamina: resistente, fácil de limpiar y con muchos colores."
+    "k": "LO COMÚN",
+    "t": "Entre 50|*y 60 cm*",
+    "c": "Sobre la cubierta",
+    "i": "alac2",
+    "n": "Lo común es dejar entre cincuenta y sesenta centímetros sobre la cubierta."
    },
    {
-    "i": "roller",
-    "k": "MDF",
-    "t": "Superficie lisa, ideal para pintar",
-    "n": "Eme de efe: superficie lisa, ideal para pintar."
+    "k": "EL ERROR",
+    "t": "Ni muy baja|*ni muy alta*",
+    "c": "Abajo estorban. Arriba no alcanzas",
+    "i": "alac3",
+    "n": "Más abajo, te estorban al cocinar. Más arriba, ya no alcanzas."
    },
    {
-    "i": "wood",
-    "k": "MADERA",
-    "t": "Natural, cálida y se puede restaurar",
-    "n": "Madera: natural, cálida, y se puede restaurar con los años."
+    "k": "A LA MEDIDA",
+    "t": "Ajustadas|*a tu estatura*",
+    "c": "Tú decides la altura",
+    "i": "alac4",
+    "n": "A la medida, las ajustamos a tu estatura."
    },
    {
     "cta": true,
-    "n": "¿No sabes cuál te conviene? Escríbenos por WhatsApp y te asesoramos. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Cotiza tu cocina por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "03-cuidar-muebles",
+  "id": "03-cocina-lineal-l-o-u",
   "scenes": [
    {
-    "i": "shield",
-    "t": "Haz que tus muebles duren más",
-    "n": "Tus muebles duran más si los cuidas así."
+    "k": "¿CUÁL?",
+    "t": "¿Lineal,|*en L o en U?*",
+    "c": "Depende de tu espacio",
+    "i": "lay0",
+    "n": "¿Cocina lineal, en ele o en u? Depende de tu espacio."
    },
    {
-    "i": "cloth",
-    "k": "TIP 1",
-    "t": "Trapo apenas húmedo, sin químicos fuertes",
-    "n": "Límpialos con un trapo apenas húmedo, sin químicos fuertes."
+    "k": "OPCIÓN 1",
+    "t": "Lineal:|*todo en una pared*",
+    "c": "Ideal para espacios angostos",
+    "i": "lay1",
+    "n": "Lineal: todo en una pared. Ideal para espacios angostos."
    },
    {
-    "i": "drop",
-    "k": "TIP 2",
-    "t": "Seca los derrames de inmediato",
-    "n": "Seca de inmediato cualquier derrame. El agua es su peor enemigo."
+    "k": "OPCIÓN 2",
+    "t": "En L:|*aprovecha la esquina*",
+    "c": "Y deja libre el centro",
+    "i": "lay2",
+    "n": "En ele: aprovecha la esquina y deja libre el centro."
    },
    {
-    "i": "sun",
-    "k": "TIP 3",
-    "t": "Evita el sol directo",
-    "n": "Y no los dejes bajo el sol directo, para que no pierdan color."
+    "k": "OPCIÓN 3",
+    "t": "En U:|*la que más guarda*",
+    "c": "Pero necesita un cuarto amplio",
+    "i": "lay3",
+    "n": "En u: es la que más guarda, pero necesita un cuarto amplio."
    },
    {
     "cta": true,
-    "n": "¿Buscas muebles hechos para durar? Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "¿Cuál te queda? Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "04-que-necesitas-para-cotizar",
+  "id": "04-mide-tus-aparatos",
   "scenes": [
    {
-    "i": "phone",
-    "t": "Cotizar es más fácil de lo que crees",
-    "n": "Cotizar tu mueble a la medida es más fácil de lo que crees."
+    "k": "¡ALTO!",
+    "t": "Antes de tu cocina,|*mide tus aparatos*",
+    "c": "Refri, estufa y horno",
+    "i": "apa1",
+    "n": "Antes de pedir tu cocina, mide tus aparatos."
    },
    {
-    "i": "tape",
-    "k": "1",
-    "t": "Medidas aproximadas del espacio",
-    "n": "Solo mándanos las medidas aproximadas del espacio."
+    "k": "EL DETALLE",
+    "t": "No todos|*miden igual*",
+    "c": "Cada marca tiene sus medidas",
+    "i": "apa2",
+    "n": "El refri, la estufa y el horno no miden lo mismo en todas las marcas."
    },
    {
-    "i": "camera",
-    "k": "2",
-    "t": "Una foto del lugar",
-    "n": "Una foto del lugar donde va a ir."
+    "k": "EL RIESGO",
+    "t": "Si los cambias,|*quizá no quepan*",
+    "c": "El hueco ya está hecho",
+    "i": "apa3",
+    "n": "Si los cambias después, puede que ya no quepan en su hueco."
    },
    {
-    "i": "palette",
-    "k": "3",
-    "t": "El estilo o color que te gusta",
-    "n": "Y el estilo o el color que te gusta."
+    "k": "LA SOLUCIÓN",
+    "t": "Dinos|*el modelo*",
+    "c": "Diseñamos la cocina alrededor",
+    "i": "apa4",
+    "n": "Dinos el modelo, y diseñamos la cocina alrededor."
    },
    {
     "cta": true,
-    "n": "Con eso te mandamos tu cotización por WhatsApp, sin compromiso. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "05-antes-de-comprar-hecho",
+  "id": "05-donde-va-el-microondas",
   "scenes": [
    {
-    "i": "alert",
-    "t": "Antes de comprar un mueble ya hecho…",
-    "n": "Antes de comprar un mueble ya hecho, revisa esto."
+    "k": "¡OJO!",
+    "t": "¿Tu micro ocupa|*media cubierta?*",
+    "c": "Hay mejores lugares",
+    "i": "mic1",
+    "n": "¿Tu microondas ocupa media cubierta? Hay mejores lugares."
    },
    {
-    "i": "gap",
-    "k": "REVISA 1",
-    "t": "¿Queda exacto en tu espacio?",
-    "n": "Uno: que no le sobre ni le falte espacio. Lo estándar casi nunca queda exacto."
+    "k": "OPCIÓN 1",
+    "t": "En un|*nicho*",
+    "c": "A la altura del pecho: cómodo y seguro",
+    "i": "mic2",
+    "n": "En un nicho a la altura del pecho: cómodo y seguro."
    },
    {
-    "i": "layers",
-    "k": "REVISA 2",
-    "t": "¿De qué material es y qué tan grueso?",
-    "n": "Dos: de qué material es y qué tan grueso."
+    "k": "OPCIÓN 2",
+    "t": "En una|*torre*",
+    "c": "Junto con el horno",
+    "i": "mic3",
+    "n": "O en una torre, junto con el horno."
    },
    {
-    "i": "shield",
-    "k": "REVISA 3",
-    "t": "¿Tiene garantía? ¿Quién te responde?",
-    "n": "Tres: si tiene garantía y quién te responde."
+    "k": "RESULTADO",
+    "t": "Cubierta|*libre*",
+    "c": "Recuperas espacio para cocinar",
+    "i": "libre",
+    "n": "Así recuperas espacio para cocinar."
    },
    {
     "cta": true,
-    "n": "En House Lite lo hacemos a tu medida y con garantía. Escríbenos. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Lo planeamos contigo. Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "06-triangulo-de-trabajo",
+  "id": "06-bote-de-basura-oculto",
   "scenes": [
    {
-    "i": "triangle",
-    "t": "El secreto de una cocina cómoda",
+    "k": "¿SABÍAS?",
+    "t": "El bote no tiene|*que verse*",
+    "c": "Ni estorbar en tu cocina",
+    "i": "bote1",
+    "n": "El bote de basura no tiene que estar a la vista."
+   },
+   {
+    "k": "EL TRUCO",
+    "t": "Cajón|*extraíble*",
+    "c": "Escondido bajo la cubierta",
+    "i": "bote2",
+    "n": "Lo escondemos en un cajón extraíble, bajo la cubierta."
+   },
+   {
+    "k": "ASÍ DE FÁCIL",
+    "t": "Abres, tiras|*y cierras*",
+    "c": "Nada estorba y se ve limpia",
+    "i": "bote3",
+    "n": "Abres, tiras y cierras. Nada estorba y la cocina se ve limpia."
+   },
+   {
+    "k": "EXTRA",
+    "t": "Hasta con|*dos botes*",
+    "c": "Para separar la basura",
+    "i": "bote4",
+    "n": "Hasta puedes separar la basura en dos botes."
+   },
+   {
+    "cta": true,
+    "n": "Pídelo en tu cocina. Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+   }
+  ]
+ },
+ {
+  "id": "07-para-que-sirve-el-zoclo",
+  "scenes": [
+   {
+    "k": "¿SABÍAS?",
+    "t": "¿Para qué sirve|*el zoclo?*",
+    "c": "Casi nadie lo nota",
+    "i": "zoc1",
+    "n": "¿Sabes para qué sirve el zoclo de tu cocina?"
+   },
+   {
+    "k": "QUÉ ES",
+    "t": "La franja|*de abajo*",
+    "c": "Entre el mueble y el piso",
+    "i": "zoc2",
+    "n": "Es la franja de abajo, entre el mueble y el piso."
+   },
+   {
+    "k": "PARA QUÉ",
+    "t": "Protege|*al trapear*",
+    "c": "Y deja espacio para tus pies",
+    "i": "zoc3",
+    "n": "Protege el mueble cuando trapeas, y deja espacio para tus pies."
+   },
+   {
+    "k": "SIN ZOCLO",
+    "t": "El agua|*hincha el mueble*",
+    "c": "Le llega directo",
+    "i": "zoc4",
+    "n": "Sin zoclo, el agua llega directo al mueble y lo hincha."
+   },
+   {
+    "cta": true,
+    "n": "Cotiza tu cocina por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+   }
+  ]
+ },
+ {
+  "id": "08-con-o-sin-jaladera",
+  "scenes": [
+   {
+    "k": "¿CUÁL?",
+    "t": "¿Con o sin|*jaladera?*",
+    "c": "Así se decide",
+    "i": "jal1",
+    "n": "¿Con jaladera o sin jaladera? Así se decide."
+   },
+   {
+    "k": "OPCIÓN 1",
+    "t": "Con|*jaladera*",
+    "c": "Clásico, cómodo y fácil de cambiar",
+    "i": "jal2",
+    "n": "Con jaladera: clásico, cómodo y fácil de cambiar."
+   },
+   {
+    "k": "OPCIÓN 2",
+    "t": "Con|*uñero*",
+    "c": "Se ve liso y moderno",
+    "i": "jal3",
+    "n": "Sin jaladera, con uñero: se ve liso y moderno."
+   },
+   {
+    "k": "OPCIÓN 3",
+    "t": "Sistema|*de empuje*",
+    "c": "Tocas la puerta y se abre",
+    "i": "jal4",
+    "n": "O con sistema de empuje: tocas la puerta y se abre."
+   },
+   {
+    "cta": true,
+    "n": "Elige tu estilo. Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+   }
+  ]
+ },
+ {
+  "id": "09-triangulo-de-trabajo",
+  "scenes": [
+   {
+    "k": "EL SECRETO",
+    "t": "Triángulo|*de trabajo*",
+    "c": "El secreto de una cocina cómoda",
+    "i": "tri1",
     "n": "El secreto de una cocina cómoda se llama triángulo de trabajo."
    },
    {
-    "i": "stove",
-    "t": "Estufa, fregadero y refrigerador",
+    "k": "3 PUNTOS",
+    "t": "Estufa, fregadero|*y refri*",
+    "c": "Une los tres puntos",
+    "i": "tri2",
     "n": "Une tres puntos: la estufa, el fregadero y el refrigerador."
    },
    {
-    "i": "check",
-    "t": "Cerca y sin estorbos: cocinas con menos vueltas",
+    "k": "LA CLAVE",
+    "t": "Cerca y|*sin estorbos*",
+    "c": "Cocinas con menos vueltas",
+    "i": "tri3",
     "n": "Si quedan cerca y sin estorbos entre ellos, cocinas con menos vueltas."
    },
    {
-    "i": "pencil",
-    "t": "Primero la diseñamos, luego la fabricamos",
+    "k": "ASÍ LO HACEMOS",
+    "t": "Primero|*la diseñamos*",
+    "c": "Y luego la fabricamos",
+    "i": "plan",
     "n": "Por eso primero diseñamos tu cocina, y luego la fabricamos."
    },
    {
@@ -189,352 +333,294 @@
   ]
  },
  {
-  "id": "07-altura-de-la-cubierta",
+  "id": "10-rincon-del-cafe",
   "scenes": [
    {
-    "i": "kitchen",
-    "t": "¿Te duele la espalda al cocinar?",
-    "n": "¿Te duele la espalda al cocinar? Puede ser la altura de tu cubierta."
+    "k": "IDEA",
+    "t": "¿Café|*todos los días?*",
+    "c": "Dale su propio rincón",
+    "i": "cafe1",
+    "n": "¿Tomas café todos los días? Dale su propio rincón."
    },
    {
-    "i": "tape",
-    "t": "Lo más común: unos 90 cm del piso",
-    "n": "Lo más común es que esté a unos noventa centímetros del piso."
+    "k": "EL MUEBLE",
+    "t": "Cafetera|*y tazas*",
+    "c": "Todo a la mano",
+    "i": "cafe2",
+    "n": "Un mueble para la cafetera, con tus tazas a la mano."
    },
    {
-    "i": "height",
-    "t": "Lo ideal: ajustarla a tu estatura",
-    "n": "Pero lo ideal es ajustarla a tu estatura."
+    "k": "EL CAJÓN",
+    "t": "Café, azúcar|*y cucharitas*",
+    "c": "Cada cosa en su lugar",
+    "i": "cafe3",
+    "n": "Un cajón para el café, el azúcar y las cucharitas."
    },
    {
-    "i": "check",
-    "t": "A la medida: la cocina se adapta a ti",
-    "n": "Esa es la ventaja de hacerla a la medida: la cocina se adapta a ti."
+    "k": "RESULTADO",
+    "t": "Cubierta|*libre*",
+    "c": "Tu cocina queda despejada",
+    "i": "libre",
+    "n": "Y la cubierta de tu cocina queda libre."
    },
    {
     "cta": true,
-    "n": "Escríbenos por WhatsApp y la diseñamos contigo. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Lo hacemos a la medida de tu espacio. Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "08-closet-con-mas-espacio",
+  "id": "11-banca-con-guardado",
   "scenes": [
    {
-    "i": "closet",
-    "t": "3 ideas para que a tu clóset le quepa más",
-    "n": "Tres ideas para que a tu clóset le quepa más."
+    "k": "IDEA",
+    "t": "¿Comedor|*chico?*",
+    "c": "Una banca con guardado lo resuelve",
+    "i": "ban1",
+    "n": "¿Comedor chico? Una banca con guardado lo resuelve."
    },
    {
-    "i": "hanger",
-    "k": "IDEA 1",
-    "t": "Doble tubo: uno arriba y otro abajo",
-    "n": "Doble tubo: uno arriba y otro abajo, para camisas y pantalones."
+    "k": "EL TRUCO",
+    "t": "Pegada|*a la pared*",
+    "c": "Ocupa menos que las sillas",
+    "i": "ban2",
+    "n": "Va pegada a la pared, así ocupa menos que las sillas."
    },
    {
-    "i": "drawers",
-    "k": "IDEA 2",
-    "t": "Cajones para lo que se dobla",
-    "n": "Cajones para lo que se dobla. Así liberas espacio para colgar."
+    "k": "VENTAJA",
+    "t": "Caben|*más personas*",
+    "c": "En el mismo espacio",
+    "i": "ban3",
+    "n": "Caben más personas en el mismo espacio."
    },
    {
-    "i": "box",
-    "k": "IDEA 3",
-    "t": "Maletero arriba para lo que casi no usas",
-    "n": "Y un maletero arriba, para lo que casi no usas."
+    "k": "EXTRA",
+    "t": "Guardado|*bajo el asiento*",
+    "c": "Para manteles y trastes",
+    "i": "ban4",
+    "n": "Y debajo del asiento guardas manteles y trastes."
    },
    {
     "cta": true,
-    "n": "Diseñamos tu clóset a la medida. Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Cotiza la tuya por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "09-altura-de-la-tele",
+  "id": "12-cabecera-a-la-medida",
   "scenes": [
    {
-    "i": "tv",
-    "t": "¿A qué altura va la tele?",
-    "n": "¿A qué altura va la tele? Casi todos la ponen muy arriba."
+    "k": "IDEA",
+    "t": "Cabecera|*a la medida*",
+    "c": "Cambia toda la recámara",
+    "i": "cab1",
+    "n": "Una cabecera a la medida cambia toda la recámara."
    },
    {
-    "i": "eye",
-    "t": "El centro de la pantalla, a la altura de tus ojos",
-    "n": "El centro de la pantalla debe quedar a la altura de tus ojos cuando estás sentado."
+    "k": "OPCIÓN",
+    "t": "Con burós|*integrados*",
+    "c": "Flotando a los lados",
+    "i": "cab2",
+    "n": "Con burós integrados, flotando a los lados."
    },
    {
-    "i": "tape",
-    "t": "Más o menos a 1 metro del piso",
-    "n": "Más o menos a un metro del piso, según tu sillón."
+    "k": "EXTRA",
+    "t": "Contactos|*y luz*",
+    "c": "Para leer, si quieres",
+    "i": "cab3",
+    "n": "Con contactos y luz para leer, si quieres."
    },
    {
-    "i": "drawers",
-    "t": "Todo en su lugar, hasta los cables",
-    "n": "Y un mueble de tele a la medida deja todo en su lugar, hasta los cables."
+    "k": "A LA MEDIDA",
+    "t": "Del ancho|*exacto*",
+    "c": "De tu cama y de tu pared",
+    "i": "cab4",
+    "n": "Y del ancho exacto de tu cama y de tu pared."
    },
    {
     "cta": true,
-    "n": "Cotiza el tuyo por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Cotiza la tuya por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "10-cocina-chica-se-ve-grande",
+  "id": "13-mueble-de-bano",
   "scenes": [
    {
-    "i": "kitchen",
-    "t": "¿Cocina chica? Hazla ver más grande",
-    "n": "¿Cocina chica? Estos trucos la hacen ver más grande."
+    "k": "¡OJO!",
+    "t": "El mueble|*del baño*",
+    "c": "Es el que más sufre con el agua",
+    "i": "bath1",
+    "n": "El mueble del baño es el que más sufre con el agua."
    },
    {
-    "i": "sun",
-    "k": "TRUCO 1",
-    "t": "Colores claros: reflejan más luz",
-    "n": "Usa colores claros, que reflejan más luz."
+    "k": "LA CLAVE",
+    "t": "Importa|*el material*",
+    "c": "Que aguante la humedad",
+    "i": "bath2",
+    "n": "Por eso importa el material: que aguante la humedad."
    },
    {
-    "i": "height",
-    "k": "TRUCO 2",
-    "t": "Alacenas hasta el techo",
-    "n": "Lleva las alacenas hasta el techo: ganas espacio y se ve más alta."
+    "k": "EL TRUCO",
+    "t": "Mejor|*flotado*",
+    "c": "El piso se limpia fácil",
+    "i": "bath3",
+    "n": "Mejor flotado, para que el piso se limpie fácil."
    },
    {
-    "i": "drawers",
-    "k": "TRUCO 3",
-    "t": "Jaladeras discretas, look limpio",
-    "n": "Y elige jaladeras discretas, para que se vea limpia."
+    "k": "ORDEN",
+    "t": "Con|*cajones*",
+    "c": "Nada queda sobre el lavabo",
+    "i": "bath4",
+    "n": "Y con cajones, para que nada quede sobre el lavabo."
    },
    {
     "cta": true,
-    "n": "La diseñamos contigo. Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Lo hacemos a la medida. Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "11-cocinas-integrales",
+  "id": "14-cuarto-de-ninos",
   "scenes": [
    {
-    "i": "kitchen",
-    "t": "Tu cocina, como la imaginas",
-    "n": "Tu cocina, como la imaginas y a la medida exacta."
+    "k": "IDEA",
+    "t": "Los niños|*crecen rápido*",
+    "c": "Sus muebles pueden crecer con ellos",
+    "i": "nin1",
+    "n": "Los niños crecen rápido. Sus muebles pueden crecer con ellos."
    },
    {
-    "i": "pencil",
-    "t": "La diseñamos contigo",
-    "n": "La diseñamos contigo, según tu espacio y tu forma de cocinar."
+    "k": "ESCRITORIO",
+    "t": "Repisas que|*se ajustan*",
+    "c": "Un escritorio a la medida",
+    "i": "nin2",
+    "n": "Un escritorio a la medida, con repisas que se ajustan."
    },
    {
-    "i": "saw",
-    "t": "Hecha en nuestro taller de Tepatitlán",
-    "n": "La fabricamos en nuestro taller de Tepatitlán."
+    "k": "CAMA",
+    "t": "Con cajones|*abajo*",
+    "c": "Para los juguetes",
+    "i": "nin3",
+    "n": "Una cama con cajones abajo, para los juguetes."
    },
    {
-    "i": "truck",
-    "t": "Con garantía y envío gratis en Tepa",
-    "n": "Y te la entregamos con garantía y envío gratis en Tepa."
+    "k": "CLÓSET",
+    "t": "Tubo bajo|*que se sube*",
+    "c": "Crece con ellos",
+    "i": "nin4",
+    "n": "Y un clóset con tubo bajo, que después se sube."
    },
    {
     "cta": true,
-    "n": "Cotiza tu cocina por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Diseñamos su cuarto contigo. Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "12-closets-a-la-medida",
+  "id": "15-librero-de-pared",
   "scenes": [
    {
-    "i": "closet",
-    "t": "Por fin, el clóset que querías",
-    "n": "Por fin, el clóset que querías."
+    "k": "IDEA",
+    "t": "¿Una pared|*vacía?*",
+    "c": "Conviértela en librero",
+    "i": "lib1",
+    "n": "¿Una pared vacía? Conviértela en librero."
    },
    {
-    "i": "tape",
-    "t": "A la medida de tu pared",
-    "n": "A la medida de tu pared, sin huecos desperdiciados."
+    "k": "A LA MEDIDA",
+    "t": "De piso|*a techo*",
+    "c": "Y de lado a lado",
+    "i": "lib2",
+    "n": "De piso a techo, y de lado a lado."
    },
    {
-    "i": "drawers",
-    "t": "Cajones, tubos y entrepaños a tu gusto",
-    "n": "Con los cajones, tubos y entrepaños que tú necesitas."
+    "k": "DOBLE USO",
+    "t": "Repisas|*y puertas*",
+    "c": "Libros arriba, guardado abajo",
+    "i": "lib3",
+    "n": "Con repisas para tus libros, y puertas abajo para guardar."
    },
    {
-    "i": "palette",
-    "t": "En el color que combine con tu recámara",
-    "n": "Y en el color que combine con tu recámara."
+    "k": "¡OJO!",
+    "t": "Repisas largas:|*con apoyo*",
+    "c": "Para que no se pandeen",
+    "i": "lib4",
+    "n": "Ojo: las repisas largas necesitan apoyo para no pandearse."
    },
    {
     "cta": true,
-    "n": "Lo hacemos en nuestro taller de Tepatitlán. Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Nosotros lo calculamos. Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "13-muebles-de-tv",
+  "id": "16-closet-o-vestidor",
   "scenes": [
    {
-    "i": "tv",
-    "t": "Tu sala cambia con un buen mueble de TV",
-    "n": "Tu sala cambia con un buen mueble de tele."
+    "k": "¿CUÁL?",
+    "t": "¿Clóset|*o vestidor?*",
+    "c": "No es lo mismo",
+    "i": "ves1",
+    "n": "¿Clóset o vestidor? No es lo mismo."
    },
    {
-    "i": "tape",
-    "t": "Al tamaño de tu pared y de tu pantalla",
-    "n": "Lo hacemos al tamaño de tu pared y de tu pantalla."
+    "k": "CLÓSET",
+    "t": "Dentro|*de la pared*",
+    "c": "Y con puertas",
+    "i": "ves2",
+    "n": "El clóset va dentro de la pared, con puertas."
    },
    {
-    "i": "drawers",
-    "t": "Espacio para consolas, bocinas y cables",
-    "n": "Con espacio para consolas, bocinas y cables escondidos."
+    "k": "VESTIDOR",
+    "t": "Un cuarto|*completo*",
+    "c": "Abierto y con todo a la vista",
+    "i": "ves3",
+    "n": "El vestidor es un cuarto completo, abierto y con todo a la vista."
    },
    {
-    "i": "pencil",
-    "t": "Flotante o de piso: tú eliges",
-    "n": "Flotante o de piso, tú eliges el diseño."
+    "k": "IDEA",
+    "t": "¿Un cuartito|*libre?*",
+    "c": "Puede ser tu vestidor",
+    "i": "ves4",
+    "n": "Si tienes un cuartito libre, puede ser tu vestidor."
    },
    {
     "cta": true,
-    "n": "Cotiza el tuyo por WhatsApp, sin compromiso. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Te ayudamos a planearlo. Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "14-mostradores",
+  "id": "17-bar-en-casa",
   "scenes": [
    {
-    "i": "store",
-    "t": "Tu mostrador es lo primero que ven tus clientes",
-    "n": "¿Tienes un negocio? Tu mostrador es lo primero que ven tus clientes."
+    "k": "IDEA",
+    "t": "Arma tu|*bar en casa*",
+    "c": "¿Te gusta recibir visitas?",
+    "i": "bar1",
+    "n": "¿Te gusta recibir visitas? Arma tu bar en casa."
    },
    {
-    "i": "tape",
-    "t": "A la medida de tu local",
-    "n": "Lo diseñamos a la medida de tu local."
+    "k": "EL MUEBLE",
+    "t": "Botellas|*y copas*",
+    "c": "Cada una con su espacio",
+    "i": "bar2",
+    "n": "Un mueble con espacio para botellas y copas."
    },
    {
-    "i": "counter",
-    "t": "Caja, exhibición y guardado",
-    "n": "Con los espacios que necesitas: caja, exhibición y guardado."
+    "k": "ORDEN",
+    "t": "Con|*puertas*",
+    "c": "Todo queda guardado",
+    "i": "bar3",
+    "n": "Con puertas, para que todo quede guardado."
    },
    {
-    "i": "shield",
-    "t": "Hecho en Tepatitlán, con garantía",
-    "n": "Hecho en Tepatitlán, y con garantía."
-   },
-   {
-    "cta": true,
-    "n": "Escríbenos por WhatsApp y platicamos tu proyecto. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
-   }
-  ]
- },
- {
-  "id": "15-regalos-con-laser",
-  "scenes": [
-   {
-    "i": "gift",
-    "t": "Un regalo con su nombre nunca se olvida",
-    "n": "Un regalo con su nombre nunca se olvida."
-   },
-   {
-    "i": "laser",
-    "t": "Grabado láser en cajas, tablas y recuerdos",
-    "n": "Grabamos con láser cajas, tablas y recuerdos."
-   },
-   {
-    "i": "pencil",
-    "t": "Con nombre, fecha, frase o logo",
-    "n": "Con nombre, fecha, frase o logo."
-   },
-   {
-    "i": "bulb",
-    "t": "Tú traes la idea, nosotros la hacemos",
-    "n": "Tú nos dices la idea, y nosotros la hacemos realidad."
-   },
-   {
-    "cta": true,
-    "n": "Pide el tuyo por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
-   }
-  ]
- },
- {
-  "id": "16-espacios-dificiles",
-  "scenes": [
-   {
-    "i": "gap",
-    "t": "¿Tienes un espacio difícil?",
-    "n": "¿Tienes un espacio difícil? Para eso es un mueble a la medida."
-   },
-   {
-    "i": "house",
-    "t": "Rincones, huecos y paredes disparejas",
-    "n": "Rincones, huecos bajo la escalera, paredes disparejas."
-   },
-   {
-    "i": "tape",
-    "t": "Diseñamos algo que quede exacto",
-    "n": "Vemos tus medidas y diseñamos algo que quede exacto."
-   },
-   {
-    "i": "saw",
-    "t": "Hecho en nuestro propio taller",
-    "n": "Y lo fabricamos en nuestro propio taller."
-   },
-   {
-    "cta": true,
-    "n": "Mándanos una foto de tu espacio por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
-   }
-  ]
- },
- {
-  "id": "17-bodas-y-xv",
-  "scenes": [
-   {
-    "i": "heart",
-    "t": "¿Boda o XV años a la vista?",
-    "n": "¿Boda o quince años a la vista?"
-   },
-   {
-    "i": "laser",
-    "t": "Recuerdos personalizados con grabado láser",
-    "n": "Hacemos recuerdos personalizados con grabado láser."
-   },
-   {
-    "i": "gift",
-    "t": "Cajas y souvenirs con nombres y fecha",
-    "n": "Cajas y souvenirs con los nombres y la fecha."
-   },
-   {
-    "i": "check",
-    "t": "Un detalle que tus invitados sí van a guardar",
-    "n": "Un detalle que tus invitados sí van a guardar."
-   },
-   {
-    "cta": true,
-    "n": "Cotiza con tiempo por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
-   }
-  ]
- },
- {
-  "id": "18-cada-centimetro-cuenta",
-  "scenes": [
-   {
-    "i": "house",
-    "t": "En una casa chica, cada centímetro cuenta",
-    "n": "En una casa chica, cada centímetro cuenta."
-   },
-   {
-    "i": "gap",
-    "t": "Lo estándar deja huecos que no sirven",
-    "n": "Un mueble estándar deja huecos que no sirven para nada."
-   },
-   {
-    "i": "height",
-    "t": "De pared a pared y de piso a techo",
-    "n": "Uno a la medida aprovecha de pared a pared y de piso a techo."
-   },
-   {
-    "i": "drawers",
-    "t": "Más espacio para guardar",
-    "n": "Más espacio para guardar, sin hacer más grande tu casa."
+    "k": "LA BARRA",
+    "t": "Para|*servir*",
+    "c": "Del tamaño de tu espacio",
+    "i": "bar4",
+    "n": "Y una barra para servir, del tamaño de tu espacio."
    },
    {
     "cta": true,
@@ -543,26 +629,145 @@
   ]
  },
  {
-  "id": "19-envio-gratis",
+  "id": "18-oficina-y-consultorio",
   "scenes": [
    {
+    "k": "NEGOCIOS",
+    "t": "¿Consultorio|*u oficina?*",
+    "c": "La recepción habla por ti",
+    "i": "ofi1",
+    "n": "¿Tienes consultorio u oficina? La recepción habla por ti."
+   },
+   {
+    "k": "RECEPCIÓN",
+    "t": "A la medida|*y con tu estilo*",
+    "c": "Un mueble de recepción",
+    "i": "ofi2",
+    "n": "Un mueble de recepción a la medida, con tu estilo."
+   },
+   {
+    "k": "GUARDADO",
+    "t": "Archiveros|*y libreros*",
+    "c": "Que sí caben en tu espacio",
+    "i": "ofi3",
+    "n": "Archiveros y libreros que sí caben en tu espacio."
+   },
+   {
+    "k": "TRABAJO",
+    "t": "Escritorios|*cómodos*",
+    "c": "Para trabajar todo el día",
+    "i": "ofi4",
+    "n": "Y escritorios cómodos para trabajar todo el día."
+   },
+   {
+    "cta": true,
+    "n": "Platícanos tu proyecto por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+   }
+  ]
+ },
+ {
+  "id": "19-ajusta-la-bisagra",
+  "scenes": [
+   {
+    "k": "TIP",
+    "t": "¿Puerta|*chueca?*",
+    "c": "Se arregla en un minuto",
+    "i": "bis1",
+    "n": "¿Una puerta de tu cocina quedó chueca? Se arregla en un minuto."
+   },
+   {
+    "k": "PASO 1",
+    "t": "Busca|*los tornillos*",
+    "c": "Abre la puerta: están en la bisagra",
+    "i": "bis2",
+    "n": "Abre la puerta y busca los tornillos de la bisagra."
+   },
+   {
+    "k": "PASO 2",
+    "t": "Cada tornillo|*mueve distinto*",
+    "c": "Uno a los lados. Otro adentro o afuera",
+    "i": "bis3",
+    "n": "Uno la mueve de lado a lado. El otro, hacia adentro o hacia afuera."
+   },
+   {
+    "k": "PASO 3",
+    "t": "Gira poquito|*y revisa*",
+    "c": "Repite hasta que quede pareja",
+    "i": "bis4",
+    "n": "Gira poquito, cierra y revisa. Repite hasta que quede pareja."
+   },
+   {
+    "cta": true,
+    "n": "¿Necesitas muebles nuevos? Cotiza por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+   }
+  ]
+ },
+ {
+  "id": "20-a-la-medida-es-caro",
+  "scenes": [
+   {
+    "k": "MITO",
+    "t": "¿A la medida|*es carísimo?*",
+    "c": "No necesariamente",
+    "i": "tag",
+    "n": "¿A la medida es carísimo? No necesariamente."
+   },
+   {
+    "k": "LA VERDAD",
+    "t": "Pagas lo que|*tu espacio necesita*",
+    "c": "Ni más ni menos",
+    "i": "tape",
+    "n": "Pagas por lo que tu espacio necesita, ni más ni menos."
+   },
+   {
+    "k": "TÚ ELIGES",
+    "t": "El material|*según tu presupuesto*",
+    "c": "Hay opciones para todos",
+    "i": "swatches",
+    "n": "Tú eliges el material según tu presupuesto."
+   },
+   {
+    "k": "Y ADEMÁS",
+    "t": "Cotizar|*no cuesta nada*",
+    "c": "Pregunta sin compromiso",
+    "i": "phoneFree",
+    "n": "Y cotizar no te cuesta nada."
+   },
+   {
+    "cta": true,
+    "n": "Mándanos tus medidas por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+   }
+  ]
+ },
+ {
+  "id": "21-envio-gratis",
+  "scenes": [
+   {
+    "k": "TEPATITLÁN",
+    "t": "Envío|*gratis*",
+    "c": "Tu mueble llega sin costo de envío",
     "i": "truck",
-    "t": "Envío gratis en Tepatitlán",
     "n": "¿Vives en Tepatitlán? Tu mueble llega sin costo de envío."
    },
    {
+    "k": "PASO 1",
+    "t": "Lo|*fabricamos*",
+    "c": "En nuestro taller",
     "i": "saw",
-    "t": "Lo fabricamos en nuestro taller",
     "n": "Lo fabricamos en nuestro taller."
    },
    {
-    "i": "house",
-    "t": "Lo llevamos a tu casa o negocio",
+    "k": "PASO 2",
+    "t": "Lo|*llevamos*",
+    "c": "Hasta tu casa o tu negocio",
+    "i": "houseDeliver",
     "n": "Lo llevamos hasta tu casa o tu negocio."
    },
    {
+    "k": "EN TEPA",
+    "t": "El envío|*va por nuestra cuenta*",
+    "c": "Dentro de Tepatitlán",
     "i": "pin",
-    "t": "Dentro de Tepa, el envío va por nuestra cuenta",
     "n": "Y dentro de Tepa, el envío va por nuestra cuenta."
    },
    {
@@ -572,26 +777,34 @@
   ]
  },
  {
-  "id": "20-garantia",
+  "id": "22-garantia",
   "scenes": [
    {
+    "k": "TRANQUILIDAD",
+    "t": "Tu mueble va|*garantizado*",
+    "c": "Porque es una inversión",
     "i": "shield",
-    "t": "Tu mueble va garantizado",
     "n": "Un mueble es una inversión. Por eso el nuestro va garantizado."
    },
    {
+    "k": "CONFIANZA",
+    "t": "Sabes|*quién lo hizo*",
+    "c": "Y dónde encontrarnos",
     "i": "pin",
-    "t": "Sabes quién lo hizo y dónde encontrarnos",
     "n": "Sabes quién lo hizo y dónde encontrarnos."
    },
    {
+    "k": "AQUÍ MISMO",
+    "t": "Taller|*propio*",
+    "c": "En Tepatitlán",
     "i": "saw",
-    "t": "Taller propio en Tepatitlán",
     "n": "Tenemos taller propio, aquí en Tepatitlán."
    },
    {
-    "i": "phone",
-    "t": "Si algo no queda bien, te respondemos",
+    "k": "RESPALDO",
+    "t": "Te|*respondemos*",
+    "c": "Si algo no queda bien",
+    "i": "phoneOk",
     "n": "Y si algo no queda bien, te respondemos."
    },
    {
@@ -601,26 +814,34 @@
   ]
  },
  {
-  "id": "21-taller-propio",
+  "id": "23-taller-propio",
   "scenes": [
    {
+    "k": "¿SABÍAS?",
+    "t": "¿Dónde se hacen|*tus muebles?*",
+    "c": "Los nuestros, aquí en Tepatitlán",
     "i": "pin",
-    "t": "¿Sabes dónde se hacen tus muebles?",
     "n": "¿Sabes dónde se hacen tus muebles? Los nuestros, aquí en Tepatitlán."
    },
    {
+    "k": "EL TALLER",
+    "t": "Cortamos, armamos|*y acabamos*",
+    "c": "En nuestro propio taller",
     "i": "saw",
-    "t": "Cortamos, armamos y damos el acabado",
     "n": "Cortamos, armamos y damos el acabado en nuestro propio taller."
    },
    {
-    "i": "phone",
-    "t": "Hablas directo con quien lo fabrica",
+    "k": "DIRECTO",
+    "t": "Sin|*intermediarios*",
+    "c": "Hablas con quien lo fabrica",
+    "i": "phoneDirect",
     "n": "Sin intermediarios: hablas directo con quien lo fabrica."
    },
    {
-    "i": "heart",
-    "t": "Trabajo local, hecho con orgullo",
+    "k": "DE AQUÍ",
+    "t": "Trabajo|*local*",
+    "c": "Hecho con orgullo",
+    "i": "heartLocal",
     "n": "Trabajo local, hecho con orgullo."
    },
    {
@@ -630,64 +851,34 @@
   ]
  },
  {
-  "id": "22-asi-trabajamos",
+  "id": "24-horario",
   "scenes": [
    {
-    "i": "check",
-    "t": "Así de fácil es pedir tu mueble",
-    "n": "Así de fácil es pedir tu mueble a la medida."
-   },
-   {
-    "i": "phone",
-    "k": "PASO 1",
-    "t": "Nos escribes y mandas tus medidas",
-    "n": "Uno: nos escribes y nos mandas tus medidas."
-   },
-   {
-    "i": "pencil",
-    "k": "PASO 2",
-    "t": "Lo diseñamos contigo y te cotizamos",
-    "n": "Dos: lo diseñamos contigo y te cotizamos."
-   },
-   {
-    "i": "saw",
-    "k": "PASO 3",
-    "t": "Lo fabricamos en nuestro taller",
-    "n": "Tres: lo fabricamos en nuestro taller."
-   },
-   {
-    "i": "truck",
-    "k": "PASO 4",
-    "t": "Te lo entregamos",
-    "n": "Y cuatro: te lo entregamos."
-   },
-   {
-    "cta": true,
-    "n": "¿Empezamos? Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
-   }
-  ]
- },
- {
-  "id": "23-horario",
-  "scenes": [
-   {
+    "k": "HORARIO",
+    "t": "¿Cuándo|*cotizar?*",
+    "c": "Aquí andamos",
     "i": "clock",
-    "t": "¿Cuándo puedes cotizar?",
     "n": "¿Quieres cotizar y no sabes cuándo? Aquí andamos."
    },
    {
+    "k": "ABIERTO",
+    "t": "Lunes|*a sábado*",
+    "c": "De 9:00 a 20:00",
     "i": "calendar",
-    "t": "Lunes a sábado, de 9:00 a 20:00",
     "n": "De lunes a sábado, de nueve de la mañana a ocho de la noche."
    },
    {
-    "i": "phone",
-    "t": "Escríbenos por WhatsApp",
+    "k": "FÁCIL",
+    "t": "Por|*WhatsApp*",
+    "c": "Cuando te acomode",
+    "i": "phoneWhen",
     "n": "Escríbenos por WhatsApp cuando te acomode."
    },
    {
-    "i": "check",
-    "t": "Cotización sin compromiso",
+    "k": "LISTO",
+    "t": "Tu|*cotización*",
+    "c": "Sin compromiso",
+    "i": "doc",
     "n": "Te contestamos y armamos tu cotización, sin compromiso."
    },
    {
@@ -697,26 +888,34 @@
   ]
  },
  {
-  "id": "24-nuevo-logo-mismo-taller",
+  "id": "25-nuevo-logo",
   "scenes": [
    {
-    "i": "hlogo",
-    "t": "¿Ya viste nuestro nuevo logo?",
+    "k": "NUEVO",
+    "t": "¿Ya viste|*nuestro logo?*",
+    "c": "Estrenamos imagen",
+    "i": "logo",
     "n": "¿Ya viste nuestro nuevo logo?"
    },
    {
-    "i": "house",
-    "t": "Una H que también es un techo",
+    "k": "EL DETALLE",
+    "t": "Una H que|*también es techo*",
+    "c": "Casa y carpintería en un trazo",
+    "i": "logoRoof",
     "n": "Una hache que también es un techo."
    },
    {
+    "k": "LO DE SIEMPRE",
+    "t": "El mismo|*taller*",
+    "c": "Cambiamos de imagen, nada más",
     "i": "saw",
-    "t": "Nueva imagen, el mismo taller",
     "n": "Cambiamos de imagen, pero seguimos siendo el mismo taller."
    },
    {
-    "i": "heart",
-    "t": "La misma calidad y el mismo trato",
+    "k": "PROMESA",
+    "t": "Misma calidad,|*mismo trato*",
+    "c": "El de siempre",
+    "i": "heartSame",
     "n": "Con la misma calidad y el mismo trato de siempre."
    },
    {
@@ -726,55 +925,34 @@
   ]
  },
  {
-  "id": "25-navidad-regalos",
-  "scenes": [
-   {
-    "i": "gift",
-    "t": "Esta Navidad, regala algo único",
-    "n": "Esta Navidad, regala algo que nadie más tiene."
-   },
-   {
-    "i": "laser",
-    "t": "Cajas, tablas y detalles grabados con láser",
-    "n": "Cajas, tablas y detalles grabados con láser."
-   },
-   {
-    "i": "heart",
-    "t": "Con el nombre de quien más quieres",
-    "n": "Con el nombre de quien más quieres."
-   },
-   {
-    "i": "pin",
-    "t": "Hechos aquí en Tepatitlán",
-    "n": "Hechos aquí, en Tepatitlán."
-   },
-   {
-    "cta": true,
-    "n": "Pide el tuyo con tiempo por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
-   }
-  ]
- },
- {
   "id": "26-ano-nuevo-remodela",
   "scenes": [
    {
-    "i": "sparkle",
-    "t": "Año nuevo, ¿cocina nueva?",
+    "k": "AÑO NUEVO",
+    "t": "Año nuevo,|*¿cocina nueva?*",
+    "c": "Empieza el año estrenando",
+    "i": "calNew",
     "n": "Año nuevo, ¿cocina nueva?"
    },
    {
-    "i": "calendar",
-    "t": "Buen momento para remodelar",
+    "k": "BUEN MOMENTO",
+    "t": "Para|*remodelar*",
+    "c": "El inicio de año",
+    "i": "calRemodel",
     "n": "El inicio de año es buen momento para remodelar."
    },
    {
-    "i": "kitchen",
-    "t": "Empieza por lo que más usas",
+    "k": "EMPIEZA POR",
+    "t": "Lo que|*más usas*",
+    "c": "Cocina, clóset o sala",
+    "i": "rooms",
     "n": "Empieza por lo que más usas: cocina, clóset o sala."
    },
    {
-    "i": "pencil",
-    "t": "Te ayudamos con el diseño",
+    "k": "TE AYUDAMOS",
+    "t": "Diseño|*a la medida*",
+    "c": "Lo planeamos contigo",
+    "i": "plan",
     "n": "Te ayudamos con el diseño y lo hacemos a la medida."
    },
    {
@@ -787,23 +965,31 @@
   "id": "27-estrenando-casa",
   "scenes": [
    {
+    "k": "¡FELICIDADES!",
+    "t": "¿Estrenando|*casa?*",
+    "c": "¡Qué emoción!",
     "i": "key",
-    "t": "¿Estrenando casa? ¡Felicidades!",
     "n": "¿Estrenando casa? ¡Felicidades!"
    },
    {
+    "k": "PRIMERO",
+    "t": "Mide|*y planea*",
+    "c": "Antes de llenarla de muebles",
     "i": "tape",
-    "t": "Antes de llenarla, mide y planea",
     "n": "Antes de llenarla de muebles, mide y planea."
    },
    {
-    "i": "house",
-    "t": "A la medida aprovecha mejor cada cuarto",
+    "k": "A LA MEDIDA",
+    "t": "Aprovecha|*cada cuarto*",
+    "c": "Cocina, clósets y mueble de tele",
+    "i": "rooms",
     "n": "Cocina, clósets y mueble de tele a la medida aprovechan mejor cada cuarto."
    },
    {
-    "i": "palette",
-    "t": "Y todo combina",
+    "k": "Y ADEMÁS",
+    "t": "Todo|*combina*",
+    "c": "Porque se diseña junto",
+    "i": "swatchesOk",
     "n": "Y todo combina, porque se diseña junto."
    },
    {
@@ -813,89 +999,113 @@
   ]
  },
  {
-  "id": "28-vas-a-abrir-negocio",
+  "id": "28-san-valentin",
   "scenes": [
    {
-    "i": "store",
-    "t": "¿Vas a abrir tu negocio?",
-    "n": "¿Vas a abrir tu negocio?"
+    "k": "14 DE FEBRERO",
+    "t": "Regala algo|*hecho para esa persona*",
+    "c": "Este 14 de febrero",
+    "i": "valentine",
+    "n": "Este catorce de febrero, regala algo hecho para esa persona."
    },
    {
-    "i": "check",
-    "t": "Un local bien amueblado da confianza",
-    "n": "Un local bien amueblado da confianza desde la entrada."
+    "k": "IDEA",
+    "t": "Caja con|*sus nombres*",
+    "c": "De madera y grabada",
+    "i": "boxNames",
+    "n": "Una caja de madera con sus nombres grabados."
    },
    {
-    "i": "counter",
-    "t": "Mostradores, exhibidores y muebles para tu local",
-    "n": "Hacemos mostradores, exhibidores y muebles para tu local."
+    "k": "PERSONAL",
+    "t": "La fecha|*o una frase*",
+    "c": "Que solo ustedes entienden",
+    "i": "boxDate",
+    "n": "Con la fecha, o una frase que solo ustedes entienden."
    },
    {
-    "i": "tape",
-    "t": "A la medida de tu espacio y de tu giro",
-    "n": "A la medida de tu espacio y de tu giro."
+    "k": "HECHO AQUÍ",
+    "t": "Grabado|*con láser*",
+    "c": "En nuestro taller de Tepatitlán",
+    "i": "laserTepa",
+    "n": "Grabado con láser en nuestro taller de Tepatitlán."
    },
    {
     "cta": true,
-    "n": "Cotiza por WhatsApp, sin compromiso. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+    "n": "Pídelo con tiempo por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  },
  {
-  "id": "29-regalos-para-empresas",
+  "id": "29-bodas-y-xv",
   "scenes": [
    {
+    "k": "EVENTOS",
+    "t": "¿Boda o|*XV años?*",
+    "c": "Ya viene la fecha",
+    "i": "rings",
+    "n": "¿Boda o quince años a la vista?"
+   },
+   {
+    "k": "RECUERDOS",
+    "t": "Grabado|*láser*",
+    "c": "Recuerdos personalizados",
+    "i": "laser",
+    "n": "Hacemos recuerdos personalizados con grabado láser."
+   },
+   {
+    "k": "IDEA",
+    "t": "Cajas y|*souvenirs*",
+    "c": "Con los nombres y la fecha",
+    "i": "boxWedding",
+    "n": "Cajas y souvenirs con los nombres y la fecha."
+   },
+   {
+    "k": "RESULTADO",
+    "t": "Un detalle|*que sí se guarda*",
+    "c": "Tus invitados lo conservan",
+    "i": "boxesGuests",
+    "n": "Un detalle que tus invitados sí van a guardar."
+   },
+   {
+    "cta": true,
+    "n": "Cotiza con tiempo por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
+   }
+  ]
+ },
+ {
+  "id": "30-regalos-para-empresas",
+  "scenes": [
+   {
+    "k": "EMPRESAS",
+    "t": "¿Un detalle para|*clientes o equipo?*",
+    "c": "Tenemos una idea",
     "i": "building",
-    "t": "¿Un detalle para tus clientes o tu equipo?",
     "n": "¿Buscas un detalle para tus clientes o para tu equipo?"
    },
    {
-    "i": "laser",
-    "t": "Tu logo grabado con láser",
+    "k": "TU LOGO",
+    "t": "Grabado|*con láser*",
+    "c": "En cajas y regalos",
+    "i": "laserLogo",
     "n": "Grabamos tu logo con láser en cajas y regalos."
    },
    {
-    "i": "gift",
-    "t": "Dinos cuántos necesitas",
+    "k": "POR VOLUMEN",
+    "t": "Dinos|*cuántos*",
+    "c": "Y te cotizamos",
+    "i": "boxes",
     "n": "Dinos cuántos necesitas y te cotizamos."
    },
    {
-    "i": "heart",
-    "t": "Un regalo que lleva tu marca",
+    "k": "RESULTADO",
+    "t": "Un regalo con|*tu marca*",
+    "c": "Que sí se recuerda",
+    "i": "boxBrand",
     "n": "Un regalo que lleva tu marca."
    },
    {
     "cta": true,
     "n": "Escríbenos por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
-   }
-  ]
- },
- {
-  "id": "30-a-la-medida-es-caro",
-  "scenes": [
-   {
-    "i": "bulb",
-    "t": "¿A la medida es carísimo?",
-    "n": "¿A la medida es carísimo? No necesariamente."
-   },
-   {
-    "i": "tape",
-    "t": "Pagas por lo que tu espacio necesita",
-    "n": "Pagas por lo que tu espacio necesita, ni más ni menos."
-   },
-   {
-    "i": "layers",
-    "t": "Tú eliges el material según tu presupuesto",
-    "n": "Tú eliges el material según tu presupuesto."
-   },
-   {
-    "i": "phone",
-    "t": "Y cotizar no te cuesta nada",
-    "n": "Y cotizar no te cuesta nada."
-   },
-   {
-    "cta": true,
-    "n": "Mándanos tus medidas por WhatsApp. WhatsApp: tres, siete, ocho. Uno, siete, cero. Ochenta y dos, setenta y ocho."
    }
   ]
  }
