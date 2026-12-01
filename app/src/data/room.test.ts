@@ -65,6 +65,18 @@ describe('plano del cuarto', () => {
     expect(roomWarnings({ ...l, items: [{ ...newItem('buro', l), x: 3500, z: 2500 }] }).some((w) => w.includes('se sale'))).toBe(true)
   })
 
+  it('puerta que abre hacia afuera no estorba adentro', () => {
+    const r0 = empty({ largo: 4000, ancho: 3500 })
+    const fuera = { id: 'p', kind: 'puerta' as const, wall: 3, pos: 0, ancho: 900, alto: 2100, sill: 0, swing: 'out' as const }
+    expect(openingZone(r0, fuera)).toEqual({ x0: -1000, z0: 2600, x1: -100, z1: 3500 })
+    const pegado = { ...newItem('closet', r0), x: 0, z: 2900 }
+    expect(roomWarnings({ ...r0, openings: [fuera], items: [pegado] }).some((w) => w.includes('estorba la puerta'))).toBe(false)
+    const hoja = roomBoxes({ ...r0, openings: [fuera] }).boxes.find((b) => b.role === 'madera')!
+    expect(hoja.x).toBe(-100)
+    const hojaDentro = roomBoxes({ ...r0, openings: [{ ...fuera, swing: 'in' }] }).boxes.find((b) => b.role === 'madera')!
+    expect(hojaDentro.x).toBe(-40)
+  })
+
   it('3D: piso, paredes con huecos y muebles girados', () => {
     const r = empty({ largo: 3000, ancho: 3000, openings: [{ id: 'v', kind: 'ventana', wall: 0, pos: 1000, ancho: 1000, alto: 1000, sill: 1000 }] })
     const it = { ...newItem('closet', r), rot: 90 as const, x: 0, z: 0 }
@@ -75,6 +87,11 @@ describe('plano del cuarto', () => {
     expect(fronts.every((f) => f.face === '-x')).toBe(true)
     const casco = b.boxes.find((x) => x.role === 'casco')!
     expect(casco.w).toBeLessThan(casco.d)
+    const paredes = b.boxes.filter((x) => x.role === 'pared')
+    expect(paredes.every((x) => x.face)).toBe(true)
+    // Las paredes van por fuera: el cuarto mide 3 m por dentro.
+    expect(Math.min(...paredes.map((x) => x.x))).toBe(-100)
+    expect(Math.max(...paredes.map((x) => x.y + x.h))).toBe(2400)
     const low = roomBoxes({ ...r, items: [it] }, { low: true })
     expect(Math.max(...low.boxes.filter((x) => x.role === 'pared').map((x) => x.y + x.h))).toBe(1000)
   })

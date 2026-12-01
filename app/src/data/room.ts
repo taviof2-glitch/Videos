@@ -8,7 +8,7 @@ import { DEFAULT_KITCHEN } from './kitchen'
 import type { HouseLine } from './types'
 
 export type Rot = 0 | 90 | 180 | 270
-export type Opening = { id: string; kind: 'puerta' | 'ventana'; wall: number; pos: number; ancho: number; alto: number; /** Ventanas: altura desde el piso. */ sill: number }
+export type Opening = { id: string; kind: 'puerta' | 'ventana'; wall: number; pos: number; ancho: number; alto: number; /** Ventanas: altura desde el piso. */ sill: number; /** Puertas: hacia dónde abre la hoja. */ swing?: 'in' | 'out'; /** Puertas: de qué lado van las bisagras viendo la pared desde adentro (a = izquierda, b = derecha). */ hinge?: 'a' | 'b' }
 export type RoomItem = {
   id: string
   /** Clave del catálogo, «diseno» (del diseñador 3D) o «cocina» (de la cocina 3D). */
@@ -167,12 +167,15 @@ export function inside(r: RoomState, it: RoomItem): boolean {
   return !n || !rOverlap(a, n)
 }
 
-/** Zona de una puerta o ventana, hacia adentro del cuarto (puerta: lo que barre la hoja). */
+/** Zona de una puerta o ventana (puerta: lo que barre la hoja, adentro o afuera del cuarto; ventana: junto a ella por dentro). */
 export function openingZone(r: RoomState, o: Opening): Rect | null {
   const w = wallsOf(r)[o.wall]
   if (!w) return null
-  const depth = o.kind === 'puerta' ? o.ancho : 150
-  const a = { x: w.ax + w.dx * o.pos, z: w.az + w.dz * o.pos }
+  // Hacia afuera la hoja barre del otro lado del muro (después de su grueso).
+  const out = o.kind === 'puerta' && o.swing === 'out'
+  const depth = o.kind === 'puerta' ? (out ? -o.ancho : o.ancho) : 150
+  const off = out ? -100 : 0
+  const a = { x: w.ax + w.dx * o.pos + w.nx * off, z: w.az + w.dz * o.pos + w.nz * off }
   const b = { x: a.x + w.dx * o.ancho + w.nx * depth, z: a.z + w.dz * o.ancho + w.nz * depth }
   return { x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) }
 }
@@ -361,15 +364,16 @@ export function roomBoxes(r: RoomState, opt: { low?: boolean; esp?: number } = {
   if (n) { boxes.push({ name: 'Piso', role: 'piso', x: 0, y: -20, z: 0, w: r.largo, h: 20, d: n.z0 }, { name: 'Piso', role: 'piso', x: 0, y: -20, z: n.z0, w: n.x0, h: 20, d: r.ancho - n.z0 }) }
   else boxes.push({ name: 'Piso', role: 'piso', x: 0, y: -20, z: 0, w: r.largo, h: 20, d: r.ancho })
   for (const w of wallsOf(r)) {
-    // Con paredes completas, las de enfrente (las que ven hacia atrás del 3D) quedan bajitas para ver adentro.
-    const H = !opt.low && (w.nx < 0 || w.nz < 0) ? Math.min(250, r.alto) : Hall
+    const H = Hall
+    // La pared sabe hacia dónde queda el cuarto: el 3D hace transparente la que tapa la vista.
+    const inward: Box['face'] = w.nz === 1 ? '+z' : w.nz === -1 ? '-z' : w.nx === 1 ? '+x' : '-x'
     // Tramo de pared de `a` a `b` a lo largo, de `y0` a `y1` de alto; por fuera del cuarto.
     const seg = (a: number, b: number, y0: number, y1: number, role: Box['role'] = 'pared', thick = T, off = -T) => {
       if (b - a < 1 || y1 - y0 < 1) return
       const p0x = w.ax + w.dx * a, p0z = w.az + w.dz * a, p1x = w.ax + w.dx * b, p1z = w.az + w.dz * b
       const q0x = p0x + w.nx * off, q0z = p0z + w.nz * off, q1x = p1x + w.nx * (off + thick), q1z = p1z + w.nz * (off + thick)
       const x0 = Math.min(p0x, p1x, q0x, q1x), x1 = Math.max(p0x, p1x, q0x, q1x), z0 = Math.min(p0z, p1z, q0z, q1z), z1 = Math.max(p0z, p1z, q0z, q1z)
-      boxes.push({ name: role === 'pared' ? 'Pared' : role === 'vidrio' ? 'Ventana' : 'Puerta', role, x: x0, y: y0, z: z0, w: x1 - x0, h: y1 - y0, d: z1 - z0 })
+      boxes.push({ name: role === 'pared' ? 'Pared' : role === 'vidrio' ? 'Ventana' : 'Puerta', role, x: x0, y: y0, z: z0, w: x1 - x0, h: y1 - y0, d: z1 - z0, ...(role === 'pared' && { face: inward }) })
     }
     const ops = r.openings.filter((o) => o.wall === w.i).sort((a, b) => a.pos - b.pos)
     let at = -T
@@ -382,7 +386,7 @@ export function roomBoxes(r: RoomState, opt: { low?: boolean; esp?: number } = {
       seg(a, b, Math.min(top, H), H)
       if (bot > 0) seg(a, b, 0, Math.min(bot, H))
       if (o.kind === 'ventana') seg(a, b, Math.min(bot, H), Math.min(top, H), 'vidrio', 20, -T / 2 - 10)
-      else seg(a, b, 0, Math.min(top, H), 'madera', 40, -T / 2 - 20)
+      else seg(a, b, 0, Math.min(top, H), 'madera', 40, o.swing === 'out' ? -T : -40)
       at = b
     }
     seg(at, end, 0, H)

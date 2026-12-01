@@ -11,7 +11,7 @@ type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; tex
  */
 export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh } | null>(null)
+  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
   // Escena, cámara y luces: una sola vez.
   useEffect(() => {
@@ -38,8 +38,18 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     controls.maxPolarAngle = Math.PI * 0.52
     const group = new THREE.Group()
     scene.add(group)
-    const tick = () => { controls.update(); renderer.render(scene, camera); s.raf = requestAnimationFrame(tick) }
-    const s = { renderer, scene, camera, controls, group, raf: 0, floor }
+    const tick = () => {
+      controls.update()
+      // Plano del cuarto: la pared que queda entre la cámara y el cuarto se hace transparente para ver adentro.
+      for (const w of s.walls) {
+        const front = (camera.position.x - w.x) * w.nx + (camera.position.z - w.z) * w.nz < 0
+        const want = front ? 0.12 : 1
+        if (Math.abs(w.mat.opacity - want) > 0.01) { w.mat.opacity += (want - w.mat.opacity) * 0.25; w.mat.depthWrite = w.mat.opacity > 0.9 }
+      }
+      renderer.render(scene, camera)
+      s.raf = requestAnimationFrame(tick)
+    }
+    const s = { renderer, scene, camera, controls, group, raf: 0, floor, walls: [] as { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] }
     st.current = s
     tick()
     // El lienzo sigue el tamaño de su caja (que tiene proporción fija en el CSS).
@@ -69,6 +79,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const s = st.current
     if (!s) return
     s.group.clear()
+    s.walls = []
     const base = new THREE.Color(color)
     const mat = new THREE.MeshStandardMaterial({ color: base, roughness: 0.75 })
     const front = new THREE.MeshStandardMaterial({ color: base.clone().offsetHSL(0, 0, 0.03), roughness: 0.6 })
@@ -138,7 +149,14 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       }
       const geo = new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d))
       const look = b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : b.role === 'piso' ? piso : b.role === 'vidrio' ? glass : b.role === 'ref' ? ref : b.role === 'colchon' ? white : b.role === 'tela' ? fabric : b.role === 'madera' ? wood : mat
-      const mesh = new THREE.Mesh(geo, look)
+      let use: THREE.Material = look
+      if (b.role === 'pared' && b.face) {
+        const wm = wall.clone()
+        wm.transparent = true
+        use = wm
+        s.walls.push({ mat: wm, x: cx(b.x, b.w), z: cz(b.z, b.d), nx: b.face === '+x' ? 1 : b.face === '-x' ? -1 : 0, nz: b.face === '+z' ? 1 : b.face === '-z' ? -1 : 0 })
+      }
+      const mesh = new THREE.Mesh(geo, use)
       if (b.role !== 'pared' && b.role !== 'piso' && b.role !== 'vidrio') mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
       mesh.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
       s.group.add(mesh)

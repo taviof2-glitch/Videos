@@ -40,7 +40,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const [furn, setFurn] = useState(() => readJson<{ furn: string }>(DRAFT(business))?.furn ?? 'Roble')
   const [history, setHistory] = useState<RoomState[]>([])
   const [sel, setSel] = useState<string>()
-  const [low, setLow] = useState(true)
+  const [low, setLow] = useState(false)
   const [open, setOpen] = useState(false)
   const [customer, setCustomer] = useState(() => readCasa(business)?.customer ?? '')
   const [phone, setPhone] = useState(() => readCasa(business)?.phone ?? '')
@@ -155,7 +155,8 @@ export default function RoomPlanner({ business }: { business: Business }) {
   }
 
   // ---- Dibujo ----
-  const pad = 450
+  const pad = 450 + (room.openings.some((o) => o.kind === 'puerta' && o.swing === 'out') ? Math.max(0, ...room.openings.map((o) => o.ancho)) - 300 : 0)
+  const T = 100
   const fs = Math.max(room.largo, room.ancho) / 30
   const pts = corners(room).map((p) => p.join(',')).join(' ')
   const furnHex = FURN[furn] ?? '#c49a6c'
@@ -195,6 +196,8 @@ export default function RoomPlanner({ business }: { business: Business }) {
                 <label>Desde la esquina<input value={o.pos} onChange={(e) => setOp(o.id, { pos: num(e.target.value) })} inputMode="numeric" /></label>
                 <label>Ancho<input value={o.ancho} onChange={(e) => setOp(o.id, { ancho: num(e.target.value) })} inputMode="numeric" /></label>
                 <label>Alto<input value={o.alto} onChange={(e) => setOp(o.id, { alto: num(e.target.value) })} inputMode="numeric" /></label>
+                {o.kind === 'puerta' && <label>Abre hacia<select value={o.swing ?? 'in'} onChange={(e) => setOp(o.id, { swing: e.target.value as 'in' | 'out' })}><option value="in">Adentro del cuarto</option><option value="out">Afuera del cuarto</option></select></label>}
+                {o.kind === 'puerta' && <label>Bisagras<select value={o.hinge ?? 'a'} onChange={(e) => setOp(o.id, { hinge: e.target.value as 'a' | 'b' })}><option value="a">Izquierda</option><option value="b">Derecha</option></select></label>}
                 {o.kind === 'ventana' && <label>Del piso<input value={o.sill} onChange={(e) => setOp(o.id, { sill: num(e.target.value) })} inputMode="numeric" /></label>}
               </div>
             </div>
@@ -210,7 +213,12 @@ export default function RoomPlanner({ business }: { business: Business }) {
       <section className="card form">
         <h2>Plano <small className="muted">· arrastra los muebles con el dedo</small></h2>
         <svg ref={svgRef} className="room-plan" viewBox={`${-pad} ${-pad} ${room.largo + pad * 2} ${room.ancho + pad * 2}`} xmlns="http://www.w3.org/2000/svg" onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerDown={() => setSel(undefined)} role="img" aria-label={`Plano de ${room.name}`}>
-          <polygon points={pts} fill="#f7f5ef" stroke="#3b3a37" strokeWidth={100} strokeLinejoin="miter" />
+          <polygon points={pts} fill="#f7f5ef" />
+          {walls.map((w) => {
+            // El muro va por fuera: la medida del cuarto es la de adentro, de pared a pared.
+            const p = (t: number, o: number) => `${w.ax + w.dx * t - w.nx * o},${w.az + w.dz * t - w.nz * o}`
+            return <polygon key={`m${w.i}`} points={[p(-T, 0), p(w.len + T, 0), p(w.len + T, T), p(-T, T)].join(' ')} fill="#3b3a37" />
+          })}
           {walls.map((w) => {
             const mx = w.ax + (w.dx * w.len) / 2 - w.nx * 260, mz = w.az + (w.dz * w.len) / 2 - w.nz * 260
             return <text key={w.i} x={mx} y={mz} fontSize={fs} textAnchor="middle" dominantBaseline="middle" fill="#6b6964">{(w.len / 1000).toFixed(2)} m</text>
@@ -219,10 +227,18 @@ export default function RoomPlanner({ business }: { business: Business }) {
             const w = walls[o.wall]
             if (!w) return null
             const ax = w.ax + w.dx * o.pos, az = w.az + w.dz * o.pos, bx = ax + w.dx * o.ancho, bz = az + w.dz * o.ancho
-            if (o.kind === 'ventana') return <g key={o.id}><line x1={ax} y1={az} x2={bx} y2={bz} stroke="#ffffff" strokeWidth={104} /><line x1={ax} y1={az} x2={bx} y2={bz} stroke="#5f8fb3" strokeWidth={30} /></g>
-            const lx = ax + w.nx * o.ancho, lz = az + w.nz * o.ancho
+            // Hueco en el muro (por fuera de la línea del cuarto).
+            const gap = (c: string, sw: number) => <line x1={ax - w.nx * T / 2} y1={az - w.nz * T / 2} x2={bx - w.nx * T / 2} y2={bz - w.nz * T / 2} stroke={c} strokeWidth={sw} />
+            if (o.kind === 'ventana') return <g key={o.id}>{gap('#ffffff', T + 4)}{gap('#5f8fb3', 30)}</g>
+            const out = o.swing === 'out'
+            const s0 = out ? -T : 0
+            const [hx, hz, ox, oz] = o.hinge === 'b' ? [bx, bz, ax, az] : [ax, az, bx, bz]
+            const Hx = hx + w.nx * s0, Hz = hz + w.nz * s0, Ox = ox + w.nx * s0, Oz = oz + w.nz * s0
+            const dir = out ? -1 : 1
+            const lx = Hx + w.nx * o.ancho * dir, lz = Hz + w.nz * o.ancho * dir
+            const sweep = (lx - Hx) * (Oz - Hz) - (lz - Hz) * (Ox - Hx) > 0 ? 1 : 0
             const z = openingZone(room, o)
-            return <g key={o.id}>{z && <rect x={z.x0} y={z.z0} width={z.x1 - z.x0} height={z.z1 - z.z0} fill="#e8b04b" opacity={0.08} />}<line x1={ax} y1={az} x2={bx} y2={bz} stroke="#ffffff" strokeWidth={104} /><line x1={ax} y1={az} x2={lx} y2={lz} stroke="#8a5a36" strokeWidth={30} /><path d={`M ${lx} ${lz} A ${o.ancho} ${o.ancho} 0 0 ${w.dx * w.nz - w.dz * w.nx > 0 ? 1 : 0} ${bx} ${bz}`} fill="none" stroke="#8a5a36" strokeWidth={12} strokeDasharray="40 30" /></g>
+            return <g key={o.id}>{z && <rect x={z.x0} y={z.z0} width={z.x1 - z.x0} height={z.z1 - z.z0} fill="#e8b04b" opacity={0.08} />}{gap('#ffffff', T + 4)}<line x1={Hx} y1={Hz} x2={lx} y2={lz} stroke="#8a5a36" strokeWidth={30} /><path d={`M ${lx} ${lz} A ${o.ancho} ${o.ancho} 0 0 ${sweep} ${Ox} ${Oz}`} fill="none" stroke="#8a5a36" strokeWidth={12} strokeDasharray="40 30" /></g>
           })}
           {[...room.items].sort((a, b) => a.y - b.y).map((it) => {
             const { fw, fd } = foot(it)
@@ -247,7 +263,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
             </g>
           })()}
         </svg>
-        <small className="muted">La raya negra es el frente del mueble. Lo punteado va colgado (tele, alacenas). Los números azules son los centímetros libres hasta cada pared.</small>
+        <small className="muted">La raya negra es el frente del mueble. Lo punteado va colgado (tele, alacenas). Las bisagras izquierda o derecha son viendo esa pared desde adentro del cuarto. Los números azules son los centímetros libres hasta cada pared.</small>
         {warns.map((w) => <p key={w} className="note-box bad">{w}</p>)}
 
         {selIt && (
