@@ -20,6 +20,7 @@ import { notifyNewJob } from '../ui/jobNotify'
 import MaterialUseCard from '../ui/MaterialUseCard'
 import JobMaterial from '../ui/JobMaterial'
 import JobChanges from '../ui/JobChanges'
+import { settleJob } from '../data/settle'
 import { qrSvg } from '../data/qr'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { autoUseOnCut, materialShortage } from '../data/materialUse'
@@ -169,7 +170,13 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
   const actor = useActor()
   // Cada paso avisa a los demás teléfonos del equipo que tengan los avisos activados.
   const [cutMsg, setCutMsg] = useState('')
-  const go = (stage: JobStage) => run(setJobStage(item.id, stage, today).then(async () => {
+  const [paidMsg, setPaidMsg] = useState('')
+  // Liquidar anota el dinero: la cotización se vuelve venta pagada o se abona lo que faltaba de la venta fiada.
+  const settle = async () => {
+    const r = await settleJob(business.id, item.id)
+    if (r.cents > 0) setPaidMsg(r.how === 'venta' ? `Se registró la venta pagada por ${money(r.cents)}.` : `Se registró el abono de ${money(r.cents)}.`)
+  }
+  const go = (stage: JobStage) => run((stage === 'liquidado' && item.balanceCents > 0 ? settle() : Promise.resolve()).then(() => setJobStage(item.id, stage, today)).then(async () => {
     notifyTeam(business.id, jobNotice({ customer, title: item.title, stageLabel: STAGE_LABEL[stage], by: actor.name }), actor.id)
     if (stage === 'corte') {
       const use = await autoUseOnCut(business.id, item.id).catch(() => undefined)
@@ -214,8 +221,9 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
       {!(item.sale?.status === 'credit') && job.stage !== 'liquidado' && (
         job.paid
           ? <button type="button" className="btn ghost" onClick={() => run(setJobPaid(item.id, false))}>Quitar «liquidado»</button>
-          : item.balanceCents > 0 && <button type="button" className="btn ghost" onClick={() => run(setJobPaid(item.id, true))}>Ya lo liquidaron (falta entregar)</button>
+          : item.balanceCents > 0 && <button type="button" className="btn ghost" onClick={() => run(settle())}>Ya lo liquidaron (falta entregar)</button>
       )}
+      {paidMsg && <p className="success" role="status">✓ {paidMsg}</p>}
       <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>{open ? 'Ocultar detalles' : 'Detalles'}</button>
       {error && <p className="error" role="alert">{error}</p>}
       {open && <JobDetails business={business} item={item} customer={customer} money={money} showCosts={can('balance')} onError={setError} />}

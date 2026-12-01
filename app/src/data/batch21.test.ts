@@ -163,3 +163,27 @@ describe('más cálculos de taller', () => {
     expect(levelAngles(9.8, 0.2, 0).roll).toBeCloseTo(-1.2, 0)
   })
 })
+
+import { addPayment } from './debts'
+import { convertQuote } from './quotes'
+import { settleJob } from './settle'
+describe('liquidar una obra anota el dinero', () => {
+  it('cotización sin venta: se vuelve venta pagada', async () => {
+    const job = await baseJob()
+    expect(job.balanceCents).toBe(500000)
+    expect(await settleJob(biz.id, job.id)).toEqual({ cents: 500000, how: 'venta' })
+    const after = (await listJobs(biz.id))[0]
+    expect(after.balanceCents).toBe(0)
+    expect(after.sale?.status).toBe('paid')
+    expect(after.sale?.amountCents).toBe(500000)
+    expect(await settleJob(biz.id, job.id)).toEqual({ cents: 0, how: 'nada' })
+  })
+  it('venta fiada con anticipo: abona lo que falta', async () => {
+    const job = await baseJob()
+    await convertQuote(job.id, { credit: true, advanceCents: 200000 })
+    expect((await listJobs(biz.id))[0].balanceCents).toBe(300000)
+    expect(await settleJob(biz.id, job.id)).toEqual({ cents: 300000, how: 'abono' })
+    expect((await listJobs(biz.id))[0].balanceCents).toBe(0)
+    void addPayment
+  })
+})

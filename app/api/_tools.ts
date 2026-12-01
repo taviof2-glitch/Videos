@@ -75,7 +75,7 @@ export const TOOLS: Anthropic.Tool[] = [
     etapa: { type: 'string', enum: ['', 'anticipo', 'material', 'corte', 'armado', 'listo', 'instalado', 'liquidado'], description: 'Nueva etapa; vacío para no cambiarla. anticipo = pedido recibido.' },
     fecha_entrega: str('Nueva fecha AAAA-MM-DD; vacío para no cambiarla.'),
     nota: str('Nota nueva; vacío para no cambiarla.'),
-    liquidado: { type: 'string', enum: ['', 'si', 'no'], description: 'si = ya pagó todo; vacío para no cambiarlo.' },
+    liquidado: { type: 'string', enum: ['', 'si', 'no'], description: 'si = ya pagó todo (anota el cobro de lo que faltaba como venta o abono); vacío para no cambiarlo.' },
     horas_reales: num('Horas de trabajo reales que llevó la obra; -1 para no cambiarlas.'),
     material_real: num('Lo que costó de verdad el material en pesos; -1 para no cambiarlo.'),
     cambio: str('Si el cliente pidió un cambio a media obra: qué cambio (p. ej. «dos cajones más»); vacío si no.'),

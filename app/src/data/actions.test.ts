@@ -47,7 +47,9 @@ describe('acciones del asistente', () => {
     await run({ type: 'estado_cotizacion', numero: q.number, estado: 'obra' })
     await run({ type: 'obra', referencia: 'marta', etapa: 'armado', fecha_entrega: '2026-12-15', nota: 'color nogal', liquidado: 'si' })
     const [j] = await listJobs(biz.id)
-    expect(j.job).toMatchObject({ stage: 'armado', deliveryDate: '2026-12-15', note: 'color nogal', paid: true })
+    expect(j.job).toMatchObject({ stage: 'armado', deliveryDate: '2026-12-15', note: 'color nogal' })
+    // Liquidarla anota el dinero: la cotización queda como venta pagada.
+    expect(j.sale).toMatchObject({ status: 'paid', amountCents: 900000 })
     expect(j.balanceCents).toBe(0)
   })
   it('pago habitual del taller', async () => {

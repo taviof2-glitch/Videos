@@ -1,5 +1,6 @@
 // Acciones que prepara el asistente (además de la venta, ver assistant.ts): se describen para confirmarlas y solo se hacen al confirmar.
 import { addChange } from './changes'
+import { settleJob } from './settle'
 import { ensureCategory, listCategories } from './categories'
 import { createContact, listContacts, updateContact } from './contacts'
 import { addDays, dayKey } from './dates'
@@ -141,18 +142,19 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       const ref = norm(a.referencia)
       const job = jobs.find((j) => norm(j.folio) === ref || norm(j.folio).includes(ref)) ?? jobs.find((j) => norm(`${names.get(j.contactId ?? '') ?? ''} ${j.title}`).includes(ref))
       if (!job) throw new Error(`No encontré la obra «${a.referencia}».`)
-      const changes = [a.etapa && `Etapa: ${STAGE_LABEL[a.etapa]}`, a.fecha_entrega && `Entrega: ${a.fecha_entrega}`, a.nota && `Nota: ${a.nota}`, a.liquidado === 'si' && 'Ya está liquidada', a.liquidado === 'no' && 'Quitar «liquidada»', (a.horas_reales ?? -1) >= 0 && `Horas reales: ${a.horas_reales}`, (a.material_real ?? -1) >= 0 && `Material real: ${money(cents(a.material_real!))}`].filter(Boolean) as string[]
+      const changes = [a.etapa && `Etapa: ${STAGE_LABEL[a.etapa]}`, a.fecha_entrega && `Entrega: ${a.fecha_entrega}`, a.nota && `Nota: ${a.nota}`, a.liquidado === 'si' && 'Ya está liquidada (se anota el cobro de lo que falta)', a.liquidado === 'no' && 'Quitar «liquidada»', (a.horas_reales ?? -1) >= 0 && `Horas reales: ${a.horas_reales}`, (a.material_real ?? -1) >= 0 && `Material real: ${money(cents(a.material_real!))}`].filter(Boolean) as string[]
       if (a.cambio?.trim()) changes.push(`Cambio pedido: ${a.cambio.trim()}${(a.cambio_monto ?? 0) > 0 ? ` (+${money(cents(a.cambio_monto!))})` : ' (sin costo)'}`)
       if (!changes.length) throw new Error('No dijiste qué cambiar de la obra.')
       return {
         title: 'Cambio de obra por confirmar',
         lines: [`${names.get(job.contactId ?? '') ?? 'Cliente'} · ${job.title} · ${job.folio}`, ...changes],
         run: async () => {
+          if ((a.etapa === 'liquidado' || a.liquidado === 'si') && job.balanceCents > 0) await settleJob(business.id, job.id)
           if (a.etapa) await setJobStage(job.id, a.etapa, today)
           if (a.etapa === 'corte') await autoUseOnCut(business.id, job.id).catch(() => undefined)
           const patch = { ...(a.fecha_entrega && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha_entrega) && { deliveryDate: a.fecha_entrega }), ...(a.nota && { note: a.nota }), ...((a.horas_reales ?? -1) >= 0 && { realHours: a.horas_reales }), ...((a.material_real ?? -1) >= 0 && { realMaterialCents: cents(a.material_real!) }) }
           if (Object.keys(patch).length) await updateJob(job.id, patch)
-          if (a.liquidado) await setJobPaid(job.id, a.liquidado === 'si')
+          if (a.liquidado === 'no') await setJobPaid(job.id, false)
           if (a.cambio?.trim()) await addChange((await listJobs(business.id)).find((j) => j.id === job.id) ?? job, a.cambio, cents(a.cambio_monto ?? 0))
           return { message: 'Obra actualizada.', link: '/obras', ...(a.etapa && { job: { customer: names.get(job.contactId ?? '') ?? '', title: job.title, stageLabel: STAGE_LABEL[a.etapa] } }) }
         },
