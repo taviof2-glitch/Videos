@@ -519,3 +519,46 @@ describe('sin fondo', () => {
     expect(cutList({ ...spec, sinFondo: true }).some((p) => p.material === 'fondo' && !p.name.startsWith('Fondo de cajón'))).toBe(false)
   })
 })
+
+import { cortecloudJson, edgesOf, fromBases, newMaterial as newCutMat, newPiece as newCutPiece, newProject, orderText, parsePieces, projectCsv, quoteProject, DEFAULT_PRICES } from './cutProject'
+describe('despiece y corte estilo Cortecloud', () => {
+  it('pegar de Excel, cantos y cotización', () => {
+    const cfg = quoterSettings(biz).cfg
+    const p = newProject(cfg)
+    const m = p.materials[0]
+    p.pieces = parsePieces('720\t560\t2\tLateral\n868;560;2;Base y techo\n\nbasura', m.id)
+    expect(p.pieces.map((x) => [x.l, x.a, x.qty, x.name])).toEqual([[720, 560, 2, 'Lateral'], [868, 560, 2, 'Base y techo']])
+    p.pieces[0] = { ...p.pieces[0], c1: 'D', drills5: 4 }
+    p.pieces[1] = { ...p.pieces[1], c1: 'G', l1: 'D', groove: true }
+    const q = quoteProject(p, DEFAULT_PRICES, 4, 10)
+    expect(q.plans[0].sheets).toBe(1)
+    expect(q.edgeD).toBe(Math.round((0.72 * 2 + 0.56 * 2) * 10) / 10)
+    expect(q.edgeG).toBe(Math.round(0.868 * 2 * 10) / 10)
+    expect(q.drills).toBe(8)
+    expect(q.totalCents).toBe(q.boardsCents + q.edgeCents + q.corteCents + q.canteadoCents + q.perforCents + q.ranuraCents)
+    expect(projectCsv(p).split('\n')).toHaveLength(3)
+    expect(orderText(p, q, 'House Lite')).toContain('1 hoja')
+  })
+  it('archivo para Cortecloud: parts con c, l, cantos y machining', () => {
+    const cfg = quoterSettings(biz).cfg
+    const p = newProject(cfg)
+    p.name = 'Closet'
+    p.pieces = [newCutPiece(p.materials[0].id, { name: 'Puerta', l: 700, a: 400, qty: 2, c1: 'G', c2: 'G', l1: 'G', l2: 'G', drills35: 2 }), newCutPiece(p.materials[0].id, { name: 'Lateral', l: 560, a: 720, qty: 1, c1: 'D', groove: true })]
+    const j = JSON.parse(cortecloudJson(p))
+    expect(j.parts).toHaveLength(2)
+    expect(j.parts[0]).toMatchObject({ quantity: 2, c: 700, l: 400, function: 'Puerta', complement: 'Closet' })
+    expect(j.parts[0].c1).toMatch(/2 x 19 mm/)
+    expect(j.parts[0].machining.verticalDrills.map((d: { y: number }) => d.y)).toEqual([100, 600])
+    expect(j.parts[1]).toMatchObject({ c: 720, l: 560, l1: null })
+    expect(j.parts[1].machining.furrowMachining).toMatchObject({ depth: 8, width: 4 })
+    expect(j.parts[1].material).toBe(`Melamina blanca ${cfg.esp} mm (${cfg.hojaL}x${cfg.hojaA})`)
+  })
+  it('piezas de Bases con sus cantos', () => {
+    expect(edgesOf('DG-D')).toEqual({ c1: 'D', c2: 'G', l1: '', l2: 'D' })
+    const cfg = quoterSettings(biz).cfg
+    const b = newCutMat(cfg), f = { ...newCutMat(cfg, 'Fondo'), esp: 3 }
+    const got = fromBases([{ n: 'Puerta', l: 700, a: 400, q: 2, e: 'GGGG' }, { n: 'Fondo', l: 700, a: 800, q: 1, e: '----', mdf: true }], b, f)
+    expect(got[0]).toMatchObject({ materialId: b.id, drills35: 2, c1: 'G' })
+    expect(got[1]).toMatchObject({ materialId: f.id, c1: '' })
+  })
+})

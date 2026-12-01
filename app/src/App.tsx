@@ -35,6 +35,7 @@ import Present from './pages/Present'
 import House from './pages/House'
 import Designer from './pages/Designer'
 import KitchenDesigner from './pages/KitchenDesigner'
+import CutPlanner from './pages/CutPlanner'
 import MaterialNeeds from './pages/MaterialNeeds'
 import Gallery from './pages/Gallery'
 import CashCut from './pages/CashCut'
@@ -131,6 +132,7 @@ export default function App() {
         <Route path="buscar" element={<Search business={business} />} />
         <Route path="taller/:id" element={<Shop business={business} />} />
         <Route path="presentar/:id" element={<Present business={business} />} />
+        <Route path="cortes" element={<CutPlanner business={business} />} />
         <Route path="cocina-3d" element={<KitchenDesigner business={business} />} />
         <Route path="disenar" element={<Designer business={business} />} />
         <Route path="casa" element={<House business={business} />} />

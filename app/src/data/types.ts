@@ -31,6 +31,9 @@ export interface Business {
   machines?: Machine[]
   /** Herramientas del taller (factura, garantía, a quién se prestó). */
   tools?: ShopTool[]
+  /** Despieces libres (estilo plataforma de corte del proveedor) y precios del servicio. */
+  cutProjects?: import('./cutProject').CutProject[]
+  cutPrices?: import('./cutProject').CutPrices
   /** Muebles guardados del diseñador 3D. */
   designs?: { id: string; name: string; state: import('./bases').BaseState; color: string }[]
   /** Plantillas propias de «Cotizar una casa». */

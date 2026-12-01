@@ -203,6 +203,7 @@ export default function Quoter({ business }: { business: Business }) {
         <Link to="/cotizaciones" className="btn ghost small">Cotizaciones</Link>
       </section>
       <Link to="/disenar" className="btn ghost small">🧊 Diseñar un mueble en 3D (por módulos)</Link>
+      <Link to="/cortes" className="btn ghost small">✂️ Despiece y corte (pedido al proveedor, estilo Cortecloud)</Link>
       <Link to="/cocina-3d" className="btn ghost small">🍳 Diseñar una cocina en 3D</Link>
       <Link to="/casa" className="btn ghost small">🏠 Cotizar una casa completa (puertas, cocina, closets…)</Link>
       <div className="tabs" role="tablist" aria-label="Cotizador">

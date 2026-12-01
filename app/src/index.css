@@ -858,3 +858,9 @@ textarea { resize: vertical; line-height: 1.45; }
 .kitchen-wall { display: grid; gap: .3rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .kitchen-row { align-items: center; }
 .kitchen-row > small { min-width: 3.2rem; }
+/* Despiece y corte */
+.cut-mat, .cut-piece { display: grid; gap: .4rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.cut-mat-nums, .cut-piece-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: .4rem; }
+.cut-mat-nums label, .cut-piece-nums label { font-weight: 500; }
+.cut-edges { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.cut-sheets { display: grid; gap: .5rem; margin: .4rem 0; }
