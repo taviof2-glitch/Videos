@@ -422,12 +422,12 @@ export default function RoomPlanner({ business }: { business: Business }) {
 
       <section className="card form">
         <h2>Agregar muebles</h2>
-        {groups.map((gname) => (
-          <div key={gname}>
-            <small className="muted">{gname === 'Tuyos' ? 'Tuyos (se cobran)' : gname}</small>
-            <div className="chips wrap">{Object.entries(CATALOG).filter(([, c]) => c.group === gname).map(([k, c]) => <button key={k} type="button" className="chip" onClick={() => add(newItem(k, room))}>{c.name}</button>)}</div>
-          </div>
-        ))}
+        {groups.map((gname) => {
+          const chips = <div className="chips wrap">{Object.entries(CATALOG).filter(([, c]) => c.group === gname).map(([k, c]) => <button key={k} type="button" className="chip" onClick={() => add(newItem(k, room))}>{c.name}</button>)}</div>
+          return gname === 'Tuyos'
+            ? <div key={gname}><small className="muted">Tuyos (se cobran)</small>{chips}</div>
+            : <details key={gname} className="mini-fold"><summary>{gname} <small className="muted">· de referencia</small></summary>{chips}</details>
+        })}
         {(saved.length > 0 || designs.length || kitchenDraft?.state.kitchen || designDraft?.state.design) && <>
           <small className="muted">De tus diseños 3D</small>
           <div className="chips wrap">
@@ -461,12 +461,14 @@ export default function RoomPlanner({ business }: { business: Business }) {
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
           <Design3D view="cocina" boxes={view.boxes} W={view.W} H={view.H} D={view.D} color={furnHex} open={open} wallColor={room.wallColor} floorColor={room.floorColor} onCanvas={(c) => { canvas.current = c }} {...(walk && { walk: eye })} />
         </Suspense>
+        <details className="mini-fold"><summary>Colores de muebles, paredes y piso</summary>
         <small className="muted">Muebles</small>
         <div className="chips wrap">{Object.keys(FURN).map((c) => <button key={c} type="button" className={`chip ${furn === c ? 'on' : ''}`} onClick={() => setFurn(c)}><span className="swatch" style={{ background: FURN[c] }} />{c}</button>)}</div>
         <small className="muted">Paredes</small>
         <div className="chips wrap">{Object.entries(WALLS).map(([n, c]) => <button key={n} type="button" className={`chip ${room.wallColor === c ? 'on' : ''}`} onClick={() => set({ wallColor: c })}><span className="swatch" style={{ background: c }} />{n}</button>)}</div>
         <small className="muted">Piso</small>
         <div className="chips wrap">{Object.entries(FLOORS).map(([n, c]) => <button key={n} type="button" className={`chip ${room.floorColor === c ? 'on' : ''}`} onClick={() => set({ floorColor: c })}><span className="swatch" style={{ background: c }} />{n}</button>)}</div>
+        </details>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setWalk(!walk)}><Footprints size={16} aria-hidden /> {walk ? 'Ver desde afuera' : 'Caminar adentro'}</button>
           {!walk && <button type="button" className="btn ghost" onClick={() => setLow(!low)}>{low ? 'Paredes completas' : 'Paredes bajas'}</button>}

@@ -3,6 +3,8 @@ import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
 import { ensureCategory, listCategories } from '../data/categories'
+import { recentRepeats } from '../data/quick'
+import { formatMoney } from '../data/money'
 import { parseMoney } from '../data/money'
 import { createExpense, getTransaction, updateExpense } from '../data/transactions'
 import type { Business, PaymentMethod, Transaction } from '../data/types'
@@ -47,6 +49,7 @@ export default function ExpenseForm({ business }: { business: Business }) {
 function Editor({ business, expense }: { business: Business; expense?: Transaction }) {
   const navigate = useNavigate()
   const categories = useLiveQuery(() => listCategories(business.id, 'expense'), [business.id]) ?? []
+  const repeats = useLiveQuery(() => recentRepeats(business.id, 'expense'), [business.id]) ?? []
   const [amount, setAmount] = useState(expense ? (expense.amountCents / 100).toFixed(2) : '')
   const [concept, setConcept] = useState(expense?.concept ?? '')
   const [categoryId, setCategoryId] = useState(expense?.categoryId ?? '')
@@ -91,6 +94,12 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
         <h1 className="grow">{expense ? 'Editar gasto' : 'Nuevo gasto'}</h1>
       </section>
       <form onSubmit={submit} className="card form" noValidate>
+        {!expense && repeats.length > 0 && (
+          <div className="repeat-row" role="group" aria-label="Repetir un gasto de siempre">
+            <small className="muted">Repetir:</small>
+            {repeats.map((r) => <button key={r.concept} type="button" className="chip" onClick={() => { setAmount((r.amountCents / 100).toFixed(2)); setConcept(r.concept); if (r.categoryId) setCategoryId(r.categoryId); if (r.paymentMethod) setMethod(r.paymentMethod) }}>{r.concept} · {formatMoney(r.amountCents, business.currency)}</button>)}
+          </div>
+        )}
         <label>
           Monto *
           <input className="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus={!expense} />

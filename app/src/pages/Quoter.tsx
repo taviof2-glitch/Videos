@@ -202,10 +202,7 @@ export default function Quoter({ business }: { business: Business }) {
         <h1>Cotizador rápido</h1>
         <Link to="/cotizaciones" className="btn ghost small">Cotizaciones</Link>
       </section>
-      <Link to="/disenar" className="btn ghost small">🧊 Diseñar un mueble en 3D (por módulos)</Link>
-      <Link to="/cortes" className="btn ghost small">✂️ Lista de cortes para el proveedor (Cortecloud)</Link>
-      <Link to="/cocina-3d" className="btn ghost small">🍳 Diseñar una cocina en 3D</Link>
-      <Link to="/casa" className="btn ghost small">🏠 Cotizar una casa completa (puertas, cocina, closets…)</Link>
+      <div className="inline-links"><span className="muted">También:</span><Link to="/casa" className="chip">🏠 Casa completa</Link><Link to="/disenar" className="chip">🧊 Mueble 3D</Link><Link to="/cocina-3d" className="chip">🍳 Cocina 3D</Link><Link to="/cortes" className="chip">✂️ Lista de cortes</Link></div>
       <div className="tabs" role="tablist" aria-label="Cotizador">
         <button type="button" role="tab" aria-selected={tab === 'cotizar'} className={`tab-btn ${tab === 'cotizar' ? 'on' : ''}`} onClick={() => setTab('cotizar')}>Cotizar</button>
         <button type="button" role="tab" aria-selected={tab === 'bases'} className={`tab-btn ${tab === 'bases' ? 'on' : ''}`} onClick={() => setTab('bases')}>Bases</button>
@@ -368,7 +365,7 @@ export default function Quoter({ business }: { business: Business }) {
             )}
             {cutSpecNow && (
               <>
-                <Sketch spec={cutSpecNow} />
+                <details className="mini-fold"><summary>Ver boceto del mueble</summary><Sketch spec={cutSpecNow} /></details>
                 <label className="check"><input type="checkbox" checked={withSketch} onChange={(e) => setWithSketch(e.target.checked)} /><span>Incluir el boceto en la cotización (imagen y PDF)</span></label>
               </>
             )}
@@ -408,7 +405,7 @@ export default function Quoter({ business }: { business: Business }) {
             )}
             {!type.pint && !isBoard && !isRecep && <label className="check"><input type="checkbox" checked={f.pint} onChange={(e) => setF({ ...f, pint: e.target.checked })} /><span>Acabado pintado (laca con pistola)</span></label>}
             {type.cub ? <label className="check"><input type="checkbox" checked={f.cub} onChange={(e) => setF({ ...f, cub: e.target.checked })} /><span>Incluye cubierta</span></label> : null}
-            {!isBoard && <div className="two">
+            {!isBoard && <details className="mini-fold"><summary>Material u horas extra</summary><div className="two">
               <label>
                 Material extra <small className="muted">($)</small>
                 <input value={f.xmat} onChange={(e) => setF({ ...f, xmat: e.target.value })} inputMode="decimal" />
@@ -417,7 +414,7 @@ export default function Quoter({ business }: { business: Business }) {
                 Horas extra
                 <input value={f.xhrs} onChange={(e) => setF({ ...f, xhrs: e.target.value })} inputMode="decimal" />
               </label>
-            </div>}
+            </div></details>}
             <div className="two">
               <label>
                 Entrega aprox.
@@ -435,6 +432,7 @@ export default function Quoter({ business }: { business: Business }) {
             <div className="kv"><span>Anticipo para iniciar ({cfg.anticipo} %)</span><strong>{money(advance)}</strong></div>
             {canSeeCosts && !isBoard && (
               <>
+                <details className="mini-fold"><summary>Cómo se arma el precio</summary>
                 <ul className="ranking quoter-bars" aria-label="De qué se compone el precio">
                   {bars.map(([n, v]) => (
                     <li key={n}>
@@ -443,6 +441,7 @@ export default function Quoter({ business }: { business: Business }) {
                     </li>
                   ))}
                 </ul>
+                </details>
                 <div className="kv"><span>No bajes de</span><strong>{money(r.costCents)}</strong></div>
                 {r.list && (
                   <p className={`note-box ${r.list.diffCents < 0 ? 'bad' : ''}`}>

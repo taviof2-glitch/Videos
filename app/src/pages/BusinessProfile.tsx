@@ -1,3 +1,4 @@
+import Fold from '../ui/Fold'
 import { useState } from 'react'
 import LeadCard from '../ui/LeadCard'
 import { Link, useNavigate } from 'react-router-dom'
@@ -100,10 +101,10 @@ export default function BusinessProfile({ business }: { business: Business }) {
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn primary" type="submit" disabled={saving}>Guardar</button>
       </form>
-      <PayInfoCard business={business} />
-      <LeadCard business={business} />
-      <ReviewLinkCard business={business} />
-      <InvoicingCard business={business} />
+      <Fold title="Datos para que te paguen" hint="banco y CLABE en tus cotizaciones"><PayInfoCard business={business} /></Fold>
+      <Fold title="Cotizador en línea" hint="formulario para clientes nuevos"><LeadCard business={business} /></Fold>
+      <Fold title="Reseñas de Google" hint="link para pedir reseñas"><ReviewLinkCard business={business} /></Fold>
+      <Fold title="Factura electrónica" hint="opcional"><InvoicingCard business={business} /></Fold>
     </>
   )
 }

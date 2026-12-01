@@ -42,6 +42,8 @@ export default function House({ business }: { business: Business }) {
   const [casas, setCasas] = useState(saved?.casas ?? '1')
   const [desc, setDesc] = useState(saved?.desc ?? '')
   const [tplName, setTplName] = useState('')
+  const [editing, setEditing] = useState<string>()
+  const [closed, setClosed] = useState<Set<string>>(() => new Set())
   const [plan, setPlan] = useState<PlanRead & { preview: string }>()
   const [reading, setReading] = useState(false)
   const [start, setStart] = useState(() => dayKey(Date.now(), business.timezone))
@@ -64,7 +66,7 @@ export default function House({ business }: { business: Business }) {
   useEffect(() => { if (!quoteId) try { localStorage.setItem(key(business), JSON.stringify({ customer, phone, lines, iva, km, m2, casas, desc })) } catch { /* sin espacio */ } }, [business, quoteId, customer, phone, lines, iva, km, m2, casas, desc])
 
   const set = (id: string, patch: Partial<HouseLine>) => setLines(lines.map((l) => (l.id === id ? { ...l, ...patch } : l)))
-  const add = (type: string, name: string) => setLines([...lines, newHouseLine(type, name)])
+  const add = (type: string, name: string) => { const l = newHouseLine(type, name); setLines([...lines, l]); setEditing(l.id) }
   const nCasas = Math.max(1, Math.round(num(casas)))
   const descPct = nCasas > 1 ? (desc.trim() ? Math.max(0, Math.min(50, num(desc))) : volumeDiscount(nCasas)) : 0
   const multi = multiHouse(business, lines, nCasas, descPct)
@@ -161,8 +163,8 @@ export default function House({ business }: { business: Business }) {
         </details>
       </section>
 
-      {byRoom(business, lines).map((g) => (<div key={g.room} className="house-room">
-      <h2 className="row-between"><span>{g.room}</span><span><Link className="link small-link" to={`/plano?cuarto=${encodeURIComponent(g.room)}`}>Plano</Link> <small className="muted">{money(g.cents)}</small></span></h2>
+      {byRoom(business, lines).map((g) => (<details key={g.room} className="house-room" open={!closed.has(g.room)} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setClosed((c) => { const n = new Set(c); if (o) n.delete(g.room); else n.add(g.room); return n }) }}>
+      <summary className="house-room-head"><span>{g.room} <small className="muted">· {g.lines.filter((l) => l.on).length} de {g.lines.length}</small></span><span><Link className="link small-link" to={`/plano?cuarto=${encodeURIComponent(g.room)}`} onClick={(e) => e.stopPropagation()}>Plano</Link> <strong>{money(g.cents)}</strong></span></summary>
       {g.lines.map((l) => {
         const p = linePrice(business, l)
         const q = lineQty(business, l)
@@ -171,16 +173,18 @@ export default function House({ business }: { business: Business }) {
         return (
           <section key={l.id} className={`card form house-line ${l.on ? '' : 'off'}`}>
             <div className="row-between">
-              <label className="check house-head"><input type="checkbox" checked={l.on} aria-label={`Se pone: ${l.name}`} onChange={(e) => set(l.id, { on: e.target.checked })} /><span>{l.name || 'Mueble'}{l.place ? <small className="muted"> · {l.place}</small> : null}</span></label>
+              <label className="check house-head"><input type="checkbox" checked={l.on} aria-label={`Se pone: ${l.name}`} onChange={(e) => set(l.id, { on: e.target.checked })} /><span>{l.name || 'Mueble'}</span></label>
               <strong className="house-price">{l.on ? money(p.cents) : 'No va'}</strong>
               <button type="button" className="btn ghost small" aria-label={`Quitar ${l.name}`} onClick={() => setLines(lines.filter((x) => x.id !== l.id))}><X size={16} aria-hidden /></button>
             </div>
-            <div className="house-tools">
-              <button type="button" className="link" onClick={() => setLines(duplicateLine(lines, l.id))}><Copy size={14} aria-hidden /> Otro igual</button>
-              <button type="button" className="link" aria-label="Subir" onClick={() => setLines(moveLine(lines, l.id, -1))}><ArrowUp size={14} aria-hidden /></button>
-              <button type="button" className="link" aria-label="Bajar" onClick={() => setLines(moveLine(lines, l.id, 1))}><ArrowDown size={14} aria-hidden /></button>
-            </div>
-            {l.on && (
+            {editing !== l.id && l.on && <button type="button" className="house-sum" onClick={() => setEditing(l.id)}>{l.ancho > 0 ? `${l.ancho}${l.alto > 0 ? ` × ${l.alto}` : ''} m` : 'Sin medida'}{l.qty > 1 ? ` · ${l.qty} piezas` : ''}{l.note.trim() ? ` · ${l.note.trim()}` : ''} <span className="link">Editar</span></button>}
+            {editing === l.id && <div className="house-tools">
+              <button type="button" className="link" onClick={() => setLines(duplicateLine(lines, l.id))}><Copy size={16} aria-hidden /> Otro igual</button>
+              <button type="button" className="link" aria-label="Subir" onClick={() => setLines(moveLine(lines, l.id, -1))}><ArrowUp size={18} aria-hidden /></button>
+              <button type="button" className="link" aria-label="Bajar" onClick={() => setLines(moveLine(lines, l.id, 1))}><ArrowDown size={18} aria-hidden /></button>
+              <button type="button" className="link" onClick={() => setEditing(undefined)}>Listo</button>
+            </div>}
+            {l.on && editing === l.id && (
               <>
                 <label>Qué es<input value={l.name} onChange={(e) => set(l.id, { name: e.target.value })} placeholder="Ej. Closet" /></label>
                 <label>Dónde va<input value={l.place} onChange={(e) => set(l.id, { place: e.target.value })} placeholder="Ej. Recámara principal" /></label>
@@ -202,7 +206,12 @@ export default function House({ business }: { business: Business }) {
           </section>
         )
       })}
-      </div>))}
+      </details>))}
+
+      <div className="sticky-total" role="status">
+        <span>{on.length} {on.length === 1 ? 'trabajo' : 'trabajos'}<br /><strong>{money(total)}</strong></span>
+        <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar' : 'Guardar'}</button>
+      </div>
 
       <section className="card form">
         <h3>Agregar</h3>

@@ -87,3 +87,13 @@ ticket, pedido, retacera) · Asistente (voz `speech.ts`, dictado `dictation.ts`)
 ## Pruebas en navegador
 `npm run build` y `npx vite preview --port 41xx`; Playwright con negocio nuevo (llenar «Nombre del negocio *» → «Empezar»).
 Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `business_id` falso y borrarlas al final.
+
+## Lote de mejoras (diciembre 2026)
+- **Guardados en su propia fila**: planos (`room`), diseños 3D (`design`), casas (`housePlan`) y despieces (`cutProject`) viven en la tabla sincronizada `doc` (`data/docs.ts`: `listDocs`, `saveDoc`, `removeDoc`, `migrateDocs`; hook `ui/useDocs.ts`). Ya no dentro de `business` (ahí ganaba la última escritura de toda la fila y se perdían cambios entre teléfonos). `App.tsx` migra solo lo que quede en el negocio. Migración 0019 agrega `doc` a `sync_table_kind`. Un teléfono con la app vieja no sabe de `doc`: debe actualizarse (se actualiza sola al abrirla).
+- **Pantallas por separado**: todas las rutas de `App.tsx` con `React.lazy` (menos Inicio, Bienvenida y UserGate), `Suspense` en `Layout`. Paquete inicial 445 → 128 KB gz.
+- **Menú Más** en grupos (`MENU` en `pages/More.tsx`), nombres nuevos: «Lista de cortes» (antes Despiece y corte), «Qué comprar» (Material necesario), «Pagos fijos» (Pagos del taller), «Corte de caja» (Corte y meta), «Productos que vendes» (Inventario). Empleados ya no sale en el menú (la ruta sigue).
+- **Cotizar una casa**: cuartos plegables (`details.house-room`), renglones cerrados con resumen y «Editar», barra `sticky-total` con total y Guardar.
+- **Pantallas cortas**: `ui/Fold.tsx` (sección que se abre) en Datos del negocio; `details.mini-fold` en Cotizador (material/horas extra, cómo se arma el precio, boceto) y Plano (muebles de referencia, colores).
+- **Inicio**: pendientes ordenados por importancia en una sola lista (`alerts` en `Home.tsx`, 5 visibles y «Ver más»). Gasto y venta rápida con botones «Repetir» de lo más usado (`data/quick.ts`).
+- **Teléfono chico**: `.content` con `minmax(0,1fr)`, tablas `.cut-table` se deslizan dentro de su tarjeta en ≤420 px.
+- Arreglado: abrir una cotización sin título dejaba la pantalla en blanco (`categoryOf` de `galleryCats.ts`).

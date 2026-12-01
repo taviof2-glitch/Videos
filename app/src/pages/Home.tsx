@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { backupStatus } from '../data/backup'
 import { balanceForRange, changeVsYesterday } from '../data/balance'
 import { addDays, dayKey, periodRange } from '../data/dates'
@@ -75,6 +75,27 @@ export default function Home({ business }: { business: Business }) {
   const backup = useLiveQuery(() => backupStatus(), [])
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
+  // Pendientes del día en orden de importancia: primero lo de hoy y lo que es dinero.
+  const I = (C: LucideIcon) => <C className="i-inline" aria-hidden />
+  const alerts: { pri: number; to: string; icon: ReactNode; text: string; act: string }[] = []
+  const lowMats = can('inventory') ? listMaterials(business).filter(isLow) : []
+  const machineTasks = dueTasks(listMachines(business), today)
+  if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
+  if (jobs && jobs.unpaid > 0) alerts.push({ pri: 2, to: '/obras', icon: I(Hammer), act: 'Cobrar', text: jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar` })
+  if (isOwner && backup?.due) alerts.push({ pri: 3, to: '/mas', icon: I(HardDriveDownload), act: 'Hacer copia', text: backup.ageDays === null ? 'Aún no has hecho una copia de seguridad' : `Hace ${backup.ageDays} días que no haces una copia de seguridad` })
+  if (jobs && jobs.late > 0) alerts.push({ pri: 4, to: '/obras', icon: I(Hammer), act: 'Ver', text: jobs.late === 1 ? '1 obra atrasada' : `${jobs.late} obras atrasadas` })
+  if (followUps > 0) alerts.push({ pri: 5, to: '/cotizaciones', icon: I(FileText), act: 'Escribir', text: followUps === 1 ? '1 cotización por dar seguimiento' : `${followUps} cotizaciones por dar seguimiento` })
+  if (can('expenses') && fixed && fixed.late + fixed.pending > 0) alerts.push({ pri: fixed.late > 0 ? 6 : 11, to: '/pagos', icon: I(CalendarClock), act: 'Ver', text: `${fixed.late > 0 ? (fixed.late === 1 ? '1 pago fijo vencido' : `${fixed.late} pagos fijos vencidos`) : fixed.pending === 1 ? '1 pago fijo pendiente este mes' : `${fixed.pending} pagos fijos pendientes este mes`}${can('balance') ? ` · faltan ${money(fixed.remainingCents)}` : ''}` })
+  if (openOrders > 0) alerts.push({ pri: 7, to: '/pedidos', icon: I(Inbox), act: 'Ver', text: openOrders === 1 ? '1 pedido pendiente' : `${openOrders} pedidos pendientes` })
+  if (dueQuotes > 0) alerts.push({ pri: 8, to: '/cotizaciones', icon: I(FileText), act: 'Ver', text: dueQuotes === 1 ? '1 cotización por vencer o vencida' : `${dueQuotes} cotizaciones por vencer o vencidas` })
+  if (jobs && jobs.thisWeek > 0) alerts.push({ pri: 9, to: '/obras', icon: I(Hammer), act: 'Ver', text: jobs.thisWeek === 1 ? '1 entrega esta semana' : `${jobs.thisWeek} entregas esta semana` })
+  if (lowMats.length) alerts.push({ pri: 10, to: '/material', icon: I(TriangleAlert), act: 'Ver', text: lowMats.length === 1 ? `Falta material: ${lowMats[0].name}` : `${lowMats.length} materiales del taller por comprar` })
+  if (machineTasks.length) alerts.push({ pri: 12, to: '/material', icon: <span aria-hidden>🔧</span>, act: 'Ver', text: `Mantenimiento: ${machineTasks.map((x) => `${x.task.name.toLowerCase()} (${x.machine.name})`).slice(0, 2).join(', ')}${machineTasks.length > 2 ? '…' : ''}` })
+  if (afterSale > 0) alerts.push({ pri: 13, to: '/obras', icon: I(Hammer), act: 'Ver', text: afterSale === 1 ? '1 cliente para pedir reseña o dar ajuste' : `${afterSale} clientes para pedir reseña o dar ajuste` })
+  if (soonDeleted > 0) alerts.push({ pri: 14, to: '/cotizaciones', icon: I(FileText), act: 'Ver', text: soonDeleted === 1 ? '1 cotización sin concretar se borra en unos días' : `${soonDeleted} cotizaciones sin concretar se borran en unos días` })
+  if (restock.length > 0) alerts.push({ pri: 15, to: '/inventario?reabastecer=1', icon: I(TriangleAlert), act: 'Ver', text: restock.length === 1 ? `Reabastece ${restock[0].name}` : `${restock.length} productos necesitan reabastecerse` })
+  if (can('balance') && Number(today.slice(8, 10)) <= 5) alerts.push({ pri: 16, to: '/corte', icon: I(ChartLine), act: 'Ver', text: 'Ya puedes bajar el reporte del mes pasado para tu contador' })
+  alerts.sort((x, y) => x.pri - y.pri)
   return (
     <>
       {!can('balance') && (
@@ -117,101 +138,22 @@ export default function Home({ business }: { business: Business }) {
       </section>
       )}
       <InstallBanner />
-      {isOwner && backup?.due && (
-        <Link to="/mas" className="alert">
-          <HardDriveDownload className="i-inline" aria-hidden /> {backup.ageDays === null ? 'Aún no has hecho una copia de seguridad' : `Hace ${backup.ageDays} días que no haces una copia de seguridad`}
-          <span>Hacer copia</span>
-        </Link>
-      )}
-      {followUps > 0 && (
-        <Link to="/cotizaciones" className="alert">
-          <FileText className="i-inline" aria-hidden /> {followUps === 1 ? '1 cotización por dar seguimiento' : `${followUps} cotizaciones por dar seguimiento`}
-          <span>Escribir</span>
-        </Link>
+      {alerts.length > 0 && (
+        <section className="todo" aria-label="Pendientes">
+          {alerts.slice(0, 5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon} {x.text}<span>{x.act}</span></Link>)}
+          {alerts.length > 5 && (
+            <details className="todo-more">
+              <summary>Ver {alerts.length - 5} {alerts.length - 5 === 1 ? 'pendiente más' : 'pendientes más'}</summary>
+              {alerts.slice(5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon} {x.text}<span>{x.act}</span></Link>)}
+            </details>
+          )}
+        </section>
       )}
       {goal && (
         <Link to="/corte" className="card goal-card">
           <div className="row-between"><strong>Meta del mes</strong><small className="muted">{formatMoney(goal.soldCents, business.currency)} de {formatMoney(goal.goalCents, business.currency)}</small></div>
           <div className="goal-bar" aria-hidden><span style={{ width: `${goal.pct}%` }} /><i style={{ left: `${Math.min(100, (goal.expectedCents / goal.goalCents) * 100)}%` }} /></div>
           <small className="muted">{goal.soldCents >= goal.goalCents ? '¡Meta cumplida! 🎉' : `${goal.pct} % · ${goal.soldCents >= goal.expectedCents ? 'vas adelantado' : 'vas atrasado'}`}</small>
-        </Link>
-      )}
-      {can('balance') && Number(today.slice(8, 10)) <= 5 && (
-        <Link to="/corte" className="alert">
-          <ChartLine className="i-inline" aria-hidden /> Ya puedes bajar el reporte del mes pasado para tu contador
-          <span>Ver</span>
-        </Link>
-      )}
-      {afterSale > 0 && (
-        <Link to="/obras" className="alert">
-          <Hammer className="i-inline" aria-hidden /> {afterSale === 1 ? '1 cliente para pedir reseña o dar ajuste' : `${afterSale} clientes para pedir reseña o dar ajuste`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {dueTasks(listMachines(business), today).length > 0 && (
-        <Link to="/material" className="alert">
-          🔧 Mantenimiento: {dueTasks(listMachines(business), today).map((x) => `${x.task.name.toLowerCase()} (${x.machine.name})`).slice(0, 2).join(', ')}{dueTasks(listMachines(business), today).length > 2 ? '…' : ''}
-          <span>Ver</span>
-        </Link>
-      )}
-      {visits.length > 0 && (
-        <Link to="/agenda" className="alert">
-          <CalendarDays className="i-inline" aria-hidden /> {visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {jobs && jobs.late > 0 && (
-        <Link to="/obras" className="alert">
-          <Hammer className="i-inline" aria-hidden /> {jobs.late === 1 ? '1 obra atrasada' : `${jobs.late} obras atrasadas`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {can('inventory') && listMaterials(business).some(isLow) && (
-        <Link to="/material" className="alert">
-          <TriangleAlert className="i-inline" aria-hidden /> {listMaterials(business).filter(isLow).length === 1 ? `Falta material: ${listMaterials(business).filter(isLow)[0].name}` : `${listMaterials(business).filter(isLow).length} materiales del taller por comprar`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {jobs && jobs.unpaid > 0 && (
-        <Link to="/obras" className="alert">
-          <Hammer className="i-inline" aria-hidden /> {jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar`}
-          <span>Cobrar</span>
-        </Link>
-      )}
-      {jobs && jobs.thisWeek > 0 && (
-        <Link to="/obras" className="alert">
-          <Hammer className="i-inline" aria-hidden /> {jobs.thisWeek === 1 ? '1 entrega esta semana' : `${jobs.thisWeek} entregas esta semana`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {can('expenses') && fixed && fixed.late + fixed.pending > 0 && (
-        <Link to="/pagos" className="alert">
-          <CalendarClock className="i-inline" aria-hidden /> {fixed.late > 0 ? (fixed.late === 1 ? '1 pago del taller vencido' : `${fixed.late} pagos del taller vencidos`) : fixed.pending === 1 ? '1 pago del taller pendiente este mes' : `${fixed.pending} pagos del taller pendientes este mes`}{can('balance') ? ` · faltan ${money(fixed.remainingCents)}` : ''}
-          <span>Ver</span>
-        </Link>
-      )}
-      {openOrders > 0 && (
-        <Link to="/pedidos" className="alert">
-          <Inbox className="i-inline" aria-hidden /> {openOrders === 1 ? '1 pedido pendiente' : `${openOrders} pedidos pendientes`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {soonDeleted > 0 && (
-        <Link to="/cotizaciones" className="alert">
-          <FileText className="i-inline" aria-hidden /> {soonDeleted === 1 ? '1 cotización sin concretar se borra en unos días' : `${soonDeleted} cotizaciones sin concretar se borran en unos días`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {dueQuotes > 0 && (
-        <Link to="/cotizaciones" className="alert">
-          <FileText className="i-inline" aria-hidden /> {dueQuotes === 1 ? '1 cotización por vencer o vencida' : `${dueQuotes} cotizaciones por vencer o vencidas`}
-          <span>Ver</span>
-        </Link>
-      )}
-      {restock.length > 0 && (
-        <Link to="/inventario?reabastecer=1" className="alert">
-          <TriangleAlert className="i-inline" aria-hidden /> {restock.length === 1 ? `Reabastece ${restock[0].name}` : `${restock.length} productos necesitan reabastecerse`}
-          <span>Ver</span>
         </Link>
       )}
       {can('balance') && ((receivable?.totalCents ?? 0) > 0 || (payable?.totalCents ?? 0) > 0) && (

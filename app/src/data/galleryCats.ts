@@ -11,7 +11,8 @@ export const CATEGORIES: [string, string, RegExp][] = [
   ['otro', 'Otros muebles', /./],
 ]
 
-export const categoryOf = (title: string) => CATEGORIES.find(([, , re]) => re.test(title))![0]
+/** El tipo de mueble según el título (sin título o sin coincidencia: «otro»). */
+export const categoryOf = (title: string | undefined) => CATEGORIES.find(([, , re]) => re.test(title ?? ''))?.[0] ?? 'otro'
 export const categoryLabel = (key: string) => CATEGORIES.find(([k]) => k === key)?.[1] ?? 'Otros muebles'
 
 /** Texto para Facebook, Instagram o Marketplace con la foto de una obra. */

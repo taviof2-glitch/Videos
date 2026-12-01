@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { recentRepeats } from '../data/quick'
 import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
 import { notifyNewJob, notifySale } from '../ui/jobNotify'
@@ -57,6 +58,7 @@ export default function SaleForm({ business }: { business: Business }) {
 function Editor({ business, sale, oldItems }: { business: Business; sale?: Transaction; oldItems: TransactionItem[] }) {
   const navigate = useNavigate()
   const actor = useActor()
+  const repeats = useLiveQuery(() => recentRepeats(business.id, 'sale'), [business.id]) ?? []
   const [mode, setMode] = useState<'quick' | 'cart' | 'voice'>(oldItems.length > 0 ? 'cart' : 'quick')
   const [amount, setAmount] = useState(sale && oldItems.length === 0 ? centsToInput(sale.amountCents) : '')
   // En ventas con productos solo se rellena si el concepto lo escribió el usuario (no el automático),
@@ -204,6 +206,12 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
       <form onSubmit={submit} className="card form" noValidate>
         {mode === 'quick' ? (
           <>
+            {!sale && repeats.length > 0 && (
+              <div className="repeat-row" role="group" aria-label="Repetir una venta de siempre">
+                <small className="muted">Repetir:</small>
+                {repeats.map((r) => <button key={r.concept} type="button" className="chip" onClick={() => { setAmount((r.amountCents / 100).toFixed(2)); setConcept(r.concept) }}>{r.concept} · {money(r.amountCents)}</button>)}
+              </div>
+            )}
             <label>
               Monto *
               <input className="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus={!sale} />
