@@ -31,6 +31,8 @@ export interface Business {
   machines?: Machine[]
   /** Herramientas del taller (factura, garantía, a quién se prestó). */
   tools?: ShopTool[]
+  /** Muebles guardados del diseñador 3D. */
+  designs?: { id: string; name: string; state: import('./bases').BaseState; color: string }[]
   /** Plantillas propias de «Cotizar una casa». */
   houseTemplates?: HouseTemplate[]
   /** Medidas de la caja de la camioneta (mm) y carga en kg. */

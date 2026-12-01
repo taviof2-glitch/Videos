@@ -411,3 +411,51 @@ describe('casa: plantillas, cuartos, varias casas, plan, etiquetas, camioneta y 
     expect(parseForecast(null)).toEqual([])
   })
 })
+
+import { DEFAULT_DESIGN, DESIGN_PRESETS, divide, layoutDesign, leaf, setFill, setSize, split, unsplit } from './design'
+import { calcBase as calcBase2 } from './bases'
+describe('diseñador 3D por módulos', () => {
+  it('reparte espacios y saca piezas, herrajes y cajas 3D', () => {
+    const d = { zoclo: 0, fondo: true, root: split('col', [leaf('tubo'), leaf('cajones', 3)]) }
+    const L = layoutDesign(d, 1215, 2400, 600, 15)
+    expect(L.ok).toBe(true)
+    expect(L.regions.map((r) => Math.round(r.w))).toEqual([585, 585])
+    expect(L.pieces.find((p) => p.n === 'División vertical')).toMatchObject({ l: 2370, a: 600, q: 1 })
+    expect(L.hw.tubo).toBeCloseTo(0.585, 3)
+    expect(L.cajones).toBe(3)
+    expect(L.hw.corr[550]).toBe(3)
+    expect(L.boxes.filter((b) => b.drawer)).toHaveLength(3)
+    // La tapa del cajón de la orilla tapa el lateral entero y la mitad de la división.
+    expect(L.boxes.find((b) => b.drawer)!.w).toBeCloseTo(585 + 13.5 + 6, 1)
+  })
+  it('editar: dividir, rellenar, medida fija y juntar', () => {
+    let d: import('./design').Design = { ...DEFAULT_DESIGN, root: leaf('abierto') }
+    d = divide(d, d.root.id, 'row', 2)
+    const [top, bottom] = (d.root as import('./design').Split).parts
+    d = setFill(d, bottom.id, 'puertas')
+    d = setSize(d, top.id, 400)
+    const L = layoutDesign(d, 1000, 2000, 500, 15)
+    expect(Math.round(L.regions[0].h)).toBe(400)
+    expect(L.puertas).toBe(2)
+    expect(L.hw.bis).toBe(8)
+    d = unsplit(d, top.id)
+    expect(d.root.kind).toBe('leaf')
+  })
+  it('precio con el cálculo de Bases y todas las plantillas armadas', () => {
+    for (const p of DESIGN_PRESETS) {
+      const st = { key: 'disenador', values: p.v, opts: { esp: 15, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto' as const, estilo: 'A' as const }, design: p.make() }
+      const r = calcBase2(st, quoterSettings(biz).cfg)
+      expect(layoutDesign(st.design, p.v.ancho, p.v.alto, p.v.fondo, 15).ok, p.name).toBe(true)
+      expect(r.material, p.name).toBeGreaterThan(0)
+      expect(r.hours, p.name).toBeGreaterThan(0)
+    }
+  })
+  it('se guarda como cotización con su diseño y da piezas al taller', async () => {
+    const { saveQuoterQuote } = await import('./quoter')
+    const st = { key: 'disenador', values: { ancho: 1800, alto: 2400, fondo: 600 }, opts: { esp: 15, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto' as const, estilo: 'A' as const }, design: DEFAULT_DESIGN }
+    const r = calcBase2(st, quoterSettings(biz).cfg)
+    const q = await saveQuoterQuote(biz, { type: 'otro', q: 1, km: 0, suave: true, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: st }, { customer: 'Ana', phone: '', description: 'Diseño', delivery: '', iva: false, ivaRate: 16 })
+    expect(q.quoter?.base?.design).toBeDefined()
+    expect(shopUnits(q, biz).length).toBe(r.built.pieces.reduce((s, p) => s + p.q, 0))
+  })
+})

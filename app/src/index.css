@@ -850,3 +850,8 @@ textarea { resize: vertical; line-height: 1.45; }
 .house-room > h2 { margin: 1rem .2rem .4rem; font-size: 1.05rem; }
 .house-tools { display: flex; gap: 1rem; align-items: center; }
 .house-tools .link { display: inline-flex; gap: .25rem; align-items: center; }
+/* Diseñador 3D */
+.design-front { width: 100%; height: auto; max-height: 60vh; touch-action: manipulation; }
+.design-tools { display: grid; gap: .6rem; }
+.design-3d { position: relative; width: 100%; aspect-ratio: 1 / 1.05; border-radius: 12px; overflow: hidden; touch-action: none; background: #f3f2ee; }
+.design-3d canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }

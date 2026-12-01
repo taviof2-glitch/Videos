@@ -199,6 +199,7 @@ export default function Quoter({ business }: { business: Business }) {
         <h1>Cotizador rápido</h1>
         <Link to="/cotizaciones" className="btn ghost small">Cotizaciones</Link>
       </section>
+      <Link to="/disenar" className="btn ghost small">🧊 Diseñar un mueble en 3D (por módulos)</Link>
       <Link to="/casa" className="btn ghost small">🏠 Cotizar una casa completa (puertas, cocina, closets…)</Link>
       <div className="tabs" role="tablist" aria-label="Cotizador">
         <button type="button" role="tab" aria-selected={tab === 'cotizar'} className={`tab-btn ${tab === 'cotizar' ? 'on' : ''}`} onClick={() => setTab('cotizar')}>Cotizar</button>

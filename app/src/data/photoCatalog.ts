@@ -45,7 +45,7 @@ const MED_FIELDS = (s: CutSpec): Field[] => [
 /** Todo lo que el negocio cotiza, como lista para el asistente. */
 export function photoCatalog(business: Business, products: Product[] = []): PhotoItem[] {
   const { types, serv } = quoterSettings(business)
-  const bases: PhotoItem[] = TEMPLATES.filter((t) => t.key !== 'cocina').map((t) => ({ key: t.key, name: `${t.name} (Bases, despiece en mm)`, group: t.group, fields: t.fields.map((f) => ({ k: f.k, label: f.label, def: f.def, ...(f.choices && { choices: f.choices }) })) }))
+  const bases: PhotoItem[] = TEMPLATES.filter((t) => t.key !== 'cocina' && t.key !== 'disenador').map((t) => ({ key: t.key, name: `${t.name} (Bases, despiece en mm)`, group: t.group, fields: t.fields.map((f) => ({ k: f.k, label: f.label, def: f.def, ...(f.choices && { choices: f.choices }) })) }))
   const cot: PhotoItem[] = []
   for (const [k, t] of Object.entries(types)) {
     if (k === 'otro' || safe(k) !== k) continue

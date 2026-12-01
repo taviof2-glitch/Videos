@@ -104,6 +104,8 @@ export type Template = {
 
 export const GROUPS = ['Cocinas', 'Closets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
+import { DEFAULT_DESIGN, DESIGN_KEY, designBuild } from './design'
+
 // ——— Reglas generales ———
 
 const fl = Math.floor
@@ -201,6 +203,13 @@ function kitchenBase(v: Record<string, number>, o: BaseOpts, opt: { repisas: boo
 }
 
 export const TEMPLATES: Template[] = [
+  {
+    key: DESIGN_KEY, name: 'Diseño libre', group: 'Personalizados', fondo: 'sobrepuesto', piso: true,
+    fields: [{ k: 'ancho', label: 'Ancho (mm)', def: 1800 }, { k: 'alto', label: 'Alto (mm)', def: 2400 }, { k: 'fondo', label: 'Fondo (mm)', def: 600 }],
+    tips: ['Se arma en Más → Diseñar mueble en 3D.'],
+    dims: (v) => [v.ancho, v.alto, v.fondo],
+    build: (v, o) => designBuild(DEFAULT_DESIGN, v, o),
+  },
   {
     key: 'cocina', name: 'Cocina completa (asistente)', group: 'Cocinas', fondo: 'embutido', cubierta: true, fields: [],
     tips: ['Fregadero y estufa van completos dentro de un módulo, nunca entre dos.', 'Lo que sobra de cada pared se tapa con un panel de ajuste de 5 a 10 cm.'],
@@ -1061,11 +1070,11 @@ function normalize(p: BPiece): BPiece {
   return { ...p, l: a, a: l, e: e[2] + e[3] + e[0] + e[1] }
 }
 
-export const templateOf = (key: string) => TEMPLATES.find((t) => t.key === key) ?? TEMPLATES[0]
+export const templateOf = (key: string) => TEMPLATES.find((t) => t.key === key) ?? TEMPLATES[1]
 
 export const defaultValues = (t: Template): Record<string, number> => Object.fromEntries(t.fields.map((x) => [x.k, x.def]))
 
-export type BaseState = { key: string; values: Record<string, number>; opts: BaseOpts; /** Solo con key = 'cocina'. */ kitchen?: KitchenState }
+export type BaseState = { key: string; values: Record<string, number>; opts: BaseOpts; /** Solo con key = 'cocina'. */ kitchen?: KitchenState; /** Solo con key = 'disenador': el mueble armado en el diseñador. */ design?: import('./design').Design }
 
 export function defaultOpts(cfg: Pick<QuoterConfig, 'esp'>, t: Template): BaseOpts {
   return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A' }
@@ -1102,7 +1111,7 @@ export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
 export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'>): Built {
   const t = templateOf(s.key)
   const v = { ...defaultValues(t), ...s.values, __holg: cfg.holgCajon }
-  const b = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : t.build(v, s.opts)
+  const b = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, s.opts) : t.build(v, s.opts)
   const n = Math.max(1, int(s.opts.iguales))
   return {
     pieces: mergePieces(b.pieces.filter((p) => p.q > 0 && p.l > 0 && p.a > 0).map(normalize)).map((p) => ({ ...p, q: p.q * n })),

@@ -141,7 +141,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           Mueble
           <select value={state.key} onChange={(e) => pick(e.target.value)}>
             {GROUPS.map((g) => {
-              const list = TEMPLATES.filter((x) => x.group === g)
+              const list = TEMPLATES.filter((x) => x.group === g && x.key !== 'disenador')
               return list.length ? <optgroup key={g} label={g}>{list.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</optgroup> : null
             })}
           </select>
