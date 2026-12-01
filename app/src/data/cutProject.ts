@@ -2,6 +2,7 @@
 // lado, veta, perforaciones y ranura; optimiza por material, cotiza tableros + cubrecanto + servicio (corte, canteado,
 // perforado) y exporta el archivo para subirlo al proveedor (formato JSON de Cortecloud), CSV y etiquetas. Medidas en mm.
 import { db } from './db'
+import { removeDoc, saveDoc } from './docs'
 import { packSheets, type BPiece, type Layout } from './bases'
 import type { QuoterConfig } from './quoter'
 
@@ -139,20 +140,10 @@ export function orderText(p: CutProject, quote: CutQuote, business: string): str
 
 // ── Guardar ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 export async function saveProject(businessId: string, p: CutProject): Promise<void> {
-  await db.transaction('rw', db.business, async () => {
-    const b = await db.business.get(businessId)
-    if (!b) throw new Error('Negocio no encontrado')
-    const list = (b.cutProjects ?? []).filter((x) => x.id !== p.id)
-    // Se guardan los 20 más recientes.
-    await db.business.update(businessId, { cutProjects: [{ ...p, updatedAt: new Date().toISOString() }, ...list].slice(0, 20), updatedAt: new Date().toISOString() })
-  })
+  await saveDoc(businessId, 'cutProject', { ...p, updatedAt: new Date().toISOString() })
 }
-export async function removeProject(businessId: string, id: string): Promise<void> {
-  await db.transaction('rw', db.business, async () => {
-    const b = await db.business.get(businessId)
-    if (!b) return
-    await db.business.update(businessId, { cutProjects: (b.cutProjects ?? []).filter((x) => x.id !== id), updatedAt: new Date().toISOString() })
-  })
+export async function removeProject(_businessId: string, id: string): Promise<void> {
+  await removeDoc(id)
 }
 export async function saveCutPrices(businessId: string, prices: CutPrices): Promise<void> {
   await db.business.update(businessId, { cutPrices: prices, updatedAt: new Date().toISOString() })

@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { lock } from '../data/team'
 import { PHASE_TEXT, useSyncStatus } from '../sync/runner'
@@ -55,7 +56,9 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
         )}
       </header>
       <main className="content">
-        <Outlet />
+        <Suspense fallback={<p className="loading">Cargando…</p>}>
+          <Outlet />
+        </Suspense>
       </main>
       <nav className="tabbar" aria-label="Navegación principal" style={{ gridTemplateColumns: `repeat(${tabs.length + (assistant ? 1 : 0)}, 1fr)` }}>
         {assistant ? tabs.slice(0, half).map(tab) : tabs.map(tab)}

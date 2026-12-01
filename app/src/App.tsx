@@ -1,64 +1,65 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { getCurrentBusiness } from './data/business'
+import { migrateDocs } from './data/docs'
 import { seedDefaultExpenseCategories } from './data/categories'
 import { can, currentActor, type Permission } from './data/team'
 import { ActorContext, useActor } from './ui/actor'
 import Layout from './ui/Layout'
-import ContactForm from './pages/ContactForm'
-import BusinessProfile from './pages/BusinessProfile'
-import Contacts from './pages/Contacts'
-import ShareIn from './pages/ShareIn'
+const ContactForm = lazy(() => import('./pages/ContactForm'))
+const BusinessProfile = lazy(() => import('./pages/BusinessProfile'))
+const Contacts = lazy(() => import('./pages/Contacts'))
+const ShareIn = lazy(() => import('./pages/ShareIn'))
 import Home from './pages/Home'
-import DebtDetail from './pages/DebtDetail'
-import Debts from './pages/Debts'
-import ExpenseForm from './pages/ExpenseForm'
-import Inventory from './pages/Inventory'
-import MovementDetail from './pages/MovementDetail'
-import Movements from './pages/Movements'
-import More from './pages/More'
-import QuoteDetail from './pages/QuoteDetail'
-import QuoteForm from './pages/QuoteForm'
-import Quotes from './pages/Quotes'
-import PurchaseDetail from './pages/PurchaseDetail'
-import PurchaseForm from './pages/PurchaseForm'
-import FixedPayments from './pages/FixedPayments'
-import Jobs from './pages/Jobs'
-import Agenda from './pages/Agenda'
-import Campaigns from './pages/Campaigns'
-import Search from './pages/Search'
-import WeekPlan from './pages/WeekPlan'
-import Shop from './pages/Shop'
-import Tools from './pages/Tools'
-import Present from './pages/Present'
-import House from './pages/House'
-import Designer from './pages/Designer'
-import KitchenDesigner from './pages/KitchenDesigner'
-import CutPlanner from './pages/CutPlanner'
-import RoomPlanner from './pages/RoomPlanner'
-import HousePlanner from './pages/HousePlanner'
-import MaterialNeeds from './pages/MaterialNeeds'
-import Gallery from './pages/Gallery'
-import CashCut from './pages/CashCut'
-import Assistant from './pages/Assistant'
-import Materials from './pages/Materials'
-import Purchases from './pages/Purchases'
-import Stats from './pages/Stats'
-import Catalog from './pages/Catalog'
-import OrderDetail from './pages/OrderDetail'
-import OrderForm from './pages/OrderForm'
-import OrderPaste from './pages/OrderPaste'
-import Orders from './pages/Orders'
-import PaymentForm from './pages/PaymentForm'
-import Receipt from './pages/Receipt'
-import SaleForm from './pages/SaleForm'
-import ProductForm from './pages/ProductForm'
+const DebtDetail = lazy(() => import('./pages/DebtDetail'))
+const Debts = lazy(() => import('./pages/Debts'))
+const ExpenseForm = lazy(() => import('./pages/ExpenseForm'))
+const Inventory = lazy(() => import('./pages/Inventory'))
+const MovementDetail = lazy(() => import('./pages/MovementDetail'))
+const Movements = lazy(() => import('./pages/Movements'))
+const More = lazy(() => import('./pages/More'))
+const QuoteDetail = lazy(() => import('./pages/QuoteDetail'))
+const QuoteForm = lazy(() => import('./pages/QuoteForm'))
+const Quotes = lazy(() => import('./pages/Quotes'))
+const PurchaseDetail = lazy(() => import('./pages/PurchaseDetail'))
+const PurchaseForm = lazy(() => import('./pages/PurchaseForm'))
+const FixedPayments = lazy(() => import('./pages/FixedPayments'))
+const Jobs = lazy(() => import('./pages/Jobs'))
+const Agenda = lazy(() => import('./pages/Agenda'))
+const Campaigns = lazy(() => import('./pages/Campaigns'))
+const Search = lazy(() => import('./pages/Search'))
+const WeekPlan = lazy(() => import('./pages/WeekPlan'))
+const Shop = lazy(() => import('./pages/Shop'))
+const Tools = lazy(() => import('./pages/Tools'))
+const Present = lazy(() => import('./pages/Present'))
+const House = lazy(() => import('./pages/House'))
+const Designer = lazy(() => import('./pages/Designer'))
+const KitchenDesigner = lazy(() => import('./pages/KitchenDesigner'))
+const CutPlanner = lazy(() => import('./pages/CutPlanner'))
+const RoomPlanner = lazy(() => import('./pages/RoomPlanner'))
+const HousePlanner = lazy(() => import('./pages/HousePlanner'))
+const MaterialNeeds = lazy(() => import('./pages/MaterialNeeds'))
+const Gallery = lazy(() => import('./pages/Gallery'))
+const CashCut = lazy(() => import('./pages/CashCut'))
+const Assistant = lazy(() => import('./pages/Assistant'))
+const Materials = lazy(() => import('./pages/Materials'))
+const Purchases = lazy(() => import('./pages/Purchases'))
+const Stats = lazy(() => import('./pages/Stats'))
+const Catalog = lazy(() => import('./pages/Catalog'))
+const OrderDetail = lazy(() => import('./pages/OrderDetail'))
+const OrderForm = lazy(() => import('./pages/OrderForm'))
+const OrderPaste = lazy(() => import('./pages/OrderPaste'))
+const Orders = lazy(() => import('./pages/Orders'))
+const PaymentForm = lazy(() => import('./pages/PaymentForm'))
+const Receipt = lazy(() => import('./pages/Receipt'))
+const SaleForm = lazy(() => import('./pages/SaleForm'))
+const ProductForm = lazy(() => import('./pages/ProductForm'))
 import Welcome from './pages/Welcome'
-import Account from './pages/Account'
-import Businesses from './pages/Businesses'
-import Quoter from './pages/Quoter'
-import Team from './pages/Team'
+const Account = lazy(() => import('./pages/Account'))
+const Businesses = lazy(() => import('./pages/Businesses'))
+const Quoter = lazy(() => import('./pages/Quoter'))
+const Team = lazy(() => import('./pages/Team'))
 import UserGate from './pages/UserGate'
 
 /** Deja pasar solo a quien tiene el permiso (o al dueño). Es una restricción de la pantalla, no de los datos: ver pages/Team.tsx. */
@@ -78,16 +79,21 @@ export default function App() {
   useEffect(() => {
     if (businessId) void seedDefaultExpenseCategories(businessId)
   }, [businessId])
+  // Planos, diseños, casas y despieces que aún vivían dentro del negocio pasan a su propia fila (no se pisan entre teléfonos).
+  const legacyDocs = !!(business && (business.rooms || business.designs || business.housePlans || business.cutProjects))
+  useEffect(() => {
+    if (businessId && legacyDocs) void migrateDocs(businessId)
+  }, [businessId, legacyDocs])
 
   if (business === undefined) return <p className="loading">Cargando…</p>
 
   if (business === null) {
     return (
-      <Routes>
+      <Suspense fallback={<p className="loading">Cargando…</p>}><Routes>
         <Route path="/bienvenida" element={<Welcome />} />
         <Route path="/cuenta" element={<main className="welcome"><Account business={null} /></main>} />
         <Route path="*" element={<Navigate to="/bienvenida" replace />} />
-      </Routes>
+      </Routes></Suspense>
     )
   }
 
@@ -96,7 +102,7 @@ export default function App() {
 
   return (
     <ActorContext.Provider value={actor}>
-    <Routes>
+    <Suspense fallback={<p className="loading">Cargando…</p>}><Routes>
       <Route element={<Layout businessName={business.name} businessId={business.id} logo={business.logo} />}>
         <Route index element={<Home business={business} />} />
         <Route path="balance" element={<Need perm="balance"><Movements business={business} /></Need>} />
@@ -162,7 +168,7 @@ export default function App() {
         <Route path="mas" element={<More business={business} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes>
+    </Routes></Suspense>
     </ActorContext.Provider>
   )
 }

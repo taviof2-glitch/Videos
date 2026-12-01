@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { outboxMiddleware } from '../sync/outbox'
 import type { OutboxEntry, SyncStateRow } from '../sync/tables'
+import type { Doc } from './docs'
 import type { Appointment, Business, Category, Contact, Employee, Meta, Order, OrderItem, Payment, Product, ProductVariant, Purchase, PurchaseItem, Quote, QuoteItem, StockMovement, Transaction, TransactionItem } from './types'
 
 export class AppDB extends Dexie {
@@ -24,6 +25,7 @@ export class AppDB extends Dexie {
   // T15: solo de este dispositivo (ni se sincronizan ni van en la copia de seguridad).
   employee!: EntityTable<Employee, 'id'>
   appointment!: EntityTable<Appointment, 'id'>
+  doc!: EntityTable<Doc, 'id'>
   outbox!: EntityTable<OutboxEntry, 'seq'>
   syncState!: EntityTable<SyncStateRow, 'key'>
 
@@ -86,6 +88,10 @@ export class AppDB extends Dexie {
     // Versión 12: agenda de visitas e instalaciones.
     this.version(12).stores({
       appointment: 'id, businessId, [businessId+date]',
+    })
+    // Versión 13: planos, diseños, casas y despieces, cada uno en su fila (antes dentro del negocio).
+    this.version(13).stores({
+      doc: 'id, businessId, [businessId+kind]',
     })
     // Cada escritura en una tabla sincronizada se anota en `outbox` en la misma transacción.
     this.use(outboxMiddleware)

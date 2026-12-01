@@ -30,7 +30,7 @@ const MODULES: { label: string; to: string; icon: LucideIcon; need?: Permission 
   { label: 'Cotizador', to: '/cotizador', icon: Zap },
   { label: 'Obras', to: '/obras', icon: Hammer },
   { label: 'Agenda', to: '/agenda', icon: CalendarDays },
-  { label: 'Pagos del taller', to: '/pagos', icon: CalendarClock, need: 'expenses' },
+  { label: 'Pagos fijos', to: '/pagos', icon: CalendarClock, need: 'expenses' },
   { label: 'Clientes', to: '/clientes', icon: Users },
   { label: 'Proveedores', to: '/proveedores', icon: Truck, need: 'expenses' },
   { label: 'Compras', to: '/compras', icon: ShoppingCart, need: 'expenses' },

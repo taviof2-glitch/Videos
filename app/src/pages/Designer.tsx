@@ -2,12 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Box, Columns3, DoorOpen, Rows3, Undo2 } from 'lucide-react'
 import { baseTitle, calcBase, edgeText, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
-import { db } from '../data/db'
 import { DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, FILL_LABEL, findNode, layoutDesign, parentOf, setFill, setSize, unsplit, type Design, type Fill } from '../data/design'
 import { formatMoney } from '../data/money'
 import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
+import { saveDoc } from '../data/docs'
+import { useDocs } from '../ui/useDocs'
 import type { Business } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 
@@ -35,7 +36,7 @@ export default function Designer({ business }: { business: Business }) {
   const [showCut, setShowCut] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
-  const saved: Saved[] = business.designs ?? []
+  const saved = useDocs<Saved>(business.id, 'design')
   const design = state.design ?? DEFAULT_DESIGN
   const W = state.values.ancho, H = state.values.alto, D = state.values.fondo
   const layout = useMemo(() => layoutDesign(design, W, H, D, state.opts.esp), [design, W, H, D, state.opts.esp])
@@ -76,8 +77,8 @@ export default function Designer({ business }: { business: Business }) {
   async function saveDesign() {
     const n = name.trim()
     if (!n) return
-    const list = [...saved.filter((x) => x.name.toLowerCase() !== n.toLowerCase()), { id: crypto.randomUUID(), name: n, state, color }]
-    await db.business.update(business.id, { designs: list, updatedAt: new Date().toISOString() })
+    const same = saved.find((x) => x.name.toLowerCase() === n.toLowerCase())
+    await saveDoc(business.id, 'design', { id: same?.id ?? crypto.randomUUID(), name: n, state, color })
     setName(''); setMsg(`Diseño «${n}» guardado.`)
   }
 

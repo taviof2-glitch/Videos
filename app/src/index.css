@@ -882,3 +882,15 @@ textarea { resize: vertical; line-height: 1.45; }
 .ar-bottom button { flex: 1; padding: 14px 8px; border: 0; border-radius: 14px; background: #fff; color: #111; font: inherit; }
 .ar-bottom .ar-mark { background: #1f6feb; color: #fff; }
 .ar-bottom button:disabled { opacity: .5; }
+/* Que nada ensanche la página en teléfonos chicos: las columnas no crecen más que la pantalla y las tablas anchas se deslizan dentro de su tarjeta. */
+.content { grid-template-columns: minmax(0, 1fr); }
+.card { min-width: 0; }
+@media (max-width: 420px) {
+  .cut-table { display: block; max-width: 100%; overflow-x: auto; font-size: .85rem; }
+  .cut-table th, .cut-table td { padding: .35rem .3rem; }
+}
+.menu-group + .menu-group { margin-top: 1rem; }
+.menu-group h3 { margin: 0 0 .5rem; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 650; }
+.module > span { display: grid; gap: 1px; }
+.module > span small { font-size: .72rem; color: var(--muted); font-weight: 450; }
+.menu-group .grid { margin-top: 0; }

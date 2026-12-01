@@ -9,7 +9,51 @@ import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
 import { downloadBlob } from '../ui/share'
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Sparkles, Store, Tag, Truck, UserCog, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, type LucideIcon } from 'lucide-react'
+
+type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
+type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
+/** El menú en grupos, con nombres que no se confunden entre sí. */
+const MENU: { title: string; items: Item[] }[] = [
+  { title: 'Clientes y ventas', items: [
+    { to: '/clientes', label: 'Clientes', icon: Users },
+    { to: '/cotizaciones', label: 'Cotizaciones', icon: FileText },
+    { to: '/pedidos', label: 'Pedidos', icon: Inbox },
+    { to: '/campanas', label: 'Campañas', hint: 'mensajes de temporada', icon: Megaphone },
+    { to: '/galeria', label: 'Galería', hint: 'trabajos terminados', icon: Images },
+    { to: '/catalogo', label: 'Catálogo en línea', icon: ShoppingBag, need: 'owner' },
+  ] },
+  { title: 'Cotizar y diseñar', items: [
+    { to: '/cotizador', label: 'Cotizador rápido', hint: 'un mueble', icon: Zap },
+    { to: '/casa', label: 'Cotizar una casa', hint: 'toda la visita', icon: HomeIcon },
+    { to: '/plano', label: 'Plano del cuarto', icon: LayoutDashboard },
+    { to: '/disenar', label: 'Diseñar mueble 3D', icon: Box },
+    { to: '/cocina-3d', label: 'Cocina en 3D', icon: CookingPot },
+    { to: '/cortes', label: 'Lista de cortes', hint: 'para el proveedor', icon: Scissors },
+  ] },
+  { title: 'Obras y taller', items: [
+    { to: '/obras', label: 'Obras', icon: Hammer },
+    { to: '/agenda', label: 'Agenda', icon: CalendarDays },
+    { to: '/plan', label: 'Plan de la semana', icon: CalendarRange },
+    { to: '/herramientas', label: 'Herramientas', hint: 'calculadoras y nivel', icon: Wrench },
+  ] },
+  { title: 'Material y compras', items: [
+    { to: '/material', label: 'Material del taller', hint: 'hojas, herrajes, retazos', icon: Boxes, need: 'inventory' },
+    { to: '/material-necesario', label: 'Qué comprar', hint: 'para las obras', icon: PackageSearch, need: 'inventory' },
+    { to: '/compras', label: 'Compras', icon: ShoppingCart, need: 'expenses' },
+    { to: '/proveedores', label: 'Proveedores', icon: Truck, need: 'expenses' },
+    { to: '/inventario', label: 'Productos que vendes', hint: 'inventario', icon: Package },
+  ] },
+  { title: 'Dinero', items: [
+    { to: '/corte', label: 'Corte de caja', hint: 'y meta del mes', icon: Wallet, need: 'balance' },
+    { to: '/pagos', label: 'Pagos fijos', hint: 'renta, luz, sueldos', icon: CalendarClock, need: 'expenses' },
+    { to: '/estadisticas', label: 'Estadísticas', icon: ChartLine, need: 'balance' },
+  ] },
+  { title: 'Ajustes', items: [
+    { to: '/negocio', label: 'Datos del negocio', hint: 'y precios del cotizador', icon: Tag, need: 'owner' },
+    { to: '/negocios', label: 'Mis negocios', icon: Store },
+  ] },
+]
 
 /** Más: accesos y copia de seguridad (exportar / importar). */
 export default function More({ business }: { business: Business }) {
@@ -62,36 +106,15 @@ export default function More({ business }: { business: Business }) {
 
       <section className="card">
         <h2>{business.name}</h2>
-        <div className="grid">
-          <Link to="/negocios" className="module"><Store aria-hidden strokeWidth={1.75} />Mis negocios</Link>
-          {isOwner && <Link to="/negocio" className="module"><Tag aria-hidden strokeWidth={1.75} />Datos del negocio</Link>}
-          <Link to="/clientes" className="module"><Users aria-hidden strokeWidth={1.75} />Clientes</Link>
-          {can('expenses') && <Link to="/proveedores" className="module"><Truck aria-hidden strokeWidth={1.75} />Proveedores</Link>}
-          <Link to="/inventario" className="module"><Package aria-hidden strokeWidth={1.75} />Inventario</Link>
-          {can('expenses') && <Link to="/compras" className="module"><ShoppingCart aria-hidden strokeWidth={1.75} />Compras</Link>}
-          {can('expenses') && <Link to="/pagos" className="module"><CalendarClock aria-hidden strokeWidth={1.75} />Pagos del taller</Link>}
-          {can('inventory') && <Link to="/material" className="module"><Boxes aria-hidden strokeWidth={1.75} />Material del taller</Link>}
-          {can('inventory') && <Link to="/material-necesario" className="module"><PackageSearch aria-hidden strokeWidth={1.75} />Material necesario</Link>}
-          {can('balance') && import.meta.env.VITE_SYNC !== 'off' && <Link to="/asistente" className="module"><Sparkles aria-hidden strokeWidth={1.75} />Asistente</Link>}
-          <Link to="/obras" className="module"><Hammer aria-hidden strokeWidth={1.75} />Obras</Link>
-          <Link to="/agenda" className="module"><CalendarDays aria-hidden strokeWidth={1.75} />Agenda</Link>
-          <Link to="/plan" className="module"><CalendarRange aria-hidden strokeWidth={1.75} />Plan de la semana</Link>
-          <Link to="/disenar" className="module"><Box aria-hidden strokeWidth={1.75} />Diseñar en 3D</Link>
-          <Link to="/cortes" className="module"><Scissors aria-hidden strokeWidth={1.75} />Despiece y corte</Link>
-          <Link to="/cocina-3d" className="module"><CookingPot aria-hidden strokeWidth={1.75} />Cocina en 3D</Link>
-          <Link to="/plano" className="module"><LayoutDashboard aria-hidden strokeWidth={1.75} />Plano del cuarto</Link>
-          <Link to="/casa" className="module"><HomeIcon aria-hidden strokeWidth={1.75} />Cotizar una casa</Link>
-          <Link to="/herramientas" className="module"><Wrench aria-hidden strokeWidth={1.75} />Herramientas</Link>
-          <Link to="/galeria" className="module"><Images aria-hidden strokeWidth={1.75} />Galería</Link>
-          <Link to="/campanas" className="module"><Megaphone aria-hidden strokeWidth={1.75} />Campañas</Link>
-          {can('balance') && <Link to="/corte" className="module"><Wallet aria-hidden strokeWidth={1.75} />Corte y meta</Link>}
-          <Link to="/cotizaciones" className="module"><FileText aria-hidden strokeWidth={1.75} />Cotizaciones</Link>
-          <Link to="/cotizador" className="module"><Zap aria-hidden strokeWidth={1.75} />Cotizador</Link>
-          {can('balance') && <Link to="/estadisticas" className="module"><ChartLine aria-hidden strokeWidth={1.75} />Estadísticas</Link>}
-          {isOwner && <Link to="/catalogo" className="module"><ShoppingBag aria-hidden strokeWidth={1.75} />Catálogo</Link>}
-          {isOwner && <Link to="/empleados" className="module"><UserCog aria-hidden strokeWidth={1.75} />Empleados</Link>}
-          <Link to="/pedidos" className="module"><Inbox aria-hidden strokeWidth={1.75} />Pedidos</Link>
-        </div>
+        {MENU.map((g) => {
+          const items = g.items.filter((it) => !it.need || (it.need === 'owner' ? isOwner : it.need === 'ai' ? can('balance') && import.meta.env.VITE_SYNC !== 'off' : can(it.need)))
+          return items.length ? (
+            <div key={g.title} className="menu-group">
+              <h3>{g.title}</h3>
+              <div className="grid">{items.map((it) => <Link key={it.to} to={it.to} className="module"><it.icon aria-hidden strokeWidth={1.75} /><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
+            </div>
+          ) : null
+        })}
       </section>
 
       <InstallCard />

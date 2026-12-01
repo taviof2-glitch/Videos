@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Copy, DoorOpen, Footprints, LayoutDashboard, Plus, Printer, RotateCw, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import { calcBase, type BaseState } from '../data/bases'
-import { db } from '../data/db'
 import { linePrice, saveHouseQuote } from '../data/house'
 import { formatMoney, parseMoney } from '../data/money'
 import { priceFromCost, quoterSettings } from '../data/quoter'
@@ -13,6 +12,8 @@ import { attachView, makeView } from '../data/view3d'
 import { openPrint } from '../ui/printHtml'
 import type { Business, HouseLine } from '../data/types'
 import LaserButton from '../ui/LaserButton'
+import { useDocs, useDocsRaw } from '../ui/useDocs'
+import { removeDoc, saveDoc } from '../data/docs'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
@@ -31,12 +32,13 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const { cfg } = quoterSettings(business)
-  const saved = business.rooms ?? []
+  const savedRaw = useDocsRaw<RoomState>(business.id, 'room')
+  const saved = savedRaw ?? []
+  const designs = useDocs<{ id: string; name: string; state: BaseState }>(business.id, 'design')
   const [room, setRoom] = useState<RoomState>(() => {
     const cuarto = params.get('cuarto')?.trim()
     if (cuarto) {
-      const s = saved.find((r) => r.name.toLowerCase() === cuarto.toLowerCase())
-      return s ?? fromHouse(newRoom(cuarto), readCasa(business)?.lines ?? [])
+      return fromHouse(newRoom(cuarto), readCasa(business)?.lines ?? [])
     }
     const d = readJson<{ room: RoomState }>(DRAFT(business))
     return d?.room?.items ? d.room : newRoom()
@@ -58,6 +60,15 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const drag = useRef<{ id: string; dx: number; dz: number; start: RoomState; moved: boolean } | null>(null)
   const money = (c: number) => formatMoney(c, business.currency)
 
+  // Si se abrió desde un cuarto de la casa y ya hay un plano guardado con ese nombre, se abre ese.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current || !savedRaw) return
+    opened.current = true
+    const cuarto = params.get('cuarto')?.trim().toLowerCase()
+    const s = cuarto && savedRaw.find((r) => r.name.toLowerCase() === cuarto)
+    if (s) setRoom(s)
+  }, [savedRaw, params])
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ room, furn })) } catch { /* sin espacio */ } }, [business, room, furn])
 
   const change = (next: RoomState) => { setHistory([...history.slice(-40), room]); setRoom(next) }
@@ -142,12 +153,11 @@ export default function RoomPlanner({ business }: { business: Business }) {
     } finally { URL.revokeObjectURL(url) }
   }
   async function saveRoom() {
-    const list = [room, ...saved.filter((r) => r.id !== room.id)].slice(0, 30)
-    await db.business.update(business.id, { rooms: list, updatedAt: new Date().toISOString() })
+    await saveDoc(business.id, 'room', room)
     setMsg(`Plano «${room.name}» guardado.`)
   }
   async function removeRoom(id: string) {
-    await db.business.update(business.id, { rooms: saved.filter((r) => r.id !== id), updatedAt: new Date().toISOString() })
+    await removeDoc(id)
   }
   function toHouse() {
     const d = readCasa(business)
@@ -418,12 +428,12 @@ export default function RoomPlanner({ business }: { business: Business }) {
             <div className="chips wrap">{Object.entries(CATALOG).filter(([, c]) => c.group === gname).map(([k, c]) => <button key={k} type="button" className="chip" onClick={() => add(newItem(k, room))}>{c.name}</button>)}</div>
           </div>
         ))}
-        {(saved.length > 0 || business.designs?.length || kitchenDraft?.state.kitchen || designDraft?.state.design) && <>
+        {(saved.length > 0 || designs.length || kitchenDraft?.state.kitchen || designDraft?.state.design) && <>
           <small className="muted">De tus diseños 3D</small>
           <div className="chips wrap">
             {designDraft?.state.design && <button type="button" className="chip" onClick={() => add(fromDesign('Mueble diseñado', designDraft.state, room, designPrice(designDraft.state)))}>El que estás diseñando</button>}
             {kitchenDraft?.state.kitchen && <button type="button" className="chip" onClick={() => add(fromDesign('Cocina', kitchenDraft.state, room, designPrice(kitchenDraft.state)))}>La cocina 3D</button>}
-            {(business.designs ?? []).map((d) => <button key={d.id} type="button" className="chip" onClick={() => add(fromDesign(d.name, d.state, room, designPrice(d.state)))}>{d.name}</button>)}
+            {designs.map((d) => <button key={d.id} type="button" className="chip" onClick={() => add(fromDesign(d.name, d.state, room, designPrice(d.state)))}>{d.name}</button>)}
           </div>
         </>}
         {casaHere.length > 0 && <button type="button" className="btn ghost small" onClick={() => change(fromHouse(room, casa?.lines ?? []))}>Traer lo apuntado en «Cotizar una casa» ({casaHere.length})</button>}

@@ -8,6 +8,7 @@ import { bestPrice, listMaterials } from '../data/materials'
 import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
+import { useDocs } from '../ui/useDocs'
 import type { Business } from '../data/types'
 import { shopData } from '../data/workshop'
 import { escHtml, openPrint } from '../ui/printHtml'
@@ -30,7 +31,7 @@ export default function CutPlanner({ business }: { business: Business }) {
   const shopMats = listMaterials(business).filter((m) => /hoja/i.test(m.unit))
   const quote = useMemo(() => quoteProject(p, prices, cfg.sierra, cfg.refile), [p, prices, cfg.sierra, cfg.refile])
   const money = (c: number) => formatMoney(c, business.currency)
-  const saved = business.cutProjects ?? []
+  const saved = useDocs<CutProject>(business.id, 'cutProject')
 
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify(p)) } catch { /* sin espacio */ } }, [business, p])
 
@@ -57,7 +58,7 @@ export default function CutPlanner({ business }: { business: Business }) {
 
   return (
     <>
-      <h1><Scissors className="i-inline" aria-hidden /> Despiece y corte</h1>
+      <h1><Scissors className="i-inline" aria-hidden /> Lista de cortes</h1>
       <p className="muted">Arma la lista de piezas con sus cantos, perforaciones y ranura; la app acomoda las hojas, te dice cuánto cuesta el corte y te da el archivo para subirlo a la plataforma de tu proveedor.</p>
 
       <section className="card form">

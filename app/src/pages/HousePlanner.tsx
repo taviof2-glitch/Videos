@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Home, Plus, Trash2, Undo2 } from 'lucide-react'
-import { db } from '../data/db'
+import { removeDoc, saveDoc } from '../data/docs'
+import { useDocs } from '../ui/useDocs'
 import { linePrice, saveHouseQuote } from '../data/house'
 import { addRoom, extent, houseArea, houseBoxes, newHousePlan, overlaps, placed, snapRoom, type HousePlan } from '../data/houseplan'
 import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
-import { area, itemLine, mergeLines, roomLines } from '../data/room'
+import { area, itemLine, mergeLines, roomLines, type RoomState } from '../data/room'
 import { allWarnings, planSvgInner } from '../data/room2'
 import type { Business, HouseLine } from '../data/types'
 import { attachView, makeView } from '../data/view3d'
@@ -22,8 +23,8 @@ type CasaDraft = { customer: string; phone: string; lines: HouseLine[]; iva: boo
 export default function HousePlanner({ business }: { business: Business }) {
   const navigate = useNavigate()
   const { cfg } = quoterSettings(business)
-  const rooms = useMemo(() => business.rooms ?? [], [business.rooms])
-  const savedPlans = business.housePlans ?? []
+  const rooms = useDocs<RoomState>(business.id, 'room')
+  const savedPlans = useDocs<HousePlan>(business.id, 'housePlan')
   const [plan, setPlan] = useState<HousePlan>(() => { try { const d = JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as HousePlan | null; return d?.rooms ? d : newHousePlan() } catch { return newHousePlan() } })
   const [history, setHistory] = useState<HousePlan[]>([])
   const [sel, setSel] = useState<string>()
@@ -87,7 +88,7 @@ export default function HousePlanner({ business }: { business: Business }) {
     } catch (er) { setErr(er instanceof Error ? er.message : 'No se pudo guardar') }
   }
   async function savePlan() {
-    await db.business.update(business.id, { housePlans: [plan, ...savedPlans.filter((p) => p.id !== plan.id)].slice(0, 20), updatedAt: new Date().toISOString() })
+    await saveDoc(business.id, 'housePlan', plan)
     setMsg(`«${plan.name}» guardado.`)
   }
   async function image3d() {
@@ -174,7 +175,7 @@ export default function HousePlanner({ business }: { business: Business }) {
           <button type="button" className="btn primary small" disabled={!plan.rooms.length} onClick={() => void savePlan()}>Guardar esta casa</button>
           <button type="button" className="btn ghost small" onClick={() => { change(newHousePlan()); setSel(undefined) }}>Casa nueva</button>
         </div>
-        {savedPlans.length > 0 && <ul className="moves">{savedPlans.map((p) => <li key={p.id}><button type="button" className="link" onClick={() => change(p)}>{p.name}</button><small className="muted">{p.rooms.length} cuartos</small><button type="button" className="link danger-link" onClick={() => void db.business.update(business.id, { housePlans: savedPlans.filter((x) => x.id !== p.id), updatedAt: new Date().toISOString() })}>Quitar</button></li>)}</ul>}
+        {savedPlans.length > 0 && <ul className="moves">{savedPlans.map((p) => <li key={p.id}><button type="button" className="link" onClick={() => change(p)}>{p.name}</button><small className="muted">{p.rooms.length} cuartos</small><button type="button" className="link danger-link" onClick={() => void removeDoc(p.id)}>Quitar</button></li>)}</ul>}
         {msg && <p className="ok" role="status">{msg}</p>}
       </section>
     </>

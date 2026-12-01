@@ -37,7 +37,7 @@ export default function FixedPayments({ business }: { business: Business }) {
   return (
     <>
       <section className="row-between">
-        <h1>Pagos del taller</h1>
+        <h1>Pagos fijos</h1>
         <Link to="/mas" className="btn ghost small">Más</Link>
       </section>
       <p className="muted">Los pagos indispensables del taller (renta, luz, sueldos…). Cada pago que registras aquí queda como un gasto y sale en tu balance.</p>
