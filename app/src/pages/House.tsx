@@ -18,6 +18,7 @@ import { getQuote } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business, HouseLine } from '../data/types'
 import { useWakeLock } from '../ui/useTilt'
+import LaserButton from '../ui/LaserButton'
 
 const IVA_RATE = 16
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -129,6 +130,7 @@ export default function House({ business }: { business: Business }) {
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="378 123 4567" /></label>
         </div>
+        <LaserButton />
       </section>
 
       <section className="card form">
@@ -159,7 +161,7 @@ export default function House({ business }: { business: Business }) {
       </section>
 
       {byRoom(business, lines).map((g) => (<div key={g.room} className="house-room">
-      <h2 className="row-between"><span>{g.room}</span><small className="muted">{money(g.cents)}</small></h2>
+      <h2 className="row-between"><span>{g.room}</span><span><Link className="link small-link" to={`/plano?cuarto=${encodeURIComponent(g.room)}`}>Plano</Link> <small className="muted">{money(g.cents)}</small></span></h2>
       {g.lines.map((l) => {
         const p = linePrice(business, l)
         const q = lineQty(business, l)
@@ -182,8 +184,8 @@ export default function House({ business }: { business: Business }) {
                 <label>Qué es<input value={l.name} onChange={(e) => set(l.id, { name: e.target.value })} placeholder="Ej. Closet" /></label>
                 <label>Dónde va<input value={l.place} onChange={(e) => set(l.id, { place: e.target.value })} placeholder="Ej. Recámara principal" /></label>
                 <div className="house-nums">
-                  <label>Ancho (m)<input defaultValue={l.ancho || ''} onChange={(e) => set(l.id, { ancho: num(e.target.value) })} inputMode="decimal" /></label>
-                  <label>Alto (m)<input defaultValue={l.alto || ''} onChange={(e) => set(l.id, { alto: num(e.target.value) })} inputMode="decimal" /></label>
+                  <label>Ancho (m)<input defaultValue={l.ancho || ''} onChange={(e) => set(l.id, { ancho: num(e.target.value) })} inputMode="decimal" data-unit="m" /></label>
+                  <label>Alto (m)<input defaultValue={l.alto || ''} onChange={(e) => set(l.id, { alto: num(e.target.value) })} inputMode="decimal" data-unit="m" /></label>
                   <label>Cuántos<input defaultValue={l.qty} onChange={(e) => set(l.id, { qty: Math.max(0, Math.round(num(e.target.value))) })} inputMode="numeric" /></label>
                 </div>
                 {l.type === 'puerta' && l.ancho > 0 && l.alto > 0 && <small className="muted">{doorCut(l)}</small>}

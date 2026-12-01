@@ -36,6 +36,8 @@ export interface Business {
   cutPrices?: import('./cutProject').CutPrices
   /** Muebles guardados del diseñador 3D. */
   designs?: { id: string; name: string; state: import('./bases').BaseState; color: string }[]
+  /** Planos de cuartos (Plano del cuarto). */
+  rooms?: import('./room').RoomState[]
   /** Plantillas propias de «Cotizar una casa». */
   houseTemplates?: HouseTemplate[]
   /** Medidas de la caja de la camioneta (mm) y carga en kg. */

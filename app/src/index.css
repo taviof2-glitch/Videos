@@ -864,3 +864,9 @@ textarea { resize: vertical; line-height: 1.45; }
 .cut-mat-nums label, .cut-piece-nums label { font-weight: 500; }
 .cut-edges { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .cut-sheets { display: grid; gap: .5rem; margin: .4rem 0; }
+.room-plan { width: 100%; height: auto; max-height: 70vh; touch-action: none; user-select: none; -webkit-user-select: none; background: #fff; border-radius: 12px; border: 1px solid var(--line, #e5e2da); }
+.room-plan .plan-item { cursor: grab; }
+.room-op { border-top: 1px solid var(--line, #e5e2da); padding-top: .5rem; margin-top: .5rem; display: grid; gap: .4rem; }
+.laser { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.laser-on { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; color: var(--ok, #1a7f37); }
+.small-link { font-size: .85rem; font-weight: 500; }

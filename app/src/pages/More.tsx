@@ -9,7 +9,7 @@ import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
 import { downloadBlob } from '../ui/share'
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Sparkles, Store, Tag, Truck, UserCog, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Sparkles, Store, Tag, Truck, UserCog, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard } from 'lucide-react'
 
 /** Más: accesos y copia de seguridad (exportar / importar). */
 export default function More({ business }: { business: Business }) {
@@ -79,6 +79,7 @@ export default function More({ business }: { business: Business }) {
           <Link to="/disenar" className="module"><Box aria-hidden strokeWidth={1.75} />Diseñar en 3D</Link>
           <Link to="/cortes" className="module"><Scissors aria-hidden strokeWidth={1.75} />Despiece y corte</Link>
           <Link to="/cocina-3d" className="module"><CookingPot aria-hidden strokeWidth={1.75} />Cocina en 3D</Link>
+          <Link to="/plano" className="module"><LayoutDashboard aria-hidden strokeWidth={1.75} />Plano del cuarto</Link>
           <Link to="/casa" className="module"><HomeIcon aria-hidden strokeWidth={1.75} />Cotizar una casa</Link>
           <Link to="/herramientas" className="module"><Wrench aria-hidden strokeWidth={1.75} />Herramientas</Link>
           <Link to="/galeria" className="module"><Images aria-hidden strokeWidth={1.75} />Galería</Link>

@@ -3,15 +3,15 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Box } from '../data/design'
 
-type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina' }
+type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente' }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number } | null>(null)
+  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh } | null>(null)
 
   // Escena, cámara y luces: una sola vez.
   useEffect(() => {
@@ -39,7 +39,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const group = new THREE.Group()
     scene.add(group)
     const tick = () => { controls.update(); renderer.render(scene, camera); s.raf = requestAnimationFrame(tick) }
-    const s = { renderer, scene, camera, controls, group, raf: 0 }
+    const s = { renderer, scene, camera, controls, group, raf: 0, floor }
     st.current = s
     tick()
     // El lienzo sigue el tamaño de su caja (que tiene proporción fija en el CSS).
@@ -86,15 +86,24 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const counter = new THREE.MeshStandardMaterial({ color: new THREE.Color(counterColor ?? '#d8d4cc'), roughness: 0.35 })
     const steel = new THREE.MeshStandardMaterial({ color: 0xc9cdd1, metalness: 0.6, roughness: 0.35 })
     const cook = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.2 })
-    const wall = new THREE.MeshStandardMaterial({ color: 0xece9e2, roughness: 1 })
+    const wall = new THREE.MeshStandardMaterial({ color: new THREE.Color(wallColor ?? '#ece9e2'), roughness: 1 })
+    const piso = new THREE.MeshStandardMaterial({ color: new THREE.Color(floorColor ?? '#dedbd2'), roughness: 0.8 })
+    const glass = new THREE.MeshStandardMaterial({ color: 0x9fc4dc, transparent: true, opacity: 0.35, roughness: 0.1 })
+    const ref = new THREE.MeshStandardMaterial({ color: 0xbdb8ae, roughness: 0.9 })
+    const white = new THREE.MeshStandardMaterial({ color: 0xf7f6f2, roughness: 0.7 })
+    const fabric = new THREE.MeshStandardMaterial({ color: 0x7d8a96, roughness: 1 })
+    const wood = new THREE.MeshStandardMaterial({ color: 0x9a7451, roughness: 0.7 })
+    s.floor.visible = !boxes.some((b) => b.role === 'piso')
     const m = (v: number) => v / 1000
     // Centro del mueble en x y z.
     const cx = (x: number, w: number) => m(x + w / 2 - W / 2)
     const cz = (z: number, d: number) => m(z + d / 2 - D / 2)
     for (const b of boxes) {
       if (b.role === 'tubo') {
-        const rod = new THREE.Mesh(new THREE.CylinderGeometry(m(12), m(12), m(b.w), 16), metal)
-        rod.rotation.z = Math.PI / 2
+        const alongX = b.w >= b.d
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(m(12), m(12), m(alongX ? b.w : b.d), 16), metal)
+        if (alongX) rod.rotation.z = Math.PI / 2
+        else rod.rotation.x = Math.PI / 2
         rod.position.set(cx(b.x, b.w), m(b.y + 12), cz(b.z, b.d))
         s.group.add(rod)
         continue
@@ -128,13 +137,13 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         continue
       }
       const geo = new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d))
-      const look = b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : mat
+      const look = b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : b.role === 'piso' ? piso : b.role === 'vidrio' ? glass : b.role === 'ref' ? ref : b.role === 'colchon' ? white : b.role === 'tela' ? fabric : b.role === 'madera' ? wood : mat
       const mesh = new THREE.Mesh(geo, look)
-      if (b.role !== 'pared') mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
+      if (b.role !== 'pared' && b.role !== 'piso' && b.role !== 'vidrio') mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
       mesh.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
       s.group.add(mesh)
     }
-  }, [boxes, W, D, color, texture, open, counterColor])
+  }, [boxes, W, D, color, texture, open, counterColor, wallColor, floorColor])
 
   return <div ref={host} className="design-3d" />
 }

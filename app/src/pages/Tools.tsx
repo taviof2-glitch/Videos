@@ -17,6 +17,7 @@ import { BusinessCard, Insights, Timers, ToolsInv, TruckFit, Visit } from './Too
 import { useWakeLock } from '../ui/useTilt'
 import { loadImage } from '../ui/logo'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
+import LaserButton from '../ui/LaserButton'
 
 type Tab = 'calc' | 'mas' | 'nivel' | 'visita' | 'tiempos' | 'herr' | 'negocio' | 'tarjeta' | 'camioneta' | 'conviene' | 'medidas' | 'montaje'
 const TABS: [Tab, string][] = [['calc', 'Medidas de taller'], ['mas', 'Más cálculos'], ['nivel', 'Nivel y ángulos'], ['visita', 'Hoja de visita'], ['tiempos', 'Secado y pegado'], ['herr', 'Mis herramientas'], ['negocio', 'La app aprende'], ['tarjeta', 'Tarjeta QR'], ['camioneta', '¿Cabe en la camioneta?'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
@@ -30,7 +31,7 @@ export default function Tools({ business }: { business: Business }) {
     <>
       <h1><Wrench className="i-inline" aria-hidden /> Herramientas</h1>
       <div className="chips wrap" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
-      {tab === 'calc' && <Calc business={business} />}
+      {tab === 'calc' && <><LaserButton /><Calc business={business} /></>}
       {tab === 'mas' && <MoreCalcs business={business} />}
       {tab === 'nivel' && <Level />}
       {tab === 'visita' && <Visit business={business} />}
