@@ -14,6 +14,8 @@ import { whatsappLink } from '../data/reminder'
 import type { Appointment, AppointmentKind, Business, Contact } from '../data/types'
 import { notifyTeam } from '../sync/push'
 import { useActor } from '../ui/actor'
+import { appointmentIcs } from '../data/ics'
+import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import ContactSelect from '../ui/ContactSelect'
 import { resolveContactId } from '../ui/forms'
 
@@ -118,6 +120,11 @@ function Item({ a, contact, job, business, today, showDay, onEdit }: { a: Appoin
         {phone && <a className="btn ghost small" href={whatsappLink(`Hola ${contact?.name ?? ''}, le escribo de ${business.name} para confirmar la cita: ${KIND_LABEL[a.kind].toLowerCase()} el ${dayTitle(a.date, today).toLowerCase()}${a.time ? ` a las ${formatTime(a.time)}` : ''}.`, phone, business.country)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
         {a.linkId && <Link className="btn ghost small" to="/obras">Ver obra</Link>}
         {a.kind === 'instalar' && <button type="button" className="btn ghost small" aria-expanded={list} onClick={() => setList(!list)}><ClipboardCheck aria-hidden /> Lista para salir</button>}
+        <button type="button" className="btn ghost small" onClick={() => {
+          const title = `${KIND_LABEL[a.kind]}: ${who}`
+          const file = new File([appointmentIcs(a, title, business.timezone)], 'cita.ics', { type: 'text/calendar' })
+          void (canShareFiles() ? shareFile(file, title, title).catch(() => downloadBlob(file, 'cita.ics')) : downloadBlob(file, 'cita.ics'))
+        }}><CalendarPlus aria-hidden /> Al calendario</button>
         <button type="button" className="btn ghost small" onClick={onEdit}>Editar</button>
       </div>
       {list && <InstallList a={a} job={job} business={business} />}

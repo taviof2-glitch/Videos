@@ -4,7 +4,7 @@ import type { Business, Quote } from '../data/types'
 
 /** Color o acabado que escogió el cliente (del muestrario o escrito). Sale también en la obra. */
 export default function QuoteColor({ business, quote }: { business: Business; quote: Quote }) {
-  const list = listSwatches(business)
+  const list = listSwatches(business).filter((s) => !s.kind)
   const [text, setText] = useState(quote.color ?? '')
   return (
     <section className="card form">

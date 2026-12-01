@@ -825,3 +825,14 @@ textarea { resize: vertical; line-height: 1.45; }
 .level-mark.r { left: calc(50% + 34px); }
 .level-bubble { width: 62px; height: 62px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #c9d86a 70%); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .25); transition: transform .08s linear; }
 .level.ok .level-round, .level.ok .level-bar { background: #b9e4c4; border-color: #1f8f4e; }
+/* Modo presentación al cliente */
+.present { position: fixed; inset: 0; z-index: 200; overflow-y: auto; background: var(--bg, #f4f5f3); padding: 1.2rem 1.1rem 3rem; display: grid; gap: .9rem; align-content: start; }
+.present > * { max-width: 640px; width: 100%; margin-inline: auto; }
+.present header { display: flex; gap: .8rem; align-items: center; }
+.present header img { width: 64px; height: 64px; object-fit: contain; border-radius: 12px; }
+.present h1 { margin: 0; font-size: 1.5rem; }
+.present h2 { margin: .2rem auto; font-size: 1.7rem; }
+.present-close { position: fixed; top: .7rem; right: .7rem; width: 44px !important; height: 44px; display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / .08); color: inherit; z-index: 201; margin: 0 !important; }
+.present-total { display: flex; justify-content: space-between; font-size: 1.6rem; font-weight: 800; margin: .6rem 0 .2rem; }
+.present-photo { border-radius: 12px; }
+.present .furniture-3d .quick, .present .furniture-3d small { display: none; }

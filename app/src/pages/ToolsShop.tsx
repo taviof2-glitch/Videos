@@ -8,7 +8,9 @@ import { listJobs } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { listQuotes } from '../data/quotes'
-import { whatsappLink } from '../data/reminder'
+import { whatsappLink, whatsappNumber } from '../data/reminder'
+import { qrSvg } from '../data/qr'
+import { escHtml, openPrint } from '../ui/printHtml'
 import { leftText, loadTimers, storeTimers, TIMER_PRESETS, type RunningTimer } from '../data/timers'
 import { lendTool, listTools, removeTool, saveTool, toolsValue, warrantyEnd } from '../data/toolsInv'
 import type { Business } from '../data/types'
@@ -256,5 +258,30 @@ export function Insights({ business }: { business: Business }) {
         ) : <p className="muted">Sale cuando tengas cotizaciones hechas con el Cotizador.</p>}
       </section>
     </>
+  )
+}
+
+/** Tarjeta del negocio con QR (WhatsApp, galería y cotizador en línea) para imprimir o pegar en la camioneta. */
+export function BusinessCard({ business }: { business: Business }) {
+  const wa = whatsappNumber(business.phone ?? '', business.country)
+  const links: [string, string, string][] = []
+  if (wa) links.push(['WhatsApp', `https://wa.me/${wa}?text=${encodeURIComponent('Hola, quiero cotizar un mueble.')}`, 'Escríbenos'])
+  if (business.galleryToken) links.push(['Galería', `${location.origin}/g/${business.galleryToken}`, 'Mira nuestros trabajos'])
+  if (business.leadToken) links.push(['Cotizador', `${location.origin}/cotiza/${business.leadToken}`, 'Cotiza tu mueble'])
+  const print = (big: boolean) => void openPrint(`Tarjeta · ${business.name}`, `<div class="row">${links.map(([, url, text]) => `<div class="big" style="${big ? 'width:120mm' : ''}">${business.logo ? `<img src="${business.logo}" style="width:${big ? 34 : 20}mm;height:${big ? 34 : 20}mm;object-fit:contain">` : ''}<b style="font-size:${big ? 22 : 15}px">${escHtml(business.name)}</b>${qrSvg(url, big ? 330 : 170)}<span style="font-size:${big ? 18 : 13}px">${escHtml(text)}</span><small>${escHtml(business.phone ?? '')}</small></div>`).join('')}</div>`)
+  return (
+    <section className="card form">
+      <h2>Tarjeta con QR del negocio</h2>
+      {links.length === 0 ? <p className="muted">Pon tu teléfono en «Datos del negocio» para armar la tarjeta. La galería y el cotizador en línea salen cuando los tengas activados.</p> : (
+        <>
+          <div className="qr-cards">{links.map(([name, url, text]) => <figure key={name}><div dangerouslySetInnerHTML={{ __html: qrSvg(url, 130) }} /><figcaption><strong>{name}</strong><br /><small className="muted">{text}</small></figcaption></figure>)}</div>
+          <div className="quick">
+            <button type="button" className="btn primary" onClick={() => print(false)}>Imprimir tarjetas</button>
+            <button type="button" className="btn ghost" onClick={() => print(true)}>Grande (camioneta)</button>
+          </div>
+          <small className="muted">El de WhatsApp abre un chat contigo. {!business.galleryToken && 'Activa la galería pública en Galería para que salga su QR. '}{!business.leadToken && 'Activa el cotizador en línea en Pedidos para que salga su QR.'}</small>
+        </>
+      )}
+    </section>
   )
 }

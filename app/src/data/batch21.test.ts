@@ -251,3 +251,63 @@ describe('lote 22: visita, herramientas, aprender', () => {
     expect(leftText(0)).toBe('Listo')
   })
 })
+
+import { appointmentIcs } from './ics'
+import { repriceToday } from './reprice'
+import { arcRadius, baseboards, counterHeight, drumDoor, jointFor, linearCut, panelDoor, solidTop, stairs, tableSeats, tvPlacement, woodMovement } from './shopCalc3'
+import { saveQuoterSettings } from './quoter'
+describe('lote 23: más cálculos y precios de hoy', () => {
+  it('puerta de tambor: 1.5 cm de claro, cabecera completa y marcos rebajados', () => {
+    const base = { grosorMarco: 30, muro: 150, claroAncho: 15, claroAlto: 15, claroMuro: 10, bastidor: 45 }
+    const v = drumDoor({ ...base, mide: 'vano', ancho: 900, alto: 2100 })!
+    expect(v.luz).toEqual({ w: 840, h: 2070 })
+    expect(v.puerta).toEqual({ w: 825, h: 2055 })
+    expect(v.cabecera).toEqual({ largo: 900, ancho: 160 })
+    expect(v.marcos).toEqual({ largo: 2070, ancho: 160, q: 2 })
+    const l = drumDoor({ ...base, mide: 'luz', ancho: 840, alto: 2070 })!
+    expect(l.puerta).toEqual(v.puerta)
+    expect(l.cabecera.largo).toBe(900)
+    expect(l.bastidor[1]).toMatchObject({ l: 735, q: 2 })
+  })
+  it('barras, cubierta, marco y tablero', () => {
+    const r = linearCut([{ largo: 2400, cant: 2 }, { largo: 900, cant: 4 }], 2440, 4)
+    expect(r.bars).toHaveLength(4)
+    expect(r.bars[2].cuts).toEqual([900, 900])
+    expect(solidTop({ largoCm: 180, anchoCm: 90, gruesoIn: 2, tablaIn: 8, precioPt: 35 })).toMatchObject({ tablas: 5, largoTablaFt: 6.5, pt: 43.33 })
+    expect(panelDoor({ ancho: 450, alto: 700, larguero: 70, ranura: 10 })![1]).toMatchObject({ l: 330, q: 2 })
+  })
+  it('madera, unión, escalera, zoclo, mesa y medidas', () => {
+    expect(woodMovement({ ancho: 900, madera: 'parota', cambio: 4 })).toBe(5.4)
+    expect(jointFor({ atraviesa: 15, recibe: 15, tipo: 'canto', largoUnion: 560 })).toMatchObject({ tornillo: 45, tornillos: 4, tarugo: 8, marks: [50, 203, 357, 510] })
+    expect(jointFor({ atraviesa: 15, recibe: 15, tipo: 'cara', largoUnion: 300 }).tornillo).toBe(25)
+    expect(stairs({ altura: 2700, fondo: 0 })).toMatchObject({ escalones: 15, peralte: 180, huella: 270, ok: true })
+    expect(stairs({ altura: 2700, fondo: 2000 })!.ok).toBe(false)
+    expect(baseboards({ muros: [3.2, 4, 3.2, 4], puertas: [0.9], barra: 2.44 })).toEqual({ metros: 13.5, piezas: 7, esquinas: 4 })
+    expect(tableSeats({ largo: 180, ancho: 90, redonda: false }).personas).toBe(8)
+    expect(tableSeats({ largo: 120, ancho: 0, redonda: true }).personas).toBe(6)
+    expect(arcRadius(900, 120)).toBe(903.8)
+    expect(counterHeight(160)).toBe(89)
+    expect(tvPlacement({ pulgadas: 55, ojosCm: 105 })).toMatchObject({ centro: 105, abajo: 71 })
+  })
+  it('cita al calendario', () => {
+    const ics = appointmentIcs({ id: 'a1', date: '2026-12-05', time: '16:30', title: 'Ana', address: 'Calle 1, Tepa' }, 'Ir a medir: Ana', 'America/Mexico_City', new Date('2026-12-01T00:00:00Z'))
+    expect(ics).toContain('DTSTART;TZID=America/Mexico_City:20261205T163000')
+    expect(ics).toContain('DTEND;TZID=America/Mexico_City:20261205T180000')
+    expect(ics).toContain('LOCATION:Calle 1\\, Tepa')
+    expect(appointmentIcs({ id: 'a2', date: '2026-12-31', title: 'x' }, 'x', 'America/Mexico_City')).toContain('DTEND;VALUE=DATE:20270101')
+  })
+  it('con los precios de hoy: si sube la hoja, avisa cuánto', async () => {
+    const ana = await createContact(biz.id, 'customer', { name: 'Ana' })
+    const { cfg, types, mats, serv, over } = quoterSettings(biz)
+    const { calcQuote } = await import('./quoter')
+    const form = { type: 'closet', q: 3, suave: true, pint: false, cub: false, km: 0, xmat: 0, xhrs: 0 }
+    const then = calcQuote(cfg, types, form, mats, over)
+    const q = await createQuote(biz.id, { title: 'Closet', contactId: ana.id, validUntil: '2026-12-30', items: [{ name: 'Closet', quantity: 1, unitPriceCents: then.priceCents }], quoter: { ...form, desc: '', delivery: '', iva: false, costCents: then.costCents } })
+    expect(repriceToday(q, biz)?.pct).toBe(0)
+    await saveQuoterSettings(biz.id, { ...cfg, hoja: cfg.hoja * 1.3 }, types, mats, serv, over)
+    const r = repriceToday(q, (await db.business.get(biz.id))!)!
+    expect(r.diffCents).toBeGreaterThan(0)
+    expect(r.pct).toBeGreaterThan(3)
+    expect(r.priceNowCents).toBeGreaterThan(then.priceCents)
+  })
+})

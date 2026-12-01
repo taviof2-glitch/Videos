@@ -7,6 +7,7 @@ import {
   SHELF_BOARD, SHELF_LOAD, shelfSag, slats, slidingDoors, type EdgeRow, type ShelfBoard, type ShelfLoad,
 } from '../data/shopCalc2'
 import type { Business } from '../data/types'
+import { Calc3, CALCS3 } from './ToolsCalc3'
 import { useTilt, useWakeLock } from '../ui/useTilt'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -192,7 +193,7 @@ export function MoreCalcs({ business }: { business: Business }) {
   const { cfg } = quoterSettings(business)
   return (
     <section className="card form">
-      <label>Qué quieres calcular<select value={k} onChange={(e) => setK(e.target.value)}>{CALCS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label>Qué quieres calcular<select value={k} onChange={(e) => setK(e.target.value)}>{[...CALCS.slice(0, 1), ...CALCS3.slice(0, 2), ...CALCS.slice(1), ...CALCS3.slice(2)].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       {k === 'pie' && <BoardFeet business={business} />}
       {k === 'cajones' && <Stack />}
       {k === 'corredizas' && <Sliding />}
@@ -206,6 +207,7 @@ export function MoreCalcs({ business }: { business: Business }) {
       {k === 'led' && <Led />}
       {k === 'barniz' && <Finish />}
       {k === 'pulgadas' && <Inches />}
+      <Calc3 k={k} business={business} />
     </section>
   )
 }

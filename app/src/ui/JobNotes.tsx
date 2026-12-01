@@ -8,6 +8,8 @@ import { updateJob, type JobItem } from '../data/jobs'
 import { repeatQuote } from '../data/repeatJob'
 import type { Business, FinishRecipe } from '../data/types'
 import { canDictate, useDictation } from './dictation'
+import { warrantyUntil } from '../data/jobs'
+import { escHtml, openPrint } from './printHtml'
 
 const FIELDS: [keyof FinishRecipe, string, string][] = [['tinta', 'Tinta o color', 'Ej. nogal 2 partes + 1 de thinner'], ['sellador', 'Sellador', 'Ej. nitro 2 manos'], ['acabado', 'Acabado final', 'Ej. poliuretano mate'], ['manos', 'Manos', 'Ej. 3'], ['marca', 'Marca y tienda', 'Ej. Sayer, Pinturas del Centro'], ['nota', 'Notas', 'Ej. lija 320 entre manos']]
 
@@ -54,6 +56,19 @@ export default function JobNotes({ business, item }: { business: Business; item:
           <button type="button" className="btn primary small" disabled={!contactId} onClick={() => void repeatQuote(item.id, contactId, dayKey(Date.now(), business.timezone)).then((q) => navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } }), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo'))}>Crear cotización igual</button>
         </div>
       ) : <button type="button" className="btn ghost small" onClick={() => setRepeat(true)}>Repetir esta obra para otro cliente</button>)}
+      <button type="button" className="btn ghost small" onClick={() => {
+        const until = warrantyUntil(item.job)
+        const months = item.job.warrantyMonths ?? 12
+        void openPrint(`Póliza de garantía · ${item.title}`, `<div style="border:2px solid #222;border-radius:4mm;padding:8mm;max-width:170mm;font-size:13px;line-height:1.5">
+<div style="display:flex;gap:5mm;align-items:center">${business.logo ? `<img src="${business.logo}" style="width:22mm;height:22mm;object-fit:contain">` : ''}<div><b style="font-size:18px">${escHtml(business.name)}</b><br>${escHtml([business.phone, business.address].filter(Boolean).join(' · '))}</div></div>
+<h2 style="margin:6mm 0 3mm">Póliza de garantía</h2>
+<p><b>Mueble:</b> ${escHtml(item.title)} (${escHtml(item.folio)})<br>${item.job.deliveredAt ? `<b>Entregado:</b> ${escHtml(formatDay(item.job.deliveredAt))}<br>` : ''}<b>Garantía:</b> ${months} meses${until ? `, hasta el ${escHtml(formatDay(until))}` : ' a partir de la entrega'}.</p>
+<p><b>Cubre:</b> defectos de fabricación y de instalación; ajuste de puertas, cajones y herrajes; cantos que se despeguen.</p>
+<p><b>No cubre:</b> daños por agua, humedad o golpes; mal uso o sobrecarga; cambios hechos por terceros; desgaste normal del acabado.</p>
+<p><b>Cuidados:</b> limpiar con trapo húmedo y jabón neutro (sin cloro ni fibras), secar el agua de inmediato y no colgarse de puertas ni cajones.</p>
+<p>Para hacerla válida, escríbenos con una foto del detalle.</p>
+<p style="margin-top:14mm">_______________________________<br>${escHtml(business.name)}</p></div>`)
+      }}>Imprimir póliza de garantía</button>
       {msg && <p className="success" role="status">{msg}</p>}
     </div>
   )

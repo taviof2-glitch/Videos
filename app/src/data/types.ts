@@ -590,6 +590,8 @@ export interface Swatch {
   esp: number[]
   /** Foto (data URI, chica). */
   photo?: string
+  /** Si no es un color sino una jaladera o herraje del muestrario. */
+  kind?: 'herraje'
 }
 
 export interface MachineTask {
