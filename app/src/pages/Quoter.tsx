@@ -1,4 +1,5 @@
 import PhotoQuote from '../ui/PhotoQuote'
+import PicnicPanel from '../ui/PicnicPanel'
 import type { PhotoIntent } from '../data/photoCatalog'
 import { listProducts } from '../data/products'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -29,7 +30,7 @@ import { isOn, serviceDefaults, servicePrices, serviceTitle, SERVICES, type Part
 const IVA_RATE = 16
 const UNITS = ['metros lineales', 'piezas', 'm²']
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
-type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas'
+type Tab = 'cotizar' | 'bases' | 'picnic' | 'servicios' | 'despiece' | 'costos' | 'guardadas'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
 export default function Quoter({ business }: { business: Business }) {
@@ -206,6 +207,7 @@ export default function Quoter({ business }: { business: Business }) {
       <div className="tabs" role="tablist" aria-label="Cotizador">
         <button type="button" role="tab" aria-selected={tab === 'cotizar'} className={`tab-btn ${tab === 'cotizar' ? 'on' : ''}`} onClick={() => setTab('cotizar')}>Cotizar</button>
         <button type="button" role="tab" aria-selected={tab === 'bases'} className={`tab-btn ${tab === 'bases' ? 'on' : ''}`} onClick={() => setTab('bases')}>Bases</button>
+        <button type="button" role="tab" aria-selected={tab === 'picnic'} className={`tab-btn ${tab === 'picnic' ? 'on' : ''}`} onClick={() => setTab('picnic')}>Picnic</button>
         <button type="button" role="tab" aria-selected={tab === 'servicios'} className={`tab-btn ${tab === 'servicios' ? 'on' : ''}`} onClick={() => setTab('servicios')}>Servicios{parts.length ? ` (${parts.length})` : ''}</button>
         <button type="button" role="tab" aria-selected={tab === 'despiece'} className={`tab-btn ${tab === 'despiece' ? 'on' : ''}`} onClick={() => setTab('despiece')}>Despiece</button>
         {canSeeCosts && <button type="button" role="tab" aria-selected={tab === 'costos'} className={`tab-btn ${tab === 'costos' ? 'on' : ''}`} onClick={() => setTab('costos')}>Mis costos</button>}
@@ -484,6 +486,18 @@ export default function Quoter({ business }: { business: Business }) {
             setTab('cotizar')
           }}
         />
+      )}
+
+      {tab === 'picnic' && (
+        <PicnicPanel cfg={cfg} currency={business.currency} showCosts={canSeeCosts} onPass={(title, pr) => {
+          setF({ ...f, type: 'otro', q: '1', xmat: String(pr.materialPesos), xhrs: String(pr.horas), pint: false, cub: false, suave: false })
+          setDesc(title)
+          setBaseSnap(undefined)
+          setServSnap(undefined)
+          setPartsSnap(undefined)
+          setMsg({ ok: true, text: `Listo: ${title} en el cotizador. Escribe el cliente y guárdala.` })
+          setTab('cotizar')
+        }} />
       )}
 
       {tab === 'servicios' && (
