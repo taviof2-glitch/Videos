@@ -9,7 +9,7 @@ import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
 import { downloadBlob } from '../ui/share'
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, type LucideIcon } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, type LucideIcon } from 'lucide-react'
 
 type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
@@ -45,6 +45,7 @@ const MENU: { title: string; items: Item[] }[] = [
     { to: '/inventario', label: 'Productos que vendes', hint: 'inventario', icon: Package },
   ] },
   { title: 'Dinero', items: [
+    { to: '/mi-dinero', label: 'Mi dinero', hint: 'tu sueldo y tus gastos', icon: PiggyBank, need: 'owner' },
     { to: '/corte', label: 'Corte de caja', hint: 'y meta del mes', icon: Wallet, need: 'balance' },
     { to: '/pagos', label: 'Pagos fijos', hint: 'renta, luz, sueldos', icon: CalendarClock, need: 'expenses' },
     { to: '/estadisticas', label: 'Estadísticas', icon: ChartLine, need: 'balance' },

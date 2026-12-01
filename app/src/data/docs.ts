@@ -3,7 +3,7 @@
 import { db } from './db'
 import type { Business } from './types'
 
-export type DocKind = 'room' | 'design' | 'housePlan' | 'cutProject'
+export type DocKind = 'room' | 'design' | 'housePlan' | 'cutProject' | 'pmove'
 export interface Doc {
   id: string
   businessId: string
@@ -14,7 +14,7 @@ export interface Doc {
   deletedAt?: string
 }
 
-const LIMIT: Record<DocKind, number> = { room: 60, design: 60, housePlan: 30, cutProject: 40 }
+const LIMIT: Record<DocKind, number> = { room: 60, design: 60, housePlan: 30, cutProject: 40, pmove: 100000 }
 
 /** Los guardados de un tipo, el más reciente primero. */
 export async function listDocs<T>(businessId: string, kind: DocKind): Promise<T[]> {

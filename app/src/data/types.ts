@@ -36,6 +36,8 @@ export interface Business {
   cutPrices?: import('./cutProject').CutPrices
   /** Muebles guardados del diseñador 3D. */
   designs?: { id: string; name: string; state: import('./bases').BaseState; color: string }[]
+  /** Mi dinero: cómo se calcula tu sueldo de lo que cobra el negocio. */
+  personal?: import('./personal').PersonalCfg
   /** Planos de toda la casa (cuartos acomodados juntos). */
   housePlans?: import('./houseplan').HousePlan[]
   /** Planos de cuartos (Plano del cuarto). */

@@ -39,6 +39,7 @@ const KitchenDesigner = lazy(() => import('./pages/KitchenDesigner'))
 const CutPlanner = lazy(() => import('./pages/CutPlanner'))
 const RoomPlanner = lazy(() => import('./pages/RoomPlanner'))
 const HousePlanner = lazy(() => import('./pages/HousePlanner'))
+const MyMoney = lazy(() => import('./pages/MyMoney'))
 const MaterialNeeds = lazy(() => import('./pages/MaterialNeeds'))
 const Gallery = lazy(() => import('./pages/Gallery'))
 const CashCut = lazy(() => import('./pages/CashCut'))
@@ -143,6 +144,7 @@ export default function App() {
         <Route path="cortes" element={<CutPlanner business={business} />} />
         <Route path="cocina-3d" element={<KitchenDesigner business={business} />} />
         <Route path="plano" element={<RoomPlanner business={business} />} />
+        <Route path="mi-dinero" element={<Need perm="owner"><MyMoney business={business} /></Need>} />
         <Route path="plano-casa" element={<HousePlanner business={business} />} />
         <Route path="disenar" element={<Designer business={business} />} />
         <Route path="casa" element={<House business={business} />} />

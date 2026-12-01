@@ -931,3 +931,5 @@ textarea { resize: vertical; line-height: 1.45; }
 .todo-more > summary { cursor: pointer; color: var(--brand); font-weight: 600; min-height: 40px; display: flex; align-items: center; padding: 0 .3rem; }
 .todo-more[open] { gap: .5rem; }
 .todo-more > .alert + .alert { margin-top: .5rem; }
+.month-nav { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.row-end { display: inline-flex; align-items: center; gap: .4rem; }
