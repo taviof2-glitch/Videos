@@ -193,10 +193,11 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
             <input value={state.opts.iguales || ''} onChange={(e) => setOpt('iguales', Math.max(1, parseInt(e.target.value) || 1))} inputMode="numeric" />
           </label>
           <label>
-            Fondo de 3 mm
+            Fondo
             <select value={state.opts.fondo} onChange={(e) => setOpt('fondo', e.target.value as BaseState['opts']['fondo'])}>
               <option value="embutido">Embutido en ranura</option>
               <option value="sobrepuesto">Sobrepuesto por detrás</option>
+              <option value="ninguno">Sin fondo</option>
             </select>
           </label>
           {t.estilo && (

@@ -37,7 +37,7 @@ export type Hardware = {
   piston: number
 }
 
-export type FondoTipo = 'embutido' | 'sobrepuesto'
+export type FondoTipo = 'embutido' | 'sobrepuesto' | 'ninguno'
 export type Estilo = 'A' | 'B'
 
 export type BaseOpts = {
@@ -154,6 +154,7 @@ export const MDF_SHEET = { l: 2440, a: 1220 }
 
 /** Fondo de MDF: embutido en ranura `(alto − 22) × (ancho − 22)` o sobrepuesto por detrás `alto × ancho`. Si no cabe en la hoja, va en 2. */
 function backPanel(out: BPiece[], alto: number, ancho: number, tipo: FondoTipo, name = 'Fondo') {
+  if (tipo === 'ninguno') return
   const h = tipo === 'embutido' ? alto - 22 : alto
   const w = tipo === 'embutido' ? ancho - 22 : ancho
   const big = Math.max(h, w)

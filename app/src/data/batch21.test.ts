@@ -495,3 +495,27 @@ describe('cocina en 3D', () => {
     expect(q.quoter?.base?.kitchen?.modules).toHaveLength(mods.length)
   })
 })
+
+import { cutList, DEFAULT_SPECS } from './cutlist'
+import { calcQuote as calcQ } from './quoter'
+describe('sin fondo', () => {
+  it('Bases: «sin fondo» quita el fondo trasero pero deja los de cajón', () => {
+    const { cfg } = quoterSettings(biz)
+    const t = templateOf('comoda')
+    const with_ = { key: t.key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t) } }
+    const without = { ...with_, opts: { ...with_.opts, fondo: 'ninguno' as const } }
+    const a = calcBase2(with_, cfg), b = calcBase2(without, cfg)
+    expect(a.built.pieces.some((p) => p.mdf && !p.n.startsWith('Fondo de cajón'))).toBe(true)
+    expect(b.built.pieces.some((p) => p.mdf && !p.n.startsWith('Fondo de cajón'))).toBe(false)
+    expect(b.built.pieces.some((p) => p.n.startsWith('Fondo de cajón'))).toBe(true)
+    expect(b.material).toBeLessThan(a.material)
+  })
+  it('Cotizar: por metro y por medidas', () => {
+    const { cfg, types, mats, over } = quoterSettings(biz)
+    const f = { type: 'closet', q: 2, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0 }
+    expect(calcQ(cfg, types, { ...f, sinFondo: true }, mats, over).materialCents).toBeLessThan(calcQ(cfg, types, f, mats, over).materialCents)
+    const spec = DEFAULT_SPECS.closet
+    expect(cutList(spec).some((p) => p.material === 'fondo')).toBe(true)
+    expect(cutList({ ...spec, sinFondo: true }).some((p) => p.material === 'fondo' && !p.name.startsWith('Fondo de cajón'))).toBe(false)
+  })
+})

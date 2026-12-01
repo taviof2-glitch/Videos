@@ -96,9 +96,10 @@ export default function Quoter({ business }: { business: Business }) {
   const builtin = f.type in BUILTIN_MEASURED && !(f.type in types)
   const medKind = f.type in types || builtin ? MEASURED_KIND[f.type] : undefined
   const isMed = !!medKind && (byMed || builtin)
-  const medSpec: CutSpec | undefined = medKind && toMedSpec(medKind, med)
-  const form: QuoterForm = { ...(isBoard && { board }), ...(isRecep && { recep }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
-  const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15 } : isMed ? medSpec : undefined
+  const [sinFondo, setSinFondo] = useState(false)
+  const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
+  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isRecep && { recep }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
+  const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   const r = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, f, desk, simple, med, byMed, mat, board, recep]) // eslint-disable-line react-hooks/exhaustive-deps
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
@@ -119,6 +120,7 @@ export default function Quoter({ business }: { business: Business }) {
       if (!q?.quoter) return
       const s = q.quoter
       setF({ type: s.type, q: String(s.q), km: String(s.km), suave: s.suave, pint: s.pint, cub: s.cub, xmat: String(s.xmat), xhrs: String(s.xhrs) })
+      setSinFondo(!!s.sinFondo)
       setWithSketch(!!s.sketch)
       setMat(s.mat ?? '')
       setSumMore(s.sumMore !== false)
@@ -149,6 +151,7 @@ export default function Quoter({ business }: { business: Business }) {
 
   function newQuote() {
     setF({ type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' })
+    setSinFondo(false)
     setCutPrefs(undefined)
     setWithSketch(false)
     setMat('')
@@ -379,6 +382,7 @@ export default function Quoter({ business }: { business: Business }) {
               </label>}
             </div>
             {!isBoard && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
+            {!isBoard && !isRecep && f.type !== 'otro' && <label className="check"><input type="checkbox" checked={!sinFondo} onChange={(e) => setSinFondo(!e.target.checked)} /><span>Lleva fondo trasero</span></label>}
             {mats.length > 0 && !isBoard && !isRecep && (
               <label>
                 Material

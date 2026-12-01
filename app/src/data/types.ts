@@ -469,6 +469,8 @@ export interface Offcut {
 
 /** Lo que se capturó en el cotizador rápido (el costo es el mínimo para no perder; no se muestra al cliente). */
 export interface QuoterSnapshot {
+  /** No lleva fondo trasero. */
+  sinFondo?: boolean
   /** Tabla de picar (cm). */
   board?: import('./quoter').BoardSpec
   /** Barra de recepción (cm). */

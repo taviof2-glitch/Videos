@@ -57,7 +57,7 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
     const add = (name: string, per: number, unit: string, whole = true) => { const v = per * n; if (v > 0) items.push({ name, qty: whole ? Math.ceil(v - 1e-9) : r1(v), unit, est: true }) }
     if (t) {
       add(s.mat ? `${s.mat} (${cfg.esp} mm)` : `Hoja de melamina de ${cfg.esp} mm`, t.h * (1 + cfg.desp / 100), 'hojas')
-      add('Hoja de fondo de 3 mm', t.f, 'hojas')
+      if (!s.sinFondo) add('Hoja de fondo de 3 mm', t.f, 'hojas')
       add('Bisagras', t.b, 'piezas')
       add('Correderas', t.c, 'pares')
       add('Jaladeras', t.j, 'piezas')

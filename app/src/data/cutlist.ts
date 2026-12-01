@@ -40,6 +40,8 @@ export type CutSpec = {
   maletero?: boolean
   /** Closet: costados exteriores de piso a techo. 0 = empotrado entre muros. */
   costados?: number
+  /** No lleva fondo trasero (los fondos de cajón sí van). */
+  sinFondo?: boolean
 }
 
 export type PuertaTipo = 'abatible' | 'corrediza'
@@ -149,6 +151,7 @@ export function cutList(s: CutSpec): Piece[] {
   const raw: (Piece & { modulo: number })[] = []
   let modulo = 0
   const add = (name: string, qty: number, largo: number, ancho: number, material: Material = 'melamina') => {
+    if (s.sinFondo && material === 'fondo' && !name.startsWith('Fondo de cajón')) return
     if (qty > 0 && largo > 0 && ancho > 0) raw.push({ name, qty, largo: r1(Math.max(largo, ancho)), ancho: r1(Math.min(largo, ancho)), material, modulo })
   }
 
