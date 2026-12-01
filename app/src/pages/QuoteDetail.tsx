@@ -4,6 +4,7 @@ import { useActor } from '../ui/actor'
 import { notifyNewJob, notifySale } from '../ui/jobNotify'
 import { AdvanceField } from '../ui/AdvanceField'
 import QuoteExtras from '../ui/QuoteExtras'
+import Quote3D from '../ui/Quote3D'
 import DeliveryHint from '../ui/DeliveryHint'
 import QuoteColor from '../ui/QuoteColor'
 import QuoteCheckCard from '../ui/QuoteCheckCard'
@@ -142,6 +143,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       <DeliveryHint business={business} quote={quote} today={today} />
       <QuoteColor business={business} quote={quote} />
       <QuoteExtras business={business} quote={quote} contact={contact} />
+      <Quote3D business={business} quote={quote} contact={contact} />
 
       {quote.status === 'converted' && quote.transactionId && <Link to={`/venta/${quote.transactionId}`} className="btn primary">Ver la venta</Link>}
 

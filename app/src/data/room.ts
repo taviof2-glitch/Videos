@@ -40,7 +40,28 @@ export type RoomState = {
   openings: Opening[]
   items: RoomItem[]
   wallColor: string; floorColor: string
+  /** Contactos, apagadores y salidas de agua, desagüe o gas en las paredes. */
+  fixtures?: Fixture[]
+  /** Columnas, castillos, vigas y bajadas de plafón. */
+  obstacles?: Obstacle[]
+  /** Diagonales medidas de esquina a esquina (para saber si está a escuadra). */
+  diag1?: number; diag2?: number
+  /** Desplome de cada pared en mm (de arriba contra abajo), por número de pared. */
+  plomo?: Record<string, number>
+  /** Otras propuestas del mismo cuarto (A, B…); `items` es la que se está viendo. */
+  variants?: Variant[]
+  /** Nombre de la propuesta que se está viendo. */
+  active?: string
 }
+export type FixtureKind = 'contacto' | 'apagador' | 'agua' | 'desague' | 'gas'
+export type Fixture = { id: string; kind: FixtureKind; wall: number; pos: number; y: number }
+export type Obstacle = { id: string; kind: 'columna' | 'viga' | 'bajada'; x: number; z: number; w: number; d: number; y: number; h: number }
+export const FIXTURE_NAME: Record<FixtureKind, string> = { contacto: 'Contacto', apagador: 'Apagador', agua: 'Salida de agua', desague: 'Desagüe', gas: 'Gas' }
+export const FIXTURE_Y: Record<FixtureKind, number> = { contacto: 300, apagador: 1200, agua: 550, desague: 450, gas: 600 }
+export type Variant = { id: string; name: string; items: RoomItem[] }
+
+/** Columnas y vigas como si fueran muebles fijos (para encimados, acomodo y pegarse a ellas). */
+export const obsItems = (r: RoomState): RoomItem[] => (r.obstacles ?? []).map((o) => ({ id: `obs-${o.id}`, ref: o.kind, name: o.kind === 'columna' ? 'la columna' : o.kind === 'viga' ? 'la viga' : 'la bajada de plafón', w: o.w, d: o.d, h: o.h, x: o.x, z: o.z, y: o.y, rot: 0, mine: false }))
 
 const uid = () => crypto.randomUUID()
 export const newRoom = (name = 'Recámara'): RoomState => ({ id: uid(), name, forma: 'rect', largo: 3500, ancho: 3000, alto: 2400, cutX: 1200, cutZ: 1000, openings: [{ id: uid(), kind: 'puerta', wall: 3, pos: 300, ancho: 900, alto: 2100, sill: 0 }, { id: uid(), kind: 'ventana', wall: 0, pos: 1100, ancho: 1500, alto: 1200, sill: 900 }], items: [], wallColor: '#ece9e2', floorColor: '#c9a77c' })
@@ -88,13 +109,15 @@ export function newItem(ref: string, room: RoomState, over: Partial<RoomItem> = 
 }
 
 /** Dónde cae un mueble nuevo: con la espalda contra una pared libre (sin tapar puertas ni ventanas) y viendo al cuarto. */
-function freeSpot(room: RoomState, it: RoomItem): { x: number; z: number; rot: Rot } {
+/** Muebles que se ven mejor al centro de la pared (camas, sofás, TV, comedor). */
+const CENTERED = new Set(['cama_ind', 'cama_mat', 'cama_queen', 'cama_king', 'sofa', 'sofa2', 'tv', 'comedor4', 'comedor6'])
+export function freeSpot(room: RoomState, it: RoomItem, order?: Rot[]): { x: number; z: number; rot: Rot } {
   const blocked = (p: RoomItem) => room.openings.some((o) => {
     const z = openingZone(room, o)
     if (!z || !rOverlap(rectOf(p), z)) return false
     return o.kind === 'puerta' ? p.y < o.alto : p.y < o.sill + o.alto && p.y + p.h > o.sill + 20
   })
-  const ok = (p: RoomItem) => inside(room, p) && !room.items.some((o) => overlap(p, o) && vOverlap(p, o))
+  const ok = (p: RoomItem) => inside(room, p) && ![...room.items, ...obsItems(room)].some((o) => overlap(p, o) && vOverlap(p, o))
   // Arriba (frente hacia abajo), izquierda, derecha y abajo.
   const sides: [Rot, (fw: number, fd: number, t: number) => { x: number; z: number }, number][] = [
     [0, (_fw, _fd, t) => ({ x: t, z: 0 }), room.largo],
@@ -102,13 +125,14 @@ function freeSpot(room: RoomState, it: RoomItem): { x: number; z: number; rot: R
     [90, (fw, _fd, t) => ({ x: room.largo - fw, z: t }), room.ancho],
     [180, (_fw, fd, t) => ({ x: t, z: room.ancho - fd }), room.largo],
   ]
-  for (const [rot, at, len] of sides) {
+  if (order) sides.sort((a, b) => (order.indexOf(a[0]) + 9) % 9 - (order.indexOf(b[0]) + 9) % 9)
+  for (const [rot, at, len] of sides.filter((x) => !order || order.includes(x[0]))) {
     const { fw, fd } = foot({ ...it, rot })
     const size = rot === 0 || rot === 180 ? fw : fd
     const mid = Math.round((len - size) / 2 / 10) * 10
     // Primero pegado a una esquina o a otro mueble; si no, en cualquier lugar de la pared.
     const along = rot === 0 || rot === 180 ? (o: RoomItem) => [rectOf(o).x0, rectOf(o).x1] : (o: RoomItem) => [rectOf(o).z0, rectOf(o).z1]
-    const flush = [0, len - size, ...room.items.flatMap((o) => { const [a, b] = along(o); return [b, a - size] })].filter((t) => t >= 0 && t + size <= len)
+    const flush = [...(CENTERED.has(it.ref) ? [mid] : []), 0, len - size, ...[...room.items, ...obsItems(room)].flatMap((o) => { const [a, b] = along(o); return [b, a - size] })].filter((t) => t >= 0 && t + size <= len)
     const grid: number[] = []
     for (let t = 0; t + size <= len; t += 50) grid.push(t)
     // Que no deje huecos chicos (ni pegado ni con paso) contra la pared.
@@ -152,9 +176,9 @@ export function wallName(r: RoomState, i: number): string {
   return `Pared ${i + 1}`
 }
 
-type Rect = { x0: number; z0: number; x1: number; z1: number }
-const rectOf = (it: RoomItem): Rect => { const { fw, fd } = foot(it); return { x0: it.x, z0: it.z, x1: it.x + fw, z1: it.z + fd } }
-const rOverlap = (a: Rect, b: Rect, tol = 5) => a.x0 < b.x1 - tol && b.x0 < a.x1 - tol && a.z0 < b.z1 - tol && b.z0 < a.z1 - tol
+export type Rect = { x0: number; z0: number; x1: number; z1: number }
+export const rectOf = (it: RoomItem): Rect => { const { fw, fd } = foot(it); return { x0: it.x, z0: it.z, x1: it.x + fw, z1: it.z + fd } }
+export const rOverlap = (a: Rect, b: Rect, tol = 5) => a.x0 < b.x1 - tol && b.x0 < a.x1 - tol && a.z0 < b.z1 - tol && b.z0 < a.z1 - tol
 export const overlap = (a: RoomItem, b: RoomItem) => a.id !== b.id && rOverlap(rectOf(a), rectOf(b))
 export const vOverlap = (a: RoomItem, b: RoomItem) => a.y < b.y + b.h - 5 && b.y < a.y + a.h - 5
 
@@ -188,7 +212,7 @@ export function snapMove(r: RoomState, it: RoomItem, x: number, z: number, near 
   const xs = [0, r.largo], zs = [0, r.ancho]
   const n = notch(r)
   if (n) { xs.push(n.x0); zs.push(n.z0) }
-  for (const o of r.items) { if (o.id === it.id) continue; const b = rectOf(o); xs.push(b.x0, b.x1); zs.push(b.z0, b.z1) }
+  for (const o of [...r.items, ...obsItems(r)]) { if (o.id === it.id) continue; const b = rectOf(o); xs.push(b.x0, b.x1); zs.push(b.z0, b.z1) }
   const best = (v: number, size: number, lines: number[]) => {
     let out = v, dist = near
     for (const l of lines) for (const cand of [l, l - size]) { const dd = Math.abs(cand - v); if (dd < dist) { dist = dd; out = cand } }
@@ -222,6 +246,7 @@ export function roomWarnings(r: RoomState): string[] {
   const floor = (it: RoomItem) => it.y < 300 && it.h > 300
   for (const it of r.items) if (!inside(r, it)) out.push(`${it.name} se sale del cuarto.`)
   r.items.forEach((a, i) => r.items.slice(i + 1).forEach((b) => { if (overlap(a, b) && vOverlap(a, b)) out.push(`${a.name} y ${b.name} se enciman.`) }))
+  for (const o of obsItems(r)) for (const it of r.items) if (overlap(it, o) && vOverlap(it, o)) out.push(`${it.name} choca con ${o.name}${it.mine ? ': hay que recortarlo o hacerle la muesca' : ''}.`)
   for (const o of r.openings) {
     const z = openingZone(r, o)
     if (!z) continue
@@ -390,6 +415,19 @@ export function roomBoxes(r: RoomState, opt: { low?: boolean; esp?: number } = {
       at = b
     }
     seg(at, end, 0, H)
+  }
+  for (const o of r.obstacles ?? []) boxes.push({ name: o.kind, role: 'pared', x: o.x, y: o.y, z: o.z, w: o.w, h: Math.min(o.h, Math.max(0, Hall - o.y)), d: o.d })
+  // Contactos y salidas: una placa chica pegada a la pared por dentro.
+  const ws = wallsOf(r)
+  for (const f of r.fixtures ?? []) {
+    const w = ws[f.wall]
+    if (!w) continue
+    const big = f.kind === 'agua' || f.kind === 'desague' || f.kind === 'gas'
+    const half = big ? 40 : 45, th = big ? 60 : 12
+    const px = w.ax + w.dx * f.pos, pz = w.az + w.dz * f.pos
+    const xs = [px - w.dx * half, px + w.dx * half, px - w.dx * half + w.nx * th, px + w.dx * half + w.nx * th]
+    const zs = [pz - w.dz * half, pz + w.dz * half, pz - w.dz * half + w.nz * th, pz + w.dz * half + w.nz * th]
+    boxes.push({ name: FIXTURE_NAME[f.kind], role: big ? 'aparato' : 'colchon', x: Math.min(...xs), y: Math.max(0, f.y - 60), z: Math.min(...zs), w: Math.max(...xs) - Math.min(...xs), h: big ? 80 : 120, d: Math.max(...zs) - Math.min(...zs) })
   }
   for (const it of r.items) {
     let { boxes: bs, W, D } = localBoxes(it, opt.esp)

@@ -1,12 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Copy, DoorOpen, LayoutDashboard, Plus, RotateCw, Trash2, Undo2, X } from 'lucide-react'
+import { Copy, DoorOpen, Footprints, LayoutDashboard, Plus, Printer, RotateCw, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import { calcBase, type BaseState } from '../data/bases'
 import { db } from '../data/db'
 import { linePrice, saveHouseQuote } from '../data/house'
 import { formatMoney, parseMoney } from '../data/money'
 import { priceFromCost, quoterSettings } from '../data/quoter'
-import { area, CATALOG, corners, foot, fromDesign, fromHouse, gaps, itemLine, mergeLines, newItem, newRoom, openingZone, rotate, roomBoxes, roomLines, roomText, roomWarnings, snapMove, wallName, wallsOf, type Opening, type RoomItem, type RoomState } from '../data/room'
+import { area, CATALOG, corners, FIXTURE_NAME, foot, fromDesign, fromHouse, gaps, itemLine, mergeLines, newItem, newRoom, openingZone, rotate, roomBoxes, roomLines, roomText, snapMove, wallName, wallsOf, type Fixture, type FixtureKind, type Obstacle, type Opening, type RoomItem, type RoomState } from '../data/room'
+import { activeName, addVariant, allWarnings, ARRANGE_PRESETS, arrangeOptions, idealDiagonal, installerHtml, newFixture, planSvg, removeVariant, squareness, switchVariant, variantsOf } from '../data/room2'
+import { saveOptions } from '../data/quoteOptions'
+import { attachView, makeView } from '../data/view3d'
+import { openPrint } from '../ui/printHtml'
 import type { Business, HouseLine } from '../data/types'
 import LaserButton from '../ui/LaserButton'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
@@ -42,6 +46,9 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const [sel, setSel] = useState<string>()
   const [low, setLow] = useState(false)
   const [open, setOpen] = useState(false)
+  const [walk, setWalk] = useState(false)
+  const [arr, setArr] = useState<{ name: string; options: RoomItem[][] }>()
+  const [compare, setCompare] = useState(false)
   const [customer, setCustomer] = useState(() => readCasa(business)?.customer ?? '')
   const [phone, setPhone] = useState(() => readCasa(business)?.phone ?? '')
   const [msg, setMsg] = useState('')
@@ -57,11 +64,13 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const set = (patch: Partial<RoomState>) => change({ ...room, ...patch })
   const setItem = (id: string, patch: Partial<RoomItem>) => change({ ...room, items: room.items.map((it) => (it.id === id ? { ...it, ...patch } : it)) })
   const setOp = (id: string, patch: Partial<Opening>) => change({ ...room, openings: room.openings.map((o) => (o.id === id ? { ...o, ...patch } : o)) })
+  const setFx = (id: string, patch: Partial<Fixture>) => change({ ...room, fixtures: (room.fixtures ?? []).map((f) => (f.id === id ? { ...f, ...patch } : f)) })
+  const setOb = (id: string, patch: Partial<Obstacle>) => change({ ...room, obstacles: (room.obstacles ?? []).map((o) => (o.id === id ? { ...o, ...patch } : o)) })
   const undo = () => { const p = history[history.length - 1]; if (p) { setRoom(p); setHistory(history.slice(0, -1)) } }
   const add = (it: RoomItem) => { change({ ...room, items: [...room.items, it] }); setSel(it.id) }
 
   const view = useMemo(() => roomBoxes(room, { low, esp: cfg.esp }), [room, low, cfg.esp])
-  const warns = useMemo(() => roomWarnings(room), [room])
+  const warns = useMemo(() => allWarnings(room), [room])
   const walls = wallsOf(room)
   const selIt = room.items.find((it) => it.id === sel)
   const priceOf = (it: RoomItem) => linePrice(business, itemLine(room, it)).cents
@@ -149,9 +158,49 @@ export default function RoomPlanner({ business }: { business: Business }) {
   async function toQuote() {
     setErr('')
     try {
-      const q = await saveHouseQuote(business, { customer, phone, lines: roomLines(room), iva: false, ivaRate: 16, km: 0, m2: area(room) })
+      // Con varias propuestas: la cotización lleva la más barata y las demás como opciones para que el cliente escoja.
+      const vs = variantsOf(room).map((v) => ({ ...v, total: v.items.filter((it) => it.mine).reduce((s, it) => s + linePrice(business, itemLine(room, it)).cents, 0) })).filter((v) => v.total > 0).sort((a, b) => a.total - b.total)
+      const base = vs.length > 1 ? { ...room, items: vs[0].items } : room
+      const q = await saveHouseQuote(business, { customer, phone, lines: roomLines(base), iva: false, ivaRate: 16, km: 0, m2: area(room) })
+      if (vs.length > 1) await saveOptions(q.id, vs.map((v) => ({ name: v.name, priceCents: v.total, desc: v.items.filter((it) => it.mine).map((it) => it.name).join(', ') })))
+      const vb = roomBoxes(base, { esp: cfg.esp })
+      await attachView(q.id, makeView(room.name, vb.boxes, vb, { color: furnHex, wallColor: room.wallColor, floorColor: room.floorColor, view: 'cocina' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
+  }
+
+  /** Dónde se para al «caminar adentro»: en la primera puerta, viendo hacia el cuarto. */
+  const eye = (() => {
+    const d = room.openings.find((o) => o.kind === 'puerta')
+    const w = d && walls[d.wall]
+    if (d && w) return { x: w.ax + w.dx * (d.pos + d.ancho / 2) + w.nx * 450, z: w.az + w.dz * (d.pos + d.ancho / 2) + w.nz * 450, dx: w.nx, dz: w.nz }
+    return { x: room.largo / 2, z: room.ancho - 450, dx: 0, dz: -1 }
+  })()
+  const totalOf = (items: RoomItem[]) => items.filter((it) => it.mine).reduce((s, it) => s + priceOf(it), 0)
+  const variants = variantsOf(room)
+  const fixtures = room.fixtures ?? []
+  const obstacles = room.obstacles ?? []
+  const sq = squareness(room)
+  async function shareCompare() {
+    const W = 900, imgs = await Promise.all(variants.map(async (v) => {
+      const url = URL.createObjectURL(new Blob([planSvg({ ...room, items: v.items }, { furn: furnHex, width: W })], { type: 'image/svg+xml' }))
+      const img = new Image()
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url })
+      URL.revokeObjectURL(url)
+      return { v, img }
+    }))
+    const h = Math.max(...imgs.map((x) => x.img.height)) + 90
+    const c = document.createElement('canvas')
+    c.width = W * imgs.length; c.height = h
+    const g = c.getContext('2d')!
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, h)
+    imgs.forEach(({ v, img }, i) => {
+      g.drawImage(img, i * W, 70)
+      g.fillStyle = '#111'; g.font = 'bold 34px system-ui, sans-serif'; g.textAlign = 'center'
+      g.fillText(`${v.name} · ${money(totalOf(v.items))}`, i * W + W / 2, 48)
+    })
+    const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/png'))
+    if (b) await shareBlob(b, 'opciones.png', `Opciones · ${room.name}`)
   }
 
   // ---- Dibujo ----
@@ -207,11 +256,68 @@ export default function RoomPlanner({ business }: { business: Business }) {
             <button type="button" className="btn ghost small" onClick={() => set({ openings: [...room.openings, { id: crypto.randomUUID(), kind: 'ventana', wall: 0, pos: 500, ancho: 1200, alto: 1200, sill: 900 }] })}><Plus size={14} aria-hidden /> Ventana</button>
           </div>
         </details>
+        <details>
+          <summary>Contactos, apagadores y salidas ({fixtures.length})</summary>
+          {fixtures.map((f) => (
+            <div key={f.id} className="room-op">
+              <div className="row-between"><label>Qué es<select value={f.kind} onChange={(e) => setFx(f.id, { kind: e.target.value as FixtureKind })}>{(Object.keys(FIXTURE_NAME) as FixtureKind[]).map((k) => <option key={k} value={k}>{FIXTURE_NAME[k]}</option>)}</select></label><button type="button" className="btn ghost small" aria-label="Quitar" onClick={() => set({ fixtures: fixtures.filter((x) => x.id !== f.id) })}><X size={16} aria-hidden /></button></div>
+              <label>En la<select value={f.wall} onChange={(e) => setFx(f.id, { wall: Number(e.target.value) })}>{walls.map((w) => <option key={w.i} value={w.i}>{wallName(room, w.i)}</option>)}</select></label>
+              <div className="two">
+                <label>Desde la esquina<input value={f.pos} onChange={(e) => setFx(f.id, { pos: num(e.target.value) })} inputMode="numeric" /></label>
+                <label>Del piso<input value={f.y} onChange={(e) => setFx(f.id, { y: num(e.target.value) })} inputMode="numeric" /></label>
+              </div>
+            </div>
+          ))}
+          <div className="chips wrap">{(Object.keys(FIXTURE_NAME) as FixtureKind[]).map((k) => <button key={k} type="button" className="chip" onClick={() => set({ fixtures: [...fixtures, newFixture(k, 0, Math.round(walls[0].len / 2))] })}><Plus size={14} aria-hidden /> {FIXTURE_NAME[k]}</button>)}</div>
+          <small className="muted">En el plano: C contacto, A apagador, H agua, D desagüe, G gas. Avisa si un mueble los tapa o si el mueble de baño no queda sobre su salida.</small>
+        </details>
+        <details>
+          <summary>Columnas, vigas y bajadas ({obstacles.length})</summary>
+          {obstacles.map((o) => (
+            <div key={o.id} className="room-op">
+              <div className="row-between"><label>Qué es<select value={o.kind} onChange={(e) => setOb(o.id, { kind: e.target.value as Obstacle['kind'] })}><option value="columna">Columna o castillo</option><option value="viga">Viga</option><option value="bajada">Bajada de plafón</option></select></label><button type="button" className="btn ghost small" aria-label="Quitar" onClick={() => set({ obstacles: obstacles.filter((x) => x.id !== o.id) })}><X size={16} aria-hidden /></button></div>
+              <div className="house-nums">
+                <label>De la pared izq.<input value={o.x} onChange={(e) => setOb(o.id, { x: num(e.target.value) })} inputMode="numeric" /></label>
+                <label>De la de arriba<input value={o.z} onChange={(e) => setOb(o.id, { z: num(e.target.value) })} inputMode="numeric" /></label>
+                <label>Ancho<input value={o.w} onChange={(e) => setOb(o.id, { w: Math.max(10, num(e.target.value)) })} inputMode="numeric" /></label>
+                <label>Fondo<input value={o.d} onChange={(e) => setOb(o.id, { d: Math.max(10, num(e.target.value)) })} inputMode="numeric" /></label>
+                {o.kind !== 'columna' && <label>Empieza a (del piso)<input value={o.y} onChange={(e) => setOb(o.id, { y: num(e.target.value), h: Math.max(10, room.alto - num(e.target.value)) })} inputMode="numeric" /></label>}
+              </div>
+            </div>
+          ))}
+          <div className="quick">
+            <button type="button" className="btn ghost small" onClick={() => set({ obstacles: [...obstacles, { id: crypto.randomUUID(), kind: 'columna', x: 0, z: 0, w: 300, d: 300, y: 0, h: room.alto }] })}><Plus size={14} aria-hidden /> Columna</button>
+            <button type="button" className="btn ghost small" onClick={() => set({ obstacles: [...obstacles, { id: crypto.randomUUID(), kind: 'viga', x: 0, z: 0, w: room.largo, d: 250, y: room.alto - 300, h: 300 }] })}><Plus size={14} aria-hidden /> Viga</button>
+            <button type="button" className="btn ghost small" onClick={() => set({ obstacles: [...obstacles, { id: crypto.randomUUID(), kind: 'bajada', x: 0, z: 0, w: room.largo, d: 600, y: room.alto - 250, h: 250 }] })}><Plus size={14} aria-hidden /> Bajada</button>
+          </div>
+          <small className="muted">Si un mueble tuyo choca con una columna o viga, te avisa para hacerle la muesca o recortarlo.</small>
+        </details>
+        <details>
+          <summary>Escuadra y desplome{sq && sq.shift >= 5 ? ' ⚠' : ''}</summary>
+          {room.forma === 'rect' && <div className="two">
+            <label>Diagonal 1 (mm)<input value={room.diag1 ?? ''} onChange={(e) => set({ diag1: num(e.target.value) || undefined })} inputMode="numeric" placeholder={String(idealDiagonal(room))} /></label>
+            <label>Diagonal 2 (mm)<input value={room.diag2 ?? ''} onChange={(e) => set({ diag2: num(e.target.value) || undefined })} inputMode="numeric" placeholder={String(idealDiagonal(room))} /></label>
+          </div>}
+          {sq && <p className={sq.shift >= 5 ? 'note-box bad' : 'muted'}>{sq.shift >= 5 ? `Fuera de escuadra: la pared de enfrente se corre unos ${sq.shift} mm.` : 'Está a escuadra (menos de 5 mm).'}</p>}
+          <small className="muted">Desplome de cada pared (mm), medido con el nivel de Herramientas o con plomada:</small>
+          <div className="house-nums">{walls.map((w) => <label key={w.i}>Pared {w.i + 1}<input value={room.plomo?.[w.i] ?? ''} onChange={(e) => set({ plomo: { ...room.plomo, [w.i]: num(e.target.value) } })} inputMode="numeric" placeholder="0" /></label>)}</div>
+          <small className="muted">Las diagonales van de esquina a esquina por dentro; si está a escuadra, las dos miden {idealDiagonal(room)} mm.</small>
+        </details>
         <small className="muted">{area(room)} m² de piso. La «esquina» de cada pared es donde empieza, siguiendo el cuarto como las manecillas del reloj desde arriba a la izquierda.</small>
       </section>
 
       <section className="card form">
         <h2>Plano <small className="muted">· arrastra los muebles con el dedo</small></h2>
+        <div className="chips wrap" role="group" aria-label="Propuestas">
+          {variants.map((v) => <button key={v.id} type="button" className={`chip ${v.name === activeName(room) ? 'on' : ''}`} onClick={() => { if (v.name !== activeName(room)) { change(switchVariant(room, v.name)); setSel(undefined) } }}>{v.name}{variants.length > 1 ? ` · ${money(totalOf(v.items))}` : ''}</button>)}
+          <button type="button" className="chip" onClick={() => change(addVariant(room))}><Plus size={14} aria-hidden /> Otra opción</button>
+          {variants.length > 1 && <button type="button" className="chip" onClick={() => setCompare(!compare)}>{compare ? 'Ocultar comparación' : 'Comparar'}</button>}
+          {variants.length > 1 && <button type="button" className="chip" onClick={() => { change(removeVariant(room)); setSel(undefined) }}>Quitar esta</button>}
+        </div>
+        {compare && variants.length > 1 && <>
+          <div className="plan-thumbs">{variants.map((v) => <button key={v.id} type="button" className={v.name === activeName(room) ? 'on' : ''} onClick={() => v.name !== activeName(room) && change(switchVariant(room, v.name))}><span dangerouslySetInnerHTML={{ __html: planSvg({ ...room, items: v.items }, { furn: furnHex }) }} /><strong>{v.name}</strong> · {money(totalOf(v.items))}</button>)}</div>
+          <button type="button" className="btn ghost small" onClick={() => void shareCompare()}>Mandar comparación</button>
+        </>}
         <svg ref={svgRef} className="room-plan" viewBox={`${-pad} ${-pad} ${room.largo + pad * 2} ${room.ancho + pad * 2}`} xmlns="http://www.w3.org/2000/svg" onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerDown={() => setSel(undefined)} role="img" aria-label={`Plano de ${room.name}`}>
           <polygon points={pts} fill="#f7f5ef" />
           {walls.map((w) => {
@@ -240,6 +346,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
             const z = openingZone(room, o)
             return <g key={o.id}>{z && <rect x={z.x0} y={z.z0} width={z.x1 - z.x0} height={z.z1 - z.z0} fill="#e8b04b" opacity={0.08} />}{gap('#ffffff', T + 4)}<line x1={Hx} y1={Hz} x2={lx} y2={lz} stroke="#8a5a36" strokeWidth={30} /><path d={`M ${lx} ${lz} A ${o.ancho} ${o.ancho} 0 0 ${sweep} ${Ox} ${Oz}`} fill="none" stroke="#8a5a36" strokeWidth={12} strokeDasharray="40 30" /></g>
           })}
+          {obstacles.map((o) => <rect key={o.id} x={o.x} y={o.z} width={o.w} height={o.d} fill="#3b3a37" fillOpacity={o.kind === 'columna' ? 1 : 0.12} stroke="#3b3a37" strokeWidth={20} strokeDasharray={o.kind === 'columna' ? undefined : '60 40'} pointerEvents="none" />)}
           {[...room.items].sort((a, b) => a.y - b.y).map((it) => {
             const { fw, fd } = foot(it)
             const [ex1, ez1, ex2, ez2] = frontEdge(it)
@@ -251,6 +358,13 @@ export default function RoomPlanner({ business }: { business: Business }) {
                 <text x={it.x + fw / 2} y={it.z + fd / 2} fontSize={f} textAnchor="middle" dominantBaseline="middle" fill={it.mine && (furn === 'Negro' || furn === 'Nogal') ? '#fff' : '#222'} pointerEvents="none">{it.name.length > 16 ? `${it.name.slice(0, 15)}…` : it.name}</text>
               </g>
             )
+          })}
+          {fixtures.map((f) => {
+            const w = walls[f.wall]
+            if (!w) return null
+            const x = w.ax + w.dx * f.pos + w.nx * 60, z = w.az + w.dz * f.pos + w.nz * 60
+            const c = f.kind === 'agua' ? '#2f7fd1' : f.kind === 'desague' ? '#6b5b3e' : f.kind === 'gas' ? '#e0832b' : '#d13b3b'
+            return <g key={f.id} pointerEvents="none"><circle cx={x} cy={z} r={55} fill="#fff" stroke={c} strokeWidth={22} /><text x={x} y={z} fontSize={70} textAnchor="middle" dominantBaseline="central" fill={c} fontWeight={700}>{f.kind === 'contacto' ? 'C' : f.kind === 'apagador' ? 'A' : f.kind === 'agua' ? 'H' : f.kind === 'desague' ? 'D' : 'G'}</text></g>
           })}
           {selIt && g && (() => {
             const { fw, fd } = foot(selIt)
@@ -292,6 +406,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
         <div className="quick">
           <button type="button" className="btn ghost small" disabled={!history.length} onClick={undo}><Undo2 size={16} aria-hidden /> Deshacer</button>
           <button type="button" className="btn ghost small" onClick={() => void imagePlan()}>Mandar plano</button>
+          <button type="button" className="btn ghost small" onClick={() => void openPrint(`${room.name} · plano para instalar`, installerHtml(room, business.name, customer))}><Printer size={16} aria-hidden /> Plano para el instalador</button>
         </div>
       </section>
 
@@ -316,9 +431,25 @@ export default function RoomPlanner({ business }: { business: Business }) {
       </section>
 
       <section className="card form">
-        <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
+        <h2><Sparkles className="i-inline" aria-hidden /> Acomodar solo</h2>
+        <div className="chips wrap">
+          {ARRANGE_PRESETS.map((p) => <button key={p.key} type="button" className="chip" onClick={() => setArr({ name: p.name, options: arrangeOptions(room, p.refs) })}>{p.name}</button>)}
+          {room.items.length > 1 && <button type="button" className="chip" onClick={() => setArr({ name: 'Lo que ya tengo', options: arrangeOptions(room, room.items.map((it) => it.ref), room.items) })}>Lo que ya tengo</button>}
+        </div>
+        {arr && <>
+          <small className="muted">{arr.name}: toca la que te guste (respeta puertas, ventanas y pasos de 90 cm hasta donde se puede).</small>
+          <div className="plan-thumbs">{arr.options.map((items, i) => {
+            const n = allWarnings({ ...room, items }).length
+            return <button key={i} type="button" onClick={() => { change({ ...room, items }); setArr(undefined); setSel(undefined) }}><span dangerouslySetInnerHTML={{ __html: planSvg({ ...room, items }, { furn: furnHex, cotas: false }) }} /><strong>Acomodo {i + 1}</strong> · {n ? `${n} aviso${n > 1 ? 's' : ''}` : 'sin avisos'}</button>
+          })}</div>
+          <small className="muted">Si ya tenías muebles, se reemplazan (puedes deshacer). Luego muévelos a tu gusto.</small>
+        </>}
+      </section>
+
+      <section className="card form">
+        <h2>En 3D <small className="muted">· {walk ? 'voltea con el dedo y camina con las flechas' : 'gíralo con el dedo'}</small></h2>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={view.boxes} W={view.W} H={view.H} D={view.D} color={furnHex} open={open} wallColor={room.wallColor} floorColor={room.floorColor} onCanvas={(c) => { canvas.current = c }} />
+          <Design3D view="cocina" boxes={view.boxes} W={view.W} H={view.H} D={view.D} color={furnHex} open={open} wallColor={room.wallColor} floorColor={room.floorColor} onCanvas={(c) => { canvas.current = c }} {...(walk && { walk: eye })} />
         </Suspense>
         <small className="muted">Muebles</small>
         <div className="chips wrap">{Object.keys(FURN).map((c) => <button key={c} type="button" className={`chip ${furn === c ? 'on' : ''}`} onClick={() => setFurn(c)}><span className="swatch" style={{ background: FURN[c] }} />{c}</button>)}</div>
@@ -327,14 +458,15 @@ export default function RoomPlanner({ business }: { business: Business }) {
         <small className="muted">Piso</small>
         <div className="chips wrap">{Object.entries(FLOORS).map(([n, c]) => <button key={n} type="button" className={`chip ${room.floorColor === c ? 'on' : ''}`} onClick={() => set({ floorColor: c })}><span className="swatch" style={{ background: c }} />{n}</button>)}</div>
         <div className="quick">
-          <button type="button" className="btn ghost" onClick={() => setLow(!low)}>{low ? 'Paredes completas' : 'Paredes bajas'}</button>
+          <button type="button" className="btn ghost" onClick={() => setWalk(!walk)}><Footprints size={16} aria-hidden /> {walk ? 'Ver desde afuera' : 'Caminar adentro'}</button>
+          {!walk && <button type="button" className="btn ghost" onClick={() => setLow(!low)}>{low ? 'Paredes completas' : 'Paredes bajas'}</button>}
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas'}</button>
           <button type="button" className="btn primary" onClick={() => void image3d()}>Mandar imagen</button>
         </div>
       </section>
 
       <section className="card form">
-        <h2>Lo que se cobra</h2>
+        <h2>Lo que se cobra{variants.length > 1 ? ` · ${activeName(room)}` : ''}</h2>
         {mine.length ? <ul className="moves">{mine.map((it) => <li key={it.id}><span>{it.name}<br /><small className="muted">{it.w} × {it.h} × {it.d} mm</small></span><strong>{priceOf(it) > 0 ? money(priceOf(it)) : <span className="neg">Sin precio</span>}</strong></li>)}</ul> : <p className="muted">Agrega algún mueble tuyo para que salga el precio.</p>}
         <div className="row-between"><strong>Total</strong><strong>{money(total)}</strong></div>
         <div className="two">
@@ -346,6 +478,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
           <button type="button" className="btn ghost" disabled={!mine.length} onClick={toHouse}>Pasar a Cotizar una casa</button>
           <button type="button" className="btn ghost small" disabled={!mine.length} onClick={() => void navigator.clipboard?.writeText(roomText(room, (it) => money(priceOf(it)))).then(() => setMsg('Copiado.'))}>Copiar lista</button>
         </div>
+        {variants.length > 1 && <small className="muted">Con {variants.length} opciones, la cotización lleva la más barata y las demás como opciones: el cliente escoge desde su link.</small>}
         <small className="muted">«Pasar a Cotizar una casa» agrega estos muebles al cuarto «{room.name}» de la casa que estás apuntando (si ya estaban, solo se actualizan).</small>
         {err && <p className="error" role="alert">{err}</p>}
       </section>
@@ -355,6 +488,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
         <div className="quick">
           <button type="button" className="btn primary small" onClick={() => void saveRoom()}>Guardar este plano</button>
           <button type="button" className="btn ghost small" onClick={() => { change(newRoom()); setSel(undefined) }}>Cuarto nuevo</button>
+          <Link to="/plano-casa" className="btn ghost small">Toda la casa</Link>
         </div>
         {saved.length > 0 && <ul className="moves">{saved.map((r) => <li key={r.id}><button type="button" className="link" onClick={() => { change(r); setSel(undefined) }}>{r.name}</button><small className="muted">{(r.largo / 1000).toFixed(2)} × {(r.ancho / 1000).toFixed(2)} m · {r.items.length} muebles</small><button type="button" className="link danger-link" onClick={() => void removeRoom(r.id)}>Quitar</button></li>)}</ul>}
         {msg && <p className="ok" role="status">{msg}</p>}

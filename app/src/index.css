@@ -870,3 +870,15 @@ textarea { resize: vertical; line-height: 1.45; }
 .laser { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .laser-on { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; color: var(--ok, #1a7f37); }
 .small-link { font-size: .85rem; font-weight: 500; }
+.walk-pad { position: absolute; right: 10px; bottom: 10px; display: grid; gap: 6px; z-index: 2; }
+.walk-pad button { width: 46px; height: 46px; border-radius: 50%; border: 0; background: rgb(0 0 0 / .55); color: #fff; font-size: 18px; }
+.plan-thumbs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .5rem; }
+.plan-thumbs button { padding: 4px; border: 1px solid var(--line, #e5e2da); border-radius: 10px; background: #fff; text-align: left; font: inherit; }
+.plan-thumbs svg { width: 100%; height: auto; display: block; }
+.plan-thumbs .on { outline: 2px solid #1f6feb; }
+.ar-overlay { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; font: 600 16px system-ui, sans-serif; }
+.ar-top { margin: 16px; padding: 12px; border-radius: 12px; background: rgb(0 0 0 / .6); color: #fff; text-align: center; }
+.ar-bottom { display: flex; gap: 8px; justify-content: center; margin: 16px 16px 28px; pointer-events: auto; }
+.ar-bottom button { flex: 1; padding: 14px 8px; border: 0; border-radius: 14px; background: #fff; color: #111; font: inherit; }
+.ar-bottom .ar-mark { background: #1f6feb; color: #fff; }
+.ar-bottom button:disabled { opacity: .5; }

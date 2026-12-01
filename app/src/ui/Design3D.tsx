@@ -3,13 +3,13 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Box } from '../data/design'
 
-type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string }
+type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ walk?: { x: number; z: number; dx: number; dz: number } }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
@@ -62,6 +62,21 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
   useEffect(() => {
     const s = st.current
     if (!s) return
+    if (walk) {
+      // Parado adentro a la altura de los ojos: el dedo voltea a ver alrededor.
+      const ex = (walk.x - W / 2) / 1000, ez = (walk.z - D / 2) / 1000, len = Math.hypot(walk.dx, walk.dz) || 1
+      s.camera.fov = 68; s.camera.updateProjectionMatrix()
+      s.camera.position.set(ex, 1.6, ez)
+      s.controls.target.set(ex + (walk.dx / len) * 0.25, 1.55, ez + (walk.dz / len) * 0.25)
+      s.controls.minDistance = s.controls.maxDistance = 0.25
+      s.controls.enableZoom = false; s.controls.enablePan = false
+      s.controls.maxPolarAngle = Math.PI * 0.85
+      s.controls.update()
+      return
+    }
+    s.camera.fov = 38; s.camera.updateProjectionMatrix()
+    s.controls.enableZoom = true; s.controls.enablePan = true
+    s.controls.maxPolarAngle = Math.PI * 0.52
     // Distancia para que quepa todo el mueble con margen (alto o ancho, lo que pida más).
     const fov = (s.camera.fov * Math.PI) / 180
     const need = (view === 'cocina' ? Math.max(D / 1000 + 1, W / 1000 / Math.max(0.5, s.camera.aspect)) : Math.max(H / 1000, (W / 1000 + D / 2000) / Math.max(0.5, s.camera.aspect))) * 1.25
@@ -72,7 +87,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     s.controls.minDistance = dist * 0.3
     s.controls.maxDistance = dist * 3
     s.controls.update()
-  }, [W, H, D, view])
+  }, [W, H, D, view, walk?.x, walk?.z, walk?.dx, walk?.dz]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Piezas del mueble.
   useEffect(() => {
@@ -163,5 +178,20 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     }
   }, [boxes, W, D, color, texture, open, counterColor, wallColor, floorColor])
 
-  return <div ref={host} className="design-3d" />
+  /** Dar un paso hacia donde se está viendo (o hacia atrás). */
+  const step = (k: number) => {
+    const s = st.current
+    if (!s) return
+    const dir = new THREE.Vector3().subVectors(s.controls.target, s.camera.position).setY(0).normalize().multiplyScalar(0.5 * k)
+    const lim = (v: THREE.Vector3) => { v.x = Math.max(-W / 2000 + 0.2, Math.min(W / 2000 - 0.2, v.x)); v.z = Math.max(-D / 2000 + 0.2, Math.min(D / 2000 - 0.2, v.z)) }
+    const p = s.camera.position.clone().add(dir)
+    lim(p)
+    const d = p.clone().sub(s.camera.position)
+    s.camera.position.add(d); s.controls.target.add(d); s.controls.update()
+  }
+  return (
+    <div ref={host} className="design-3d">
+      {walk && <div className="walk-pad"><button type="button" aria-label="Avanzar" onClick={() => step(1)}>▲</button><button type="button" aria-label="Regresar" onClick={() => step(-1)}>▼</button></div>}
+    </div>
+  )
 }

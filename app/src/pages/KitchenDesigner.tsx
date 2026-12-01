@@ -7,6 +7,7 @@ import { frozen, isUpper, layoutKitchen, moveModule, newModule, wallFit } from '
 import { formatMoney } from '../data/money'
 import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
+import { attachView, makeView } from '../data/view3d'
 import type { Business } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 
@@ -67,6 +68,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     try {
       const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: { ...state, kitchen: { ...k, modules: mods } } } as QuoterForm
       const q = await saveQuoterQuote(business, form, { customer, phone, description: `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: '', iva: false, ivaRate: 16 })
+      await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? '#c49a6c' : COLORS[color] ?? '#c49a6c', counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }

@@ -36,6 +36,8 @@ export interface Business {
   cutPrices?: import('./cutProject').CutPrices
   /** Muebles guardados del diseñador 3D. */
   designs?: { id: string; name: string; state: import('./bases').BaseState; color: string }[]
+  /** Planos de toda la casa (cuartos acomodados juntos). */
+  housePlans?: import('./houseplan').HousePlan[]
   /** Planos de cuartos (Plano del cuarto). */
   rooms?: import('./room').RoomState[]
   /** Plantillas propias de «Cotizar una casa». */
@@ -344,6 +346,8 @@ export interface Quote extends Row {
   followUps?: string[]
   /** Opciones para el cliente (Básica, Media, Premium…): precio total de cada una. */
   options?: QuoteOption[]
+  /** El 3D guardado con la cotización (cajas empacadas) y su link para el cliente (/v/<código>), solo si se compartió. */
+  view3d?: View3D
   /** La opción que eligió el cliente (índice en `options`). */
   chosenOption?: number
   /** Ya se agregó a la cotización la diferencia de la opción elegida. */
@@ -353,6 +357,8 @@ export interface Quote extends Row {
   /** Cuándo la aceptó el cliente desde el enlace. */
   acceptedOnline?: string
 }
+
+export interface View3D { token?: string; title: string; boxes: number[][]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina' }
 
 export interface QuoteOption {
   name: string

@@ -131,6 +131,7 @@ export default function House({ business }: { business: Business }) {
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="378 123 4567" /></label>
         </div>
         <LaserButton />
+        <Link to="/plano-casa" className="link">Plano de toda la casa (cuartos juntos en 3D)</Link>
       </section>
 
       <section className="card form">

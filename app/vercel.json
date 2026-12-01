@@ -17,11 +17,15 @@
       "destination": "/api/cotizacion?t=:t"
     },
     {
+      "source": "/v/:t",
+      "destination": "/api/ver3d?t=:t"
+    },
+    {
       "source": "/cotiza/:t",
       "destination": "/api/cotiza?t=:t"
     },
     {
-      "source": "/((?!catalogo/|api/|s/|g/|c/|cotiza/).*)",
+      "source": "/((?!catalogo/|api/|s/|g/|c/|v/|cotiza/).*)",
       "destination": "/index.html"
     }
   ],
