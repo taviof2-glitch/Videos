@@ -187,3 +187,67 @@ describe('liquidar una obra anota el dinero', () => {
     void addPayment
   })
 })
+
+import { applyHours, hoursLearning, wasteByJob, whatIf } from './insights'
+import { updateJob } from './jobs'
+import { repeatQuote } from './repeatJob'
+import { leftText } from './timers'
+import { lendTool, listTools, saveTool, warrantyEnd } from './toolsInv'
+import { mmPerMeter, saveVisit, visitText } from './visitSheet'
+import { furnitureWeight } from './workshop'
+const getBusiness = (id: string) => db.business.get(id)
+describe('lote 22: visita, herramientas, aprender', () => {
+  it('hoja de visita y desplome', async () => {
+    expect(mmPerMeter(1)).toBe(17)
+    const job = await baseJob()
+    await saveVisit(job.id, { kind: 'closet', values: { ancho: '240', desplome: '8' }, checks: ['Fotos del hueco'], note: 'blanco', at: '2026-12-01T00:00:00Z' })
+    const q = await getQuote(job.id)
+    const t = visitText(q!.visit!, 'Ana')
+    expect(t).toContain('Desplome del muro: 8 mm por metro')
+    expect(t).toContain('Falta revisar')
+  })
+  it('herramientas: garantía y préstamo', async () => {
+    await saveTool(biz.id, { name: 'Router', bought: '2026-06-15', warrantyMonths: 12, priceCents: 350000 })
+    let b = (await getBusiness(biz.id))!
+    const [t] = listTools(b)
+    expect(warrantyEnd(t)).toBe('2027-06-15')
+    await lendTool(biz.id, t.id, 'Chuy', '2026-12-01')
+    b = (await getBusiness(biz.id))!
+    expect(listTools(b)[0]).toMatchObject({ lentTo: 'Chuy', lentAt: '2026-12-01' })
+    await lendTool(biz.id, t.id, '', '2026-12-02')
+    expect(listTools((await getBusiness(biz.id))!)[0].lentTo).toBeUndefined()
+  })
+  it('horas reales contra cotizadas y ajuste del cotizador', async () => {
+    const ana = await createContact(biz.id, 'customer', { name: 'Ana' })
+    for (const h of [30, 36]) {
+      const q = await createQuote(biz.id, { title: 'Closet', contactId: ana.id, validUntil: '2026-12-30', items: [{ name: 'Closet', quantity: 1, unitPriceCents: 1800000 }], quoter: { type: 'closet', q: 3, suave: true, pint: false, cub: false, km: 0, xmat: 0, xhrs: 0, desc: '', delivery: '', iva: false, costCents: 900000 } })
+      await startJob(q.id)
+      await updateJob(q.id, { realHours: h })
+    }
+    const rows = hoursLearning(biz, await listJobs(biz.id))
+    expect(rows[0]).toMatchObject({ type: 'closet', jobs: 2, quoted: 54, real: 66, canFix: true, hrNow: 9, hrNew: 11 })
+    await applyHours(biz, rows[0])
+    expect(quoterSettings((await getBusiness(biz.id))!).types.closet.hr).toBe(11)
+  })
+  it('desperdicio, ¿qué pasa si?, peso, repetir obra y relojes', async () => {
+    const job = await baseJob()
+    const w = wasteByJob(biz, await listJobs(biz.id))
+    expect(w, JSON.stringify(w)).toMatchObject({ sheets: expect.any(Number) })
+    expect(w.sheets).toBeGreaterThan(0)
+    expect(w.wasteCents).toBeGreaterThan(0)
+    await createQuote(biz.id, { title: 'Closet', contactId: job.contactId!, validUntil: '2026-12-30', items: [{ name: 'Closet', quantity: 1, unitPriceCents: 1800000 }], quoter: { type: 'closet', q: 3, suave: true, pint: false, cub: false, km: 0, xmat: 0, xhrs: 0, desc: '', delivery: '', iva: false, costCents: 900000 } })
+    const quotes = await listQuotes(biz.id)
+    const same = whatIf(biz, quotes, {})
+    expect(same.newCents).toBe(same.nowCents)
+    const more = whatIf(biz, quotes, { margen: quoterSettings(biz).cfg.margen + 20 })
+    expect(more.newCents).toBeGreaterThan(more.nowCents)
+    expect(furnitureWeight([{ n: 'Lateral', l: 1000, a: 1000, q: 1, e: '----' }], 15)).toEqual({ kg: 11, people: 1 })
+    const ben = await createContact(biz.id, 'customer', { name: 'Beto' })
+    const copy = await repeatQuote(job.id, ben.id, '2026-12-01')
+    expect(copy).toMatchObject({ contactId: ben.id, totalCents: 500000, status: 'pending' })
+    expect(copy.quoter?.base).toBeDefined()
+    expect(copy.job).toBeUndefined()
+    expect(leftText(90 * 60000)).toBe('1 h 30 min')
+    expect(leftText(0)).toBe('Listo')
+  })
+})

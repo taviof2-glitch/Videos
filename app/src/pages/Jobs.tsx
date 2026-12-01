@@ -20,6 +20,7 @@ import { notifyNewJob } from '../ui/jobNotify'
 import MaterialUseCard from '../ui/MaterialUseCard'
 import JobMaterial from '../ui/JobMaterial'
 import JobChanges from '../ui/JobChanges'
+import JobNotes from '../ui/JobNotes'
 import { settleJob } from '../data/settle'
 import { qrSvg } from '../data/qr'
 import { escHtml, openPrint } from '../ui/printHtml'
@@ -317,6 +318,7 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
 
       <h3>Cambios que pidió el cliente</h3>
       <JobChanges business={business} item={item} />
+      <JobNotes business={business} item={item} />
       {msg && <p className="success" role="status">{msg}</p>}
       <div className="quick">
         <Link to="/agenda" state={{ cita: { kind: 'instalar', contactId: item.contactId, title: item.title, linkId: item.id, date: job.deliveryDate } }} className="btn ghost">Agendar instalación</Link>

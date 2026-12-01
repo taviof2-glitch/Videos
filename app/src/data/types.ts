@@ -29,6 +29,8 @@ export interface Business {
   swatches?: Swatch[]
   /** Maquinaria del taller y su mantenimiento. */
   machines?: Machine[]
+  /** Herramientas del taller (factura, garantía, a quién se prestó). */
+  tools?: ShopTool[]
   /** Código del enlace público de la galería de trabajos (/g/<código>). */
   galleryToken?: string
   /** Enlace para dejar reseña en Google (se manda a los clientes después de entregar). */
@@ -291,6 +293,8 @@ export type QuoteStatus = 'pending' | 'accepted' | 'rejected' | 'converted'
 export interface Quote extends Row {
   /** Color o acabado que escogió el cliente (del muestrario). */
   color?: string
+  /** Hoja de visita llenada al ir a medir. */
+  visit?: VisitSheet
   /** Fotos del espacio con las medidas marcadas encima (JPEG reducido; máximo 2). */
   measurePhotos?: string[]
   /** Consecutivo por negocio; no se reutiliza al borrar. */
@@ -391,7 +395,30 @@ export interface QuoteJob {
   pieceState?: Record<string, number>
   /** Cambios que pidió el cliente a media obra, con su precio. */
   changes?: JobChangeOrder[]
+  /** Receta del acabado, para igualarlo después. */
+  finish?: FinishRecipe
+  /** Bitácora: lo que se hizo cada día (escrito o dictado). */
+  log?: { at: string; text: string }[]
 }
+
+export interface FinishRecipe { tinta?: string; sellador?: string; acabado?: string; manos?: string; marca?: string; nota?: string }
+
+export interface ShopTool {
+  id: string
+  name: string
+  brand?: string
+  /** Día de compra 'YYYY-MM-DD' y lo que costó (centavos). */
+  bought?: string
+  priceCents?: number
+  warrantyMonths?: number
+  /** A quién se le prestó (vacío = está en el taller) y desde cuándo. */
+  lentTo?: string
+  lentAt?: string
+  note?: string
+}
+
+/** Hoja de visita: lo que se midió y revisó en casa del cliente. */
+export interface VisitSheet { kind: string; values: Record<string, string>; checks: string[]; note?: string; at: string }
 
 /** Cambio pedido a media obra («orden de cambio»). `applied`: ya se sumó a la cotización. */
 export interface JobChangeOrder {

@@ -6,8 +6,10 @@ import { getContact } from '../data/contacts'
 import { listJobs, type JobItem } from '../data/jobs'
 import { qrSvg } from '../data/qr'
 import type { Business } from '../data/types'
-import { assemblySteps, cutPlan, drillPlans, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, type CutSheet, type DrillPlan } from '../data/workshop'
+import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, type CutSheet, type DrillPlan } from '../data/workshop'
 import { escHtml, openPrint } from '../ui/printHtml'
+import { useWakeLock } from '../ui/useTilt'
+import { quoterSettings } from '../data/quoter'
 
 type Tab = 'corte' | 'piezas' | 'perforar' | 'armado'
 const TABS: [Tab, string][] = [['corte', 'Corte'], ['piezas', 'Piezas'], ['perforar', 'Perforar'], ['armado', 'Armado']]
@@ -18,6 +20,7 @@ export default function Shop({ business }: { business: Business }) {
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>(params.get('p') ? 'piezas' : 'corte')
   const [msg, setMsg] = useState('')
+  useWakeLock() // en el taller la pantalla se queda encendida
   const item = useLiveQuery(async () => (await listJobs(business.id)).find((j) => j.id === id) ?? null, [business.id, id])
   const customer = useLiveQuery(async () => (item?.contactId ? (await getContact(item.contactId))?.name ?? '' : ''), [item?.contactId]) ?? ''
   const data = useMemo(() => shopData(item?.quote, business), [item?.quote, business])
@@ -50,6 +53,7 @@ export default function Shop({ business }: { business: Business }) {
         <h1 className="grow"><Hammer className="i-inline" aria-hidden /> {item.title}</h1>
       </section>
       {customer && <p className="muted">{customer} · {item.folio}</p>}
+      {units.length > 0 && (() => { const w = furnitureWeight(data.pieces, quoterSettings(business).cfg.esp, item.quote?.quoter?.base?.opts.tablero ?? 'melamina'); return <p className="muted">Pesa unos <strong>{w.kg} kg</strong> ya armado: {w.people === 1 ? 'lo carga una persona' : w.people >= 4 ? 'llévalo desarmado o entre 4' : `se carga entre ${w.people}`}.</p> })()}
       {units.length === 0 ? (
         <section className="card"><p className="muted">Esta obra no tiene despiece: se cotizó a mano o sin medidas. Cotízala en Bases o en Cotizar por medidas para ver aquí sus piezas, cortes, perforaciones y armado.</p></section>
       ) : (

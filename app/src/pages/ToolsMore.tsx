@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
 import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import {
-  angleCut, boardFeet, closetHeights, diagonal, drawerStack, edgeBanding, finishLiters, inchToMm, ledPower, levelAngles, mmToInch, piecesPerSheet,
+  angleCut, boardFeet, closetHeights, diagonal, drawerStack, edgeBanding, finishLiters, inchToMm, ledPower, mmToInch, piecesPerSheet,
   SHELF_BOARD, SHELF_LOAD, shelfSag, slats, slidingDoors, type EdgeRow, type ShelfBoard, type ShelfLoad,
 } from '../data/shopCalc2'
 import type { Business } from '../data/types'
+import { useTilt, useWakeLock } from '../ui/useTilt'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 
@@ -209,45 +210,13 @@ export function MoreCalcs({ business }: { business: Business }) {
   )
 }
 
-type Motion = { accelerationIncludingGravity: { x: number | null; y: number | null; z: number | null } | null }
-
 /** Nivel de burbuja con el sensor del teléfono: acostado nivela una superficie; de canto, una orilla (a nivel o a plomo). */
 export function Level() {
-  const [on, setOn] = useState(false)
-  const [err, setErr] = useState('')
-  const [a, setA] = useState({ flat: true, x: 0, y: 0, roll: 0 })
+  const { on, err, a, start } = useTilt()
   const [zero, setZero] = useState({ x: 0, y: 0, roll: 0 })
-  const smooth = useRef<[number, number, number] | undefined>(undefined)
-  const got = useRef(false)
-
-  useEffect(() => {
-    if (!on) return
-    got.current = false
-    const h = (e: Event) => {
-      const g = (e as unknown as Motion).accelerationIncludingGravity
-      if (!g || g.x === null || g.y === null || g.z === null) return
-      got.current = true
-      const p = smooth.current ?? [g.x, g.y, g.z]
-      const s: [number, number, number] = [p[0] + (g.x - p[0]) * 0.15, p[1] + (g.y - p[1]) * 0.15, p[2] + (g.z - p[2]) * 0.15]
-      smooth.current = s
-      setA(levelAngles(s[0], s[1], s[2]))
-    }
-    window.addEventListener('devicemotion', h)
-    const t = setTimeout(() => { if (!got.current) setErr('Este aparato no tiene sensor de movimiento (o el navegador no lo deja usar). Ábrelo en tu teléfono.') }, 2500)
-    return () => { window.removeEventListener('devicemotion', h); clearTimeout(t) }
-  }, [on])
-
-  async function start() {
-    setErr('')
-    const D = (window as unknown as { DeviceMotionEvent?: { requestPermission?: () => Promise<string> } }).DeviceMotionEvent
-    if (!D) return setErr('Este navegador no tiene sensor de movimiento.')
-    // En iPhone hay que pedir permiso; en los demás se intenta leer de todos modos (si no llega nada, se avisa).
-    let denied = false
-    try { if (D.requestPermission) denied = (await D.requestPermission()) !== 'granted' } catch { denied = false }
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
-    if (denied && ios) return setErr('No diste permiso para usar el sensor. Vuelve a tocar el botón y acepta.')
-    setOn(true)
-  }
+  const [mode, setMode] = useState<'nivel' | 'angulo'>('nivel')
+  const [held, setHeld] = useState<number>()
+  useWakeLock(on)
 
   const x = a.x - zero.x, y = a.y - zero.y, roll = a.roll - zero.roll
   const off = a.flat ? Math.max(Math.abs(x), Math.abs(y)) : Math.abs(roll)
@@ -265,6 +234,19 @@ export function Level() {
         </>
       ) : (
         <>
+          <div className="tabs" role="tablist">{(['nivel', 'angulo'] as const).map((m) => <button key={m} type="button" role="tab" aria-selected={mode === m} className={`tab-btn ${mode === m ? 'on' : ''}`} onClick={() => setMode(m)}>{m === 'nivel' ? 'Nivel' : 'Medir ángulo'}</button>)}</div>
+          {mode === 'angulo' && (() => {
+            const ang = held ?? (a.flat ? a.slope : a.edge)
+            return (
+              <>
+                <div className="result-big" style={{ textAlign: 'center', fontSize: '3.2rem' }}>{ang.toFixed(1)}°</div>
+                <p className="muted" style={{ textAlign: 'center' }}>{a.flat ? 'Acostado: inclinación de la superficie contra el piso.' : `De canto: el lado largo del teléfono está a ${ang.toFixed(1)}° del piso y a ${(90 - ang).toFixed(1)}° del plomo.`} Equivale a {Math.round(Math.tan((ang * Math.PI) / 180) * 1000)} mm por metro.</p>
+                <button type="button" className={`btn ${held === undefined ? 'primary' : 'ghost'}`} onClick={() => setHeld(held === undefined ? (a.flat ? a.slope : a.edge) : undefined)}>{held === undefined ? 'Congelar la medida' : 'Soltar y seguir midiendo'}</button>
+                <small className="muted">Apoya el lado largo del teléfono en el corte, la pata o el muro. Para un muro fuera de escuadra, mide un muro, luego el otro y resta.</small>
+              </>
+            )
+          })()}
+          {mode === 'nivel' && <>
           <div className={`level ${ok ? 'ok' : ''}`} role="img" aria-label={ok ? 'A nivel' : `Desnivel de ${off.toFixed(1)} grados`}>
             {a.flat ? (
               <div className="level-round"><span className="level-ring" /><span className="level-bubble" style={{ transform: `translate(${sign * clamp(x) * 90}px, ${-sign * clamp(y) * 90}px)` }} /></div>
@@ -279,6 +261,7 @@ export function Level() {
             <button type="button" className="btn ghost" onClick={() => setZero({ x: 0, y: 0, roll: 0 })}>Quitar el cero</button>
           </div>
           <small className="muted">Para afinarlo: ponlo en una superficie, anota los grados, gíralo media vuelta en el mismo lugar y, si cambia, usa «Poner en cero» sobre algo que sepas que está a nivel. La funda y el bulto de la cámara lo desvían un poco: es para darte una idea, no sustituye un nivel de verdad.</small>
+          </>}
         </>
       )}
       {err && <p className="error" role="alert">{err}</p>}

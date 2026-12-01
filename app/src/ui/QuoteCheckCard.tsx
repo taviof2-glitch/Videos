@@ -4,6 +4,7 @@ import { formatMoney } from '../data/money'
 import { removeMeasurePhoto } from '../data/measurePhotos'
 import { checkQuote } from '../data/quoteCheck'
 import { listQuotes } from '../data/quotes'
+import { saveVisit, visitText } from '../data/visitSheet'
 import type { Business, Contact, Quote, QuoteItem } from '../data/types'
 
 /** Revisión antes de enviar: errores, olvidos y si el precio se sale de lo que sí has vendido. Y las fotos con medidas. */
@@ -17,6 +18,13 @@ export default function QuoteCheckCard({ business, quote, items, contact, today 
         <section className="card">
           <h2><ShieldCheck className="i-inline" aria-hidden /> Revisión antes de enviar</h2>
           {warns.length === 0 ? <p className="note-box">✓ Todo en orden: no encontré nada raro.</p> : <ul className="warn-list">{warns.map((w, i) => <li key={i} className={w.level}>{w.level === 'error' ? '⛔ ' : w.level === 'aviso' ? '⚠️ ' : ''}{w.text}</li>)}</ul>}
+        </section>
+      )}
+      {quote.visit && (
+        <section className="card">
+          <h2>Hoja de visita</h2>
+          <p style={{ whiteSpace: 'pre-wrap' }}>{visitText(quote.visit).replace(/\*/g, '')}</p>
+          <button type="button" className="link danger-link" onClick={() => void saveVisit(quote.id, undefined)}>Quitar</button>
         </section>
       )}
       {(quote.measurePhotos?.length ?? 0) > 0 && (

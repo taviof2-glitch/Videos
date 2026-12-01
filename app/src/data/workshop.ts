@@ -182,3 +182,15 @@ export function assemblySteps(d: ShopData): AssemblyStep[] {
   add('Revisión final', 'Puertas alineadas, cajones corren suave, cantos sin rebabas, tapa tornillos puestos y mueble limpio por dentro y por fuera.', [], [], true)
   return steps
 }
+
+// ── Peso ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/** Kilos por metro cúbico de cada tablero. */
+export const DENSITY = { melamina: 680, mdf: 750, madera: 520 } as const
+
+/** Peso aproximado del mueble (tablero y fondos; los herrajes suman como 5 %). */
+export function furnitureWeight(pieces: BPiece[], esp: number, tablero: keyof typeof DENSITY = 'melamina'): { kg: number; people: number } {
+  let kg = 0
+  for (const p of pieces) kg += ((p.l * p.a * p.q) / 1e6) * (p.mdf ? 0.003 * 800 : (esp / 1000) * DENSITY[tablero])
+  kg = Math.round(kg * 1.05)
+  return { kg, people: kg <= 25 ? 1 : kg <= 55 ? 2 : kg <= 90 ? 3 : 4 }
+}
