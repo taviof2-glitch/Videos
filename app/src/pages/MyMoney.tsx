@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, PiggyBank, X } from 'lucide-react'
 import { dayKey, dayRange, formatDay, periodDays, periodLabel, periodRange, shiftAnchor } from '../data/dates'
 import { formatMoney, parseMoney } from '../data/money'
-import { addMove, businessSplit, cfgOf, listMoves, owed, PERSONAL_CATS, pocket, removeMove, saveCfg, type PKind } from '../data/personal'
+import { addMove, businessSplit, cfgOf, listMoves, owed, PERSONAL_CATS, pocket, removeMove, saveCfg, syncOwnerPay, type PKind } from '../data/personal'
 import type { Business } from '../data/types'
 import DateInput from '../ui/DateInput'
 import Fold from '../ui/Fold'
@@ -28,6 +28,8 @@ export default function MyMoney({ business }: { business: Business }) {
   const monthMoves = moves.filter((m) => m.date >= days.start && m.date <= days.end).sort((a, b) => b.date.localeCompare(a.date))
   const money = (c: number) => formatMoney(c, business.currency)
 
+  // Los pagos que ya te habías hecho sin gasto de nómina, se anotan en el negocio.
+  useEffect(() => { void syncOwnerPay(business.id) }, [business.id])
   const [kind, setKind] = useState<PKind>('gasto')
   const [amount, setAmount] = useState('')
   const [concept, setConcept] = useState('')
@@ -41,7 +43,7 @@ export default function MyMoney({ business }: { business: Business }) {
     try {
       await addMove(business.id, { kind: k, amountCents: cents, concept: concept || (k === 'retiro' ? 'Mi sueldo' : ''), category: k === 'gasto' ? cat : k === 'retiro' ? 'Sueldo' : 'Ingreso', date: k === 'retiro' && cents === debe ? today : date })
       setAmount(''); setConcept('')
-      setMsg(k === 'gasto' ? 'Gasto anotado en tu bolsa.' : k === 'retiro' ? 'Listo: anotado lo que te pagaste del negocio.' : 'Ingreso anotado.')
+      setMsg(k === 'gasto' ? 'Gasto anotado en tu bolsa.' : k === 'retiro' ? 'Listo: entró a tu bolsa y en el negocio quedó como gasto de Nómina.' : 'Ingreso anotado.')
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
   const top = Math.max(1, ...pk.byCat.map((c) => c.cents))
@@ -49,7 +51,7 @@ export default function MyMoney({ business }: { business: Business }) {
   return (
     <>
       <h1><PiggyBank className="i-inline" aria-hidden /> Mi dinero</h1>
-      <p className="muted">Tu sueldo sale solo de lo que cobra el negocio. Tus gastos personales van aparte: no tocan el balance del negocio y los gastos del negocio no entran aquí.</p>
+      <p className="muted">Tu sueldo sale solo de lo que cobra el negocio. Lo que te pagas sale del negocio: se anota como gasto de «Nómina» en su balance. Tus gastos personales sí van aparte y no tocan el negocio.</p>
 
       <div className="month-nav">
         <button type="button" className="btn ghost small" aria-label="Mes anterior" onClick={() => setAnchor(shiftAnchor('month', anchor, -1))}><ChevronLeft size={18} aria-hidden /></button>
@@ -62,7 +64,7 @@ export default function MyMoney({ business }: { business: Business }) {
         <ul className="moves">
           <li><span>Cobró el negocio</span><strong>{split ? money(split.cobradoCents) : '…'}</strong></li>
           <li><span>Gastos del negocio</span><strong className="neg">{split ? `− ${money(split.gastosCents)}` : '…'}</strong></li>
-          <li><span>Tu sueldo <small className="muted">(de cada cobro)</small></span><strong>{split ? `− ${money(split.sueldoCents)}` : '…'}</strong></li>
+          <li><span>Tu sueldo <small className="muted">(de cada cobro{split?.pagadoCents ? `; ya te pagaste ${money(split.pagadoCents)} como nómina` : ''})</small></span><strong>{split ? `− ${money(split.sueldoCents)}` : '…'}</strong></li>
         </ul>
         <p className="present-total"><span>Le queda al negocio</span><strong className={split && split.negocioCents < 0 ? 'neg' : 'pos'}>{split ? money(split.negocioCents) : '…'}</strong></p>
         {split && split.negocioCents < 0 && <p className="note-box bad">Este mes el negocio gastó más de lo que cobró después de tu sueldo: conviene no sacar más hasta cobrar lo pendiente.</p>}
@@ -107,7 +109,7 @@ export default function MyMoney({ business }: { business: Business }) {
         <button type="button" className="btn primary" disabled={!parseMoney(amount)} onClick={() => void save()}>Guardar</button>
         {msg && <p className="success" role="status">{msg}</p>}
         {err && <p className="error" role="alert">{err}</p>}
-        {monthMoves.length > 0 && <ul className="moves">{monthMoves.map((m) => <li key={m.id}><span>{m.concept || m.category}<br /><small className="muted">{formatDay(m.date)} · {m.kind === 'gasto' ? m.category : KIND_LABEL[m.kind]}</small></span><span className="row-end"><strong className={m.kind === 'gasto' ? 'neg' : 'pos'}>{m.kind === 'gasto' ? '− ' : ''}{money(m.amountCents)}</strong><button type="button" className="btn ghost small" aria-label={`Borrar ${m.concept || m.category}`} onClick={() => void removeMove(m.id)}><X size={16} aria-hidden /></button></span></li>)}</ul>}
+        {monthMoves.length > 0 && <ul className="moves">{monthMoves.map((m) => <li key={m.id}><span>{m.concept || m.category}<br /><small className="muted">{formatDay(m.date)} · {m.kind === 'gasto' ? m.category : KIND_LABEL[m.kind]}</small></span><span className="row-end"><strong className={m.kind === 'gasto' ? 'neg' : 'pos'}>{m.kind === 'gasto' ? '− ' : ''}{money(m.amountCents)}</strong><button type="button" className="btn ghost small" aria-label={`Borrar ${m.concept || m.category}`} onClick={() => void removeMove(m)}><X size={16} aria-hidden /></button></span></li>)}</ul>}
       </section>
 
       <Fold title="Cómo se calcula tu sueldo" hint={cfg.mode === 'cotizador' ? `mano de obra del cotizador y ${cfg.pct} % en lo demás` : `${cfg.pct} % de cada cobro`}>

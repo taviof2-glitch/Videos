@@ -270,6 +270,8 @@ export interface Transaction extends Row {
   job?: QuoteJob
   /** Solo ventas: factura electrónica timbrada. */
   invoice?: SaleInvoice
+  /** Solo gastos: es el sueldo que se pagó el dueño (nómina, desde Mi dinero). */
+  ownerPay?: boolean
 }
 
 /** Línea de una venta, con precio y costo "congelados" al momento de vender. */
