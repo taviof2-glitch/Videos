@@ -482,6 +482,8 @@ export interface Offcut {
 
 /** Lo que se capturó en el cotizador rápido (el costo es el mínimo para no perder; no se muestra al cliente). */
 export interface QuoterSnapshot {
+  /** Mesa de picnic. */
+  picnic?: import('./picnic').PicnicSpec
   /** No lleva fondo trasero. */
   sinFondo?: boolean
   /** Tabla de picar (cm). */

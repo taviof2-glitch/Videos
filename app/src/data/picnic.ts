@@ -71,3 +71,9 @@ export function picnic(s: PicnicSpec): PicnicResult | null {
 }
 
 export const picnicTitle = (s: PicnicSpec, r: PicnicResult) => `Mesa de picnic para ${Math.round(s.personas)} personas (${r.largoCm} × ${r.anchoTotalCm} cm, madera maciza)`
+
+/** Resumen corto para la cotización y el mensaje: personas, medidas y madera. */
+export function picnicSummary(s: PicnicSpec): string {
+  const r = picnic(s)
+  return r ? `para ${Math.round(s.personas)} personas, ${r.largoCm} × ${r.anchoTotalCm} cm, cubierta de 2×${s.tablaCubierta}, madera maciza` : `para ${Math.round(s.personas)} personas`
+}

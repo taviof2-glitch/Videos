@@ -1,5 +1,6 @@
 import PhotoQuote from '../ui/PhotoQuote'
-import PicnicPanel from '../ui/PicnicPanel'
+import PicnicFields from '../ui/PicnicPanel'
+import { DEFAULT_PICNIC, type PicnicSpec } from '../data/picnic'
 import type { PhotoIntent } from '../data/photoCatalog'
 import { listProducts } from '../data/products'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -10,7 +11,7 @@ import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
 import { dayKey } from '../data/dates'
 import { formatMoney } from '../data/money'
 import {
-  costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName,
+  costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName,
   type JobOverrides, type JobType, type QuoterConfig, type QuoterForm,
 } from '../data/quoter'
 import { getQuote, listQuotes } from '../data/quotes'
@@ -30,7 +31,7 @@ import { isOn, serviceDefaults, servicePrices, serviceTitle, SERVICES, type Part
 const IVA_RATE = 16
 const UNITS = ['metros lineales', 'piezas', 'm²']
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
-type Tab = 'cotizar' | 'bases' | 'picnic' | 'servicios' | 'despiece' | 'costos' | 'guardadas'
+type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
 export default function Quoter({ business }: { business: Business }) {
@@ -63,6 +64,9 @@ export default function Quoter({ business }: { business: Business }) {
   // Pestaña Bases: el mueble que se está armando y el que se pasó al cotizador (se guarda con la cotización).
   const [board, setBoard] = useState<BoardSpec>(DEFAULT_BOARD)
   const [recep, setRecep] = useState<ReceptionSpec>(DEFAULT_RECEPTION)
+  // Los precios de la madera de la mesa de picnic se recuerdan en este teléfono.
+  const [pic, setPicRaw] = useState<PicnicSpec>(() => { try { return { ...DEFAULT_PICNIC, ...JSON.parse(localStorage.getItem('houselite-picnic') ?? '{}') } } catch { return DEFAULT_PICNIC } })
+  const setPic = (p: PicnicSpec) => { setPicRaw(p); try { localStorage.setItem('houselite-picnic', JSON.stringify(p)) } catch { /* sin espacio */ } }
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
   const [photoMsg, setPhotoMsg] = useState<string>()
@@ -87,6 +91,7 @@ export default function Quoter({ business }: { business: Business }) {
   const isDesk = hasDesk && f.type === DESK_KEY
   const hasRecep = !(RECEPTION_KEY in types)
   const isRecep = hasRecep && f.type === RECEPTION_KEY
+  const isPicnic = !(PICNIC_KEY in types) && f.type === PICNIC_KEY
   const hasBoard = !(BOARD_KEY in types)
   const isBoard = hasBoard && f.type === BOARD_KEY
   const hasSimple = !(SIMPLE_KEY in types)
@@ -99,7 +104,7 @@ export default function Quoter({ business }: { business: Business }) {
   const isMed = !!medKind && (byMed || builtin)
   const [sinFondo, setSinFondo] = useState(false)
   const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
-  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isRecep && { recep }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
+  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || isPicnic || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
   const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   const r = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, f, desk, simple, med, byMed, mat, board, recep, sinFondo]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -131,6 +136,7 @@ export default function Quoter({ business }: { business: Business }) {
       if (s.simple) setSimple(Object.fromEntries(Object.entries(s.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
       if (s.board) setBoard(s.board)
       if (s.recep) setRecep(s.recep)
+      if (s.picnic) setPicRaw(s.picnic)
       if (s.desk) setDesk({ largo: String(s.desk.largo), fondo: String(s.desk.fondo), alto: String(s.desk.alto), cajones: String(s.desk.cajones) })
       const c = await getContact(q.contactId)
       setCustomer(c?.name ?? '')
@@ -207,7 +213,6 @@ export default function Quoter({ business }: { business: Business }) {
       <div className="tabs" role="tablist" aria-label="Cotizador">
         <button type="button" role="tab" aria-selected={tab === 'cotizar'} className={`tab-btn ${tab === 'cotizar' ? 'on' : ''}`} onClick={() => setTab('cotizar')}>Cotizar</button>
         <button type="button" role="tab" aria-selected={tab === 'bases'} className={`tab-btn ${tab === 'bases' ? 'on' : ''}`} onClick={() => setTab('bases')}>Bases</button>
-        <button type="button" role="tab" aria-selected={tab === 'picnic'} className={`tab-btn ${tab === 'picnic' ? 'on' : ''}`} onClick={() => setTab('picnic')}>Picnic</button>
         <button type="button" role="tab" aria-selected={tab === 'servicios'} className={`tab-btn ${tab === 'servicios' ? 'on' : ''}`} onClick={() => setTab('servicios')}>Servicios{parts.length ? ` (${parts.length})` : ''}</button>
         <button type="button" role="tab" aria-selected={tab === 'despiece'} className={`tab-btn ${tab === 'despiece' ? 'on' : ''}`} onClick={() => setTab('despiece')}>Despiece</button>
         {canSeeCosts && <button type="button" role="tab" aria-selected={tab === 'costos'} className={`tab-btn ${tab === 'costos' ? 'on' : ''}`} onClick={() => setTab('costos')}>Mis costos</button>}
@@ -259,11 +264,12 @@ export default function Quoter({ business }: { business: Business }) {
             </div>
             <label>
               ¿Qué se va a hacer?
-              <select value={form.type} onChange={(e) => { const desk = (hasDesk && e.target.value === DESK_KEY) || (hasSimple && e.target.value === SIMPLE_KEY); const kind = desk ? undefined : MEASURED_KIND[e.target.value]; const t = desk || !(e.target.value in types) ? { u: 'piezas' } : types[e.target.value]; setF({ ...f, type: e.target.value, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }}>
+              <select value={form.type} onChange={(e) => { const desk = (hasDesk && e.target.value === DESK_KEY) || (hasSimple && e.target.value === SIMPLE_KEY) || e.target.value === PICNIC_KEY; const kind = desk ? undefined : MEASURED_KIND[e.target.value]; const t = desk || !(e.target.value in types) ? { u: 'piezas' } : types[e.target.value]; setF({ ...f, type: e.target.value, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }}>
                 {Object.entries(types).map(([k, t]) => <option key={k} value={k}>{t.n}</option>)}
                 {hasDesk && <option value={DESK_KEY}>Escritorio a la medida</option>}
                 {hasBoard && <option value={BOARD_KEY}>Tabla de picar</option>}
                 {hasRecep && <option value={RECEPTION_KEY}>Barra de recepción (recta o en L)</option>}
+                {!(PICNIC_KEY in types) && <option value={PICNIC_KEY}>Mesa de picnic de madera (por personas)</option>}
                 {hasSimple && <option value={SIMPLE_KEY}>Closet sencillo abierto (con tubos)</option>}
                 {Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
               </select>
@@ -298,6 +304,7 @@ export default function Quoter({ business }: { business: Business }) {
                 <small className="muted">Los precios por cm² y el % de las redondas se cambian en «Mis costos».</small>
               </fieldset>
             )}
+            {isPicnic && <PicnicFields spec={pic} onChange={setPic} currency={business.currency} showCosts={canSeeCosts} />}
             {isRecep && (() => {
               const b = calcBase(receptionState(recep, cfg, num(f.q), f.suave), cfg)
               const n = (k: keyof ReceptionSpec) => (e: React.ChangeEvent<HTMLInputElement>) => setRecep({ ...recep, [k]: num(e.target.value) })
@@ -381,9 +388,9 @@ export default function Quoter({ business }: { business: Business }) {
                 <input value={f.km} onChange={(e) => setF({ ...f, km: e.target.value })} inputMode="decimal" />
               </label>}
             </div>
-            {!isBoard && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
-            {!isBoard && !isRecep && f.type !== 'otro' && <label className="check"><input type="checkbox" checked={!sinFondo} onChange={(e) => setSinFondo(!e.target.checked)} /><span>Lleva fondo trasero</span></label>}
-            {mats.length > 0 && !isBoard && !isRecep && (
+            {!isBoard && !isPicnic && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
+            {!isBoard && !isRecep && !isPicnic && f.type !== 'otro' && <label className="check"><input type="checkbox" checked={!sinFondo} onChange={(e) => setSinFondo(!e.target.checked)} /><span>Lleva fondo trasero</span></label>}
+            {mats.length > 0 && !isBoard && !isRecep && !isPicnic && (
               <label>
                 Material
                 <select value={form.mat ?? ''} onChange={(e) => { setMat(e.target.value); if (/mdf/i.test(e.target.value) && !f.pint) setF({ ...f, pint: true }) }}>
@@ -405,7 +412,7 @@ export default function Quoter({ business }: { business: Business }) {
                 <small className="muted">Los demás muebles se agregan y se quitan en la pestaña «Despiece».</small>
               </div>
             )}
-            {!type.pint && !isBoard && !isRecep && <label className="check"><input type="checkbox" checked={f.pint} onChange={(e) => setF({ ...f, pint: e.target.checked })} /><span>Acabado pintado (laca con pistola)</span></label>}
+            {!type.pint && !isBoard && !isRecep && !isPicnic && <label className="check"><input type="checkbox" checked={f.pint} onChange={(e) => setF({ ...f, pint: e.target.checked })} /><span>Acabado pintado (laca con pistola)</span></label>}
             {type.cub ? <label className="check"><input type="checkbox" checked={f.cub} onChange={(e) => setF({ ...f, cub: e.target.checked })} /><span>Incluye cubierta</span></label> : null}
             {!isBoard && <details className="mini-fold"><summary>Material u horas extra</summary><div className="two">
               <label>
@@ -486,18 +493,6 @@ export default function Quoter({ business }: { business: Business }) {
             setTab('cotizar')
           }}
         />
-      )}
-
-      {tab === 'picnic' && (
-        <PicnicPanel cfg={cfg} currency={business.currency} showCosts={canSeeCosts} onPass={(title, pr) => {
-          setF({ ...f, type: 'otro', q: '1', xmat: String(pr.materialPesos), xhrs: String(pr.horas), pint: false, cub: false, suave: false })
-          setDesc(title)
-          setBaseSnap(undefined)
-          setServSnap(undefined)
-          setPartsSnap(undefined)
-          setMsg({ ok: true, text: `Listo: ${title} en el cotizador. Escribe el cliente y guárdala.` })
-          setTab('cotizar')
-        }} />
       )}
 
       {tab === 'servicios' && (
