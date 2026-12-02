@@ -32,3 +32,29 @@ describe('mesa de picnic en el cotizador', () => {
     expect(two.perUnitCents).toBe(Math.round(two.priceCents / 2))
   })
 })
+
+import { packBoards } from './picnic'
+describe('mesa de picnic toda en 2×4', () => {
+  it('cuántas tablas de 2.20 m y qué se corta de cada una', () => {
+    const r = picnic({ ...DEFAULT_PICNIC, tablaCubierta: 4 })!
+    expect(r.piezas.every((p) => p.ancho === 4)).toBe(true)
+    expect(r.piezas[0]).toMatchObject({ q: 8, largoCm: 180 })
+    const plan = r.plan!
+    // Cada corte cabe en su tabla con lo que se va en la sierra.
+    for (const g of plan.grupos) expect(g.cuts.reduce((a, c) => a + c, 0) + 0.3 * (g.cuts.length - 1) + g.sobra).toBeCloseTo(220, 1)
+    const cortes = plan.grupos.reduce((a, g) => a + g.cuts.length * g.veces, 0)
+    expect(cortes).toBe(r.piezas.reduce((a, p) => a + p.q, 0))
+    // 14 tablas largas de 180 + las cortas: no menos de 14.
+    expect(plan.tablas).toBeGreaterThanOrEqual(14)
+    expect(r.maderaPesos).toBe(plan.tablas * plan.precioTabla)
+  })
+  it('las piezas más largas que la tabla van en tramos unidos', () => {
+    const r = picnic({ ...DEFAULT_PICNIC, tablaCubierta: 4, personas: 8 })!
+    expect(r.largoCm).toBe(240)
+    expect(r.plan!.uniones[0]).toContain('2 tramos de 120 cm')
+    expect(picnic({ ...DEFAULT_PICNIC, tablaCubierta: 4, precioTabla: 150 })!.plan!.precioTabla).toBe(150)
+  })
+  it('acomodo en tablas', () => {
+    expect(packBoards([100, 100, 100, 50], 220).length).toBe(2)
+  })
+})
