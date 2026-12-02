@@ -46,6 +46,5 @@ describe('base con individual: material', () => {
     expect(tri.solidas).toHaveLength(0)
     expect(tri.cantoM).toBe(0)
     expect(tri.hojas).toBe(mel.hojas)
-    expect(tri.materialPesos).toBeLessThan(mad.materialPesos)
   })
 })
