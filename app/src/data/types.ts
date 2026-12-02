@@ -486,6 +486,8 @@ export interface Offcut {
 export interface QuoterSnapshot {
   /** Mesa de picnic. */
   picnic?: import('./picnic').PicnicSpec
+  /** Base con individual que se saca y cajones. */
+  nido?: import('./nido').NidoSpec
   /** No lleva fondo trasero. */
   sinFondo?: boolean
   /** Tabla de picar (cm). */

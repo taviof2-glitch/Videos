@@ -1,0 +1,93 @@
+// Base de cama con cama individual que se saca (nido) y cajones: por un lado sale la individual con ruedas y por el otro
+// el espacio que sobra son cajones. Melamina con los costos de «Mis costos» (hoja, canto, correderas, ruedas, horas).
+import { packSheets, type BPiece } from './bases'
+import type { QuoterConfig } from './quoter'
+
+export type NidoSpec = {
+  /** Colchón de la cama grande (cm). */
+  colchonA: number; colchonL: number
+  /** Colchón de la individual que se saca (cm). */
+  indA: number; indL: number
+  /** Alto de la base sin cabecera (cm). */
+  alto: number
+  cajones: number
+  cabecera: boolean
+  /** Alto de la cabecera sobre la base (cm). */
+  altoCabecera: number
+}
+export const DEFAULT_NIDO: NidoSpec = { colchonA: 193, colchonL: 203, indA: 100, indL: 190, alto: 40, cajones: 3, cabecera: true, altoCabecera: 90 }
+export const NIDO_SIZES: [string, number, number][] = [['King', 193, 203], ['Queen', 152, 203], ['Matrimonial', 137, 190]]
+
+export type NidoResult = {
+  baseL: number; baseA: number; alto: number; nidoProf: number; cajonProf: number; cajonAncho: number
+  piezas: BPiece[]; hojas: number; cantoM: number
+  materialPesos: number; horas: number
+  notas: string[]
+}
+
+const mm = (cm: number) => Math.round(cm * 10)
+
+/** Medidas, piezas, hojas y costo. Devuelve el porqué si no cabe. */
+export function nido(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: string } {
+  const e = cfg.esp || 15
+  // Base 2 cm más grande que el colchón; la individual con 2 cm de holgura por lado.
+  const L = mm(s.colchonL) + 20, A = mm(s.colchonA) + 20, H = mm(s.alto)
+  const n = Math.max(1, Math.min(6, Math.round(s.cajones)))
+  const nidoL = mm(s.indL) + 20, nidoA = mm(s.indA) + 20
+  const libreL = L - 2 * e
+  if (nidoL > libreL - 20) return { error: `La individual de ${s.indL} cm no cabe a lo largo de una base de ${s.colchonL} cm: pon una individual más corta.` }
+  const nidoProf = nidoA + 20
+  const cajonProf = A - 2 * e - e - nidoProf
+  if (cajonProf < 300) return { error: `Del lado de los cajones solo quedan ${Math.round(cajonProf / 10)} cm de fondo: con una base tan angosta no caben cajones.` }
+  if (H < 300) return { error: 'La base debe medir al menos 30 cm de alto para que quepa la individual.' }
+  // Alto útil bajo la tapa: 3 cm de piso libre para ruedas y correderas.
+  const hUtil = H - e - 30
+  const hNido = hUtil - 20
+  const hueco = (libreL - (n - 1) * e) / n
+  const frenteCajon = Math.round(hueco - 6)
+  const hCaja = Math.round(hUtil - 60)
+  const profCaja = Math.floor((cajonProf - cfg.holgCajon) / 50) * 50
+  const anchoCaja = Math.round(hueco - 26 - 2 * e)
+  const pz: BPiece[] = [
+    { n: 'Cabecera y piecera', l: A, a: H, q: 2, e: 'D---' },
+    { n: 'Larguero del lado de la individual', l: libreL, a: H - hNido - 30, q: 1, e: 'D---' },
+    { n: 'Larguero del lado de los cajones', l: libreL, a: H - hUtil, q: 1, e: 'D---' },
+    { n: 'Divisor al centro', l: libreL, a: hUtil, q: 1, e: '----' },
+    { n: 'Separadores de cajones', l: cajonProf, a: hUtil, q: n - 1, e: '----' },
+    { n: 'Tapa (donde va el colchón)', l: L, a: Math.round(A / 2), q: 2, e: '----' },
+    // Cama individual que se saca.
+    { n: 'Individual: plataforma', l: nidoL, a: nidoA, q: 1, e: '----' },
+    { n: 'Individual: costados', l: nidoL, a: hNido - 30, q: 2, e: 'D---' },
+    { n: 'Individual: cabeceras', l: nidoA - 2 * e, a: hNido - 30, q: 2, e: 'D---' },
+    { n: 'Individual: frente', l: libreL - 6, a: hNido + 10, q: 1, e: 'DDDD' },
+    // Cajones.
+    { n: 'Frentes de cajón', l: frenteCajon, a: hUtil - 6, q: n, e: 'DDDD' },
+    { n: 'Costados de cajón', l: profCaja, a: hCaja, q: 2 * n, e: 'D---' },
+    { n: 'Frente y trasero de caja', l: anchoCaja, a: hCaja, q: 2 * n, e: 'D---' },
+    { n: 'Fondo de cajón', l: profCaja, a: anchoCaja + 2 * e, q: n, e: '----' },
+  ]
+  if (s.cabecera) pz.push({ n: 'Cabecera alta', l: A, a: mm(s.altoCabecera), q: 1, e: 'DDDD' })
+  const piezas = pz.map((p) => (p.a > p.l ? { ...p, l: p.a, a: p.l } : p))
+  const layout = packSheets(piezas, piezas.map((_, i) => i), { l: cfg.hojaL || 2440, a: cfg.hojaA || 1220, sierra: cfg.sierra || 4, refile: cfg.refile || 10 }, false)
+  const hojas = layout.sheets.length + layout.tooBig.length
+  // Canto en las orillas que se ven (las marcadas con D).
+  const cantoMM = piezas.reduce((t, p) => t + p.q * [...p.e].reduce((a, c, i) => a + (c === 'D' ? (i < 2 ? p.l : p.a) : 0), 0), 0)
+  const cantoM = Math.round(cantoMM / 100) / 10
+  const piezasN = piezas.reduce((t, p) => t + p.q, 0)
+  const ruedas = nidoL > 1600 ? 6 : 4
+  const herrajes = n * cfg.corr + (n + 2) * cfg.jal + ruedas * cfg.rueda + 6 * cfg.pata + piezasN * 6 * cfg.tor
+  const materialPesos = Math.round(hojas * cfg.hoja + cantoM * cfg.tcD + herrajes)
+  const horas = Math.round((piezasN * cfg.hPieza + (n + 2) * cfg.hCajon + cfg.hInst + 2) * 10) / 10
+  return {
+    baseL: L, baseA: A, alto: H, nidoProf, cajonProf, cajonAncho: frenteCajon, piezas, hojas, cantoM, materialPesos, horas,
+    notas: [
+      `Base de ${Math.round(L / 10)} × ${Math.round(A / 10)} cm y ${s.alto} cm de alto para colchón de ${s.colchonA} × ${s.colchonL}.`,
+      `Por un lado sale la individual (${s.indA} × ${s.indL} cm) con ${ruedas} ruedas; ocupa ${Math.round(nidoProf / 10)} cm de fondo.`,
+      `Por el otro lado: ${n} cajones de ${Math.round(frenteCajon / 10)} cm de ancho y ${Math.round(profCaja / 10)} cm de fondo (correderas de ${profCaja / 10} cm).`,
+      `Colchón de la individual de máximo ${Math.round((hNido - 40) / 10)} cm de grueso para que entre.`,
+      `${hojas} hojas de melamina de ${e} mm, ${cantoM} m de canto, ${n} pares de correderas y ${ruedas} ruedas.`,
+    ],
+  }
+}
+
+export const nidoSummary = (s: NidoSpec) => `colchón ${s.colchonA} × ${s.colchonL} cm con individual de ${s.indA} × ${s.indL} que se saca y ${Math.round(s.cajones)} cajones${s.cabecera ? ', con cabecera' : ''}`

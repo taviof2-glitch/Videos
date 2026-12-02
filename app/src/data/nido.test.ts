@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_NIDO, nido } from './nido'
+import { calcQuote, DEFAULT_CONFIG, DEFAULT_TYPES, NIDO_KEY, priceFromCost } from './quoter'
+
+describe('base King con individual que se saca y cajones', () => {
+  it('medidas, cajones y hojas', () => {
+    const r = nido(DEFAULT_NIDO, DEFAULT_CONFIG)
+    if ('error' in r) throw new Error(r.error)
+    expect(r.baseL).toBe(2050)
+    expect(r.baseA).toBe(1950)
+    expect(r.nidoProf).toBe(1040)
+    // Lo que queda para cajones: 1950 − 3 espesores − 1040.
+    expect(r.cajonProf).toBe(865)
+    expect(r.piezas.find((p) => p.n === 'Frentes de cajón')!.q).toBe(3)
+    expect(r.hojas).toBeGreaterThanOrEqual(4)
+    expect(r.hojas).toBeLessThan(10)
+    expect(r.materialPesos).toBeGreaterThan(r.hojas * DEFAULT_CONFIG.hoja)
+  })
+  it('en Queen o Matrimonial quedan cajones más cortos y avisa si no cabe', () => {
+    const q = nido({ ...DEFAULT_NIDO, colchonA: 152 }, DEFAULT_CONFIG)
+    expect('cajonProf' in q && q.cajonProf).toBe(455)
+    const m = nido({ ...DEFAULT_NIDO, colchonA: 137, colchonL: 190 }, DEFAULT_CONFIG)
+    expect('error' in m).toBe(true)
+  })
+  it('en el cotizador sale el precio directo', () => {
+    const r = nido(DEFAULT_NIDO, DEFAULT_CONFIG)
+    if ('error' in r) throw new Error(r.error)
+    const f = { type: NIDO_KEY, q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, nido: DEFAULT_NIDO }
+    expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, f).priceCents).toBe(priceFromCost(DEFAULT_CONFIG, r.materialPesos, r.horas, 0, true).priceCents)
+  })
+})
