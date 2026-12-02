@@ -1,5 +1,5 @@
 import { edgeText } from '../data/bases'
-import { nido, NIDO_SIZES, type NidoSpec } from '../data/nido'
+import { nido, NIDO_MATERIAL, NIDO_SIZES, type NidoMaterial, type NidoSpec } from '../data/nido'
 import type { QuoterConfig } from '../data/quoter'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -10,8 +10,9 @@ export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec;
   const field = (k: keyof NidoSpec, label: string) => <label>{label}<input key={`${k}${String(s[k])}`} defaultValue={String(s[k])} onBlur={(e) => onChange({ ...s, [k]: num(e.target.value) })} inputMode="decimal" /></label>
   return (
     <fieldset className="desk-box">
-      <legend>Base con individual y cajones <small className="muted">(melamina)</small></legend>
+      <legend>Base con individual y cajones</legend>
       <div className="chips wrap" role="group" aria-label="Tamaño de la cama">{NIDO_SIZES.map(([n, a, l]) => <button key={n} type="button" className={`chip ${s.colchonA === a && s.colchonL === l ? 'on' : ''}`} aria-pressed={s.colchonA === a && s.colchonL === l} onClick={() => onChange({ ...s, colchonA: a, colchonL: l })}>{n} ({a}×{l})</button>)}</div>
+      <div className="chips wrap" role="group" aria-label="Material">{(Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => <button key={m} type="button" className={`chip ${(s.material ?? 'melamina') === m ? 'on' : ''}`} aria-pressed={(s.material ?? 'melamina') === m} onClick={() => onChange({ ...s, material: m })}>{NIDO_MATERIAL[m]}</button>)}</div>
       <div className="chips wrap" role="group" aria-label="Cajones">{[2, 3, 4].map((n) => <button key={n} type="button" className={`chip ${s.cajones === n ? 'on' : ''}`} aria-pressed={s.cajones === n} onClick={() => onChange({ ...s, cajones: n })}>{n} cajones</button>)}</div>
       <label className="check"><input type="checkbox" checked={s.cabecera} onChange={(e) => onChange({ ...s, cabecera: e.target.checked })} /><span>Con cabecera</span></label>
       {'error' in r ? <p className="note-box bad">{r.error}</p> : (<>
@@ -19,13 +20,13 @@ export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec;
         <ul className="notes">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
         <details className="mini-fold"><summary>Despiece ({r.piezas.reduce((t, p) => t + p.q, 0)} piezas)</summary>
           <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida (mm)</th><th>Cantos</th></tr></thead><tbody>
-            {r.piezas.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{edgeText(p.e)}</td></tr>)}
+            {r.piezas.map((p) => <tr key={p.n}><td>{p.n}{r.solidas.includes(p) ? ' (madera sólida)' : ''}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{edgeText(p.e)}</td></tr>)}
           </tbody></table>
         </details>
       </>)}
       <details className="mini-fold"><summary>Medidas a mano</summary>
-        <div className="two">{field('colchonA', 'Colchón grande: ancho (cm)')}{field('colchonL', 'Colchón grande: largo (cm)')}{field('indA', 'Individual: ancho (cm)')}{field('indL', 'Individual: largo (cm)')}{field('alto', 'Alto de la base (cm)')}{s.cabecera && field('altoCabecera', 'Alto de la cabecera (cm)')}</div>
-        <small className="muted">Hojas, canto, correderas, ruedas y horas salen de tus costos de «Mis costos». «Cantidad» abajo es cuántas bases.</small>
+        <div className="two">{field('colchonA', 'Colchón grande: ancho (cm)')}{field('colchonL', 'Colchón grande: largo (cm)')}{field('indA', 'Individual: ancho (cm)')}{field('indL', 'Individual: largo (cm)')}{field('alto', 'Alto de la base (cm)')}{s.cabecera && field('altoCabecera', 'Alto de la cabecera (cm)')}{s.material === 'madera' && field('precioPt', 'Pie tablar de la madera sólida ($)')}</div>
+        <small className="muted">Hojas (melamina, MDF o triplay), canto, pintura o barniz, correderas, ruedas y horas salen de tus costos de «Mis costos». «Cantidad» abajo es cuántas bases.</small>
       </details>
     </fieldset>
   )

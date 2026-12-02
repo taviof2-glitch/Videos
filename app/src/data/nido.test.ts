@@ -29,3 +29,17 @@ describe('base King con individual que se saca y cajones', () => {
     expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, f).priceCents).toBe(priceFromCost(DEFAULT_CONFIG, r.materialPesos, r.horas, 0, true).priceCents)
   })
 })
+
+describe('base con individual: material', () => {
+  it('melamina, MDF pintado y madera (triplay + sólida) dan precios distintos', () => {
+    const get = (m: 'melamina' | 'mdf' | 'madera') => { const r = nido({ ...DEFAULT_NIDO, material: m }, DEFAULT_CONFIG); if ('error' in r) throw new Error(r.error); return r }
+    const mel = get('melamina'), mdf = get('mdf'), mad = get('madera')
+    expect(mdf.cantoM).toBe(0)
+    expect(mad.solidas.map((p) => p.n)).toContain('Frentes de cajón')
+    expect(mad.solidas.some((p) => p.n === 'Tapa (donde va el colchón)')).toBe(false)
+    expect(mad.pt).toBeGreaterThan(0)
+    expect(mad.hojas).toBeLessThan(mel.hojas)
+    expect(mdf.horas).toBeGreaterThan(mel.horas)
+    expect(mad.materialPesos).toBeGreaterThan(mel.materialPesos)
+  })
+})
