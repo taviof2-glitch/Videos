@@ -1,7 +1,7 @@
 export type DonutSlice = { key: string; label: string; value: number }
 
 /** Colores distintos y legibles sobre blanco; las categorías de más allá de la sexta se juntan en «Otras». */
-export const DONUT_COLORS = ['#0f766e', '#c2410c', '#1d4ed8', '#a21caf', '#a16207', '#be123c', '#64748b']
+export const DONUT_COLORS = ['#0a84ff', '#ff9500', '#34c759', '#af52de', '#ff375f', '#30b0c7', '#8e8e93']
 
 export function donutSlices(items: DonutSlice[]): DonutSlice[] {
   const sorted = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value)

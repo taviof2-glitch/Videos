@@ -15,13 +15,14 @@ export default function DonutChart(props: { data: DonutSlice[]; format: (v: numb
   return (
     <figure className="donut">
       <svg viewBox="0 0 42 42" role="img" aria-label={props.title} onMouseLeave={() => setActive(undefined)}>
-        <circle cx="21" cy="21" r={R} fill="none" className="donut-track" strokeWidth="6" />
+        <circle cx="21" cy="21" r={R} fill="none" className="donut-track" strokeWidth="7" />
         {slices.map((s, i) => {
           const pct = (s.value / total) * 100
           return (
             <circle
               key={s.key}
-              cx="21" cy="21" r={R} fill="none" stroke={DONUT_COLORS[i]} strokeWidth={active === i ? 7 : 6}
+              cx="21" cy="21" r={R} fill="none" stroke={DONUT_COLORS[i]} strokeWidth={active === i ? 8.2 : 7}
+              className="donut-slice" style={{ animationDelay: `${i * 70}ms` }}
               strokeDasharray={`${Math.max(pct - (slices.length > 1 ? 0.6 : 0), 0.1)} ${100 - Math.max(pct - (slices.length > 1 ? 0.6 : 0), 0.1)}`}
               strokeDashoffset={25 - offsets[i]}
               onMouseEnter={() => setActive(i)} onClick={() => setActive(i)}

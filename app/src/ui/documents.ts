@@ -335,49 +335,115 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
   return [...pages.map((p) => p.canvas), ...extra]
 }
 
-const SK_FILL: Record<string, string | undefined> = { body: '#ffffff', door: '#e6eeea', drawer: '#f1e7d2', zoclo: '#3a3a3a', top: '#c9b48a', ghost: undefined }
+const GARMENTS = ['#aebfd0', '#d9b7a6', '#b9c9b4', '#d8cfa8']
 
-/** Dibuja un boceto (geometría en cm) dentro de la caja dada, centrado y a escala. Devuelve el alto que ocupó. */
+/** Dibuja un boceto (geometría en cm) dentro de la caja dada, centrado y a escala. Devuelve el alto que ocupó. Mismo estilo que el de pantalla. */
 function drawSketch(ctx: Ctx, sk: Sketch, x: number, y: number, maxW: number, maxH: number): number {
-  const fs = Math.max(sk.w, sk.h * 1.4) / 26
-  const pad = { l: fs * 4.6, r: fs * 0.8, t: fs * 1.8, b: fs * 3.4 }
-  const scale = Math.min(maxW / (sk.w + pad.l + pad.r), maxH / (sk.h + pad.t + pad.b))
-  const ox = x + (maxW - (sk.w + pad.l + pad.r) * scale) / 2 + pad.l * scale
+  const W = sk.w, H = sk.h, tapiz = !!sk.tapiz
+  const fs = Math.max(W, H * 1.4) / 27
+  const person = !tapiz && H >= 180
+  const hasTop = sk.shapes.some((h) => h.t === 'text' && h.role === 'note' && h.y < 0)
+  const pad = { l: fs * 4.4, r: person ? fs * 1.6 + 46 : fs * 1.6, t: fs * (hasTop ? 3 : 1.6), b: fs * 6 }
+  const fullW = W + pad.l + pad.r
+  const chips = sk.notes.map((n) => ({ n, w: n.length * fs * 0.41 + fs * 1.3 }))
+  const rows: (typeof chips)[] = [[]]
+  let acc = 0
+  for (const c of chips) {
+    if (acc + c.w > fullW - fs * 1.2 && rows[rows.length - 1].length) { rows.push([]); acc = 0 }
+    rows[rows.length - 1].push(c)
+    acc += c.w + fs * 0.4
+  }
+  const fullH = H + pad.t + pad.b + fs * 1.9 * (rows.length - 1)
+  const scale = Math.min(maxW / fullW, maxH / fullH)
+  const ox = x + (maxW - fullW * scale) / 2 + pad.l * scale
   const oy = y + pad.t * scale
   const X = (v: number) => ox + v * scale
   const Y = (v: number) => oy + v * scale
-  const sw = Math.max(0.6, (fs / 9) * scale)
+  const sw = Math.max(0.5, (fs / 13) * scale)
+  const INK = '#1c1c1e'
+  const grad = (y0: number, y1: number, a: string, b: string, horiz?: [number, number]) => {
+    const g = horiz ? ctx.createLinearGradient(X(horiz[0]), 0, X(horiz[1]), 0) : ctx.createLinearGradient(0, Y(y0), 0, Y(y1))
+    g.addColorStop(0, a); g.addColorStop(1, b)
+    return g
+  }
+  const rr = (rx: number, ry: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(X(rx), Y(ry), w * scale, h * scale, Math.min(r * scale, (w * scale) / 2, (h * scale) / 2)) }
+  const line = (x1: number, y1: number, x2: number, y2: number, color: string, width: number) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(X(x1), Y(y1)); ctx.lineTo(X(x2), Y(y2)); ctx.stroke() }
   ctx.save()
   ctx.lineCap = 'round'
+  // pared, sombra y piso
+  ctx.fillStyle = grad(-pad.t, H, '#fafafc', '#f1f1f5')
+  rr(-pad.l + fs * 0.4, -pad.t + fs * 0.4, fullW - fs * 0.8, H + pad.t + fs * 0.5, fs * 0.9); ctx.fill()
+  ctx.save(); ctx.filter = `blur(${Math.max(1, fs * 0.35 * scale)}px)`; ctx.fillStyle = 'rgba(0,0,0,.16)'; ctx.beginPath(); ctx.ellipse(X(W / 2), Y(H + fs * 0.15), W * 0.53 * scale, fs * 0.45 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore()
+  line(-pad.l + fs * 1.2, H, W + pad.r - fs * 1.2, H, '#c9c9d1', sw)
+  let tube = 0
   for (const s of sk.shapes) {
     if (s.t === 'rect') {
-      const fill = SK_FILL[s.role]
-      if (fill) {
-        ctx.fillStyle = fill
-        ctx.fillRect(X(s.x), Y(s.y), s.w * scale, s.h * scale)
-      }
-      ctx.strokeStyle = C.ink
-      ctx.lineWidth = s.role === 'body' ? sw * 1.6 : sw
-      ctx.setLineDash(s.role === 'ghost' ? [sw * 4, sw * 3] : [])
-      ctx.strokeRect(X(s.x), Y(s.y), s.w * scale, s.h * scale)
-      ctx.setLineDash([])
-    } else if (s.t === 'line') {
-      ctx.strokeStyle = s.role === 'tube' ? '#8a6d1f' : C.ink
-      ctx.lineWidth = s.role === 'tube' ? sw * 2.6 : s.role === 'handle' ? sw * 1.8 : sw
-      ctx.beginPath()
-      ctx.moveTo(X(s.x1), Y(s.y1))
-      ctx.lineTo(X(s.x2), Y(s.y2))
+      if (s.role === 'ghost') { ctx.strokeStyle = '#a1a1aa'; ctx.lineWidth = sw * 0.8; ctx.setLineDash([sw * 5, sw * 4]); ctx.strokeRect(X(s.x), Y(s.y), s.w * scale, s.h * scale); ctx.setLineDash([]); continue }
+      const front = s.role === 'door' || s.role === 'drawer', fabric = tapiz && s.role === 'drawer'
+      ctx.fillStyle = s.role === 'body' ? grad(0, 0, '#e9e4da', '#f8f6f1', [s.x, s.x + s.w]) : s.role === 'zoclo' ? '#2c2c2e' : s.role === 'top' ? grad(s.y, s.y + s.h, '#a9784f', '#85593a') : fabric ? grad(s.y, s.y + s.h, '#dfe5e3', '#c3ceca') : grad(s.y, s.y + s.h, '#eedfc4', '#dfc9a3')
+      ctx.save()
+      if (front || tapiz) { ctx.shadowColor = 'rgba(58,47,30,.28)'; ctx.shadowBlur = fs * 0.16 * scale; ctx.shadowOffsetY = fs * 0.08 * scale }
+      rr(s.x, s.y, s.w, s.h, fabric ? Math.min(4.5, s.h / 3) : tapiz ? 1.2 : front ? 0.9 : 0.3); ctx.fill()
+      ctx.restore()
+      ctx.strokeStyle = fabric ? '#8d9a96' : s.role === 'zoclo' ? '#2c2c2e' : s.role === 'body' ? '#b4ab9b' : '#8b7654'
+      ctx.lineWidth = s.role === 'body' ? sw * 1.3 : sw * 0.8
       ctx.stroke()
-    } else {
-      const dim = s.role === 'dim'
-      const size = (dim ? fs : fs * 0.8) * scale
-      if (s.anchor === 'end') text(ctx, s.text, X(-fs * 0.5), Y(s.y) + size * 0.35, { size, weight: 700, align: 'right' })
-      else text(ctx, s.text, X(s.x), Y(dim ? s.y + fs * 1.3 : s.y), { size, weight: dim ? 700 : 500, align: s.anchor === 'middle' ? 'center' : 'left' })
+      if (front && !tapiz && s.w > 12 && s.h > 8) for (const k of [1, 2]) {
+        const gy = s.y + (s.h * k) / 3
+        ctx.save(); ctx.globalAlpha = 0.45; ctx.strokeStyle = '#b99f73'; ctx.lineWidth = sw * 0.5
+        ctx.beginPath(); ctx.moveTo(X(s.x + 2), Y(gy)); ctx.quadraticCurveTo(X(s.x + 2 + s.w / 4), Y(gy - 1.2), X(s.x + s.w / 2), Y(gy)); ctx.quadraticCurveTo(X(s.x + (s.w * 3) / 4 - 2), Y(gy + 1.2), X(s.x + s.w - 2), Y(gy)); ctx.stroke(); ctx.restore()
+      }
+    } else if (s.t === 'line') {
+      if (s.role === 'handle') {
+        if (tapiz) { ctx.fillStyle = '#97a5a1'; ctx.beginPath(); ctx.arc(X((s.x1 + s.x2) / 2), Y(s.y1), 0.95 * scale, 0, Math.PI * 2); ctx.fill() }
+        else line(s.x1, s.y1, s.x2, s.y2, INK, sw * 2.4)
+      } else if (s.role === 'tube') {
+        const t = tube++, len = s.x2 - s.x1, n = Math.max(1, Math.floor(len / 11))
+        line(s.x1, s.y1, s.x2, s.y2, '#8f969d', 2.4 * scale)
+        for (let k = 0; k < n; k++) {
+          const cx = s.x1 + (len * (k + 0.5)) / n, gw = Math.min(9, len / n - 1.5), gh = Math.min(t % 2 ? 44 : 62 + ((k * 7) % 3) * 8, Math.max(10, H - s.y1 - 14))
+          line(cx, s.y1, cx, s.y1 + 3.5, '#6b7280', sw * 0.6)
+          ctx.beginPath(); ctx.moveTo(X(cx - gw / 2), Y(s.y1 + 7.5)); ctx.lineTo(X(cx), Y(s.y1 + 3.5)); ctx.lineTo(X(cx + gw / 2), Y(s.y1 + 7.5)); ctx.stroke()
+          ctx.save(); ctx.globalAlpha = 0.92; ctx.fillStyle = GARMENTS[(k + t) % 4]; rr(cx - gw / 2, s.y1 + 7.5, gw, gh, 1.6); ctx.fill(); ctx.restore()
+        }
+      } else line(s.x1, s.y1, s.x2, s.y2, s.role === 'shelf' ? '#cdbd9d' : '#b4ab9b', s.role === 'shelf' ? 1.7 * scale : sw)
+    } else if (s.role === 'note') {
+      const top = s.y < 0, size = fs * 0.74 * scale
+      text(ctx, top && /^[\d.]+$/.test(s.text) ? `${s.text} cm` : s.text, X(s.x), Y(top ? -fs * 1.05 : s.y), { size, weight: 600, color: '#6e6e73', align: 'center' })
     }
   }
-  text(ctx, sk.notes.join(' · '), x + maxW / 2, Y(sk.h + fs * 2.7), { size: Math.max(7.5, fs * 0.78 * scale), color: C.muted, align: 'center' })
+  // cotas con flechas y la medida en una pastilla
+  const dims = sk.shapes.filter((h): h is Extract<Sketch['shapes'][number], { t: 'text' }> => h.t === 'text' && h.role === 'dim')
+  const pill = (cx: number, cy: number, label: string, vert: boolean) => {
+    const size = fs * 0.92 * scale, w = label.length * size * 0.6 + size, hh = size * 1.6
+    ctx.save(); ctx.translate(X(cx), Y(cy)); if (vert) ctx.rotate(-Math.PI / 2)
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.roundRect(-w / 2, -hh / 2, w, hh, hh / 2); ctx.fill()
+    text(ctx, label, 0, size * 0.35, { size, weight: 700, color: '#ffffff', align: 'center' })
+    ctx.restore()
+  }
+  const a = fs * 0.42
+  const tri = (px: number, py: number, dx: number, dy: number) => { ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(X(px), Y(py)); ctx.lineTo(X(px + dx * a - dy * a * 0.55), Y(py + dy * a - dx * a * 0.55)); ctx.lineTo(X(px + dx * a + dy * a * 0.55), Y(py + dy * a + dx * a * 0.55)); ctx.closePath(); ctx.fill() }
+  if (dims[0]) { const dy = H + fs * 1.7; line(0, dy, W, dy, INK, sw * 0.8); line(0, dy - fs * 0.5, 0, dy + fs * 0.5, INK, sw * 0.8); line(W, dy - fs * 0.5, W, dy + fs * 0.5, INK, sw * 0.8); tri(0, dy, 1, 0); tri(W, dy, -1, 0); pill(W / 2, dy, dims[0].text, false) }
+  if (dims[1]) { const dx = -fs * 1.9; line(dx, 0, dx, H, INK, sw * 0.8); line(dx - fs * 0.5, 0, dx + fs * 0.5, 0, INK, sw * 0.8); line(dx - fs * 0.5, H, dx + fs * 0.5, H, INK, sw * 0.8); tri(dx, 0, 0, 1); tri(dx, H, 0, -1); pill(dx, H / 2, dims[1].text, true) }
+  if (person) {
+    const px = W + fs * 1.2 + 22
+    ctx.fillStyle = '#c9c9d1'
+    ctx.beginPath(); ctx.arc(X(px), Y(H - 153), 11 * scale, 0, Math.PI * 2); ctx.fill()
+    for (const [bx, by, bw, bh, br] of [[px - 17, H - 138, 34, 64, 9], [px - 16, H - 80, 14, 80, 6], [px + 2, H - 80, 14, 80, 6], [px - 26, H - 136, 9, 58, 4.5], [px + 17, H - 136, 9, 58, 4.5]]) { rr(bx, by, bw, bh, br); ctx.fill() }
+    text(ctx, '1.65 m', X(px), Y(H - 170), { size: fs * 0.66 * scale, weight: 600, color: '#8e8e93', align: 'center' })
+  }
+  rows.forEach((r, ri) => {
+    let cx = -pad.l + fullW / 2 - r.reduce((t, c) => t + c.w + fs * 0.4, -fs * 0.4) / 2
+    const cy = H + fs * 3.3 + ri * fs * 1.9
+    for (const c of r) {
+      ctx.fillStyle = '#f2f2f7'; rr(cx, cy, c.w, fs * 1.5, fs * 0.75); ctx.fill()
+      const size = fs * 0.72 * scale
+      text(ctx, c.n, X(cx + c.w / 2), Y(cy + fs * 0.75) + size * 0.35, { size, weight: 600, color: '#48484a', align: 'center' })
+      cx += c.w + fs * 0.4
+    }
+  })
   ctx.restore()
-  return (sk.h + pad.t + pad.b) * scale
+  return fullH * scale
 }
 
 /** La hoja de bocetos que acompaña a la cotización. Con `fit` mide solo lo que ocupa (para la imagen). */

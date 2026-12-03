@@ -10,6 +10,7 @@ import { computeStats, shiftStatsAnchor, statsBuckets, statsLabel, type StatsPer
 import type { PersonTotal } from '../data/stats'
 import type { Business } from '../data/types'
 import BarChart from '../ui/BarChart'
+import CountUp from '../ui/CountUp'
 import DonutChart from '../ui/DonutChart'
 import { downloadBlob } from '../ui/share'
 import { ChartLine, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -70,7 +71,7 @@ export default function Stats({ business }: { business: Business }) {
   const people = (list: PersonTotal[], noun: string) => {
     const max = Math.max(1, ...list.map((p) => p.totalCents))
     return (
-      <ul className="ranking">
+      <ul className="ranking medals">
         {list.map((p) => (
           <li key={p.contactId ?? 'sin'}>
             <div className="row-between">
@@ -133,13 +134,13 @@ export default function Stats({ business }: { business: Business }) {
           <section className="kpis" aria-label="Resumen del periodo">
             <div className="card kpi wide">
               <small>Ventas registradas</small>
-              <strong>{money(stats.salesCents)}</strong>
+              <strong><CountUp cents={stats.salesCents} format={money} /></strong>
               <span className="muted">{stats.salesCount === 1 ? '1 venta' : `${stats.salesCount} ventas`}{stats.salesCount > 0 && ` · ticket promedio ${money(stats.avgTicketCents)}`}</span>
             </div>
-            <div className="card kpi"><small>Cobrado</small><strong>{money(stats.cash.incomeCents)}</strong></div>
-            <div className="card kpi"><small>Pagado</small><strong>{money(stats.cash.expenseCents)}</strong></div>
-            <div className="card kpi"><small>Utilidad</small><strong className={stats.cash.profitCents < 0 ? 'neg' : ''}>{money(stats.cash.profitCents)}</strong></div>
-            <div className="card kpi"><small>Ganancia de productos</small><strong>{money(stats.productProfitCents)}</strong></div>
+            <div className="card kpi in"><small>Cobrado</small><strong>{money(stats.cash.incomeCents)}</strong></div>
+            <div className="card kpi out"><small>Pagado</small><strong>{money(stats.cash.expenseCents)}</strong></div>
+            <div className="card kpi net"><small>Utilidad</small><strong className={stats.cash.profitCents < 0 ? 'neg' : ''}>{money(stats.cash.profitCents)}</strong></div>
+            <div className="card kpi gain"><small>Ganancia de productos</small><strong>{money(stats.productProfitCents)}</strong></div>
           </section>
           <p className="muted note">«Ventas registradas» incluye lo vendido fiado; «Cobrado» y «Pagado» son el dinero que entró y salió, como en el Balance.</p>
 
@@ -172,7 +173,7 @@ export default function Stats({ business }: { business: Business }) {
                 {stats.topProducts.length === 0 ? (
                   <p className="muted">Aún no hay ventas de productos del inventario en este periodo.</p>
                 ) : (
-                  <ul className="ranking">
+                  <ul className="ranking medals">
                     {stats.topProducts.map((p) => (
                       <li key={p.productId}>
                         <div className="row-between"><span>{p.name}</span><strong>{money(p.revenueCents)}</strong></div>
@@ -193,7 +194,7 @@ export default function Stats({ business }: { business: Business }) {
               {stats.sellers.length > 0 && (
                 <section className="card">
                   <h2>Quién vendió más</h2>
-                  <ul className="ranking">
+                  <ul className="ranking medals">
                     {stats.sellers.map((s) => (
                       <li key={s.employeeId ?? 'sin'}>
                         <div className="row-between">

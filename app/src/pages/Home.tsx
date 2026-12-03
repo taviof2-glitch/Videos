@@ -23,21 +23,21 @@ import type { Business } from '../data/types'
 import type { Permission } from '../data/team'
 import { useActor, useCan } from '../ui/actor'
 import { InstallBanner } from '../ui/install'
-import { type LucideIcon, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, Package, Plus, ShoppingBag, ShoppingCart, Sparkles, TriangleAlert, Truck, Users, Zap } from 'lucide-react'
+import { type LucideIcon, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, Package, Plus, ShoppingBag, ShoppingCart, Sparkles, TriangleAlert, Wrench, Truck, Users, Zap } from 'lucide-react'
 
-const MODULES: { label: string; to: string; icon: LucideIcon; need?: Permission }[] = [
-  { label: 'Inventario', to: '/inventario', icon: Package },
-  { label: 'Estadísticas', to: '/estadisticas', icon: ChartLine, need: 'balance' },
-  { label: 'Cotizaciones', to: '/cotizaciones', icon: FileText },
-  { label: 'Cotizador', to: '/cotizador', icon: Zap },
-  { label: 'Obras', to: '/obras', icon: Hammer },
-  { label: 'Agenda', to: '/agenda', icon: CalendarDays },
-  { label: 'Pagos fijos', to: '/pagos', icon: CalendarClock, need: 'expenses' },
-  { label: 'Clientes', to: '/clientes', icon: Users },
-  { label: 'Proveedores', to: '/proveedores', icon: Truck, need: 'expenses' },
-  { label: 'Compras', to: '/compras', icon: ShoppingCart, need: 'expenses' },
-  { label: 'Pedidos', to: '/pedidos', icon: Inbox },
-  ...(import.meta.env.VITE_SYNC !== 'off' ? [{ label: 'Asistente', to: '/asistente', icon: Sparkles, need: 'balance' as Permission }] : []),
+const MODULES: { label: string; to: string; icon: LucideIcon; color: string; need?: Permission }[] = [
+  { label: 'Inventario', color: '#a2845e', to: '/inventario', icon: Package },
+  { label: 'Estadísticas', color: '#34c759', to: '/estadisticas', icon: ChartLine, need: 'balance' },
+  { label: 'Cotizaciones', color: '#0a84ff', to: '/cotizaciones', icon: FileText },
+  { label: 'Cotizador', color: '#ff9500', to: '/cotizador', icon: Zap },
+  { label: 'Obras', color: '#5856d6', to: '/obras', icon: Hammer },
+  { label: 'Agenda', color: '#5856d6', to: '/agenda', icon: CalendarDays },
+  { label: 'Pagos fijos', color: '#34c759', to: '/pagos', icon: CalendarClock, need: 'expenses' },
+  { label: 'Clientes', color: '#0a84ff', to: '/clientes', icon: Users },
+  { label: 'Proveedores', color: '#a2845e', to: '/proveedores', icon: Truck, need: 'expenses' },
+  { label: 'Compras', color: '#a2845e', to: '/compras', icon: ShoppingCart, need: 'expenses' },
+  { label: 'Pedidos', color: '#0a84ff', to: '/pedidos', icon: Inbox },
+  ...(import.meta.env.VITE_SYNC !== 'off' ? [{ label: 'Asistente', color: '#1c1c1e', to: '/asistente', icon: Sparkles, need: 'balance' as Permission }] : []),
 ]
 
 export default function Home({ business }: { business: Business }) {
@@ -59,6 +59,12 @@ export default function Home({ business }: { business: Business }) {
   const yesterday = useLiveQuery(() => balanceForRange(business.id, periodRange('day', addDays(today, -1), business.timezone)), [business.id, today, business.timezone])
   const month = useLiveQuery(() => balanceForRange(business.id, periodRange('month', today, business.timezone)), [business.id, today, business.timezone])
   const lastMonth = useLiveQuery(() => balanceForRange(business.id, periodRange('month', shiftAnchor('month', today, -1), business.timezone)), [business.id, today, business.timezone])
+  const week = useLiveQuery(() => Promise.all(Array.from({ length: 7 }, (_, i) => balanceForRange(business.id, periodRange('day', addDays(today, i - 6), business.timezone)).then((b) => b.incomeCents))), [business.id, today, business.timezone])
+  const months = useLiveQuery(() => {
+    const anchors = [today]
+    for (let i = 0; i < 5; i++) anchors.unshift(shiftAnchor('month', anchors[0], -1))
+    return Promise.all(anchors.map((a) => balanceForRange(business.id, periodRange('month', a, business.timezone)).then((b) => b.incomeCents)))
+  }, [business.id, today, business.timezone])
   const change = day && yesterday ? changeVsYesterday(day.incomeCents, yesterday.incomeCents) : undefined
   const receivable = useLiveQuery(() => debtSummary(business.id, 'receivable', today), [business.id, today])
   const payable = useLiveQuery(() => debtSummary(business.id, 'payable', today), [business.id, today])
@@ -83,7 +89,8 @@ export default function Home({ business }: { business: Business }) {
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
   // Pendientes del día en orden de importancia: primero lo de hoy y lo que es dinero.
-  const I = (C: LucideIcon) => <C className="i-inline" aria-hidden />
+  const TONE = new Map<LucideIcon, string>([[CalendarDays, '#ff3b30'], [Hammer, '#ff9500'], [HardDriveDownload, '#0a84ff'], [FileText, '#5856d6'], [CalendarClock, '#af52de'], [Inbox, '#30b0c7'], [TriangleAlert, '#ffb300'], [ChartLine, '#34c759'], [Wrench, '#8e8e93']])
+  const I = (C: LucideIcon) => <i className="al-ic" style={{ background: TONE.get(C) ?? '#8e8e93' }}><C aria-hidden strokeWidth={2.1} /></i>
   const alerts: { pri: number; to: string; icon: ReactNode; text: string; act: string }[] = []
   const lowMats = can('inventory') ? listMaterials(business).filter(isLow) : []
   const machineTasks = dueTasks(listMachines(business), today)
@@ -99,7 +106,7 @@ export default function Home({ business }: { business: Business }) {
   if (dueQuotes > 0) alerts.push({ pri: 8, to: '/cotizaciones', icon: I(FileText), act: 'Ver', text: dueQuotes === 1 ? '1 cotización por vencer o vencida' : `${dueQuotes} cotizaciones por vencer o vencidas` })
   if (jobs && jobs.thisWeek > 0) alerts.push({ pri: 9, to: '/obras', icon: I(Hammer), act: 'Ver', text: jobs.thisWeek === 1 ? '1 entrega esta semana' : `${jobs.thisWeek} entregas esta semana` })
   if (lowMats.length) alerts.push({ pri: 10, to: '/material', icon: I(TriangleAlert), act: 'Ver', text: lowMats.length === 1 ? `Falta material: ${lowMats[0].name}` : `${lowMats.length} materiales del taller por comprar` })
-  if (machineTasks.length) alerts.push({ pri: 12, to: '/material', icon: <span aria-hidden>🔧</span>, act: 'Ver', text: `Mantenimiento: ${machineTasks.map((x) => `${x.task.name.toLowerCase()} (${x.machine.name})`).slice(0, 2).join(', ')}${machineTasks.length > 2 ? '…' : ''}` })
+  if (machineTasks.length) alerts.push({ pri: 12, to: '/material', icon: I(Wrench), act: 'Ver', text: `Mantenimiento: ${machineTasks.map((x) => `${x.task.name.toLowerCase()} (${x.machine.name})`).slice(0, 2).join(', ')}${machineTasks.length > 2 ? '…' : ''}` })
   if (afterSale > 0) alerts.push({ pri: 13, to: '/obras', icon: I(Hammer), act: 'Ver', text: afterSale === 1 ? '1 cliente para pedir reseña o dar ajuste' : `${afterSale} clientes para pedir reseña o dar ajuste` })
   if (soonDeleted > 0) alerts.push({ pri: 14, to: '/cotizaciones', icon: I(FileText), act: 'Ver', text: soonDeleted === 1 ? '1 cotización sin concretar se borra en unos días' : `${soonDeleted} cotizaciones sin concretar se borran en unos días` })
   if (restock.length > 0) alerts.push({ pri: 15, to: '/inventario?reabastecer=1', icon: I(TriangleAlert), act: 'Ver', text: restock.length === 1 ? `Reabastece ${restock[0].name}` : `${restock.length} productos necesitan reabastecerse` })
@@ -115,52 +122,59 @@ export default function Home({ business }: { business: Business }) {
         </section>
       )}
       {can('balance') && (
-      <section className="card today" aria-label="Tu negocio hoy">
+      <>
+      <section className="hero" aria-label="Tu negocio hoy">
         <h2>Tu negocio hoy</h2>
-        <div className="today-top">
-          <div>
-            <strong className="today-sales">{day ? <CountUp cents={day.incomeCents} format={money} /> : '…'}</strong>
-            <small className="muted">{day ? `Vendido hoy · ${day.salesCount === 1 ? '1 venta' : `${day.salesCount} ventas`}` : 'Vendido hoy'}</small>
-          </div>
-          {change && (
-            <div className="today-vs">
-              <small className="muted">vs ayer</small>
-              <span className={`pill ${change.kind === 'pct' && change.pct < 0 ? 'down' : 'up'}`}>
-                {change.kind === 'new' ? 'Nuevo' : <>{change.pct < 0 ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />}{Math.abs(change.pct).toFixed(1)}%</>}
-              </span>
-            </div>
-          )}
+        <div className="hero-main">
+          <strong className="hero-big">{day ? <CountUp cents={day.incomeCents} format={money} /> : '…'}</strong>
+          <small>{day ? `Vendido hoy · ${day.salesCount === 1 ? '1 venta' : `${day.salesCount} ventas`}` : 'Vendido hoy'}</small>
         </div>
-        <Link to="/balance" className="today-bottom" aria-label="Ver el balance completo">
-          <div>
+        <div className="hero-row">
+          {change ? (
+          <span className={`pill ${change.kind === 'pct' && change.pct < 0 ? 'down' : 'up'}`}>
+            {change.kind === 'new' ? 'Mejor que ayer' : <>{change.pct < 0 ? <ArrowDown aria-hidden /> : <ArrowUp aria-hidden />}{Math.abs(change.pct).toFixed(1)}% vs ayer</>}
+          </span>
+        ) : <span />}
+          {week && week.filter((v) => v > 0).length > 1 && <Spark values={week} />}
+        </div>
+        <div className="hero-stats">
+          <Link to="/balance" aria-label="Ver el balance completo">
             <strong className={day && day.profitCents < 0 ? 'neg' : 'pos'}>{day ? <CountUp cents={day.profitCents} format={money} /> : '…'}</strong>
-            <small className="muted">Balance del día</small>
-          </div>
-          <div className="right">
-            <strong className="neg">{day ? money(day.expenseCents) : '…'}</strong>
-            <small className="muted">{day ? `Gastos hoy · ${day.expenseCount === 1 ? '1 gasto' : `${day.expenseCount} gastos`}` : 'Gastos hoy'}</small>
-          </div>
-        </Link>
-        <Link to="/venta/nueva" className="btn dark"><Plus aria-hidden strokeWidth={2.25} /> Registrar venta</Link>
-        <Link to="/gasto/nuevo" className="btn ghost"><Minus aria-hidden strokeWidth={2.25} /> Registrar gasto</Link>
-        <small className="muted">Cuenta lo que ya cobraste y pagaste; lo fiado cuenta cuando se cobra.</small>
+            <small>Balance del día</small>
+          </Link>
+          <Link to="/balance">
+            <strong>{day ? money(day.expenseCents) : '…'}</strong>
+            <small>{day ? `Gastos hoy · ${day.expenseCount === 1 ? '1 gasto' : `${day.expenseCount} gastos`}` : 'Gastos hoy'}</small>
+          </Link>
+        </div>
       </section>
+      <div className="acts">
+        <Link to="/venta/nueva" className="act sale"><i><Plus aria-hidden strokeWidth={2.6} /></i>Registrar venta</Link>
+        <Link to="/gasto/nuevo" className="act"><i><Minus aria-hidden strokeWidth={2.6} /></i>Registrar gasto</Link>
+      </div>
+      </>
       )}
       <InstallBanner />
       {alerts.length > 0 && (
         <section className="todo" aria-label="Pendientes">
-          {alerts.slice(0, 5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon} {x.text}<span>{x.act}</span></Link>)}
+          <h3>Pendientes · {alerts.length}</h3>
+          <div className="todo-list">
+            {alerts.slice(0, 5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}
+          </div>
           {alerts.length > 5 && (
             <details className="todo-more">
               <summary>Ver {alerts.length - 5} {alerts.length - 5 === 1 ? 'pendiente más' : 'pendientes más'}</summary>
-              {alerts.slice(5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon} {x.text}<span>{x.act}</span></Link>)}
+              <div className="todo-list">{alerts.slice(5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}</div>
             </details>
           )}
         </section>
       )}
       {can('balance') && month && (month.incomeCents > 0 || month.expenseCents > 0) && (
         <Link to="/balance?p=month" className="card month-card" aria-label="Resumen del mes">
-          <div className="row-between"><strong>Este mes</strong><small className="muted">{new Intl.DateTimeFormat('es-MX', { month: 'long' }).format(new Date(`${today}T12:00:00`))}</small></div>
+          <div className="row-between">
+            <div><strong>Este mes</strong><small className="muted"> · {new Intl.DateTimeFormat('es-MX', { month: 'long' }).format(new Date(`${today}T12:00:00`))}</small></div>
+            {months && months.filter((v) => v > 0).length > 1 && <div className="mini-bars" aria-hidden>{months.map((v, i) => <span key={i} className={i === months.length - 1 ? 'on' : ''} style={{ height: `${Math.max(8, (v / Math.max(...months, 1)) * 100)}%` }} />)}</div>}
+          </div>
           <div className="month-grid">
             <div><small className="muted">Vendiste</small><strong className="pos">{money(month.incomeCents)}</strong></div>
             <div><small className="muted">Gastaste</small><strong className="neg">{money(month.expenseCents)}</strong></div>
@@ -200,11 +214,26 @@ export default function Home({ business }: { business: Business }) {
       <div className="tiles">
         {MODULES.filter((m) => !m.need || can(m.need)).map((m) => (
           <Link key={m.label} to={m.to} className="tile">
-            <m.icon aria-hidden strokeWidth={1.75} />
+            <i className="mod-ic" style={{ background: m.color }}><m.icon aria-hidden strokeWidth={2.1} /></i>
             {m.label}
           </Link>
         ))}
       </div>
     </>
+  )
+}
+
+/** Rayita de lo vendido en los últimos 7 días (hoy al final). */
+function Spark({ values }: { values: number[] }) {
+  const max = Math.max(...values, 1)
+  const pts = values.map((v, i) => [2 + (i * 116) / (values.length - 1), 44 - (v / max) * 38] as const)
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('')
+  const last = pts[pts.length - 1]
+  return (
+    <svg className="spark" viewBox="0 0 120 50" aria-hidden>
+      <path d={`${d}V50H2Z`} className="spark-area" />
+      <path d={d} className="spark-line" pathLength={1} />
+      <circle cx={last[0]} cy={last[1]} r={3.5} className="spark-dot" />
+    </svg>
   )
 }

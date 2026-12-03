@@ -2,13 +2,13 @@ import { TAPIZ_KINDS, type TapizKind } from '../data/tapiz'
 
 type Dims = { kind: TapizKind; ancho: number; fondo: number; alto: number; asiento: number; capitonado?: boolean }
 
-const WOOD = '#8a5a3b'
-const WOOD_TOP = '#a8724d'
-const WOOD_SIDE = '#6e4630'
-const FAB = '#efe9de'
-const FAB_TOP = '#f8f4ec'
-const FAB_SIDE = '#d9d1c2'
-const LINE = '#4a3a2c'
+const WOOD = '#96683f'
+const WOOD_TOP = '#b07f55'
+const WOOD_SIDE = '#7a5233'
+const FAB = '#d5deda'
+const FAB_TOP = '#e8eeec'
+const FAB_SIDE = '#b9c5c1'
+const LINE = '#5d564c'
 
 /** Boceto en perspectiva del mueble tapizado con sus proporciones (y las medidas si `labels`). */
 export default function TapizSketch({ spec: s, size = 160, labels = false }: { spec: Dims; size?: number; labels?: boolean }) {
@@ -73,11 +73,12 @@ export default function TapizSketch({ spec: s, size = 160, labels = false }: { s
   const all = faces.flatMap((f) => f.d.slice(1, -1).split('L').map((p) => p.split(' ').map(Number)))
   const xs = all.map((p) => p[0]), ys = all.map((p) => p[1])
   const pad = labels ? 22 : 4
-  const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - 4, w = Math.max(...xs) - x0 + 4, h = Math.max(...ys) - y0 + (labels ? 16 : 4)
+  const x0 = Math.min(...xs) - pad - 4, y0 = Math.min(...ys) - 4, w = Math.max(...xs) - x0 + 8, h = Math.max(...ys) - y0 + (labels ? 16 : 6)
   const sw = Math.max(w, h) / 160
   const name = TAPIZ_KINDS[k]?.n ?? 'Mueble tapizado'
   return (
     <svg viewBox={`${x0} ${y0} ${w} ${h}`} width={size} height={(size * h) / w} role="img" aria-label={`Boceto: ${name}`} style={{ display: 'block', maxWidth: '100%' }}>
+      <ellipse cx={A / 2 + (F * cx) / 2} cy={-(F * cy) / 2 + 1} rx={A * 0.56 + F * cx * 0.5} ry={Math.max(3, F * 0.16)} fill="#000" opacity={0.1} />
       {faces.map((f, i) => <path key={i} d={f.d} fill={f.fill} stroke={LINE} strokeWidth={0.6 * sw} strokeLinejoin="round" />)}
       {dots.map(([x, y], i) => <circle key={`d${i}`} cx={x} cy={y} r={0.9 * sw} fill={LINE} opacity={0.55} />)}
       {labels && (

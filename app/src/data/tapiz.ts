@@ -188,5 +188,5 @@ export function tapizSketch(s: Pick<TapizSpec, 'kind' | 'ancho' | 'alto' | 'asie
   shapes.push({ t: 'text', role: 'dim', x: -2, y: r1(H / 2), text: `${r1(s.alto)} cm`, anchor: 'end' })
   const notes = cab ? [] : [`asiento a ${r1(S)} cm`]
   if (s.capitonado) notes.push('capitonado')
-  return { w: A, h: H, shapes, notes }
+  return { w: A, h: H, shapes, notes, tapiz: true }
 }

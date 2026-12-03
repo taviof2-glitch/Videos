@@ -7,7 +7,7 @@ export type Shape =
   | { t: 'line'; x1: number; y1: number; x2: number; y2: number; role: 'shelf' | 'tube' | 'handle' | 'split' }
   | { t: 'text'; x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; role: 'dim' | 'note' }
 
-export type Sketch = { w: number; h: number; shapes: Shape[]; notes: string[] }
+export type Sketch = { w: number; h: number; shapes: Shape[]; notes: string[]; /** Mueble tapizado: los frentes son tela y las «jaladeras», botones. */ tapiz?: boolean }
 
 const int = (n: number | undefined) => Math.max(0, Math.round(n || 0))
 const r1 = (n: number) => Math.round(n * 10) / 10
