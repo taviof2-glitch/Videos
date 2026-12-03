@@ -488,6 +488,7 @@ export interface QuoterSnapshot {
   picnic?: import('./picnic').PicnicSpec
   /** Base con individual que se saca y cajones. */
   nido?: import('./nido').NidoSpec
+  tapiz?: import('./tapiz').TapizSpec
   /** No lleva fondo trasero. */
   sinFondo?: boolean
   /** Tabla de picar (cm). */
