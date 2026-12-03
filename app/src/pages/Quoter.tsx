@@ -15,7 +15,7 @@ import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
 import { dayKey } from '../data/dates'
 import { formatMoney } from '../data/money'
 import {
-  costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName,
+  costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName, lineOf, type QLine,
   type JobOverrides, type JobType, type QuoterConfig, type QuoterForm,
 } from '../data/quoter'
 import { getQuote, listQuotes } from '../data/quotes'
@@ -59,6 +59,8 @@ export default function Quoter({ business }: { business: Business }) {
   // Material elegido ('' = el de siempre) y si los demás muebles del proyecto se suman al precio.
   const [mat, setMat] = useState('')
   const [sumMore, setSumMore] = useState(true)
+  // Otros productos ya armados en esta misma cotización (el que se está armando es uno más).
+  const [lines, setLines] = useState<QLine[]>([])
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
   const [desc, setDesc] = useState('')
@@ -123,8 +125,8 @@ export default function Quoter({ business }: { business: Business }) {
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
   const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
   const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, sinFondo ? moreSpecs.map((s) => ({ ...s, sinFondo: true })) : moreSpecs, mats, over) : []), [cfg, types, mats, over, formKey, sumMore, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
-  const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0)
-  const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project }
+  const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
+  const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project, lines }
   const text = quoteMessage(business, costsFor(cfg, over, form.type), types, form, r, extras)
   const total = iva ? Math.round(price * (1 + IVA_RATE / 100)) : price
   const advance = Math.round((total * cfg.anticipo) / 100)
@@ -142,6 +144,7 @@ export default function Quoter({ business }: { business: Business }) {
       setWithSketch(!!s.sketch)
       setMat(s.mat ?? '')
       setSumMore(s.sumMore !== false)
+      setLines(s.lines ?? [])
       setCutPrefs(s.cut ? { grosor: s.cut.spec.grosor, girar: s.cut.girar, more: s.cut.more } : undefined)
       if (s.med) setMed(medForm(s.med))
       setByMed(!!s.med || !(s.type in MEASURED_KIND))
@@ -177,6 +180,7 @@ export default function Quoter({ business }: { business: Business }) {
     setWithSketch(false)
     setMat('')
     setSumMore(true)
+    setLines([])
     setByMed(true)
     setMed(medForm(DEFAULT_SPECS[MEASURED_KIND[DEFAULT_FORM.type] ?? 'bajo']))
     setCustomer('')
@@ -260,9 +264,20 @@ export default function Quoter({ business }: { business: Business }) {
             <strong className="quoter-big">{money(total)}</strong>
             <small className="muted">
               {iva ? `${money(price)} + IVA ${IVA_RATE} % · ` : ''}
-              {project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(r.hours + project.reduce((a, e) => a + e.result.hours, 0))} h de trabajo
+              {lines.length ? `${lines.length + 1 + project.length} productos · ` : project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(r.hours + project.reduce((a, e) => a + e.result.hours, 0) + lines.reduce((a, l) => a + l.hours, 0))} h de trabajo
             </small>
           </section>
+
+          {lines.length > 0 && (
+            <section className="card">
+              <h2>Productos de esta cotización</h2>
+              <ol className="moves quoter-lines">
+                {lines.map((l, i) => <li key={i}><span>{i + 1}. {l.name} · {l.q} {l.q === 1 ? unitName(l.u) : l.u}{l.detail ? <><br /><small className="muted">{l.detail}</small></> : null}</span><span className="row-end"><strong>{money(l.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setLines(lines.filter((_, j) => j !== i)); setMsg({ ok: true, text: `Quitaste ${l.name.toLowerCase()} de la cotización.` }) }} aria-label={`Quitar ${l.name}`}>Quitar</button></span></li>)}
+                <li><span><strong>{lines.length + 1}. El que estás armando abajo:</strong> {type.n} · {form.q} {form.q === 1 ? unitName(type.u) : type.u}</span><strong>{money(r.priceCents)}</strong></li>
+              </ol>
+              <small className="muted">El precio de arriba ya es la suma de todos. El mensaje y la cotización guardada llevan cada producto con su precio.</small>
+            </section>
+          )}
 
           <section className="card form">
             <div className="two">
@@ -442,6 +457,7 @@ export default function Quoter({ business }: { business: Business }) {
                 <input value={f.xhrs} onChange={(e) => setF({ ...f, xhrs: e.target.value })} inputMode="decimal" />
               </label>
             </div></details>}
+            <button type="button" className="btn" disabled={!(form.q > 0) || r.priceCents <= 0} onClick={() => { setLines([...lines, lineOf(cfg, types, form, mats, over)]); setMsg({ ok: true, text: `${type.n} quedó en la cotización (${money(r.priceCents)}). Ahora elige arriba el siguiente producto.` }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>＋ Agregar otro producto a esta cotización</button>
             <div className="two">
               <label>
                 Entrega aprox.
