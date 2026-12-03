@@ -268,6 +268,8 @@ export interface Transaction extends Row {
   orderId?: string
   /** Solo ventas: si es un encargo que se sigue en Obras (ver jobs.ts). */
   job?: QuoteJob
+  /** Solo ventas: se marcó que no es obra (no sale en «Ventas sin pasar a obra»). */
+  noJob?: boolean
   /** Solo ventas: factura electrónica timbrada. */
   invoice?: SaleInvoice
   /** Solo gastos: es el sueldo que se pagó el dueño (nómina, desde Mi dinero). */
@@ -325,6 +327,8 @@ export interface Quote extends Row {
   contactId: string
   /** Última fecha de vigencia, 'YYYY-MM-DD'. */
   validUntil: string
+  /** Se marcó que no es obra (no sale en «Sin pasar a obra»). */
+  noJob?: boolean
   status: QuoteStatus
   /** Porcentaje de IVA (16 = 16 %); 0 = sin IVA. */
   taxRate: number

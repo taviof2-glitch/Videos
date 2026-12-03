@@ -940,3 +940,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .tapiz-card svg { flex: 1; width: 84px; height: auto; max-height: 72px; }
 .tapiz-card.on { border-color: var(--brand, #2f5d50); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand, #2f5d50) 25%, transparent); font-weight: 600; }
 .tapiz-big { display: flex; justify-content: center; padding: 6px 0; color: var(--muted, #666); }
+
+/* Ventas sin pasar a obra: los botones bajan si no caben. */
+.pending-job { flex-wrap: wrap; gap: 6px; }
+.pending-job .row-end { gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

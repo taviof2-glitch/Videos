@@ -6,7 +6,7 @@ import { balanceForRange, changeVsYesterday } from '../data/balance'
 import { addDays, dayKey, periodRange } from '../data/dates'
 import { debtSummary } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
-import { jobSummary, listJobs } from '../data/jobs'
+import { jobSummary, listJobs, pendingJobs } from '../data/jobs'
 import { afterSaleDue } from '../data/aftersale'
 import { followUpDue } from '../data/followup'
 import { dueTasks, listMachines } from '../data/machines'
@@ -67,6 +67,7 @@ export default function Home({ business }: { business: Business }) {
   const dueQuotes = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => needsAttention(q, today)).length, [business.id, today]) ?? 0
   const openOrders = useLiveQuery(async () => (await listOrders(business.id)).filter((o) => o.status === 'pending').length, [business.id]) ?? 0
   const jobs = useLiveQuery(() => jobSummary(business, today), [business, today])
+  const sinObra = useLiveQuery(async () => (await pendingJobs(business.id, today)).length, [business.id, today]) ?? 0
   const visits = useLiveQuery(async () => (await listAppointments(business.id, today, today)).filter((a) => !a.done), [business.id, today]) ?? []
   const fixed = useLiveQuery(async () => {
     const m = await fixedMonth(business, today, today)
@@ -83,6 +84,7 @@ export default function Home({ business }: { business: Business }) {
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
   if (jobs && jobs.unpaid > 0) alerts.push({ pri: 2, to: '/obras', icon: I(Hammer), act: 'Cobrar', text: jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar` })
   if (isOwner && backup?.due) alerts.push({ pri: 3, to: '/mas', icon: I(HardDriveDownload), act: 'Hacer copia', text: backup.ageDays === null ? 'Aún no has hecho una copia de seguridad' : `Hace ${backup.ageDays} días que no haces una copia de seguridad` })
+  if (sinObra > 0) alerts.push({ pri: 4, to: '/obras#sin-obra', icon: I(Hammer), act: 'Ver', text: sinObra === 1 ? '1 venta sin pasar a obra' : `${sinObra} ventas sin pasar a obra` })
   if (jobs && jobs.late > 0) alerts.push({ pri: 4, to: '/obras', icon: I(Hammer), act: 'Ver', text: jobs.late === 1 ? '1 obra atrasada' : `${jobs.late} obras atrasadas` })
   if (followUps > 0) alerts.push({ pri: 5, to: '/cotizaciones', icon: I(FileText), act: 'Escribir', text: followUps === 1 ? '1 cotización por dar seguimiento' : `${followUps} cotizaciones por dar seguimiento` })
   if (can('expenses') && fixed && fixed.late + fixed.pending > 0) alerts.push({ pri: fixed.late > 0 ? 6 : 11, to: '/pagos', icon: I(CalendarClock), act: 'Ver', text: `${fixed.late > 0 ? (fixed.late === 1 ? '1 pago fijo vencido' : `${fixed.late} pagos fijos vencidos`) : fixed.pending === 1 ? '1 pago fijo pendiente este mes' : `${fixed.pending} pagos fijos pendientes este mes`}${can('balance') ? ` · faltan ${money(fixed.remainingCents)}` : ''}` })

@@ -189,6 +189,33 @@ export async function salesForJobs(businessId: string, includePaid = false, toda
     .sort((a, b) => b.sale.date.localeCompare(a.sale.date))
 }
 
+/** Algo vendido o aceptado que todavía no es obra. */
+export type PendingJob = { id: string; kind: 'sale' | 'quote'; title: string; contactId?: string; date: string; totalCents: number; balanceCents: number; folio: string }
+
+/**
+ * Lo que ya se vendió o aceptó y no se ha pasado a obra, para no tener que buscarlo: ventas (fiadas con saldo, o de los
+ * últimos 6 meses) y cotizaciones aceptadas sin venta. No salen las que se marcaron «No es obra».
+ */
+export async function pendingJobs(businessId: string, today = new Date().toISOString().slice(0, 10)): Promise<PendingJob[]> {
+  const [sales, quotes] = await Promise.all([salesForJobs(businessId, true, today), listQuotes(businessId)])
+  const out: PendingJob[] = sales.filter(({ sale }) => !sale.noJob).map(({ sale, balanceCents }) => ({ id: sale.id, kind: 'sale', title: sale.concept || 'Venta', contactId: sale.contactId, date: sale.date.slice(0, 10), totalCents: sale.amountCents, balanceCents, folio: 'Venta' }))
+  for (const q of quotes) {
+    if (q.job || q.noJob || q.status !== 'accepted' || q.transactionId) continue
+    out.push({ id: q.id, kind: 'quote', title: q.title, contactId: q.contactId, date: (q.updatedAt ?? q.createdAt).slice(0, 10), totalCents: q.totalCents, balanceCents: balanceDue(q), folio: `Cotización ${docNumber(q)} aceptada` })
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date))
+}
+
+/** «No es obra» (p. ej. una venta de mostrador): deja de salir en la lista; con `on = false` vuelve a salir. */
+export async function setNoJob(id: string, on: boolean): Promise<void> {
+  const updatedAt = new Date().toISOString()
+  const q = await db.quote.get(id)
+  if (q && !q.deletedAt) { const { noJob: _n, ...rest } = q; return void (await db.quote.put({ ...rest, ...(on && { noJob: true }), updatedAt })) }
+  const t = await db.txn.get(id)
+  if (t && !t.deletedAt && t.type === 'sale') { const { noJob: _n, ...rest } = t; return void (await db.txn.put({ ...rest, ...(on && { noJob: true }), updatedAt })) }
+  throw new Error('No se encontró la venta ni la cotización')
+}
+
 /** Marca que ya pagó todo (o lo desmarca), para obras sin abonos registrados en la app. */
 export async function setJobPaid(id: string, paid: boolean): Promise<void> {
   await patchJob(id, (h) => {

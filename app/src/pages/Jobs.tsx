@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
 import { weekdayShort, addDays, addMonths, dayKey, dayNumber, formatDay, monthStart, periodLabel, weekStart } from '../data/dates'
 import { docNumber } from '../data/folio'
-import { addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, isDelivered, isLate, jobProfit, listJobs, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, trackUrl, setJobPaid, setJobStage, STAGE_LABEL, STAGES, startJob, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
+import { addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, isDelivered, isLate, jobProfit, listJobs, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, pendingJobs, setNoJob, trackUrl, setJobPaid, setJobStage, STAGE_LABEL, STAGES, startJob, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import { listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
@@ -58,6 +58,7 @@ export default function Jobs({ business }: { business: Business }) {
       </section>
       <p className="muted">Los trabajos que ya te aceptaron (cotizaciones o ventas fiadas): en qué etapa van, cuándo se entregan y cuánto falta cobrar.</p>
       <PushToggle business={business} />
+      <PendingJobs business={business} names={names} today={today} onOpen={setOpen} />
       {jobs.length > 0 && (() => {
         const cap = capacity(business, jobs, today)
         return <p className="note-box">🗓️ Tienes unas <strong>{cap.backlogHours} h</strong> de trabajo en el taller (≈ {cap.backlogDays} días de {cap.hoursPerDay} h). Una obra nueva de 2 días podría entregarse el <strong>{formatDay(cap.nextDelivery)}</strong>.</p>
@@ -387,6 +388,35 @@ function AddJob({ business, names, onDone }: { business: Business; names: Map<st
         <button type="button" className="btn ghost" onClick={onDone}>Cancelar</button>
         {!empty && <button type="button" className="btn primary" disabled={!id} onClick={() => void startJob(id, { deliveryDate: date || undefined }).then(() => { void notifyNewJob(business.id, id, actor); onDone() }, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))}>Pasar a obra</button>}
       </div>
+    </section>
+  )
+}
+
+/** Ventas y cotizaciones aceptadas que todavía no son obra, a la vista para pasarlas con un toque. */
+function PendingJobs({ business, names, today, onOpen }: { business: Business; names: Map<string, string>; today: string; onOpen: (id: string) => void }) {
+  const list = useLiveQuery(() => pendingJobs(business.id, today), [business.id, today])
+  const actor = useActor()
+  const [err, setErr] = useState('')
+  const [done, setDone] = useState('')
+  const money = (c: number) => formatMoney(c, business.currency)
+  if (!list?.length) return null
+  return (
+    <section className="card" id="sin-obra">
+      <h2>Ventas sin pasar a obra ({list.length})</h2>
+      <p className="muted">Lo que ya vendiste o te aceptaron y todavía no está en Obras. Si es una venta de mostrador que no lleva trabajo, toca «No es obra» y deja de salir.</p>
+      <ul className="moves">
+        {list.map((p) => (
+          <li key={p.id} className="pending-job">
+            <span>{names.get(p.contactId ?? '') ?? 'Cliente'} · {p.title}<br /><small className="muted">{p.folio} · {formatDay(p.date)} · {money(p.totalCents)}{p.balanceCents > 0 ? ` · debe ${money(p.balanceCents)}` : ' · pagado'}</small></span>
+            <span className="row-end">
+              <button type="button" className="btn primary small" onClick={() => { setErr(''); void startJob(p.id).then(() => { void notifyNewJob(business.id, p.id, actor); setDone(`«${p.title}» ya está en Obras.`); onOpen(p.id) }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo pasar a obra')) }}>Pasar a obra</button>
+              <button type="button" className="btn ghost small" onClick={() => void setNoJob(p.id, true).then(() => setDone(`«${p.title}» no es obra; ya no sale aquí.`))}>No es obra</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      {done && <p className="success" role="status">{done}</p>}
+      {err && <p className="error" role="alert">{err}</p>}
     </section>
   )
 }
