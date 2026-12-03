@@ -25,7 +25,7 @@ export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec;
         </details>
       </>)}
       <details className="mini-fold"><summary>Medidas a mano</summary>
-        <div className="two">{field('colchonA', 'Colchón grande: ancho (cm)')}{field('colchonL', 'Colchón grande: largo (cm)')}{field('indA', 'Individual: ancho (cm)')}{field('indL', 'Individual: largo (cm)')}{field('alto', 'Alto de la base (cm)')}{s.cabecera && field('altoCabecera', 'Alto de la cabecera (cm)')}{s.material === 'madera' && field('precioPt', 'Pie tablar de la madera sólida ($)')}</div>
+        <div className="two">{field('colchonA', 'Colchón grande: ancho (cm)')}{field('colchonL', 'Colchón grande: largo (cm)')}{field('indA', 'Individual: ancho (cm)')}{field('indL', 'Individual: largo (cm)')}{field('alto', 'Alto de la base (cm)')}{s.cabecera && field('altoCabecera', 'Alto de la cabecera (cm)')}{(s.material === 'madera' || s.material === 'triplay') && field('precioPt', 'Pie tablar del triplay y la madera ($)')}</div>
         <small className="muted">Hojas (melamina, MDF o triplay), canto, pintura o barniz, correderas, ruedas y horas salen de tus costos de «Mis costos». «Cantidad» abajo es cuántas bases.</small>
       </details>
     </fieldset>

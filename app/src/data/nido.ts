@@ -16,12 +16,12 @@ export type NidoSpec = {
   altoCabecera: number
   /** Melamina; MDF pintado; o madera: triplay en lo de adentro y madera sólida en lo que se ve. */
   material?: NidoMaterial
-  /** Madera: precio del pie tablar de la madera sólida ($). */
+  /** Triplay y madera: precio del pie tablar ($); la hoja de triplay se cobra por sus pies tablares. */
   precioPt?: number
 }
 export type NidoMaterial = 'melamina' | 'mdf' | 'triplay' | 'madera'
 export const NIDO_MATERIAL: Record<NidoMaterial, string> = { melamina: 'Melamina', mdf: 'MDF pintado', triplay: 'Triplay', madera: 'Madera (triplay y sólida)' }
-export const DEFAULT_NIDO: NidoSpec = { colchonA: 193, colchonL: 203, indA: 100, indL: 190, alto: 40, cajones: 3, cabecera: true, altoCabecera: 90, material: 'melamina', precioPt: 35 }
+export const DEFAULT_NIDO: NidoSpec = { colchonA: 193, colchonL: 203, indA: 100, indL: 190, alto: 40, cajones: 3, cabecera: true, altoCabecera: 90, material: 'melamina', precioPt: 45 }
 export const NIDO_SIZES: [string, number, number][] = [['King', 193, 203], ['Queen', 152, 203], ['Matrimonial', 137, 190]]
 
 export type NidoResult = {
@@ -94,12 +94,18 @@ export function nido(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: stri
   const piezasN = piezas.reduce((t, p) => t + p.q, 0)
   const ruedas = nidoL > 1600 ? 6 : 4
   const herrajes = n * cfg.corr + (n + 2) * cfg.jal + ruedas * cfg.rueda + 6 * cfg.pata + piezasN * 6 * cfg.tor
-  const precioHoja = mat === 'mdf' ? cfg.hojaMdf : mat === 'madera' || mat === 'triplay' ? cfg.hojaMadera : cfg.hoja
+  // Triplay por pie tablar: una hoja de 2.44 × 1.22 de 15 mm son unos 19 pies tablares.
+  const pie = s.precioPt || 45
+  const ptHoja = ((e / 25.4) * ((cfg.hojaA || 1220) / 25.4) * ((cfg.hojaL || 2440) / 304.8)) / 12
+  const precioHoja = mat === 'mdf' ? cfg.hojaMdf : mat === 'madera' || mat === 'triplay' ? Math.round(ptHoja * pie) : cfg.hoja
   // Acabado: pintura en MDF (las caras que se ven y las de adentro del cajón no) o barniz en madera.
-  const acabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.pintM2 : mat === 'madera' || mat === 'triplay' ? vistaM2 * 1.3 * cfg.barnizM2 : 0
-  const materialPesos = Math.round(hojas * precioHoja + cantoM * cfg.tcD + herrajes + pt * (s.precioPt || 35) + acabado)
+  // La madera y el triplay además se lijan y se sellan por todos lados (no solo lo que se ve).
+  const todoM2 = piezas.reduce((t, p) => t + p.q * p.l * p.a, 0) / 1e6
+  const esMadera = mat === 'madera' || mat === 'triplay'
+  const acabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.pintM2 : esMadera ? vistaM2 * 1.3 * cfg.barnizM2 + todoM2 * cfg.barnizM2 * 0.4 : 0
+  const materialPesos = Math.round(hojas * precioHoja + cantoM * cfg.tcD + herrajes + pt * pie + acabado)
   const horasBase = piezasN * cfg.hPieza + (n + 2) * cfg.hCajon + cfg.hInst + 2
-  const horasAcabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.hPint : mat === 'triplay' ? vistaM2 * 1.3 * cfg.hBarniz : mat === 'madera' ? vistaM2 * 1.3 * cfg.hBarniz + horasBase * 0.25 : 0
+  const horasAcabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.hPint : mat === 'triplay' ? vistaM2 * 1.3 * cfg.hBarniz + todoM2 * 0.15 : mat === 'madera' ? vistaM2 * 1.3 * cfg.hBarniz + todoM2 * 0.15 + horasBase * 0.1 : 0
   const horas = Math.round((horasBase + horasAcabado) * 10) / 10
   const matText = mat === 'melamina' ? `${hojas} hojas de melamina de ${e} mm y ${cantoM} m de canto` : mat === 'mdf' ? `${hojas} hojas de MDF y pintura para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²` : mat === 'triplay' ? `${hojas} hojas de triplay y barniz para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²` : `${hojas} hojas de triplay, ${pt} pies tablares de madera sólida (lo que se ve) y barniz para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²`
   return {
