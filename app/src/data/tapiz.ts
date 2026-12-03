@@ -30,9 +30,9 @@ export type TapizSpec = {
   hBoton: number
 }
 
-type Base = { n: string; ancho: number; fondo: number; alto: number; asiento: number; capitonado: boolean }
+type Base = { n: string; ancho: number; fondo: number; alto: number; asiento: number; capitonado: boolean; /** Ajuste de horas de este mueble (1 = normal). */ fh?: number }
 export const TAPIZ_KINDS: Record<TapizKind, Base> = {
-  silla_brazos: { n: 'Silla con brazos tapizada', ancho: 55, fondo: 58, alto: 88, asiento: 47, capitonado: true },
+  silla_brazos: { n: 'Silla con brazos tapizada', ancho: 55, fondo: 58, alto: 88, asiento: 47, capitonado: true, fh: 0.82 },
   silla: { n: 'Silla tapizada sin brazos', ancho: 46, fondo: 52, alto: 95, asiento: 47, capitonado: true },
   periquera: { n: 'Periquera tapizada', ancho: 44, fondo: 46, alto: 105, asiento: 75, capitonado: true },
   sillon: { n: 'Sillón individual tapizado', ancho: 75, fondo: 78, alto: 85, asiento: 43, capitonado: true },
@@ -45,7 +45,7 @@ export const CABECERA_SIZES: [string, number][] = [['Individual', 100], ['Matrim
 
 export const TAPIZ_PRICES = { precioPt: 45, telaM: 180, espuma: 38, triplayHoja: 650, boton: 2.5, insumos: 60, desperdicio: 15, hPieza: 0.28, hTapizM2: 1.8, hBoton: 0.03 }
 export const tapizOf = (kind: TapizKind, prev?: Partial<TapizSpec>): TapizSpec => {
-  const { n: _n, ...b } = TAPIZ_KINDS[kind]
+  const { n: _n, fh: _fh, ...b } = TAPIZ_KINDS[kind]
   return { ...TAPIZ_PRICES, ...prev, ...b, kind }
 }
 export const DEFAULT_TAPIZ: TapizSpec = tapizOf('silla_brazos')
@@ -122,7 +122,7 @@ export function tapiz(s: TapizSpec, cfg: Pick<QuoterConfig, 'barnizM2' | 'hBarni
   const barniz = maderaM2 * cfg.barnizM2
   const materialPesos = Math.round(ptTotal * s.precioPt + telaM * s.telaM + espumaM2cm * s.espuma + triplay + botones * s.boton + s.insumos + barniz)
   const nPiezas = piezas.reduce((t, p) => t + p.q, 0)
-  const horas = r1(nPiezas * s.hPieza + maderaM2 * cfg.hBarniz + (asientoM2 + respM2) * s.hTapizM2 + botones * s.hBoton + 0.3)
+  const horas = r1((TAPIZ_KINDS[k].fh ?? 1) * (nPiezas * s.hPieza + maderaM2 * cfg.hBarniz + (asientoM2 + respM2) * s.hTapizM2 + botones * s.hBoton + 0.3))
   const nombre = TAPIZ_KINDS[k].n
   return {
     piezas, pt: ptTotal, tapizM2, telaM, botones, materialPesos, horas,
