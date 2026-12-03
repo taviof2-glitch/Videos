@@ -5,6 +5,9 @@ import { BrowserRouter, MemoryRouter } from 'react-router-dom'
 import App from './App'
 import StorageGate from './ui/StorageGate'
 import './index.css'
+import { initTheme } from './ui/theme'
+
+initTheme()
 
 // Pide que el navegador no borre los datos locales por falta de espacio.
 void navigator.storage?.persist?.()

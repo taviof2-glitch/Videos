@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import { getThemePref, setThemePref } from '../ui/theme'
 import { Link } from 'react-router-dom'
 import { backupFileName, exportBackup, importBackup, lastBackupAt, markBackupDone } from '../data/backup'
 import type { Business } from '../data/types'
@@ -63,6 +64,7 @@ export default function More({ business }: { business: Business }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [pending, setPending] = useState<{ name: string; text: string }>()
   const [busy, setBusy] = useState(false)
+  const [theme, setTheme] = useState(getThemePref)
   const sync = useSyncStatus()
   const isOwner = useActor().role === 'owner'
   const can = useCan()
@@ -116,6 +118,14 @@ export default function More({ business }: { business: Business }) {
             </div>
           ) : null
         })}
+      </section>
+
+      <section className="card">
+        <h2>Apariencia</h2>
+        <div className="seg three" role="tablist" aria-label="Apariencia">
+          {([['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Oscura']] as const).map(([v, label]) => <button key={v} type="button" role="tab" aria-selected={theme === v} onClick={() => { setThemePref(v); setTheme(v) }}>{label}</button>)}
+        </div>
+        <small className="muted">Automática: se pone oscura cuando tu teléfono está en modo noche.</small>
       </section>
 
       <InstallCard />

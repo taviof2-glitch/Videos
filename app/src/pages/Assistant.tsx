@@ -112,7 +112,8 @@ export default function Assistant({ business }: { business: Business }) {
       )}
       {messages.length === 0 && (
         <section className="card chat-intro">
-          <Sparkles aria-hidden strokeWidth={1.75} />
+          <div className="ai-hello" aria-hidden><span className="ai-big"><i /><svg viewBox="184 184 656 656"><g fill="none" stroke="currentColor" strokeWidth="92" strokeLinecap="round" strokeLinejoin="round"><path d="M344 314v396M680 314v396" /><path d="M344 534l168-90 168 90" /></g></svg></span><Sparkles className="s1" /><Sparkles className="s2" /><Sparkles className="s3" /></div>
+          <h2 className="ai-title">Hola, ¿en qué te ayudo?</h2>
           <p>Pregúntame lo que sea de la app: ventas, obras, agenda, material, retacera, cotizaciones, corte, impuestos o ganancias. También registro ventas, gastos, abonos, citas y más, o te llevo a la pantalla que necesites.</p>
           <div className="chips">
             {IDEAS.map((i) => <button key={i} type="button" className="chip" disabled={busy} onClick={() => (i.endsWith(' ') ? setText(i) : void send(i))}>{i}</button>)}
@@ -122,7 +123,7 @@ export default function Assistant({ business }: { business: Business }) {
       )}
       <div className="chat-log" aria-live="polite">
         {messages.map((m, i) => <div key={i} className={`bubble ${m.role}`}>{m.content}</div>)}
-        {busy && <div className="bubble assistant muted">Pensando…</div>}
+        {busy && <div className="bubble assistant typing" role="status" aria-label="Pensando…"><i /><i /><i /></div>}
         {pending && typeof pending.plan !== 'string' && (
           <SaleCard plan={pending.plan} currency={business.currency} onCancel={() => { setPending(undefined); setMessages((m) => [...m, { role: 'assistant', content: 'Listo, no registré la venta.' }]) }}
             onConfirm={async () => {

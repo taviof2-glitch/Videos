@@ -4,14 +4,15 @@ import { lock } from '../data/team'
 import { PHASE_TEXT, useSyncStatus } from '../sync/runner'
 import { useActor, useCan } from './actor'
 import defaultLogo from '../assets/houselite-logo.webp'
-import { ChartNoAxesColumn, ChevronDown, House, Calculator, LayoutGrid, Lock, ReceiptText, Search, Sparkles, type LucideIcon } from 'lucide-react'
+import { ChevronDown, Lock, Search, Sparkles } from 'lucide-react'
+import TabIcon, { type TabIconName } from './TabIcon'
 
-const TABS: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: '/', label: 'Inicio', icon: House },
-  { to: '/balance', label: 'Balance', icon: ChartNoAxesColumn },
-  { to: '/deudas', label: 'Deudas', icon: ReceiptText },
-  { to: '/cotizador', label: 'Cotizador', icon: Calculator },
-  { to: '/mas', label: 'Más', icon: LayoutGrid },
+const TABS: { to: string; label: string; icon: TabIconName }[] = [
+  { to: '/', label: 'Inicio', icon: 'inicio' },
+  { to: '/balance', label: 'Balance', icon: 'balance' },
+  { to: '/deudas', label: 'Deudas', icon: 'deudas' },
+  { to: '/cotizador', label: 'Cotizador', icon: 'cotizador' },
+  { to: '/mas', label: 'Más', icon: 'mas' },
 ]
 
 export default function Layout({ businessName, businessId, logo }: { businessName: string; businessId: string; logo?: string }) {
@@ -24,7 +25,7 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
   const half = Math.ceil(tabs.length / 2)
   const tab = (t: (typeof TABS)[number]) => (
     <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
-      <t.icon aria-hidden strokeWidth={1.9} />
+      <TabIcon name={t.icon} />
       <span>{t.label}</span>
     </NavLink>
   )
@@ -73,6 +74,7 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
         {assistant && (
           <NavLink to="/asistente" className={({ isActive }) => (isActive ? 'tab tab-ai active' : 'tab tab-ai')} aria-label="Asistente">
             <span className="ai-orb" aria-hidden>
+              <i className="ai-ring" />
               <svg viewBox="184 184 656 656"><g fill="none" stroke="currentColor" strokeWidth="92" strokeLinecap="round" strokeLinejoin="round"><path d="M344 314v396M680 314v396" /><path d="M344 534l168-90 168 90" /></g></svg>
               <Sparkles className="ai-spark" strokeWidth={2.4} />
             </span>

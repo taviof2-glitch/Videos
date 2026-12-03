@@ -1,4 +1,5 @@
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
+import TypeGlyph from '../ui/TypeGlyph'
 import PhotoQuote from '../ui/PhotoQuote'
 import PicnicFields from '../ui/PicnicPanel'
 import NidoFields from '../ui/NidoFields'
@@ -222,6 +223,7 @@ export default function Quoter({ business }: { business: Business }) {
   const bars: [string, number][] = [['Material', r.materialCents], ['Tu sueldo', r.laborCents], ['Taller y gasolina', r.shopCents], ['Ganancia', r.profitCents]]
   const topBar = Math.max(1, ...bars.map(([, v]) => v))
 
+  const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
   return (
     <>
       <section className="row-between">
@@ -292,9 +294,14 @@ export default function Quoter({ business }: { business: Business }) {
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="378 123 4567" />
               </label>
             </div>
+            <div className="type-tiles" role="group" aria-label="Elegir rápido qué se va a hacer">
+              {[...Object.entries(types).map(([k, t]) => [k, t.n] as const), ...(hasDesk ? [[DESK_KEY, 'Escritorio'] as const] : []), ...(hasBoard ? [[BOARD_KEY, 'Tabla de picar'] as const] : []), ...(hasRecep ? [[RECEPTION_KEY, 'Recepción'] as const] : []), ...(!(PICNIC_KEY in types) ? [[PICNIC_KEY, 'Mesa de picnic'] as const] : []), ...(!(NIDO_KEY in types) ? [[NIDO_KEY, 'Base de cama'] as const] : []), ...(!(TAPIZ_KEY in types) ? [[TAPIZ_KEY, 'Tapizados'] as const] : []), ...(hasSimple ? [[SIMPLE_KEY, 'Closet sencillo'] as const] : [])].map(([k, n]) => (
+                <button key={k} type="button" className={`type-tile ${form.type === k ? 'on' : ''}`} aria-pressed={form.type === k} onClick={() => pickType(k)}><TypeGlyph kind={`${k} ${n.toLowerCase()}`} /><span>{n.replace(/^Cocina – /, '').replace(/ \/ .*/, '').replace(/^./, (c) => c.toUpperCase())}</span></button>
+              ))}
+            </div>
             <label>
               ¿Qué se va a hacer?
-              <select value={form.type} onChange={(e) => { const desk = (hasDesk && e.target.value === DESK_KEY) || (hasSimple && e.target.value === SIMPLE_KEY) || e.target.value === PICNIC_KEY || e.target.value === NIDO_KEY || e.target.value === TAPIZ_KEY; const kind = desk ? undefined : MEASURED_KIND[e.target.value]; const t = desk || !(e.target.value in types) ? { u: 'piezas' } : types[e.target.value]; setF({ ...f, type: e.target.value, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }}>
+              <select value={form.type} onChange={(e) => pickType(e.target.value)}>
                 {Object.entries(types).map(([k, t]) => <option key={k} value={k}>{t.n}</option>)}
                 {hasDesk && <option value={DESK_KEY}>Escritorio a la medida</option>}
                 {hasBoard && <option value={BOARD_KEY}>Tabla de picar</option>}

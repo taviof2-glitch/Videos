@@ -120,3 +120,6 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - Inicio (`pages/Home.tsx`): tarjeta negra `.hero` con rayita de 7 días (`Spark`), acciones `.acts`, pendientes en lista `.todo-list` con iconos de color (`TONE`), barritas de 6 meses en «Este mes». Los textos «Vendido hoy», «Balance del día», «Gastos hoy» y «Registrar venta» los usa el e2e.
 - Iconos en mosaico de color: clase `.mod-ic` (menú Más y mosaicos de Inicio); color por grupo en `MENU` de `pages/More.tsx`.
 - Gráficas: `BarChart` resalta la mejor barra y marca el promedio; dona con paleta iOS; `.ranking.medals` pone medallas. Estilos al final de `index.css`.
+
+- **Segunda pasada (dic 2026)**: barra de abajo con `ui/TabIcon.tsx` (iconos sólidos, dorado al activo); asistente animado (`.ai-hello`, puntos de «escribiendo»); Obras con `.hero-jobs` y `.steps`; Cotizador con mosaicos `ui/TypeGlyph.tsx` (`.type-tiles`, el select «¿Qué se va a hacer?» se queda: lo usan las pruebas); modo oscuro en `ui/theme.ts` (`data-theme` en `<html>`, se elige en Más → Apariencia; tokens al final de `index.css`); `ui/celebrate.ts` = palomita + vibración al guardar venta, gasto y pago; `.empty-state > svg` da el dibujo de las pantallas vacías; catálogo público (`catalog/catalog.css`) en negro y dorado con fotos cuadradas; PDF con encabezado `nightBand()`.
+

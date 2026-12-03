@@ -79,7 +79,12 @@ export default function TapizSketch({ spec: s, size = 160, labels = false }: { s
   return (
     <svg viewBox={`${x0} ${y0} ${w} ${h}`} width={size} height={(size * h) / w} role="img" aria-label={`Boceto: ${name}`} style={{ display: 'block', maxWidth: '100%' }}>
       <ellipse cx={A / 2 + (F * cx) / 2} cy={-(F * cy) / 2 + 1} rx={A * 0.56 + F * cx * 0.5} ry={Math.max(3, F * 0.16)} fill="#000" opacity={0.1} />
-      {faces.map((f, i) => <path key={i} d={f.d} fill={f.fill} stroke={LINE} strokeWidth={0.6 * sw} strokeLinejoin="round" />)}
+      {faces.map((f, i) => {
+        const soft = f.fill === FAB || f.fill === FAB_TOP || f.fill === FAB_SIDE
+        // La tela lleva un contorno grueso de su mismo color: redondea las esquinas y se ve acojinada.
+        return <path key={i} d={f.d} fill={f.fill} stroke={soft ? f.fill : LINE} strokeWidth={(soft ? 3.2 : 0.6) * sw} strokeLinejoin="round" paintOrder="stroke" />
+      })}
+      {faces.filter((f) => f.fill === FAB).map((f, i) => <path key={`o${i}`} d={f.d} fill="none" stroke="#9aa8a4" strokeWidth={0.5 * sw} strokeLinejoin="round" opacity={0.7} transform="translate(0 0)" />)}
       {dots.map(([x, y], i) => <circle key={`d${i}`} cx={x} cy={y} r={0.9 * sw} fill={LINE} opacity={0.55} />)}
       {labels && (
         <g fill="currentColor" fontSize={9 * sw} textAnchor="middle">

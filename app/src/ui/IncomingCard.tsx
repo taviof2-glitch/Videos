@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { celebrate } from './celebrate'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDay } from '../data/dates'
@@ -55,6 +56,7 @@ export default function IncomingCard({ business, today }: { business: Business; 
       const who = names.get(i.contactId ?? '') ?? 'El cliente'
       setDone(`✓ ${who}: se anotó ${money(cents)}${res.settled || cents === i.cents ? ' y ya quedó liquidado.' : `. Le falta ${money(i.cents - cents)}.`}`)
       setPaying(undefined)
+      celebrate('Pago anotado')
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
   const message = (i: IncomingItem) => whatsappLink(collectMessage(i, { customer: names.get(i.contactId ?? '') ?? '', businessName: business.name, currency: business.currency, today }), phones.get(i.contactId ?? '') ?? '')

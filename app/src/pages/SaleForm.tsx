@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { celebrate } from '../ui/celebrate'
 import { recentRepeats } from '../data/quick'
 import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
@@ -174,7 +175,7 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
       }
       // Una venta nueva abre el comprobante (S05); al editar se vuelve al detalle.
       if (sale) navigate(`/venta/${saved.id}`, { replace: true })
-      else navigate(`/venta/${saved.id}/comprobante`, { replace: true, state: { nueva: true } })
+      else { celebrate('Venta registrada'); navigate(`/venta/${saved.id}/comprobante`, { replace: true, state: { nueva: true } }) }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')
       setSaving(false)

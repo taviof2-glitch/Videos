@@ -15,8 +15,8 @@ const C = {
   ink: '#12100d',
   muted: '#5c6660',
   line: '#e3e6e1',
-  sage: '#3d5e50',
-  sageSoft: '#e9f0ec',
+  sage: '#1c1c1e',
+  sageSoft: '#f2f2f7',
   gold: '#e4b467',
   goldSoft: '#fbf3e2',
   goldInk: '#6b4e12',
@@ -173,10 +173,19 @@ function quoteRows(ctx: Ctx, d: QuoteDoc): QuoteRow[] {
   })
 }
 
+/** Franja negra con un brillo dorado en la esquina, como la tarjeta de Inicio. */
+function nightBand(ctx: Ctx, h: number) {
+  ctx.fillStyle = C.night
+  ctx.fillRect(0, 0, PAGE.w, h)
+  const g = ctx.createRadialGradient(PAGE.w, 0, 0, PAGE.w, 0, PAGE.w * 0.75)
+  g.addColorStop(0, 'rgba(228,180,103,.30)'); g.addColorStop(1, 'rgba(228,180,103,0)')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, PAGE.w, h)
+}
+
 function quoteHeader(ctx: Ctx, d: QuoteDoc, logo: HTMLImageElement | undefined, page: number) {
   if (page === 0) {
-    ctx.fillStyle = C.night
-    ctx.fillRect(0, 0, PAGE.w, 150)
+    nightBand(ctx, 150)
     hline(ctx, 0, PAGE.w, 150, C.gold, 3)
     drawLogo(ctx, logo, M - 6, 14, 200, 122)
     const R = PAGE.w - M
@@ -187,8 +196,7 @@ function quoteHeader(ctx: Ctx, d: QuoteDoc, logo: HTMLImageElement | undefined, 
     return 150
   }
   // Páginas siguientes: una franja corta con el sello y el número.
-  ctx.fillStyle = C.night
-  ctx.fillRect(0, 0, PAGE.w, 58)
+  nightBand(ctx, 58)
   hline(ctx, 0, PAGE.w, 58, C.gold, 2)
   drawLogo(ctx, logo, M - 4, 6, 70, 46)
   text(ctx, `Cotización ${d.numberLabel} (continuación)`, PAGE.w - M, 35, { size: 11, weight: 700, color: '#ffffff', align: 'right' })
@@ -234,7 +242,7 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
   if (d.advanceCents > 0) terms.push(`Anticipo para iniciar: ${money(d.advanceCents)}`)
   if (d.payByLabel) terms.push(`Fecha estimada de pago: ${d.payByLabel}`)
   const notes = d.notes ? wrap(measure, d.notes, 260, 9.5) : []
-  const totalsH = totals.length * 20 + 50 + after.length * 20
+  const totalsH = totals.length * 20 + 64 + after.length * 20
   const leftH = 30 + terms.length * 15 + 12 + (notes.length ? 26 + notes.length * 13 : 0)
   const closingH = Math.max(totalsH, leftH) + 24
 
@@ -300,10 +308,13 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
         text(ctx, t.value, X2 - 12, ty + 13, { size: 10.5, weight: 600, color: t.color ?? C.ink, align: 'right' })
         ty += 20
       }
-      roundRect(ctx, X1, ty + 2, X2 - X1, 44, 9, C.night)
-      text(ctx, 'TOTAL', X1 + 14, ty + 29, { size: 10, weight: 700, color: C.gold, track: 2 })
-      text(ctx, money(d.totalCents), X2 - 14, ty + 32, { size: 19, weight: 800, color: '#ffffff', align: 'right' })
-      ty += 54
+      roundRect(ctx, X1, ty + 2, X2 - X1, 54, 12, C.night)
+      const tg = ctx.createRadialGradient(X2, ty + 2, 0, X2, ty + 2, 170)
+      tg.addColorStop(0, 'rgba(228,180,103,.34)'); tg.addColorStop(1, 'rgba(228,180,103,0)')
+      ctx.save(); ctx.beginPath(); ctx.roundRect(X1, ty + 2, X2 - X1, 54, 12); ctx.clip(); ctx.fillStyle = tg; ctx.fillRect(X1, ty + 2, X2 - X1, 54); ctx.restore()
+      text(ctx, 'TOTAL', X1 + 14, ty + 34, { size: 10, weight: 700, color: C.gold, track: 2 })
+      text(ctx, money(d.totalCents), X2 - 14, ty + 38, { size: 23, weight: 800, color: '#ffffff', align: 'right' })
+      ty += 64
       for (const a of after) {
         text(ctx, a.label, X1 + 4, ty + 13, { size: 10.5, color: a.strong ? C.ink : C.muted, weight: a.strong ? 700 : 400 })
         text(ctx, a.value, X2 - 12, ty + 13, { size: 10.5, weight: 700, color: a.strong ? C.sage : C.ink, align: 'right' })
@@ -449,7 +460,7 @@ function drawSketch(ctx: Ctx, sk: Sketch, x: number, y: number, maxW: number, ma
 /** La hoja de bocetos que acompaña a la cotización. Con `fit` mide solo lo que ocupa (para la imagen). */
 function sketchPage(d: QuoteDoc, fit: boolean, page: number, pages: number): HTMLCanvasElement {
   const list = d.sketches ?? []
-  const each = Math.min(300, (PAGE.h - 150 - FOOT_GAP) / list.length - 34)
+  const each = Math.min(460, (PAGE.h - 150 - FOOT_GAP) / list.length - 34)
   const draw = (h: number) => {
     const { canvas, ctx } = newCanvas(PAGE.w, h)
     let y = 44

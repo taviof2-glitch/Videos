@@ -59,6 +59,20 @@ export default function Jobs({ business }: { business: Business }) {
         <Link to="/material-necesario" className="btn ghost small">Qué comprar</Link>
         <Link to="/mas" className="btn ghost small">Más</Link>
       </section>
+      {active.length > 0 && (
+        <section className="hero hero-jobs" aria-label="Resumen de obras">
+          <h2>Obras en proceso</h2>
+          <div className="hero-main">
+            <strong className="hero-big">{active.length}</strong>
+            <small>{active.length === 1 ? 'obra en el taller' : 'obras en el taller'}</small>
+          </div>
+          <div className="hero-stats three">
+            <div><strong className="gold">{money(active.reduce((t, q) => t + Math.max(0, q.balanceCents), 0)).replace(/\.00$/, '')}</strong><small>Por cobrar</small></div>
+            <div><strong>{week.length}</strong><small>Esta semana</small></div>
+            <div><strong className={late.length ? 'neg' : ''}>{late.length}</strong><small>Atrasadas</small></div>
+          </div>
+        </section>
+      )}
       <p className="muted">Los trabajos que ya te aceptaron (cotizaciones o ventas fiadas): en qué etapa van, cuándo se entregan y cuánto falta cobrar.</p>
       <PushToggle business={business} />
       <PendingJobs business={business} names={names} today={today} onOpen={setOpen} />
@@ -199,7 +213,8 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
         <small className="muted">{item.title} · {item.folio}{item.quote?.color ? ` · 🎨 ${item.quote.color}` : ''}</small>
         {job.deliveryDate && <span className={`badge ${isLate(job, today) ? 'out' : isDelivered(job) ? 'ok' : 'muted'}`}>{isLate(job, today) ? 'Atrasada · ' : isDelivered(job) ? 'Entregada · ' : 'Entrega '}{weekdayShort(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)} {formatDay(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)}</span>}
       </div>
-      <div className="meter" aria-hidden><span style={{ width: `${((i + 1) / STAGES.length) * 100}%` }} /></div>
+      <div className="steps" aria-hidden>{STAGES.map((st, k) => <span key={st} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
+      <small className="steps-label">{STAGE_LABEL[job.stage]} · paso {i + 1} de {STAGES.length}</small>
       {short.length > 0 && <p className="note-box bad">⚠️ No alcanza para cortar: {short.map((x) => x.missing ? `${x.name} (no está en Material del taller)` : `${x.name}: faltan ${Math.round((x.need - x.have) * 10) / 10} ${x.unit}`).join('; ')}.</p>}
       {cutMsg && <p className="success" role="status">✓ {cutMsg}</p>}
       {i >= STAGES.indexOf('corte') && !isDelivered(job) && !job.materialUse && !!item.quote?.quoter?.cut && !open && (

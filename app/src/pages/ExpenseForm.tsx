@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { celebrate } from '../ui/celebrate'
 import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
@@ -80,6 +81,7 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
       const supplier = await resolveContactId(business.id, 'supplier', contactId, newContact, setContactId)
       const input = { amountCents: cents, concept, categoryId: catId, paymentMethod: method, date: when, contactId: supplier, credit, dueDate: credit ? due : undefined, jobId }
       const saved = expense ? await updateExpense(expense.id, input) : await createExpense(business.id, input)
+      celebrate('Gasto registrado')
       navigate(`/gasto/${saved.id}`, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')

@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { celebrate } from '../ui/celebrate'
 import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
 import { notifyPayment } from '../ui/jobNotify'
@@ -48,6 +49,7 @@ export default function PaymentForm({ business }: { business: Business }) {
     try {
       await addPayment(contactId, cents, { method, date: when })
       void notifyPayment(business, contactId, cents, actor)
+      celebrate('Pago anotado')
       navigate(`/deudas/${contactId}`, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')
