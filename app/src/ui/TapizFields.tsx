@@ -1,5 +1,6 @@
 import { formatMoney } from '../data/money'
 import type { QuoterConfig } from '../data/quoter'
+import TapizSketch from './TapizSketch'
 import { CABECERA_SIZES, TAPIZ_KINDS, tapiz, tapizOf, type TapizKind, type TapizSpec } from '../data/tapiz'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -15,7 +16,8 @@ export default function TapizFields({ spec: s, onChange, cfg, currency, showCost
   return (
     <fieldset className="desk-box">
       <legend>Mueble tapizado <small className="muted">(madera sólida)</small></legend>
-      <div className="chips wrap" role="group" aria-label="Qué mueble">{(Object.keys(TAPIZ_KINDS) as TapizKind[]).map((k) => <button key={k} type="button" className={`chip ${s.kind === k ? 'on' : ''}`} aria-pressed={s.kind === k} onClick={() => onChange(tapizOf(k, s))}>{TAPIZ_KINDS[k].n}</button>)}</div>
+      <div className="tapiz-grid" role="group" aria-label="Qué mueble">{(Object.keys(TAPIZ_KINDS) as TapizKind[]).map((k) => <button key={k} type="button" className={`tapiz-card ${s.kind === k ? 'on' : ''}`} aria-pressed={s.kind === k} onClick={() => onChange(tapizOf(k, s))}><TapizSketch spec={{ ...TAPIZ_KINDS[k], kind: k }} size={84} /><span>{TAPIZ_KINDS[k].n}</span></button>)}</div>
+      <div className="tapiz-big"><TapizSketch spec={s} size={240} labels /></div>
       {cab && <div className="chips wrap" role="group" aria-label="Tamaño de la cama">{CABECERA_SIZES.map(([n, a]) => <button key={n} type="button" className={`chip ${s.ancho === a ? 'on' : ''}`} aria-pressed={s.ancho === a} onClick={() => onChange({ ...s, ancho: a })}>{n} ({a} cm)</button>)}</div>}
       <div className="two">
         {field('ancho', cab ? 'Ancho (cm)' : 'Ancho (cm)')}

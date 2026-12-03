@@ -43,7 +43,7 @@ export const TAPIZ_KINDS: Record<TapizKind, Base> = {
 }
 export const CABECERA_SIZES: [string, number][] = [['Individual', 100], ['Matrimonial', 140], ['Queen', 160], ['King', 200]]
 
-export const TAPIZ_PRICES = { precioPt: 45, telaM: 220, espuma: 45, triplayHoja: 700, boton: 3, insumos: 80, desperdicio: 20, hPieza: 0.4, hTapizM2: 2.5, hBoton: 0.05 }
+export const TAPIZ_PRICES = { precioPt: 45, telaM: 180, espuma: 38, triplayHoja: 650, boton: 2.5, insumos: 60, desperdicio: 15, hPieza: 0.28, hTapizM2: 1.8, hBoton: 0.03 }
 export const tapizOf = (kind: TapizKind, prev?: Partial<TapizSpec>): TapizSpec => {
   const { n: _n, ...b } = TAPIZ_KINDS[kind]
   return { ...TAPIZ_PRICES, ...prev, ...b, kind }
@@ -122,7 +122,7 @@ export function tapiz(s: TapizSpec, cfg: Pick<QuoterConfig, 'barnizM2' | 'hBarni
   const barniz = maderaM2 * cfg.barnizM2
   const materialPesos = Math.round(ptTotal * s.precioPt + telaM * s.telaM + espumaM2cm * s.espuma + triplay + botones * s.boton + s.insumos + barniz)
   const nPiezas = piezas.reduce((t, p) => t + p.q, 0)
-  const horas = r1(nPiezas * s.hPieza + maderaM2 * cfg.hBarniz + (asientoM2 + respM2) * s.hTapizM2 + botones * s.hBoton + 0.5)
+  const horas = r1(nPiezas * s.hPieza + maderaM2 * cfg.hBarniz + (asientoM2 + respM2) * s.hTapizM2 + botones * s.hBoton + 0.3)
   const nombre = TAPIZ_KINDS[k].n
   return {
     piezas, pt: ptTotal, tapizM2, telaM, botones, materialPesos, horas,

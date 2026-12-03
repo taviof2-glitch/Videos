@@ -72,8 +72,8 @@ export default function Quoter({ business }: { business: Business }) {
   const [pic, setPicRaw] = useState<PicnicSpec>(() => { try { return { ...DEFAULT_PICNIC, ...JSON.parse(localStorage.getItem('houselite-picnic') ?? '{}') } } catch { return DEFAULT_PICNIC } })
   const [nidoS, setNido] = useState<NidoSpec>(DEFAULT_NIDO)
   // Los precios de tela, espuma y madera de los tapizados se recuerdan en este teléfono (las medidas no).
-  const [tapizS, setTapizRaw] = useState<TapizSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tapiz') ?? '{}') as Partial<TapizSpec>; return { ...DEFAULT_TAPIZ, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TAPIZ_PRICES)) } } catch { return DEFAULT_TAPIZ } })
-  const setTapiz = (t: TapizSpec) => { setTapizRaw(t); try { localStorage.setItem('houselite-tapiz', JSON.stringify(Object.fromEntries(Object.keys(TAPIZ_PRICES).map((k) => [k, t[k as keyof TapizSpec]])))) } catch { /* sin espacio */ } }
+  const [tapizS, setTapizRaw] = useState<TapizSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tapiz2') ?? '{}') as Partial<TapizSpec>; return { ...DEFAULT_TAPIZ, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TAPIZ_PRICES)) } } catch { return DEFAULT_TAPIZ } })
+  const setTapiz = (t: TapizSpec) => { setTapizRaw(t); try { localStorage.setItem('houselite-tapiz2', JSON.stringify(Object.fromEntries(Object.keys(TAPIZ_PRICES).map((k) => [k, t[k as keyof TapizSpec]])))) } catch { /* sin espacio */ } }
   const setPic = (p: PicnicSpec) => { setPicRaw(p); try { localStorage.setItem('houselite-picnic', JSON.stringify(p)) } catch { /* sin espacio */ } }
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
