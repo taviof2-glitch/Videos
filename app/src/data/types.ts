@@ -329,6 +329,8 @@ export interface Quote extends Row {
   validUntil: string
   /** Se marcó que no es obra (no sale en «Sin pasar a obra»). */
   noJob?: boolean
+  /** Día en que se espera cobrar (anticipo o total), 'YYYY-MM-DD'; para «Cuánto dinero viene». */
+  payDate?: string
   status: QuoteStatus
   /** Porcentaje de IVA (16 = 16 %); 0 = sin IVA. */
   taxRate: number
@@ -390,6 +392,8 @@ export interface QuoteJob {
   startedAt: string
   /** Fecha prometida de entrega o instalación, 'YYYY-MM-DD'. */
   deliveryDate?: string
+  /** Día en que se espera cobrar el saldo, si no es el de la entrega ('YYYY-MM-DD'). */
+  payDate?: string
   note?: string
   /** Lo que de verdad se gastó en material (centavos) y las horas que de verdad llevó. */
   realMaterialCents?: number

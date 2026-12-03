@@ -1,8 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { QuickPayment } from '../ui/AdvanceField'
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
 import { weekdayShort, addDays, addMonths, dayKey, dayNumber, formatDay, monthStart, periodLabel, weekStart } from '../data/dates'
 import { docNumber } from '../data/folio'
@@ -33,11 +33,14 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 /** Obras del taller: en qué etapa va cada trabajo, cuándo se entrega y cuánto dejó. */
 export default function Jobs({ business }: { business: Business }) {
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
-  const [open, setOpen] = useState<string>()
+  const [params] = useSearchParams()
+  const [open, setOpen] = useState<string | undefined>(() => params.get('abrir') ?? undefined)
   const [adding, setAdding] = useState(false)
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const contacts = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c])), [business.id])
   const names = useMemo(() => new Map([...(contacts ?? [])].map(([id, c]) => [id, c.name])), [contacts])
+  const target = params.get('abrir')
+  useEffect(() => { if (target && jobs) document.getElementById(`obra-${target}`)?.scrollIntoView({ block: 'start' }) }, [target, !!jobs])
   const [month, setMonth] = useState(() => monthStart(today))
   const [day, setDay] = useState<string>()
   const money = (c: number) => formatMoney(c, business.currency)
@@ -187,7 +190,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
   }))
   const short = !job.materialUse && i < STAGES.indexOf('corte') && item.quote ? materialShortage(business, item.quote) : []
   return (
-    <li className="card">
+    <li className="card" id={`obra-${item.id}`}>
       <div className="row-between">
         <strong>{customer}</strong>
         <strong>{money(item.totalCents)}</strong>

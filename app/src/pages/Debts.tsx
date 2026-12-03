@@ -6,6 +6,7 @@ import { debtSummary, type DebtKind } from '../data/debts'
 import { formatMoney } from '../data/money'
 import type { Business } from '../data/types'
 import { ReceiptText, TriangleAlert } from 'lucide-react'
+import IncomingCard from '../ui/IncomingCard'
 
 const KINDS: Record<DebtKind, { tab: string; total: string; empty: string; hint: string; cta: string; to: string }> = {
   receivable: {
@@ -37,6 +38,8 @@ export default function Debts({ business }: { business: Business }) {
           </button>
         ))}
       </div>
+
+      {kind === 'receivable' && <IncomingCard business={business} today={today} />}
 
       {!summary ? (
         <p className="loading">Cargando…</p>

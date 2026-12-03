@@ -63,7 +63,7 @@ export async function loadForecast(business: Business, today: string): Promise<F
   const names = new Map((await db.contact.bulkGet([...new Set(credits.map((t) => t.contactId).filter((x): x is string => !!x))])).filter((c) => !!c).map((c) => [c!.id, c!.name]))
   const ins: Flow[] = []
   const jobSales = new Set(jobs.map((j) => j.sale?.id).filter(Boolean))
-  for (const j of jobs) if (!j.job.paid && j.balanceCents > 0 && j.job.stage !== 'liquidado') ins.push({ label: `Saldo de ${j.title}`, cents: j.balanceCents, date: j.job.deliveryDate ?? '' })
+  for (const j of jobs) if (!j.job.paid && j.balanceCents > 0 && j.job.stage !== 'liquidado') ins.push({ label: `Saldo de ${j.title}`, cents: j.balanceCents, date: j.job.payDate || j.job.deliveryDate || '' })
   const paid = new Map<string, number>()
   if (credits.length) for (const p of await db.payment.where('transactionId').anyOf(credits.map((t) => t.id)).toArray()) if (!p.deletedAt) paid.set(p.transactionId, (paid.get(p.transactionId) ?? 0) + p.amountCents)
   const outs: Flow[] = []
