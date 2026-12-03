@@ -9,6 +9,7 @@ import { whatsappLink } from '../data/reminder'
 import type { Business, PaymentMethod } from '../data/types'
 import { useActor } from './actor'
 import { toInput } from './advance'
+import CountUp from './CountUp'
 import DateInput from './DateInput'
 import { METHODS } from './forms'
 import { notifyPayment } from './jobNotify'
@@ -62,7 +63,7 @@ export default function IncomingCard({ business, today }: { business: Business; 
       <h2 id="incoming-h">Cuánto dinero viene</h2>
       <div className="incoming-total">
         <span>Te deben en total</span>
-        <strong className="pos">{money(r.totalCents)}</strong>
+        <strong className="pos"><CountUp cents={r.totalCents} format={money} /></strong>
       </div>
       {done && <p className="success" role="status">{done}</p>}
       <p className="muted">

@@ -962,3 +962,68 @@ textarea { resize: vertical; line-height: 1.45; }
 .month-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .month-grid > div { display: grid; gap: 2px; min-width: 0; }
 .month-grid strong { font-variant-numeric: tabular-nums; font-size: clamp(.95rem, 4vw, 1.15rem); overflow-wrap: anywhere; }
+
+/* ───────── Movimiento: entrada de pantallas, pestañas, secciones que se abren y carga ───────── */
+@keyframes enter-tab { from { opacity: 0; transform: translateY(10px); } }
+@keyframes enter-fwd { from { opacity: 0; transform: translateX(22px); } }
+@keyframes enter-back { from { opacity: 0; transform: translateX(-22px); } }
+@keyframes fold-in { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes pop-in { 0% { opacity: 0; transform: scale(.94); } 60% { transform: scale(1.02); } }
+@keyframes tab-pop { 0% { transform: scale(.82); } 55% { transform: scale(1.08); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+
+/* Cada bloque de la pantalla entra en cascada (los primeros 8; el resto llega junto). */
+.content > * { animation: enter-tab 320ms var(--ease-out) backwards; }
+.content.enter-fwd > * { animation-name: enter-fwd; }
+.content.enter-back > * { animation-name: enter-back; }
+.content > :nth-child(2) { animation-delay: 35ms; }
+.content > :nth-child(3) { animation-delay: 70ms; }
+.content > :nth-child(4) { animation-delay: 105ms; }
+.content > :nth-child(5) { animation-delay: 140ms; }
+.content > :nth-child(6) { animation-delay: 170ms; }
+.content > :nth-child(7) { animation-delay: 195ms; }
+.content > :nth-child(n + 8) { animation-delay: 215ms; }
+/* Lo que cubre toda la pantalla no se desliza. */
+.content > .sheet-backdrop, .content > .present, .content > .ar-overlay, .content > .sticky-total { animation: none; }
+
+/* Pestaña activa: la pastilla y el ícono dan un brinquito. */
+.tab.active svg { animation: tab-pop 360ms var(--ease-out); }
+.tab-ai.active .ai-orb { animation: tab-pop 420ms var(--ease-out); }
+.tab-ai.active .ai-orb svg { animation: none; }
+.tab span { transition: color 200ms ease; }
+
+/* Secciones que se abren, avisos y resultados. */
+details[open] > :not(summary) { animation: fold-in 240ms var(--ease-out); }
+.success, .note-box, p.error, .alert.static { animation: pop-in 300ms var(--ease-out); }
+.todo > .alert { animation: enter-tab 320ms var(--ease-out) backwards; }
+.todo > .alert:nth-child(2) { animation-delay: 50ms; }
+.todo > .alert:nth-child(3) { animation-delay: 100ms; }
+.todo > .alert:nth-child(4) { animation-delay: 150ms; }
+.todo > .alert:nth-child(5) { animation-delay: 200ms; }
+.tiles > * { animation: pop-in 320ms var(--ease-out) backwards; }
+.tiles > :nth-child(3n + 2) { animation-delay: 50ms; }
+.tiles > :nth-child(3n) { animation-delay: 100ms; }
+.incoming-items, .incoming-edit { animation: fold-in 240ms var(--ease-out); }
+.goal-bar > span, .bar span { transform-origin: left; animation: grow-x 700ms var(--ease-out) backwards 150ms; }
+.pill { animation: pop-in 380ms var(--ease-out) backwards 250ms; }
+
+/* Cargando: bloques que brillan en vez de texto. */
+.loading {
+  color: transparent; padding: 0; min-height: 132px; border-radius: var(--radius); user-select: none;
+  background: linear-gradient(100deg, var(--line) 30%, var(--inset) 50%, var(--line) 70%) 0 0 / 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+/* Toques de acabado: fondo con un poco de luz, tarjetas con filo fino, cabecera con profundidad. */
+body { background: radial-gradient(120% 50% at 50% 0%, #fbfbf8 0%, var(--bg) 60%) fixed, var(--bg); }
+.card { border: 1px solid rgb(18 16 13 / .045); }
+.topbar { background: linear-gradient(180deg, #0a0a0a 0%, #12130f 100%); box-shadow: 0 6px 18px -12px rgb(0 0 0 / .55); }
+a.card, .product-row, .quote-row, .banner { -webkit-tap-highlight-color: transparent; }
+a.card:active, .product-row:active { transform: scale(.985); }
+.product-row { transition: transform 140ms var(--ease-out), background-color 140ms ease; }
+.today-sales { background: linear-gradient(180deg, var(--ink) 30%, #3a4a42 130%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; }
+}

@@ -8,6 +8,7 @@ import { debtSummary } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
 import { jobSummary, listJobs, pendingJobs } from '../data/jobs'
 import { awaitingAdvance, loadIncoming } from '../data/incoming'
+import CountUp from '../ui/CountUp'
 import { afterSaleDue } from '../data/aftersale'
 import { followUpDue } from '../data/followup'
 import { dueTasks, listMachines } from '../data/machines'
@@ -118,7 +119,7 @@ export default function Home({ business }: { business: Business }) {
         <h2>Tu negocio hoy</h2>
         <div className="today-top">
           <div>
-            <strong className="today-sales">{day ? money(day.incomeCents) : '…'}</strong>
+            <strong className="today-sales">{day ? <CountUp cents={day.incomeCents} format={money} /> : '…'}</strong>
             <small className="muted">{day ? `Vendido hoy · ${day.salesCount === 1 ? '1 venta' : `${day.salesCount} ventas`}` : 'Vendido hoy'}</small>
           </div>
           {change && (
@@ -132,7 +133,7 @@ export default function Home({ business }: { business: Business }) {
         </div>
         <Link to="/balance" className="today-bottom" aria-label="Ver el balance completo">
           <div>
-            <strong className={day && day.profitCents < 0 ? 'neg' : 'pos'}>{day ? money(day.profitCents) : '…'}</strong>
+            <strong className={day && day.profitCents < 0 ? 'neg' : 'pos'}>{day ? <CountUp cents={day.profitCents} format={money} /> : '…'}</strong>
             <small className="muted">Balance del día</small>
           </div>
           <div className="right">

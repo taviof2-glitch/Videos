@@ -1,5 +1,5 @@
-import { Suspense } from 'react'
-import { Link, NavLink, Outlet } from 'react-router-dom'
+import { Suspense, useRef } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { lock } from '../data/team'
 import { PHASE_TEXT, useSyncStatus } from '../sync/runner'
 import { useActor, useCan } from './actor'
@@ -29,6 +29,14 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
     </NavLink>
   )
   const text = sync.link ? PHASE_TEXT[sync.phase] : undefined
+  // Hacia dónde entra la pantalla nueva: una pestaña sube suave; entrar a un detalle llega por la derecha; regresar, por la izquierda.
+  const { pathname } = useLocation()
+  const navType = useNavigationType()
+  const last = useRef({ path: pathname, dir: 'tab' })
+  if (last.current.path !== pathname) {
+    const isTab = pathname === '/asistente' || TABS.some((t) => t.to === pathname)
+    last.current = { path: pathname, dir: isTab ? 'tab' : navType === 'POP' ? 'back' : 'fwd' }
+  }
   return (
     <div className="shell">
       <header className="topbar">
@@ -55,8 +63,8 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
           </button>
         )}
       </header>
-      <main className="content">
-        <Suspense fallback={<p className="loading">Cargando…</p>}>
+      <main className={`content enter-${last.current.dir}`}>
+        <Suspense fallback={<p className="loading" role="status">Cargando…</p>}>
           <Outlet />
         </Suspense>
       </main>
