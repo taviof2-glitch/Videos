@@ -1027,3 +1027,69 @@ a.card:active, .product-row:active { transform: scale(.985); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* ───────── Look limpio estilo Apple: fondo gris claro, tarjetas blancas sin filo, vidrio esmerilado, barra flotante ───────── */
+:root {
+  --ink: #1d1d1f; --ink-2: #3a3a3c; --muted: #6e6e73;
+  --line: rgb(60 60 67 / .12); --line-strong: rgb(60 60 67 / .2);
+  --bg: #f2f2f7; --inset: #f5f5f7; --fill: rgb(118 118 128 / .12);
+  --radius: 22px; --radius-ctl: 13px;
+  --shadow: 0 1px 1px rgb(0 0 0 / .02), 0 12px 32px -20px rgb(0 0 0 / .14);
+  --tabbar-h: 84px;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Figtree Variable', system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+body { background: var(--bg); }
+h1 { font-size: 1.8rem; font-weight: 800; letter-spacing: -.028em; }
+h2 { font-size: 1.1rem; letter-spacing: -.015em; }
+.card { border: 0; }
+.today-sales { background: none; -webkit-text-fill-color: currentColor; letter-spacing: -.035em; }
+
+/* Cabecera clara de vidrio; el logo va en su ficha negra. */
+.topbar { background: rgb(242 242 247 / .92); color: var(--ink); box-shadow: 0 .5px 0 var(--line); padding-top: calc(.55rem + env(safe-area-inset-top, 0px)); padding-bottom: .55rem; }
+@supports (backdrop-filter: blur(12px)) { .topbar { background: rgb(242 242 247 / .72); -webkit-backdrop-filter: saturate(1.8) blur(20px); backdrop-filter: saturate(1.8) blur(20px); } }
+.brand-mark { background: #0a0a0a; border-radius: 14px; padding: 5px 9px; box-shadow: 0 6px 14px -8px rgb(0 0 0 / .5); }
+.brand-mark img { height: 36px; max-width: 96px; }
+.topbar small { color: var(--muted); }
+.topbar-id .biz-switch { color: var(--ink); font-size: 1.05rem; font-weight: 700; letter-spacing: -.015em; }
+.biz-switch svg { color: var(--muted); }
+.sync-pill, .who, .search-btn { background: var(--fill); color: var(--ink); }
+.who svg { color: var(--brand); }
+.sync-pill .dot { background: #34c759; }
+
+/* Barra de abajo: cápsula flotante de vidrio. */
+.tabbar { left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); max-width: 616px; border-radius: 30px; padding: .45rem .3rem .4rem; background: rgb(255 255 255 / .94); box-shadow: 0 0 0 .5px rgb(0 0 0 / .08), 0 14px 34px -14px rgb(0 0 0 / .3); }
+@supports (backdrop-filter: blur(12px)) { .tabbar { background: rgb(255 255 255 / .7); -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px); } }
+.tab { font-size: .68rem; gap: 2px; }
+.tab svg { width: 52px; }
+.tab-ai .ai-orb { width: 42px; height: 42px; margin-top: -7px; margin-bottom: -5px; box-shadow: 0 6px 14px -6px rgb(0 0 0 / .55); }
+.tab-ai .ai-orb > svg:first-child { width: 21px; height: 21px; }
+.tab-ai .ai-spark { top: 4px; right: 4px; width: 12px; height: 12px; }
+.tab-ai.active .ai-orb { box-shadow: 0 0 0 2px var(--gold), 0 6px 14px -6px rgb(0 0 0 / .55); }
+
+/* Botones, campos y controles con relleno gris en vez de contorno. */
+.btn { border-radius: 16px; letter-spacing: -.01em; }
+.btn.primary, .btn.dark { box-shadow: none; }
+.btn.ghost { background: var(--fill); box-shadow: none; }
+.btn.small { border-radius: 12px; }
+@media (hover: hover) and (pointer: fine) { .btn.ghost:hover { background: rgb(118 118 128 / .18); } .chip:hover:not(.on) { background: rgb(118 118 128 / .18); } }
+input, select, textarea, input[type='search'] { border-color: transparent; background-color: var(--fill); }
+input:focus, select:focus, textarea:focus { background-color: var(--card); }
+input::placeholder, textarea::placeholder { color: #8e8e93; }
+.chip { box-shadow: none; background: var(--fill); }
+.chip.on { background: var(--brand); }
+.tabs, .seg { background: var(--fill); }
+.tab-btn.on, .seg button[aria-selected='true'] { box-shadow: 0 1px 1px rgb(0 0 0 / .04), 0 3px 8px -2px rgb(0 0 0 / .12); }
+.module { background: var(--inset); border-radius: 18px; }
+.tile svg, .module svg { border-radius: 13px; }
+.badge.muted { background: var(--fill); color: var(--ink-2); }
+
+/* Avisos de Inicio: filas blancas con ícono de color, como una lista del sistema. */
+.todo > .alert, .todo-more > .alert { background: var(--card); color: var(--ink); box-shadow: var(--shadow); border-radius: 18px; font-weight: 600; }
+.todo > .alert svg, .todo-more > .alert svg { color: #ff9500; }
+.todo > .alert > span:last-child, .todo-more > .alert > span:last-child { background: var(--fill); color: var(--brand-dark); }
+.sticky-total { border: 0; box-shadow: 0 0 0 .5px rgb(0 0 0 / .08), 0 14px 30px -14px rgb(0 0 0 / .3); }
+.tab { font-size: .645rem; letter-spacing: -.01em; min-width: 0; }
+.tab span { max-width: 100%; overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.tabbar { left: 8px; right: 8px; }
+.brand-mark { padding: 3px 7px; }
+.brand-mark img { height: 40px; }

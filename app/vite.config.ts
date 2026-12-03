@@ -28,7 +28,7 @@ export default defineConfig({
               short_name: 'Houselite',
               description: 'Ventas, gastos, deudas e inventario de tu negocio.',
               lang: 'es',
-              theme_color: '#0a0a0a',
+              theme_color: '#f2f2f7',
               background_color: '#0a0a0a',
               display: 'standalone',
               id: '/',
