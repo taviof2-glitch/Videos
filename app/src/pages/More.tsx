@@ -14,8 +14,8 @@ import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClo
 type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
 /** El menú en grupos, con nombres que no se confunden entre sí. */
-const MENU: { title: string; items: Item[] }[] = [
-  { title: 'Clientes y ventas', items: [
+const MENU: { title: string; color: string; items: Item[] }[] = [
+  { title: 'Clientes y ventas', color: '#0a84ff', items: [
     { to: '/clientes', label: 'Clientes', icon: Users },
     { to: '/cotizaciones', label: 'Cotizaciones', icon: FileText },
     { to: '/pedidos', label: 'Pedidos', icon: Inbox },
@@ -23,7 +23,7 @@ const MENU: { title: string; items: Item[] }[] = [
     { to: '/galeria', label: 'Galería', hint: 'trabajos terminados', icon: Images },
     { to: '/catalogo', label: 'Catálogo en línea', icon: ShoppingBag, need: 'owner' },
   ] },
-  { title: 'Cotizar y diseñar', items: [
+  { title: 'Cotizar y diseñar', color: '#ff9500', items: [
     { to: '/cotizador', label: 'Cotizador rápido', hint: 'un mueble', icon: Zap },
     { to: '/casa', label: 'Cotizar una casa', hint: 'toda la visita', icon: HomeIcon },
     { to: '/plano', label: 'Plano del cuarto', icon: LayoutDashboard },
@@ -31,26 +31,26 @@ const MENU: { title: string; items: Item[] }[] = [
     { to: '/cocina-3d', label: 'Cocina en 3D', icon: CookingPot },
     { to: '/cortes', label: 'Lista de cortes', hint: 'para el proveedor', icon: Scissors },
   ] },
-  { title: 'Obras y taller', items: [
+  { title: 'Obras y taller', color: '#5856d6', items: [
     { to: '/obras', label: 'Obras', icon: Hammer },
     { to: '/agenda', label: 'Agenda', icon: CalendarDays },
     { to: '/plan', label: 'Plan de la semana', icon: CalendarRange },
     { to: '/herramientas', label: 'Herramientas', hint: 'calculadoras y nivel', icon: Wrench },
   ] },
-  { title: 'Material y compras', items: [
+  { title: 'Material y compras', color: '#a2845e', items: [
     { to: '/material', label: 'Material del taller', hint: 'hojas, herrajes, retazos', icon: Boxes, need: 'inventory' },
     { to: '/material-necesario', label: 'Qué comprar', hint: 'para las obras', icon: PackageSearch, need: 'inventory' },
     { to: '/compras', label: 'Compras', icon: ShoppingCart, need: 'expenses' },
     { to: '/proveedores', label: 'Proveedores', icon: Truck, need: 'expenses' },
     { to: '/inventario', label: 'Productos que vendes', hint: 'inventario', icon: Package },
   ] },
-  { title: 'Dinero', items: [
+  { title: 'Dinero', color: '#34c759', items: [
     { to: '/mi-dinero', label: 'Mi dinero', hint: 'tu sueldo y tus gastos', icon: PiggyBank, need: 'owner' },
     { to: '/corte', label: 'Corte de caja', hint: 'y meta del mes', icon: Wallet, need: 'balance' },
     { to: '/pagos', label: 'Pagos fijos', hint: 'renta, luz, sueldos', icon: CalendarClock, need: 'expenses' },
     { to: '/estadisticas', label: 'Estadísticas', icon: ChartLine, need: 'balance' },
   ] },
-  { title: 'Ajustes', items: [
+  { title: 'Ajustes', color: '#8e8e93', items: [
     { to: '/negocio', label: 'Datos del negocio', hint: 'y precios del cotizador', icon: Tag, need: 'owner' },
     { to: '/negocios', label: 'Mis negocios', icon: Store },
   ] },
@@ -112,7 +112,7 @@ export default function More({ business }: { business: Business }) {
           return items.length ? (
             <div key={g.title} className="menu-group">
               <h3>{g.title}</h3>
-              <div className="grid">{items.map((it) => <Link key={it.to} to={it.to} className="module"><it.icon aria-hidden strokeWidth={1.75} /><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
+              <div className="grid">{items.map((it) => <Link key={it.to} to={it.to} className="module"><i className="mod-ic" style={{ background: g.color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
             </div>
           ) : null
         })}
