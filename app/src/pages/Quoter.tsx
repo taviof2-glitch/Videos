@@ -111,10 +111,12 @@ export default function Quoter({ business }: { business: Business }) {
   const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || isPicnic || isNido || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
   const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
-  const r = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, f, desk, simple, med, byMed, mat, board, recep, sinFondo]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Se recalcula con cualquier cambio del trabajo (todo lo que va en `form`), así ninguna opción nueva se queda sin mover el precio.
+  const formKey = JSON.stringify(form)
+  const r = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, formKey]) // eslint-disable-line react-hooks/exhaustive-deps
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
   const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
-  const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, sinFondo ? moreSpecs.map((s) => ({ ...s, sinFondo: true })) : moreSpecs, mats, over) : []), [cfg, types, mats, over, f, mat, sumMore, sinFondo, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, sinFondo ? moreSpecs.map((s) => ({ ...s, sinFondo: true })) : moreSpecs, mats, over) : []), [cfg, types, mats, over, formKey, sumMore, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
   const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0)
   const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project }
   const text = quoteMessage(business, costsFor(cfg, over, form.type), types, form, r, extras)
