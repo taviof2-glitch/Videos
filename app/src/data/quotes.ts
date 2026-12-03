@@ -216,7 +216,8 @@ export async function updateQuote(id: string, input: QuoteInput): Promise<Quote>
 export async function setQuoteStatus(id: string, status: Exclude<QuoteStatus, 'converted'>): Promise<void> {
   const q = await liveQuote(id)
   if (q.status === 'converted') throw new Error('Ya se convirtió en venta')
-  await db.quote.update(id, { status, updatedAt: new Date().toISOString() })
+  const now = new Date().toISOString()
+  await db.quote.update(id, { status, updatedAt: now, ...(status === 'accepted' && q.status !== 'accepted' && { acceptedAt: now }) })
 }
 
 /** Borrado lógico. Una cotización convertida no se borra: su venta la respalda. */

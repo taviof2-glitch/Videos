@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { db } from './db'
-import { groupIncoming, loadIncoming, setPayDate, type IncomingItem } from './incoming'
+import { awaitingAdvance, collectMessage, groupIncoming, loadIncoming, recordIncomingPayment, setPayDate, type IncomingItem } from './incoming'
 import { startJob, updateJob } from './jobs'
 import type { Business, Transaction } from './types'
 
@@ -56,5 +56,38 @@ describe('lo que te deben', () => {
     const j = (await db.txn.get('o'))!
     await db.txn.put({ ...j, job: { ...j.job!, paid: true } })
     expect((await loadIncoming(biz.id, T)).totalCents).toBe(0)
+  })
+
+  it('«Ya me pagó» abona a un fiado y liquida una obra', async () => {
+    await db.contact.put({ id: 'c', businessId: biz.id, type: 'customer', name: 'Laura Gómez', createdAt: T, updatedAt: T } as never)
+    await sale('f', { contactId: 'c', dueDate: '2026-12-05' })
+    await sale('o', { contactId: 'c', amountCents: 300000 })
+    await startJob('o')
+    let items = (await loadIncoming(biz.id, T)).groups.flatMap((g) => g.items)
+    const f = items.find((i) => i.id === 'f')!
+    await recordIncomingPayment(biz.id, f, 200000)
+    const o = items.find((i) => i.id === 'o')!
+    expect(await recordIncomingPayment(biz.id, o, 300000)).toEqual({ settled: true })
+    items = (await loadIncoming(biz.id, T)).groups.flatMap((g) => g.items)
+    expect(items.map((i) => [i.id, i.cents])).toEqual([['f', 300000]])
+    await expect(recordIncomingPayment(biz.id, items[0], 999999)).rejects.toThrow('más de lo que te debe')
+  })
+})
+
+describe('mensaje para cobrar', () => {
+  const o = { customer: 'Laura Gómez', businessName: 'House Lite', currency: 'MXN', today: T }
+  it('cambia según sea fiado, obra entregada, obra en proceso o falta anticipo', () => {
+    expect(collectMessage({ kind: 'fiado', title: 'Closet', cents: 150000, date: '2026-11-30' }, o)).toMatch(/Hola Laura.*vencido/)
+    expect(collectMessage({ kind: 'obra', title: 'Closet', cents: 150000, date: '', delivered: true }, o)).toMatch(/ya quedó instalado tu closet/)
+    expect(collectMessage({ kind: 'obra', title: 'Closet', cents: 150000, date: '2026-12-10' }, o)).toMatch(/Vamos avanzando.*saldo/)
+    expect(collectMessage({ kind: 'aceptada', title: 'Closet', cents: 150000, date: '' }, o)).toMatch(/anticipo/)
+  })
+})
+
+describe('aviso de anticipo', () => {
+  it('avisa las aceptadas hace 3 días o más sin anticipo ni venta', () => {
+    const q = (id: string, at: string, extra = {}) => ({ id, status: 'accepted', acceptedAt: at, createdAt: at, updatedAt: at, ...extra }) as never
+    const r = awaitingAdvance([q('vieja', '2026-11-29T10:00:00Z'), q('nueva', '2026-12-02T10:00:00Z'), q('con', '2026-11-20T10:00:00Z', { advanceCents: 100 }), q('venta', '2026-11-20T10:00:00Z', { transactionId: 't' })], T)
+    expect(r.map((x: { id: string }) => x.id)).toEqual(['vieja'])
   })
 })

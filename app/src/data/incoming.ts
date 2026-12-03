@@ -1,9 +1,15 @@
 // Cuánto dinero viene: lo que te deben los clientes y en qué semana debería entrar. Junta los saldos de las obras (se
 // cobran el día de la entrega o el día que pongas), los fiados (su fecha límite) y las cotizaciones aceptadas que aún no
 // dan anticipo. Solo lee y acomoda; nunca le manda nada al cliente.
-import { addDays, isValidDayKey } from './dates'
+import { addDays, formatDay, isValidDayKey } from './dates'
 import { db } from './db'
-import { listJobs, pendingJobs, salesForJobs, updateJob } from './jobs'
+import { addPayment } from './debts'
+import { formatMoney } from './money'
+import { balanceReminder, isDelivered, listJobs, pendingJobs, salesForJobs, updateJob } from './jobs'
+import { convertQuote } from './quotes'
+import { reminderMessage } from './reminder'
+import { settleJob } from './settle'
+import type { PaymentMethod, Quote } from './types'
 
 export type IncomingKind = 'obra' | 'fiado' | 'aceptada'
 export type IncomingItem = {
@@ -12,6 +18,10 @@ export type IncomingItem = {
   date: string
   /** De dónde salió la fecha, para explicarla. */
   why: 'entrega' | 'acordado' | 'limite' | ''
+  /** Venta fiada a la que se abona (fiado u obra que ya es venta). */
+  saleId?: string
+  /** La obra ya se entregó o instaló. */
+  delivered?: boolean
 }
 export type IncomingGroup = { key: string; label: string; from?: string; to?: string; cents: number; items: IncomingItem[] }
 export type Incoming = { totalCents: number; groups: IncomingGroup[]; lateCents: number; next4Cents: number; undatedCents: number }
@@ -44,10 +54,10 @@ export async function incomingItems(businessId: string, today: string): Promise<
   for (const j of jobs) {
     if (j.job.paid || j.job.stage === 'liquidado' || j.balanceCents <= 0) continue
     const date = j.job.payDate || j.job.deliveryDate || ''
-    out.push({ id: j.id, kind: 'obra', title: j.title, contactId: j.contactId, cents: j.balanceCents, date, why: j.job.payDate ? 'acordado' : date ? 'entrega' : '' })
+    out.push({ id: j.id, kind: 'obra', title: j.title, contactId: j.contactId, cents: j.balanceCents, date, why: j.job.payDate ? 'acordado' : date ? 'entrega' : '', ...(j.sale?.status === 'credit' && { saleId: j.sale.id }), delivered: isDelivered(j.job) })
   }
   for (const { sale, balanceCents } of fiados) {
-    out.push({ id: sale.id, kind: 'fiado', title: sale.concept || 'Venta fiada', contactId: sale.contactId, cents: balanceCents, date: sale.dueDate ?? '', why: sale.dueDate ? 'limite' : '' })
+    out.push({ id: sale.id, kind: 'fiado', title: sale.concept || 'Venta fiada', contactId: sale.contactId, cents: balanceCents, date: sale.dueDate ?? '', why: sale.dueDate ? 'limite' : '', saleId: sale.id })
   }
   const quotes = pending.filter((p) => p.kind === 'quote')
   const qs = new Map((await db.quote.bulkGet(quotes.map((p) => p.id))).filter((q) => !!q).map((q) => [q!.id, q!]))
@@ -78,4 +88,43 @@ export async function setPayDate(item: Pick<IncomingItem, 'id' | 'kind'>, date: 
   if (!q || q.deletedAt) throw new Error('No se encontró la cotización')
   const { payDate: _p, ...rest } = q
   await db.quote.put({ ...rest, ...(d && { payDate: d }), updatedAt })
+}
+
+/**
+ * «Ya me pagó»: anota lo que pagó el cliente donde corresponde. Fiado u obra que ya es venta: abono a esa venta.
+ * Obra o cotización aceptada que aún no es venta: se vuelve venta (pagada si cubre todo, fiada con este anticipo si no).
+ * Una obra que queda en cero se liquida.
+ */
+export async function recordIncomingPayment(businessId: string, item: Pick<IncomingItem, 'id' | 'kind' | 'contactId' | 'cents' | 'saleId'>, cents: number, method: PaymentMethod = 'cash'): Promise<{ settled: boolean }> {
+  if (!Number.isInteger(cents) || cents <= 0) throw new Error('Pon cuánto te pagó')
+  if (cents > item.cents) throw new Error('Es más de lo que te debe')
+  const all = cents === item.cents
+  if (item.kind === 'obra' && all) { await settleJob(businessId, item.id, method); return { settled: true } }
+  if (item.saleId) {
+    if (!item.contactId) throw new Error('La venta no tiene cliente')
+    await addPayment(item.contactId, cents, { method, transactionId: item.saleId })
+    return { settled: false }
+  }
+  const q = await db.quote.get(item.id)
+  if (!q || q.deletedAt) throw new Error('No se encontró la cotización')
+  const advance = Math.min(q.totalCents, (q.advanceCents ?? 0) + cents)
+  if (advance >= q.totalCents) await convertQuote(item.id, { method })
+  else await convertQuote(item.id, { method, credit: true, advanceCents: advance })
+  return { settled: false }
+}
+
+/** Mensaje amable para cobrar (se manda solo si el dueño toca el botón). */
+export function collectMessage(item: Pick<IncomingItem, 'kind' | 'title' | 'cents' | 'date' | 'delivered'>, o: { customer: string; businessName: string; currency: string; today: string }): string {
+  const first = o.customer.trim().split(/\s+/)[0]
+  const money = formatMoney(item.cents, o.currency)
+  if (item.kind === 'fiado') return reminderMessage({ name: o.customer, businessName: o.businessName, balanceCents: item.cents, currency: o.currency, dueDate: item.date || undefined, overdue: !!item.date && item.date < o.today })
+  if (item.kind === 'obra' && item.delivered) return balanceReminder({ customer: o.customer, businessName: o.businessName, title: item.title, balanceCents: item.cents, currency: o.currency })
+  if (item.kind === 'obra') return `Hola${first ? ` ${first}` : ''}, te saluda ${o.businessName}. Vamos avanzando con tu ${item.title.toLowerCase()}${item.date ? `; la entrega está para el ${formatDay(item.date)}` : ''}. Te recuerdo que queda un saldo de ${money} para ese día. Cualquier duda, aquí estoy.`
+  return `Hola${first ? ` ${first}` : ''}, te saluda ${o.businessName}. Gracias por aceptar la cotización de tu ${item.title.toLowerCase()}. Para apartar tu lugar en el taller y comprar el material, ¿cuándo te queda bien dar el anticipo? Por pagar quedan ${money}.`
+}
+
+/** Cotizaciones aceptadas hace `days` días o más que no han dado anticipo (ni son venta). Solo para avisarte a ti. */
+export function awaitingAdvance(quotes: Quote[], today: string, days = 3): Quote[] {
+  const limit = addDays(today, -days)
+  return quotes.filter((q) => !q.deletedAt && q.status === 'accepted' && !q.transactionId && !(q.advanceCents && q.advanceCents > 0) && (q.acceptedAt ?? q.updatedAt ?? q.createdAt).slice(0, 10) <= limit)
 }

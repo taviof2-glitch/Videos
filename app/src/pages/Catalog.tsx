@@ -11,6 +11,9 @@ import { whatsappLink } from '../data/reminder'
 import { accountError, type CatalogPage } from '../sync/backend'
 import { getCatalogPage, setCatalogPage, useSyncStatus } from '../sync/runner'
 import { TriangleAlert } from 'lucide-react'
+import { addTapizToCatalog } from '../data/catalogTapiz'
+import { TAPIZ_KINDS, TAPIZ_PRICES, type TapizKind, type TapizSpec } from '../data/tapiz'
+import { tapizPhoto } from '../ui/tapizPhoto'
 
 /** Dónde vive la página pública del catálogo en vivo (la app desplegada la sirve en /catalogo/). */
 const CATALOG_BASE: string = import.meta.env.VITE_CATALOG_URL ?? `${location.origin}/catalogo/`
@@ -123,6 +126,8 @@ export default function Catalog({ business }: { business: Business }) {
         </section>
       )}
 
+      <TapizCatalog business={business} />
+
       <section className="card form">
         <h2>Tu página</h2>
         <label>
@@ -179,5 +184,30 @@ export default function Catalog({ business }: { business: Business }) {
         )}
       </section>
     </>
+  )
+}
+
+/** Agrega (o actualiza) los muebles tapizados con su medida estándar, su precio del Cotizador y su dibujo. */
+function TapizCatalog({ business }: { business: Business }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
+  const run = async () => {
+    setBusy(true); setMsg(undefined)
+    try {
+      let prices: Partial<TapizSpec> = {}
+      try { prices = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('houselite-tapiz2') ?? '{}') as Partial<TapizSpec>).filter(([k]) => k in TAPIZ_PRICES)) } catch { /* sin precios guardados */ }
+      const kinds = Object.keys(TAPIZ_KINDS) as TapizKind[]
+      const photos = Object.fromEntries((await Promise.all(kinds.map(async (k) => [k, await tapizPhoto(k).catch(() => undefined)] as const))).filter(([, b]) => !!b))
+      const r = await addTapizToCatalog(business, { prices, photos })
+      setMsg({ ok: true, text: r.added ? `✓ Se agregaron ${r.added} muebles tapizados al catálogo${r.updated ? ` y se actualizaron ${r.updated}` : ''}. Los ves abajo en la categoría «Tapizados».` : `✓ Se actualizaron los precios de ${r.updated} muebles tapizados.` })
+    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }) } finally { setBusy(false) }
+  }
+  return (
+    <section className="card form">
+      <h2>Muebles tapizados</h2>
+      <p className="muted">Agrega al catálogo las sillas, bancas, sillones y cabeceras con su medida estándar, su dibujo y el precio que da el Cotizador (sin flete). Si cambias precios de tela o madera, vuelve a tocarlo para actualizarlos.</p>
+      <button type="button" className="btn primary small" disabled={busy} onClick={() => void run()}>{busy ? 'Agregando…' : 'Agregar o actualizar tapizados'}</button>
+      {msg && <p className={msg.ok ? 'success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
+    </section>
   )
 }

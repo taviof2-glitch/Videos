@@ -331,6 +331,8 @@ export interface Quote extends Row {
   noJob?: boolean
   /** Día en que se espera cobrar (anticipo o total), 'YYYY-MM-DD'; para «Cuánto dinero viene». */
   payDate?: string
+  /** Cuándo se marcó como aceptada (ISO). */
+  acceptedAt?: string
   status: QuoteStatus
   /** Porcentaje de IVA (16 = 16 %); 0 = sin IVA. */
   taxRate: number

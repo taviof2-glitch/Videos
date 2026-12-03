@@ -2,6 +2,7 @@
 // cabecera. De las medidas salen las piezas de madera (pies tablares), la tela, la espuma, el triplay del asiento y
 // respaldo, los botones del capitonado, el barniz y las horas. Cada tipo trae medidas estándar que se pueden cambiar.
 import type { QuoterConfig } from './quoter'
+import type { Shape, Sketch } from './sketch'
 
 export type TapizKind = 'silla_brazos' | 'silla' | 'periquera' | 'sillon' | 'loveseat' | 'banca' | 'banca_resp' | 'cabecera'
 
@@ -56,6 +57,8 @@ export type TapizResult = {
   piezas: TapizPiece[]; pt: number
   /** Tapizado (asiento y respaldo, m²), tela (metros lineales), botones. */
   tapizM2: number; telaM: number; botones: number
+  /** Hule espuma por grueso (cm → m²) y m² de triplay de 12 mm. */
+  espumas: { cm: number; m2: number }[]; triplayM2: number
   materialPesos: number; horas: number
   notas: string[]
 }
@@ -126,6 +129,8 @@ export function tapiz(s: TapizSpec, cfg: Pick<QuoterConfig, 'barnizM2' | 'hBarni
   const nombre = TAPIZ_KINDS[k].n
   return {
     piezas, pt: ptTotal, tapizM2, telaM, botones, materialPesos, horas,
+    espumas: [{ cm: eAsiento, m2: asientoM2 }, { cm: eResp, m2: respM2 }].filter((e) => e.m2 > 0).reduce<{ cm: number; m2: number }[]>((a, e) => { const x = a.find((y) => y.cm === e.cm); if (x) x.m2 += e.m2; else a.push({ ...e }); return a }, []),
+    triplayM2: asientoM2 + respM2,
     notas: [
       cab ? `${nombre} de ${A} cm de ancho y ${H} cm de alto desde el piso; el panel tapizado mide ${A} × ${hResp} cm.` : `${nombre}: ${A} cm de ancho, ${F} de fondo y ${H} de alto; asiento a ${S} cm${brazos ? ` y brazos a ${brazoAlto} cm` : ''}.`,
       `Madera sólida: ${ptTotal} pies tablares (con ${s.desperdicio} % de desperdicio), barnizada.`,
@@ -140,3 +145,48 @@ export const tapizName = (s: TapizSpec) => TAPIZ_KINDS[s.kind]?.n ?? 'Mueble tap
 export const tapizSummary = (s: TapizSpec) => s.kind === 'cabecera'
   ? `${s.ancho} × ${s.alto} cm, ${s.capitonado ? 'capitonada' : 'lisa'}, marco de madera sólida`
   : `${s.ancho} × ${s.fondo} × ${s.alto} cm (asiento a ${s.asiento} cm), madera sólida${s.capitonado ? ' y capitonado' : ''}`
+
+/**
+ * Boceto de frente (para el PDF de la cotización), con la geometría en cm y el eje y hacia abajo: madera en tono madera,
+ * tapizado en tono tela y marcas del capitonado.
+ */
+export function tapizSketch(s: Pick<TapizSpec, 'kind' | 'ancho' | 'alto' | 'asiento' | 'capitonado'>): Sketch {
+  const k = s.kind, cab = k === 'cabecera'
+  const A = Math.max(30, s.ancho), H = Math.max(30, s.alto), S = cab ? 0 : Math.min(H, Math.max(20, s.asiento))
+  const y = (h: number) => r1(H - h)
+  const shapes: Shape[] = []
+  const box = (x0: number, x1: number, h0: number, h1: number, role: 'top' | 'drawer') => shapes.push({ t: 'rect', x: r1(x0), y: y(h1), w: r1(x1 - x0), h: r1(h1 - h0), role })
+  const tuft = (x0: number, x1: number, h0: number, h1: number) => {
+    if (!s.capitonado) return
+    const nx = Math.max(2, Math.round((x1 - x0) / 13)), ny = Math.max(2, Math.round((h1 - h0) / 13))
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const cx = x0 + ((i + 0.5 + (j % 2 ? 0.25 : -0.25)) * (x1 - x0)) / nx, ch = h0 + ((j + 0.5) * (h1 - h0)) / ny
+      shapes.push({ t: 'line', role: 'handle', x1: r1(cx - 0.6), y1: y(ch), x2: r1(cx + 0.6), y2: y(ch) })
+    }
+  }
+  if (cab) {
+    box(0, 5, 0, H, 'top'); box(A - 5, A, 0, H, 'top')
+    box(5, A - 5, 40, H - 4, 'drawer'); tuft(8, A - 8, 44, H - 8)
+    box(0, A, H - 4, H, 'top')
+  } else {
+    const grande = k === 'sillon' || k === 'loveseat'
+    const brazos = k === 'silla_brazos' || grande
+    const respaldo = k !== 'banca'
+    const leg = grande || k === 'banca' || k === 'banca_resp' ? 6 : 4.5
+    const eA = grande ? 14 : 9
+    const brazo = S + (grande ? 20 : 18)
+    box(0, leg, 0, respaldo ? H : S - eA, 'top'); box(A - leg, A, 0, respaldo ? H : S - eA, 'top')
+    if (respaldo) { box(leg, A - leg, S, H - 2, 'drawer'); tuft(leg + 3, A - leg - 3, S + 6, H - 6) }
+    box(0, A, S - eA - 7, S - eA, 'top')
+    box(0, A, S - eA, S, 'drawer')
+    if (!respaldo) tuft(4, A - 4, S - eA + 2, S - 2)
+    if (k === 'periquera') box(leg, A - leg, 25, 28, 'top')
+    if (A > 150) box(A / 2 - leg / 2, A / 2 + leg / 2, 0, S - eA - 7, 'top')
+    if (brazos) { box(-1, leg + 2, S, brazo, 'drawer'); box(A - leg - 2, A + 1, S, brazo, 'drawer'); box(-1, leg + 2, brazo - 4, brazo, 'top'); box(A - leg - 2, A + 1, brazo - 4, brazo, 'top') }
+  }
+  shapes.push({ t: 'text', role: 'dim', x: r1(A / 2), y: r1(H) + 1, text: `${r1(s.ancho)} cm`, anchor: 'middle' })
+  shapes.push({ t: 'text', role: 'dim', x: -2, y: r1(H / 2), text: `${r1(s.alto)} cm`, anchor: 'end' })
+  const notes = cab ? [] : [`asiento a ${r1(S)} cm`]
+  if (s.capitonado) notes.push('capitonado')
+  return { w: A, h: H, shapes, notes }
+}

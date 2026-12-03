@@ -7,7 +7,8 @@ import { listJobs, shoppingList, type JobItem, type ShoppingItem } from './jobs'
 import { bestPrice, listMaterials } from './materials'
 import { matchMaterial } from './materialUse'
 import { listQuotes } from './quotes'
-import { jobOf, quoterSettings, RECEPTION_KEY, receptionState, type QuoterConfig, type QuoterForm } from './quoter'
+import { jobOf, quoterSettings, RECEPTION_KEY, receptionState, TAPIZ_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import { tapiz, type TapizSpec } from './tapiz'
 import type { Business, Quote, WorkMaterial } from './types'
 
 const WHOLE = ['hojas', 'piezas', 'pares', 'cajas']
@@ -37,6 +38,20 @@ export function baseItems(s: BaseState, cfg: QuoterConfig): ShoppingItem[] {
   return out
 }
 
+/** Lo que lleva un mueble tapizado (por `n` piezas iguales): madera, tela, espuma, triplay, botones. */
+export function tapizItems(spec: TapizSpec, cfg: QuoterConfig, n = 1): ShoppingItem[] {
+  const r = tapiz(spec, cfg)
+  if ('error' in r || !(n > 0)) return []
+  const out: ShoppingItem[] = []
+  const add = (name: string, qty: number, unit: string) => { if (qty > 0) out.push({ name, qty: r1(qty), unit }) }
+  add('Madera sólida (pies tablares)', r.pt * n, 'pies')
+  add('Tela de tapicería (1.40 m de ancho)', r.telaM * n, 'metros')
+  for (const e of r.espumas) add(`Hule espuma de ${e.cm} cm`, Math.ceil(e.m2 * n * 1.1 * 10) / 10, 'm²')
+  add('Triplay de 12 mm', Math.ceil((r.triplayM2 * n * 1.15) / 2.977), 'hojas')
+  add('Botones forrados', r.botones * n, 'piezas')
+  return out
+}
+
 export type NeedItem = ShoppingItem & { /** Calculado por metro (sin medidas), aproximado. */ est?: boolean; /** Material del taller elegido a mano. */ materialId?: string }
 
 /**
@@ -51,6 +66,8 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
   if (s.base) items.push(...baseItems(s.base, cfg))
   if (s.type === RECEPTION_KEY && s.recep) items.push(...baseItems(receptionState(s.recep, cfg, s.q, s.suave), cfg))
   for (const p of s.parts ?? []) if (p.base) items.push(...baseItems(p.base, cfg))
+  if (s.type === TAPIZ_KEY && s.tapiz) items.push(...tapizItems(s.tapiz, cfg, s.q || 1))
+  for (const l of s.lines ?? []) if (l.form.type === TAPIZ_KEY && l.form.tapiz) items.push(...tapizItems(l.form.tapiz, cfg, l.q || 1))
   if (!items.length) {
     const t = jobOf(types, s as unknown as QuoterForm, cfg)
     const n = Math.max(0, s.q || 0)

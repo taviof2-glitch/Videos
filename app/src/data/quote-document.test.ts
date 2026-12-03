@@ -131,3 +131,15 @@ describe('documento de cotización', () => {
     expect(corta).not.toContain('Página 1 de')
   })
 })
+
+describe('boceto de tapizados en la cotización', () => {
+  it('sale el dibujo de cada mueble tapizado aunque no se pidió boceto', async () => {
+    const { tapizOf } = await import('./tapiz')
+    const olga = await createContact(B, 'customer', { name: 'Olga Acevedo' })
+    const q = await createQuote(B, { title: 'Sillas', contactId: olga.id, validUntil: '2026-12-31', taxRate: 0, items: [{ name: 'Silla', quantity: 4, unitPriceCents: 250000 }] })
+    const full = (await getQuote(q.id))!
+    const quote = { ...full, quoter: { type: 'tapizado', q: 4, tapiz: tapizOf('silla_brazos'), lines: [{ name: 'Banca', detail: '', q: 1, u: 'pza', priceCents: 1, costCents: 1, hours: 1, form: { type: 'tapizado', q: 1, tapiz: tapizOf('banca') } }] } } as never
+    const d = buildQuoteDoc({ business, quote, items: await getQuoteItems(q.id), contact: olga })
+    expect(d.sketches?.map((s) => s.title.split(' · ')[0])).toEqual(['Banca capitonada', 'Silla con brazos tapizada'])
+  })
+})

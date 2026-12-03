@@ -1,7 +1,8 @@
 import { specTitle } from './cutlist'
 import { payLines } from './payinfo'
 import { simpleClosetSketch, sketch, type Sketch } from './sketch'
-import { simpleSummary } from './quoter'
+import { simpleSummary, TAPIZ_KEY } from './quoter'
+import { tapizName, tapizSketch, tapizSummary, type TapizSpec } from './tapiz'
 import { formatDay } from './dates'
 import { docNumber } from './folio'
 import { formatMoney } from './money'
@@ -58,6 +59,14 @@ export type QuoteDoc = {
   sketches?: { title: string; sketch: Sketch }[]
 }
 
+/** Los muebles tapizados de una cotización del Cotizador (el que se armó y los demás productos), máximo 4 dibujos. */
+function tapizSpecs(quote: Quote): TapizSpec[] {
+  const s = quote.quoter
+  if (!s) return []
+  const out = [...(s.lines ?? []).filter((l) => l.form.type === TAPIZ_KEY && l.form.tapiz).map((l) => l.form.tapiz!), ...(s.type === TAPIZ_KEY && s.tapiz ? [s.tapiz] : [])]
+  return out.filter((t, i) => out.findIndex((x) => x.kind === t.kind && x.ancho === t.ancho && x.alto === t.alto && x.fondo === t.fondo) === i).slice(0, 4)
+}
+
 export function buildQuoteDoc(input: { business: Business; quote: Quote; items: QuoteItem[]; contact?: Contact }): QuoteDoc {
   const { business, quote, items, contact } = input
   return {
@@ -93,6 +102,7 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
     notes: quote.notes,
     currency: business.currency,
     ...(quote.quoter?.sketch && quote.quoter.cut && { sketches: [quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((spec) => ({ title: specTitle(spec), sketch: sketch(spec) })) }),
+    ...(tapizSpecs(quote).length > 0 && !quote.quoter?.cut && !quote.quoter?.simple && { sketches: tapizSpecs(quote).map((t) => ({ title: `${tapizName(t)} · ${tapizSummary(t)}`, sketch: tapizSketch(t) })) }),
     ...(quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple && { sketches: [{ title: `Closet sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }] }),
   }
 }

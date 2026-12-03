@@ -287,6 +287,20 @@ export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem
   }
 }
 
+/**
+ * Veredicto al terminar una obra: cuánto ganaste de verdad contra lo que planeaba el cotizador y, si quedó corto,
+ * cuánto subirle al precio la próxima vez para ganar lo planeado.
+ */
+export function profitVerdict(p: JobProfit): { tone: 'good' | 'ok' | 'bad'; planned?: number; raisePct?: number } {
+  const planned = p.estimatedCostCents !== undefined ? p.incomeCents - p.estimatedCostCents : undefined
+  if (p.profitCents < 0) return { tone: 'bad', planned, raisePct: Math.ceil(((p.realCostCents * 1.15) / Math.max(1, p.incomeCents) - 1) * 100) }
+  if (planned !== undefined && planned > 0 && p.profitCents < planned * 0.85) {
+    // Para ganar lo planeado con el costo real: precio nuevo = costo real + ganancia planeada.
+    return { tone: 'ok', planned, raisePct: Math.max(1, Math.ceil(((p.realCostCents + planned) / Math.max(1, p.incomeCents) - 1) * 100)) }
+  }
+  return { tone: 'good', planned }
+}
+
 export type ShoppingItem = { name: string; qty: number; unit: string }
 
 /** Lo que hay que comprar para una obra con despiece: hojas (según el acomodo), herrajes, tubos y riel. */

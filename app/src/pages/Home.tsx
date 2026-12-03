@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { useEffect, useState, type ReactNode } from 'react'
 import { backupStatus } from '../data/backup'
 import { balanceForRange, changeVsYesterday } from '../data/balance'
-import { addDays, dayKey, periodRange } from '../data/dates'
+import { addDays, dayKey, periodRange, shiftAnchor } from '../data/dates'
 import { debtSummary } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
 import { jobSummary, listJobs, pendingJobs } from '../data/jobs'
+import { awaitingAdvance, loadIncoming } from '../data/incoming'
 import { afterSaleDue } from '../data/aftersale'
 import { followUpDue } from '../data/followup'
 import { dueTasks, listMachines } from '../data/machines'
@@ -55,6 +56,8 @@ export default function Home({ business }: { business: Business }) {
   }, [business.timezone])
   const day = useLiveQuery(() => balanceForRange(business.id, periodRange('day', today, business.timezone)), [business.id, today, business.timezone])
   const yesterday = useLiveQuery(() => balanceForRange(business.id, periodRange('day', addDays(today, -1), business.timezone)), [business.id, today, business.timezone])
+  const month = useLiveQuery(() => balanceForRange(business.id, periodRange('month', today, business.timezone)), [business.id, today, business.timezone])
+  const lastMonth = useLiveQuery(() => balanceForRange(business.id, periodRange('month', shiftAnchor('month', today, -1), business.timezone)), [business.id, today, business.timezone])
   const change = day && yesterday ? changeVsYesterday(day.incomeCents, yesterday.incomeCents) : undefined
   const receivable = useLiveQuery(() => debtSummary(business.id, 'receivable', today), [business.id, today])
   const payable = useLiveQuery(() => debtSummary(business.id, 'payable', today), [business.id, today])
@@ -67,6 +70,8 @@ export default function Home({ business }: { business: Business }) {
   const dueQuotes = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => needsAttention(q, today)).length, [business.id, today]) ?? 0
   const openOrders = useLiveQuery(async () => (await listOrders(business.id)).filter((o) => o.status === 'pending').length, [business.id]) ?? 0
   const jobs = useLiveQuery(() => jobSummary(business, today), [business, today])
+  const owed = useLiveQuery(async () => (await loadIncoming(business.id, today)).totalCents, [business.id, today])
+  const noAdvance = useLiveQuery(async () => awaitingAdvance(await listQuotes(business.id), today).length, [business.id, today]) ?? 0
   const sinObra = useLiveQuery(async () => (await pendingJobs(business.id, today)).length, [business.id, today]) ?? 0
   const visits = useLiveQuery(async () => (await listAppointments(business.id, today, today)).filter((a) => !a.done), [business.id, today]) ?? []
   const fixed = useLiveQuery(async () => {
@@ -84,6 +89,7 @@ export default function Home({ business }: { business: Business }) {
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
   if (jobs && jobs.unpaid > 0) alerts.push({ pri: 2, to: '/obras', icon: I(Hammer), act: 'Cobrar', text: jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar` })
   if (isOwner && backup?.due) alerts.push({ pri: 3, to: '/mas', icon: I(HardDriveDownload), act: 'Hacer copia', text: backup.ageDays === null ? 'Aún no has hecho una copia de seguridad' : `Hace ${backup.ageDays} días que no haces una copia de seguridad` })
+  if (noAdvance > 0) alerts.push({ pri: 3, to: '/deudas', icon: I(FileText), act: 'Ver', text: noAdvance === 1 ? '1 cotización aceptada hace 3 días o más sin anticipo' : `${noAdvance} cotizaciones aceptadas hace 3 días o más sin anticipo` })
   if (sinObra > 0) alerts.push({ pri: 4, to: '/obras#sin-obra', icon: I(Hammer), act: 'Ver', text: sinObra === 1 ? '1 venta sin pasar a obra' : `${sinObra} ventas sin pasar a obra` })
   if (jobs && jobs.late > 0) alerts.push({ pri: 4, to: '/obras', icon: I(Hammer), act: 'Ver', text: jobs.late === 1 ? '1 obra atrasada' : `${jobs.late} obras atrasadas` })
   if (followUps > 0) alerts.push({ pri: 5, to: '/cotizaciones', icon: I(FileText), act: 'Escribir', text: followUps === 1 ? '1 cotización por dar seguimiento' : `${followUps} cotizaciones por dar seguimiento` })
@@ -151,6 +157,17 @@ export default function Home({ business }: { business: Business }) {
           )}
         </section>
       )}
+      {can('balance') && month && (month.incomeCents > 0 || month.expenseCents > 0) && (
+        <Link to="/balance?p=month" className="card month-card" aria-label="Resumen del mes">
+          <div className="row-between"><strong>Este mes</strong><small className="muted">{new Intl.DateTimeFormat('es-MX', { month: 'long' }).format(new Date(`${today}T12:00:00`))}</small></div>
+          <div className="month-grid">
+            <div><small className="muted">Vendiste</small><strong className="pos">{money(month.incomeCents)}</strong></div>
+            <div><small className="muted">Gastaste</small><strong className="neg">{money(month.expenseCents)}</strong></div>
+            <div><small className="muted">Te quedó</small><strong className={month.profitCents < 0 ? 'neg' : 'pos'}>{money(month.profitCents)}</strong></div>
+          </div>
+          {lastMonth && (lastMonth.incomeCents > 0 || lastMonth.expenseCents > 0) && <small className="muted">El mes pasado completo: vendiste {money(lastMonth.incomeCents)} y te quedó {money(lastMonth.profitCents)}.</small>}
+        </Link>
+      )}
       {goal && (
         <Link to="/corte" className="card goal-card">
           <div className="row-between"><strong>Meta del mes</strong><small className="muted">{formatMoney(goal.soldCents, business.currency)} de {formatMoney(goal.goalCents, business.currency)}</small></div>
@@ -158,11 +175,11 @@ export default function Home({ business }: { business: Business }) {
           <small className="muted">{goal.soldCents >= goal.goalCents ? '¡Meta cumplida! 🎉' : `${goal.pct} % · ${goal.soldCents >= goal.expectedCents ? 'vas adelantado' : 'vas atrasado'}`}</small>
         </Link>
       )}
-      {can('balance') && ((receivable?.totalCents ?? 0) > 0 || (payable?.totalCents ?? 0) > 0) && (
+      {can('balance') && ((owed ?? receivable?.totalCents ?? 0) > 0 || (payable?.totalCents ?? 0) > 0) && (
         <section className="stats">
           <Link to="/deudas" className="card stat plain">
             <small>Te deben</small>
-            <strong className="pos">{formatMoney(receivable?.totalCents ?? 0, business.currency)}</strong>
+            <strong className="pos">{formatMoney(owed ?? receivable?.totalCents ?? 0, business.currency)}</strong>
           </Link>
           <Link to="/deudas?t=pagar" className="card stat plain">
             <small>Debes</small>

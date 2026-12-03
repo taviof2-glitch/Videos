@@ -6,7 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
 import { weekdayShort, addDays, addMonths, dayKey, dayNumber, formatDay, monthStart, periodLabel, weekStart } from '../data/dates'
 import { docNumber } from '../data/folio'
-import { addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, isDelivered, isLate, jobProfit, listJobs, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, pendingJobs, setNoJob, trackUrl, setJobPaid, setJobStage, STAGE_LABEL, STAGES, startJob, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
+import { addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, isDelivered, isLate, jobProfit, listJobs, profitVerdict, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, pendingJobs, setNoJob, trackUrl, setJobPaid, setJobStage, STAGE_LABEL, STAGES, startJob, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import { listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
@@ -229,6 +229,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
           : item.balanceCents > 0 && <button type="button" className="btn ghost" onClick={() => run(settle())}>Ya lo liquidaron (falta entregar)</button>
       )}
       {paidMsg && <p className="success" role="status">✓ {paidMsg}</p>}
+      {item.job.stage === 'liquidado' && <FinalProfit business={business} item={item} money={money} />}
       <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>{open ? 'Ocultar detalles' : 'Detalles'}</button>
       {error && <p className="error" role="alert">{error}</p>}
       {open && <JobDetails business={business} item={item} customer={customer} money={money} showCosts={can('balance')} onError={setError} />}
@@ -453,5 +454,24 @@ function TrackShare({ business, item, customer }: { business: Business; item: Jo
       )}
       {msg && <p className="success" role="status">{msg}</p>}
     </section>
+  )
+}
+
+/** Al liquidar: cuánto ganaste de verdad contra lo cotizado y si conviene subir el precio de ese tipo de mueble. */
+function FinalProfit({ business, item, money }: { business: Business; item: JobItem; money: (c: number) => string }) {
+  const p = jobProfit(business, item)
+  if (!p) return <p className="note-box">Para saber cuánto ganaste de verdad, abre la obra y anota cuánto gastaste de material y cuántas horas te llevó.</p>
+  const v = profitVerdict(p)
+  const pct = (c: number) => `${Math.round((c / Math.max(1, p.incomeCents)) * 100)} %`
+  return (
+    <div className={`note-box final-profit ${v.tone === 'bad' ? 'bad' : ''}`}>
+      <strong>{p.profitCents >= 0 ? `Ganaste ${money(p.profitCents)} (${pct(p.profitCents)})` : `Perdiste ${money(-p.profitCents)}`}</strong>
+      {v.planned !== undefined && <span> · el cotizador planeaba {money(v.planned)} ({pct(v.planned)})</span>}
+      <br />
+      <small>
+        {v.tone === 'good' ? 'Salió como se planeó o mejor. El precio está bien.'
+          : `La próxima vez que hagas algo así, súbele como ${v.raisePct} % al precio${v.tone === 'ok' ? ' para ganar lo planeado' : ' para no perder'}, o revisa en qué se fue el material y las horas.`}
+      </small>
+    </div>
   )
 }
