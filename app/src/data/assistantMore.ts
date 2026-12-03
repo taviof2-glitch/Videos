@@ -52,7 +52,7 @@ export async function moreContext(business: Business, today: string, o: { jobs: 
   const tax = estimateTaxes(taxOf(business), mm.incomeCents, mm.expenseCents)
   const follow = o.quotes.filter((q) => !q.job && followUpDue(q, today) !== undefined)
   const after = afterSaleDue(o.jobs, today)
-  const profits = o.jobs.map((j) => jobProfit(business, j)).filter((p): p is NonNullable<typeof p> => !!p)
+  const profits = o.jobs.map((j) => jobProfit(business, j)).filter((p) => p.incomeCents > 0)
   const perHour = hourProfitByType(business, o.jobs)
   const mats = listMaterials(business)
   const rises = priceRises(mats)
@@ -80,7 +80,7 @@ export async function moreContext(business: Business, today: string, o: { jobs: 
     ...rows('Cotizaciones a las que toca dar seguimiento hoy', follow.map((q) => `#${q.number} ${q.title} — ${who(q.contactId)}: ${money(q.totalCents)}`)),
     ...rows('Postventa pendiente (pedir reseña o revisar ajuste)', after.map((a) => `${who(a.item.contactId)} · ${a.item.title}: ${a.kind === 'review' ? 'pedir reseña' : 'ofrecer ajuste de 6 meses'} (entregada hace ${a.days} días)`)),
     '',
-    profits.length ? `Ganancia de obras con costos anotados (${profits.length}): cobrado ${money(profits.reduce((s, p) => s + p.incomeCents, 0))}, costó ${money(profits.reduce((s, p) => s + p.realCostCents, 0))}, ganancia ${money(profits.reduce((s, p) => s + p.profitCents, 0))}.` : 'Ganancia por obra: aún no hay obras con costos anotados.',
+    profits.length ? `Ganancia de las obras (${profits.length}; ${profits.filter((p) => p.auto).length} calculadas por el cotizador, el resto con costos reales): cobrado ${money(profits.reduce((s, p) => s + p.incomeCents, 0))}, costó ${money(profits.reduce((s, p) => s + p.realCostCents, 0))}, ganancia ${money(profits.reduce((s, p) => s + p.profitCents, 0))}.` : 'Ganancia por obra: aún no hay obras con costos anotados.',
     ...rows('Ganancia por hora por tipo de mueble', perHour.map((r) => `${r.label}: ${money(r.perHourCents)}/h (${r.jobs} obras, ${r.hours} h${r.estimated ? ', horas en parte estimadas' : ''})`)),
     '',
     ...rows('Material que falta comprar para las obras por cortar (se necesita / hay / falta)', needs.lines.filter((l) => l.short > 0).map((l) => `${l.name}: ${l.need} / ${l.have} / faltan ${l.short} ${l.unit}${l.supplier ? `, con ${l.supplier}` : ''}`)),

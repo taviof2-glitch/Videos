@@ -213,6 +213,12 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
         <small className="muted">{item.title} · {item.folio}{item.quote?.color ? ` · 🎨 ${item.quote.color}` : ''}</small>
         {job.deliveryDate && <span className={`badge ${isLate(job, today) ? 'out' : isDelivered(job) ? 'ok' : 'muted'}`}>{isLate(job, today) ? 'Atrasada · ' : isDelivered(job) ? 'Entregada · ' : 'Entrega '}{weekdayShort(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)} {formatDay(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)}</span>}
       </div>
+      {can('balance') && (() => { const p = jobProfit(business, item); return (
+        <button type="button" className={`job-gain ${p.profitCents < 0 ? 'bad' : ''}`} onClick={onToggle}>
+          <span>{p.profitCents >= 0 ? 'Ganancia' : 'Pérdida'}{p.auto ? ' calculada' : ' real'}</span>
+          <strong>{p.auto ? '≈ ' : ''}{money(Math.abs(p.profitCents))} <small>({Math.round((p.profitCents / Math.max(1, p.incomeCents)) * 100)} %)</small></strong>
+        </button>
+      ) })()}
       <div className="steps" aria-hidden>{STAGES.map((st, k) => <span key={st} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
       <small className="steps-label">{STAGE_LABEL[job.stage]} · paso {i + 1} de {STAGES.length}</small>
       {short.length > 0 && <p className="note-box bad">⚠️ No alcanza para cortar: {short.map((x) => x.missing ? `${x.name} (no está en Material del taller)` : `${x.name}: faltan ${Math.round((x.need - x.have) * 10) / 10} ${x.unit}`).join('; ')}.</p>}
@@ -252,6 +258,8 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
   )
 }
 
+const MAT_FROM = { real: 'tickets y lo anotado', taller: 'lo descontado del taller', cotizador: 'calculado por el cotizador', margen: 'supuesto' } as const
+
 function JobDetails({ business, item, customer, money, showCosts, onError }: { business: Business; item: JobItem; customer: string; money: (c: number) => string; showCosts: boolean; onError: (m: string) => void }) {
   const { job, quote } = item
   const [material, setMaterial] = useState(job.realMaterialCents !== undefined ? (job.realMaterialCents / 100).toFixed(2) : '')
@@ -275,20 +283,24 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
 
       {showCosts && (
         <>
-          <h3>Lo que costó de verdad</h3>
+          <h3>Lo que costó y lo que te deja</h3>
           {item.spentCents ? <p className="muted">Gastos y compras registrados para esta obra: <strong>{money(item.spentCents)}</strong> (ya se suman).</p> : <p className="muted">Al registrar un gasto o una compra, elige «Para la obra» y se suma aquí solo.</p>}
           <div className="two">
             <label>{item.spentCents ? 'Otro material' : 'Material gastado'} <small className="muted">($, sin ticket)</small><input value={material} onChange={(e) => setMaterial(e.target.value)} onBlur={() => save({ realMaterialCents: material.trim() ? (parseMoney(material) ?? undefined) : undefined })} inputMode="decimal" placeholder="0.00" /></label>
             <label>Horas trabajadas<input value={hours} onChange={(e) => setHours(e.target.value)} onBlur={() => save({ realHours: hours.trim() ? Math.max(0, parseFloat(hours) || 0) : undefined })} inputMode="decimal" placeholder="0" /></label>
           </div>
-          {profit ? (
-            <p className={`note-box ${profit.profitCents < 0 ? 'bad' : ''}`}>
-              Cobras {money(profit.incomeCents)} y costó {money(profit.realCostCents)} (material, compras y tus horas con las del taller): {profit.profitCents >= 0 ? 'te quedan' : 'pierdes'} <strong>{money(Math.abs(profit.profitCents))}</strong>.
-              {profit.overCents !== undefined && (profit.overCents > 0 ? ` Costó ${money(profit.overCents)} más de lo que calculó el cotizador.` : profit.overCents < 0 ? ` Costó ${money(-profit.overCents)} menos de lo que calculó el cotizador.` : '')}
-            </p>
-          ) : (
-            <p className="muted">Anota el material y las horas reales para ver cuánto dejó esta obra y si tus costos del cotizador están bien.</p>
-          )}
+          <dl className="cost-rows">
+            <div><dt>Cobras <small className="muted">(sin IVA)</small></dt><dd>{money(profit.incomeCents)}</dd></div>
+            <div><dt>{profit.materialFrom === 'margen' ? 'Costo' : 'Material'} <small className="muted">· {MAT_FROM[profit.materialFrom]}</small></dt><dd>− {money(profit.materialCents)}</dd></div>
+            {profit.hoursFrom !== 'margen' && <div><dt>Mano de obra y taller <small className="muted">· {profit.hours} h {profit.hoursFrom === 'real' ? 'anotadas' : 'calculadas'}</small></dt><dd>− {money(profit.laborCents)}</dd></div>}
+            <div className={`total ${profit.profitCents < 0 ? 'bad' : ''}`}><dt>{profit.profitCents >= 0 ? 'Te queda' : 'Pierdes'}{profit.auto ? ' (aprox.)' : ''}</dt><dd>{money(Math.abs(profit.profitCents))}</dd></div>
+          </dl>
+          <p className="muted">
+            {profit.materialFrom === 'margen' ? 'Esta obra no salió del cotizador y no tiene gastos anotados: se supone tu ganancia de siempre. Registra sus compras «para la obra» y se vuelve real.'
+              : profit.auto ? 'Lo que no has anotado lo calcula solo el cotizador. En cuanto registres compras «para la obra» o anotes horas, se usa lo real.'
+              : 'Todo sale de lo que anotaste: es tu ganancia real.'}
+            {!profit.auto && profit.overCents !== undefined && (profit.overCents > 0 ? ` Costó ${money(profit.overCents)} más de lo que calculó el cotizador.` : profit.overCents < 0 ? ` Costó ${money(-profit.overCents)} menos de lo que calculó el cotizador.` : '')}
+          </p>
           {showCosts && (
             <Link to="/gasto/nuevo" state={{ obra: item.id }} className="btn ghost small">Registrar gasto para esta obra</Link>
           )}
@@ -475,16 +487,16 @@ function TrackShare({ business, item, customer }: { business: Business; item: Jo
 /** Al liquidar: cuánto ganaste de verdad contra lo cotizado y si conviene subir el precio de ese tipo de mueble. */
 function FinalProfit({ business, item, money }: { business: Business; item: JobItem; money: (c: number) => string }) {
   const p = jobProfit(business, item)
-  if (!p) return <p className="note-box">Para saber cuánto ganaste de verdad, abre la obra y anota cuánto gastaste de material y cuántas horas te llevó.</p>
   const v = profitVerdict(p)
   const pct = (c: number) => `${Math.round((c / Math.max(1, p.incomeCents)) * 100)} %`
   return (
     <div className={`note-box final-profit ${v.tone === 'bad' ? 'bad' : ''}`}>
-      <strong>{p.profitCents >= 0 ? `Ganaste ${money(p.profitCents)} (${pct(p.profitCents)})` : `Perdiste ${money(-p.profitCents)}`}</strong>
+      <strong>{p.profitCents >= 0 ? `Ganaste ${p.auto ? '≈ ' : ''}${money(p.profitCents)} (${pct(p.profitCents)})` : `Perdiste ${money(-p.profitCents)}`}</strong>
       {v.planned !== undefined && <span> · el cotizador planeaba {money(v.planned)} ({pct(v.planned)})</span>}
       <br />
       <small>
-        {v.tone === 'good' ? 'Salió como se planeó o mejor. El precio está bien.'
+        {p.auto && p.materialFrom !== 'real' && p.hoursFrom !== 'real' ? 'Es lo que calcula el cotizador. Anota compras u horas en Detalles para ver si de verdad salió así.'
+          : v.tone === 'good' ? 'Salió como se planeó o mejor. El precio está bien.'
           : `La próxima vez que hagas algo así, súbele como ${v.raisePct} % al precio${v.tone === 'ok' ? ' para ganar lo planeado' : ' para no perder'}, o revisa en qué se fue el material y las horas.`}
       </small>
     </div>

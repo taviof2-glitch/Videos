@@ -293,7 +293,6 @@ function JobsProfit({ business }: { business: Business }) {
     const names = new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c.name]))
     return (await listJobs(business.id))
       .map((j) => ({ j, p: jobProfit(business, j), who: names.get(j.contactId ?? '') ?? '' }))
-      .filter((x): x is typeof x & { p: NonNullable<typeof x.p> } => !!x.p)
       .sort((a, b) => (b.j.job.startedAt ?? '').localeCompare(a.j.job.startedAt ?? ''))
   }, [business])
   if (!rows) return null
@@ -304,15 +303,15 @@ function JobsProfit({ business }: { business: Business }) {
     <section className="card">
       <h2>Ganancia por obra</h2>
       {rows.length === 0 ? (
-        <p className="muted">Cuando registres gastos o compras «para la obra», o anotes material y horas en Obras, aquí verás cuánto dejó cada una.</p>
+        <p className="muted">Cuando tengas obras, aquí verás cuánto deja cada una. Se calcula solo; con tus compras «para la obra» se vuelve exacto.</p>
       ) : (
         <>
-          <p className="muted">{rows.length === 1 ? '1 obra' : `${rows.length} obras`} con costos: cobraste {money(total.income)}, costaron {money(total.cost)} → ganancia <strong>{money(total.income - total.cost)}</strong> ({pct(total.income - total.cost, total.income)}).</p>
+          <p className="muted">{rows.length === 1 ? '1 obra' : `${rows.length} obras`}: cobraste {money(total.income)}, costaron {money(total.cost)} → ganancia <strong>{money(total.income - total.cost)}</strong> ({pct(total.income - total.cost, total.income)}).</p>
           <ul className="moves">
             {rows.map(({ j, p, who }) => (
               <li key={j.id}>
-                <span>{[who, j.title].filter(Boolean).join(' · ')}<small className="muted"> · cobro {money(p.incomeCents)} · costó {money(p.realCostCents)}{p.estimatedCostCents !== undefined ? ` (cotizado ${money(p.estimatedCostCents)})` : ''}</small></span>
-                <strong className={p.profitCents < 0 ? 'neg' : 'pos'}>{money(p.profitCents)} <small>({pct(p.profitCents, p.incomeCents)})</small></strong>
+                <span>{[who, j.title].filter(Boolean).join(' · ')}<small className="muted"> · cobro {money(p.incomeCents)} · costó {money(p.realCostCents)}{p.auto ? ' (calculado)' : ''}{!p.auto && p.estimatedCostCents !== undefined ? ` (cotizado ${money(p.estimatedCostCents)})` : ''}</small></span>
+                <strong className={p.profitCents < 0 ? 'neg' : 'pos'}>{p.auto ? '≈ ' : ''}{money(p.profitCents)} <small>({pct(p.profitCents, p.incomeCents)})</small></strong>
               </li>
             ))}
           </ul>

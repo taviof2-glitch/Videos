@@ -3,7 +3,7 @@
 import { edgeMeters, pack, type CutSpec } from './cutlist'
 import { addDays, dayKey, weekStart } from './dates'
 import { db } from './db'
-import { deskJob, measuredJob, quoterSettings, type QuoterConfig } from './quoter'
+import { calcQuote, deskJob, measuredJob, quoterSettings, type QuoterConfig, type QuoterForm } from './quoter'
 import { listQuotes } from './quotes'
 import { docNumber } from './folio'
 import type { Business, JobStage, Quote, QuoteJob, Transaction } from './types'
@@ -267,22 +267,69 @@ export type JobProfit = {
   profitCents: number
   /** Diferencia contra lo estimado: positivo = costó más de lo previsto. */
   overCents?: number
+  /** Desglose del costo: material (y compras) y la mano de obra con los gastos del taller. */
+  materialCents: number
+  laborCents: number
+  hours: number
+  /** De dónde salió el material: tickets y lo anotado, lo descontado del taller, el cálculo del cotizador o no se sabe. */
+  materialFrom: 'real' | 'taller' | 'cotizador' | 'margen'
+  /** De dónde salieron las horas: las anotadas o el cálculo del cotizador (o las de siempre si no salió de él). */
+  hoursFrom: 'real' | 'cotizador' | 'margen'
+  /** Todo o parte es calculado (no anotado): la ganancia es aproximada. */
+  auto: boolean
+}
+
+/** Lo que el cotizador calcula hoy para la cotización de una obra: material y horas. */
+function quoterEstimate(business: Pick<Business, 'quoter'>, quote: Quote | undefined): { materialCents: number; hours: number } | undefined {
+  const snap = quote?.quoter
+  if (!snap) return undefined
+  try {
+    const { cfg, types, mats, over } = quoterSettings(business)
+    const r = calcQuote(cfg, types, snap as unknown as QuoterForm, mats, over)
+    if (!(r.hours > 0) || !Number.isFinite(r.hours) || !Number.isFinite(r.materialCents)) return undefined
+    return { materialCents: Math.max(0, r.materialCents), hours: r.hours }
+  } catch { return undefined } // cotización vieja o incompleta
 }
 
 /**
- * La ganancia real de una obra: lo cobrado menos el material real y las horas reales (al costo por hora del taller:
- * sueldo más gastos fijos). Solo se calcula cuando ya se capturó el material o las horas.
+ * La ganancia de una obra, siempre: lo cobrado menos el material y las horas (al costo por hora del taller: sueldo más
+ * gastos fijos). Usa lo real cuando existe (tickets «para la obra», material y horas anotados, material descontado del
+ * taller) y, lo que falte, lo calcula solo con el cotizador. Si la obra no salió del cotizador y no hay nada anotado,
+ * supone el margen de siempre del negocio.
  */
-export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem, 'job' | 'incomeCents' | 'quote' | 'spentCents'>): JobProfit | undefined {
+export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem, 'job' | 'incomeCents' | 'quote' | 'spentCents'>): JobProfit {
   const { job, incomeCents } = item
-  const spent = item.spentCents ?? 0
-  if (job.realMaterialCents === undefined && job.realHours === undefined && !spent) return undefined
   const { cfg } = quoterSettings(business)
   const hourly = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
-  const realCostCents = spent + (job.realMaterialCents ?? 0) + Math.round((job.realHours ?? 0) * hourly * 100)
+  const est = quoterEstimate(business, item.quote)
+  const noted = (item.spentCents ?? 0) + (job.realMaterialCents ?? 0)
+  const fromShop = job.materialUse ? job.materialUse.lines.reduce((a, l) => a + l.costCents, 0) : 0
+  const hasRealMat = noted > 0 || job.realMaterialCents !== undefined
   const estimatedCostCents = item.quote?.quoter?.costCents
+  let materialFrom: JobProfit['materialFrom'], materialCents: number
+  if (hasRealMat) { materialFrom = 'real'; materialCents = noted }
+  else if (fromShop > 0) { materialFrom = 'taller'; materialCents = fromShop }
+  else if (est) { materialFrom = 'cotizador'; materialCents = est.materialCents }
+  else { materialFrom = 'margen'; materialCents = 0 }
+  let hoursFrom: JobProfit['hoursFrom'], hours: number
+  if (job.realHours !== undefined) { hoursFrom = 'real'; hours = job.realHours }
+  else if (est) { hoursFrom = 'cotizador'; hours = est.hours }
+  else { hoursFrom = 'margen'; hours = 0 }
+  let laborCents = Math.round(hours * hourly * 100)
+  let realCostCents = materialCents + laborCents
+  if (materialFrom === 'margen' && hoursFrom === 'margen') {
+    // Nada anotado y no salió del cotizador: se supone la ganancia de siempre del negocio.
+    realCostCents = Math.round(incomeCents / (1 + cfg.margen / 100))
+    materialCents = realCostCents
+    laborCents = 0
+  } else if (hoursFrom === 'margen') {
+    // Hay material real pero no horas ni cotizador: solo cuenta el material.
+    laborCents = 0
+    realCostCents = materialCents
+  }
   return {
-    incomeCents, realCostCents, profitCents: incomeCents - realCostCents,
+    incomeCents, realCostCents, profitCents: incomeCents - realCostCents, materialCents, laborCents, hours: Math.round(hours * 10) / 10, materialFrom, hoursFrom,
+    auto: materialFrom === 'cotizador' || materialFrom === 'margen' || hoursFrom !== 'real',
     ...(estimatedCostCents !== undefined && { estimatedCostCents, overCents: realCostCents - estimatedCostCents }),
   }
 }
@@ -291,7 +338,7 @@ export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem
  * Veredicto al terminar una obra: cuánto ganaste de verdad contra lo que planeaba el cotizador y, si quedó corto,
  * cuánto subirle al precio la próxima vez para ganar lo planeado.
  */
-export function profitVerdict(p: JobProfit): { tone: 'good' | 'ok' | 'bad'; planned?: number; raisePct?: number } {
+export function profitVerdict(p: Pick<JobProfit, 'incomeCents' | 'estimatedCostCents' | 'realCostCents' | 'profitCents'>): { tone: 'good' | 'ok' | 'bad'; planned?: number; raisePct?: number } {
   const planned = p.estimatedCostCents !== undefined ? p.incomeCents - p.estimatedCostCents : undefined
   if (p.profitCents < 0) return { tone: 'bad', planned, raisePct: Math.ceil(((p.realCostCents * 1.15) / Math.max(1, p.incomeCents) - 1) * 100) }
   if (planned !== undefined && planned > 0 && p.profitCents < planned * 0.85) {

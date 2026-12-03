@@ -1321,3 +1321,16 @@ details > summary { transition: color 160ms ease; }
 [data-theme='dark'] .empty-state > svg { box-shadow: 0 0 0 10px rgb(232 182 76 / .12), 0 0 0 22px rgb(232 182 76 / .06); }
 @media (prefers-reduced-motion: reduce) { .celebrate, .celebrate > div, .empty-state > svg, .empty-state .btn { animation-duration: 1ms !important; } .celebrate circle, .celebrate path { animation: none; stroke-dashoffset: 0; } .celebrate { animation: celebrate-out 1ms 1200ms forwards !important; } }
 .hero-stats.three strong { font-size: 1.02rem; overflow-wrap: normal; white-space: nowrap; }
+
+/* Ganancia por obra, calculada sola */
+.job-gain { display: flex; align-items: center; justify-content: space-between; gap: .6rem; width: 100%; margin: .5rem 0 .2rem; padding: .6rem .8rem; border: 0; border-radius: 14px; background: color-mix(in srgb, #34c759 13%, var(--card)); color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; text-align: left; transition: transform 160ms var(--ease-out); }
+.job-gain:active { transform: scale(.98); }
+.job-gain strong { font-size: 1.05rem; color: #1e8e3e; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.job-gain strong small { font-weight: 600; opacity: .8; }
+.job-gain.bad { background: color-mix(in srgb, #ff3b30 13%, var(--card)); } .job-gain.bad strong { color: #d70015; }
+[data-theme='dark'] .job-gain strong { color: #5fe08a; } [data-theme='dark'] .job-gain.bad strong { color: #ff9a90; }
+.cost-rows { margin: .2rem 0 .5rem; display: grid; gap: .1rem; }
+.cost-rows > div { display: flex; justify-content: space-between; gap: .8rem; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+.cost-rows dt { min-width: 0; } .cost-rows dd { margin: 0; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cost-rows .total { border-bottom: 0; font-weight: 800; font-size: 1.08rem; } .cost-rows .total dd { color: #1e8e3e; font-weight: 800; } .cost-rows .total.bad dd { color: #d70015; }
+[data-theme='dark'] .cost-rows .total dd { color: #5fe08a; } [data-theme='dark'] .cost-rows .total.bad dd { color: #ff9a90; }

@@ -52,10 +52,15 @@ describe('obras del taller', () => {
   it('ganancia real: lo cobrado menos material y horas reales, contra lo estimado', async () => {
     const q = await saveQuoterQuote(biz, tv, x)
     await startJob(q.id)
-    expect(jobProfit(biz, (await listJobs(biz.id))[0])).toBeUndefined()
+    // Sin anotar nada, se calcula solo con el cotizador: material y horas de la cotización.
+    const auto = jobProfit(biz, (await listJobs(biz.id))[0])
+    expect(auto).toMatchObject({ auto: true, materialFrom: 'cotizador', hoursFrom: 'cotizador' })
+    expect(auto.materialCents).toBeGreaterThan(0)
+    expect(auto.profitCents).toBeGreaterThan(0)
     await updateJob(q.id, { realMaterialCents: 150000, realHours: 10 })
     const quote = (await getQuote(q.id))!
-    const p = jobProfit(biz, (await listJobs(biz.id))[0])!
+    const p = jobProfit(biz, (await listJobs(biz.id))[0])
+    expect(p).toMatchObject({ auto: false, materialFrom: 'real', hoursFrom: 'real' })
     // Hora de taller: (20,000 + 8,000) / (24 × 9) = $129.63
     expect(p.realCostCents).toBe(150000 + 129630)
     expect(p.profitCents).toBe(quote.subtotalCents - p.realCostCents)
