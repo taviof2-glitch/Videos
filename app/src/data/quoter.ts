@@ -366,7 +366,7 @@ export function measuredJob(spec: CutSpec, cfg: QuoterConfig = DEFAULT_CONFIG, b
 export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple' | 'tapiz'>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
   if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) return { n: 'Barra de recepción', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === TAPIZ_KEY && !types[TAPIZ_KEY]) return { n: tapizName(f.tapiz ?? DEFAULT_TAPIZ), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
-  if (f.type === NIDO_KEY && !types[NIDO_KEY]) return { n: 'Base de cama con individual y cajones', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
+  if (f.type === NIDO_KEY && !types[NIDO_KEY]) return { n: 'Base de cama', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === PICNIC_KEY && !types[PICNIC_KEY]) return { n: 'Mesa de picnic', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === BOARD_KEY && !types[BOARD_KEY]) return { n: 'Tabla de picar', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === DESK_KEY && !types[DESK_KEY]) return deskJob(f.desk ?? DEFAULT_DESK, cfg)

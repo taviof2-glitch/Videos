@@ -14,6 +14,8 @@ export type NidoSpec = {
   cabecera: boolean
   /** Alto de la cabecera sobre la base (cm). */
   altoCabecera: number
+  /** Lleva la individual que se saca. Falta = sí (las cotizaciones de antes siempre la llevaban); false = base sencilla. */
+  individual?: boolean
   /** Melamina; MDF pintado; o madera: triplay en lo de adentro y madera sólida en lo que se ve. */
   material?: NidoMaterial
   /** Triplay y madera: precio del pie tablar ($); la hoja de triplay se cobra por sus pies tablares. */
@@ -22,7 +24,10 @@ export type NidoSpec = {
 export type NidoMaterial = 'melamina' | 'mdf' | 'triplay' | 'madera'
 export const NIDO_MATERIAL: Record<NidoMaterial, string> = { melamina: 'Melamina', mdf: 'MDF pintado', triplay: 'Triplay', madera: 'Madera (triplay y sólida)' }
 export const DEFAULT_NIDO: NidoSpec = { colchonA: 193, colchonL: 203, indA: 100, indL: 190, alto: 40, cajones: 3, cabecera: true, altoCabecera: 90, material: 'melamina', precioPt: 45 }
-export const NIDO_SIZES: [string, number, number][] = [['King', 193, 203], ['Queen', 152, 203], ['Matrimonial', 137, 190]]
+/** Base sencilla: sin individual y sin cajones (se agregan aparte). */
+export const DEFAULT_BASE: NidoSpec = { ...DEFAULT_NIDO, individual: false, cajones: 0, alto: 35 }
+export const hasIndividual = (s: NidoSpec) => s.individual !== false
+export const NIDO_SIZES: [string, number, number][] = [['King', 193, 203], ['Queen', 152, 203], ['Matrimonial', 137, 190], ['Individual', 100, 190]]
 
 export type NidoResult = {
   baseL: number; baseA: number; alto: number; nidoProf: number; cajonProf: number; cajonAncho: number
@@ -42,6 +47,7 @@ export function nido(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: stri
   const e = cfg.esp || 15
   // Base 2 cm más grande que el colchón; la individual con 2 cm de holgura por lado.
   const L = mm(s.colchonL) + 20, A = mm(s.colchonA) + 20, H = mm(s.alto)
+  if (!hasIndividual(s)) return sencilla(s, cfg)
   const n = Math.max(1, Math.min(6, Math.round(s.cajones)))
   const nidoL = mm(s.indL) + 20, nidoA = mm(s.indA) + 20
   const libreL = L - 2 * e
@@ -76,6 +82,58 @@ export function nido(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: stri
     { n: 'Frente y trasero de caja', l: anchoCaja, a: hCaja, q: 2 * n, e: 'D---' },
     { n: 'Fondo de cajón', l: profCaja, a: anchoCaja + 2 * e, q: n, e: '----' },
   ]
+  const ruedas = nidoL > 1600 ? 6 : 4
+  return finish(s, cfg, pz, { L, A, H, n, ruedas, nidoProf, cajonProf, frenteCajon, notas: (matText) => [
+    `Base de ${Math.round(L / 10)} × ${Math.round(A / 10)} cm y ${s.alto} cm de alto para colchón de ${s.colchonA} × ${s.colchonL}.`,
+    `Por un lado sale la individual (${s.indA} × ${s.indL} cm) con ${ruedas} ruedas; ocupa ${Math.round(nidoProf / 10)} cm de fondo.`,
+    `Por el otro lado: ${n} cajones de ${Math.round(frenteCajon / 10)} cm de ancho y ${Math.round(profCaja / 10)} cm de fondo (correderas de ${profCaja / 10} cm).`,
+    `Colchón de la individual de máximo ${Math.round((hNido - 40) / 10)} cm de grueso para que entre.`,
+    `${matText}, ${n} pares de correderas y ${ruedas} ruedas.`,
+  ] })
+}
+
+/** Base sencilla: cajón de cabecera, piecera y dos largueros con divisor al centro y tapa; cajones opcionales por un lado. */
+function sencilla(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: string } {
+  const e = cfg.esp || 15
+  const L = mm(s.colchonL) + 20, A = mm(s.colchonA) + 20, H = mm(s.alto)
+  const n = Math.max(0, Math.min(6, Math.round(s.cajones)))
+  if (H < 150) return { error: 'La base debe medir al menos 15 cm de alto.' }
+  if (n > 0 && H < 250) return { error: 'Para que lleve cajones la base debe medir al menos 25 cm de alto.' }
+  const libreL = L - 2 * e
+  const hUtil = H - e - 30
+  // Los cajones van por un lado y llegan hasta el divisor del centro.
+  const cajonProf = n ? Math.round((A - 3 * e) / 2) : 0
+  const hueco = n ? (libreL - (n - 1) * e) / n : 0
+  const frenteCajon = Math.round(hueco - 6)
+  const hCaja = Math.round(hUtil - 60)
+  const profCaja = n ? Math.floor((cajonProf - cfg.holgCajon) / 50) * 50 : 0
+  const anchoCaja = Math.round(hueco - 26 - 2 * e)
+  const pz: BPiece[] = [
+    { n: 'Cabecera y piecera', l: A, a: H, q: 2, e: 'D---' },
+    { n: 'Larguero', l: libreL, a: H, q: n ? 1 : 2, e: 'D---' },
+    ...(n ? [{ n: 'Larguero del lado de los cajones', l: libreL, a: H - hUtil, q: 1, e: 'D---' }] : []),
+    { n: 'Divisor al centro', l: libreL, a: hUtil, q: 1, e: '----' },
+    { n: 'Travesaños', l: Math.round((A - 3 * e) / 2), a: hUtil, q: n ? 2 : 4, e: '----' },
+    { n: 'Tapa (donde va el colchón)', l: L, a: Math.round(A / 2), q: 2, e: '----' },
+    ...(n ? [
+      ...(n > 1 ? [{ n: 'Separadores de cajones', l: cajonProf, a: hUtil, q: n - 1, e: '----' }] : []),
+      { n: 'Frentes de cajón', l: frenteCajon, a: hUtil - 6, q: n, e: 'DDDD' },
+      { n: 'Costados de cajón', l: profCaja, a: hCaja, q: 2 * n, e: 'D---' },
+      { n: 'Frente y trasero de caja', l: anchoCaja, a: hCaja, q: 2 * n, e: 'D---' },
+      { n: 'Fondo de cajón', l: profCaja, a: anchoCaja + 2 * e, q: n, e: '----' },
+    ] : []),
+  ]
+  return finish(s, cfg, pz, { L, A, H, n, ruedas: 0, nidoProf: 0, cajonProf, frenteCajon, notas: (matText) => [
+    `Base sencilla de ${Math.round(L / 10)} × ${Math.round(A / 10)} cm y ${s.alto} cm de alto para colchón de ${s.colchonA} × ${s.colchonL}.`,
+    n ? `${n} ${n === 1 ? 'cajón' : 'cajones'} por un lado, de ${Math.round(frenteCajon / 10)} cm de ancho y ${Math.round(profCaja / 10)} cm de fondo (correderas de ${profCaja / 10} cm).` : 'Sin cajones ni cama extra: solo la base.',
+    `${matText}${n ? `, ${n} ${n === 1 ? 'par' : 'pares'} de correderas` : ''}.`,
+  ] })
+}
+
+/** Lo común a las dos bases: hojas, canto, herrajes, acabado, horas y precio del material. */
+function finish(s: NidoSpec, cfg: QuoterConfig, pz: BPiece[], o: { L: number; A: number; H: number; n: number; ruedas: number; nidoProf: number; cajonProf: number; frenteCajon: number; notas: (matText: string) => string[] }): NidoResult {
+  const { L, A, H, n, ruedas, nidoProf, cajonProf, frenteCajon, notas } = o
+  const e = cfg.esp || 15
   if (s.cabecera) pz.push({ n: 'Cabecera alta', l: A, a: mm(s.altoCabecera), q: 1, e: 'DDDD' })
   const piezas = pz.map((p) => (p.a > p.l ? { ...p, l: p.a, a: p.l } : p))
   const mat: NidoMaterial = s.material ?? 'melamina'
@@ -92,8 +150,7 @@ export function nido(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: stri
   const vistaM2 = Math.round(piezas.filter(vista).reduce((t, p) => t + p.q * p.l * p.a, 0) / 1e4) / 100
   const pt = Math.round(solidas.reduce((t, p) => t + p.q * ((1 * (p.a / 25.4) * (p.l / 304.8)) / 12), 0) * 1.15 * 10) / 10
   const piezasN = piezas.reduce((t, p) => t + p.q, 0)
-  const ruedas = nidoL > 1600 ? 6 : 4
-  const herrajes = n * cfg.corr + (n + 2) * cfg.jal + ruedas * cfg.rueda + 6 * cfg.pata + piezasN * 6 * cfg.tor
+  const herrajes = n * cfg.corr + (n + (ruedas ? 2 : 0)) * cfg.jal + ruedas * cfg.rueda + 6 * cfg.pata + piezasN * 6 * cfg.tor
   // Triplay por pie tablar: una hoja de 2.44 × 1.22 de 15 mm son unos 19 pies tablares.
   const pie = s.precioPt || 45
   const ptHoja = ((e / 25.4) * ((cfg.hojaA || 1220) / 25.4) * ((cfg.hojaL || 2440) / 304.8)) / 12
@@ -104,20 +161,11 @@ export function nido(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: stri
   const esMadera = mat === 'madera' || mat === 'triplay'
   const acabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.pintM2 : esMadera ? vistaM2 * 1.3 * cfg.barnizM2 + todoM2 * cfg.barnizM2 * 0.4 : 0
   const materialPesos = Math.round(hojas * precioHoja + cantoM * cfg.tcD + herrajes + pt * pie + acabado)
-  const horasBase = piezasN * cfg.hPieza + (n + 2) * cfg.hCajon + cfg.hInst + 2
+  const horasBase = piezasN * cfg.hPieza + (n + (ruedas ? 2 : 0)) * cfg.hCajon + cfg.hInst + (ruedas ? 2 : 1)
   const horasAcabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.hPint : mat === 'triplay' ? vistaM2 * 1.3 * cfg.hBarniz + todoM2 * 0.15 : mat === 'madera' ? vistaM2 * 1.3 * cfg.hBarniz + todoM2 * 0.15 + horasBase * 0.1 : 0
   const horas = Math.round((horasBase + horasAcabado) * 10) / 10
   const matText = mat === 'melamina' ? `${hojas} hojas de melamina de ${e} mm y ${cantoM} m de canto` : mat === 'mdf' ? `${hojas} hojas de MDF y pintura para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²` : mat === 'triplay' ? `${hojas} hojas de triplay y barniz para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²` : `${hojas} hojas de triplay, ${pt} pies tablares de madera sólida (lo que se ve) y barniz para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²`
-  return {
-    baseL: L, baseA: A, alto: H, nidoProf, cajonProf, cajonAncho: frenteCajon, piezas, hojas, cantoM, solidas, pt, vistaM2, materialPesos, horas,
-    notas: [
-      `Base de ${Math.round(L / 10)} × ${Math.round(A / 10)} cm y ${s.alto} cm de alto para colchón de ${s.colchonA} × ${s.colchonL}.`,
-      `Por un lado sale la individual (${s.indA} × ${s.indL} cm) con ${ruedas} ruedas; ocupa ${Math.round(nidoProf / 10)} cm de fondo.`,
-      `Por el otro lado: ${n} cajones de ${Math.round(frenteCajon / 10)} cm de ancho y ${Math.round(profCaja / 10)} cm de fondo (correderas de ${profCaja / 10} cm).`,
-      `Colchón de la individual de máximo ${Math.round((hNido - 40) / 10)} cm de grueso para que entre.`,
-      `${matText}, ${n} pares de correderas y ${ruedas} ruedas.`,
-    ],
-  }
+  return { baseL: L, baseA: A, alto: H, nidoProf, cajonProf, cajonAncho: frenteCajon, piezas, hojas, cantoM, solidas, pt, vistaM2, materialPesos, horas, notas: notas(matText) }
 }
 
-export const nidoSummary = (s: NidoSpec) => `colchón ${s.colchonA} × ${s.colchonL} cm con individual de ${s.indA} × ${s.indL} que se saca y ${Math.round(s.cajones)} cajones${s.cabecera ? ', con cabecera' : ''}, de ${NIDO_MATERIAL[s.material ?? 'melamina'].toLowerCase()}`
+export const nidoSummary = (s: NidoSpec) => `colchón ${s.colchonA} × ${s.colchonL} cm${hasIndividual(s) ? ` con individual de ${s.indA} × ${s.indL} que se saca y ${Math.round(s.cajones)} cajones` : Math.round(s.cajones) > 0 ? ` con ${Math.round(s.cajones)} ${Math.round(s.cajones) === 1 ? 'cajón' : 'cajones'}` : ', sencilla'}${s.cabecera ? ', con cabecera' : ''}, de ${NIDO_MATERIAL[s.material ?? 'melamina'].toLowerCase()}`

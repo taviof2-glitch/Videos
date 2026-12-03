@@ -1334,3 +1334,4 @@ details > summary { transition: color 160ms ease; }
 .cost-rows dt { min-width: 0; } .cost-rows dd { margin: 0; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cost-rows .total { border-bottom: 0; font-weight: 800; font-size: 1.08rem; } .cost-rows .total dd { color: #1e8e3e; font-weight: 800; } .cost-rows .total.bad dd { color: #d70015; }
 [data-theme='dark'] .cost-rows .total dd { color: #5fe08a; } [data-theme='dark'] .cost-rows .total.bad dd { color: #ff9a90; }
+.sub-h { margin: .9rem 0 .35rem; font-size: .95rem; font-weight: 700; }

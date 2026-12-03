@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_NIDO, nido } from './nido'
+import { DEFAULT_BASE, DEFAULT_NIDO, nido, nidoSummary } from './nido'
 import { calcQuote, DEFAULT_CONFIG, DEFAULT_TYPES, NIDO_KEY, priceFromCost } from './quoter'
 
 describe('base King con individual que se saca y cajones', () => {
@@ -46,5 +46,22 @@ describe('base con individual: material', () => {
     expect(tri.solidas).toHaveLength(0)
     expect(tri.cantoM).toBe(0)
     expect(tri.hojas).toBe(mel.hojas)
+  })
+
+  it('base sencilla: sin individual ni cajones cuesta menos, y los cajones y la cama extra se agregan aparte', () => {
+    const ok = (x: ReturnType<typeof nido>) => { if ('error' in x) throw new Error(x.error); return x }
+    const simple = ok(nido(DEFAULT_BASE, DEFAULT_CONFIG))
+    expect(simple.piezas.some((p) => /Individual|caj/i.test(p.n))).toBe(false)
+    expect(simple.notas[0]).toMatch(/Base sencilla de 205 × 195/)
+    const drawers = ok(nido({ ...DEFAULT_BASE, cajones: 2 }, DEFAULT_CONFIG))
+    expect(drawers.piezas.find((p) => p.n === 'Frentes de cajón')!.q).toBe(2)
+    const full = ok(nido({ ...DEFAULT_BASE, individual: true, cajones: 3, alto: 40 }, DEFAULT_CONFIG))
+    expect(simple.materialPesos).toBeLessThan(drawers.materialPesos)
+    expect(drawers.materialPesos).toBeLessThan(full.materialPesos)
+    expect(simple.horas).toBeLessThan(full.horas)
+    // Las cotizaciones de antes (sin el campo) siguen llevando la individual.
+    expect(ok(nido(DEFAULT_NIDO, DEFAULT_CONFIG)).piezas.some((p) => /Individual/.test(p.n))).toBe(true)
+    expect(nidoSummary(DEFAULT_BASE)).toMatch(/sencilla/)
+    expect(nido({ ...DEFAULT_BASE, alto: 20, cajones: 2 }, DEFAULT_CONFIG)).toHaveProperty('error')
   })
 })

@@ -5,7 +5,7 @@ import PicnicFields from '../ui/PicnicPanel'
 import NidoFields from '../ui/NidoFields'
 import TapizFields from '../ui/TapizFields'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES, type TapizSpec } from '../data/tapiz'
-import { DEFAULT_NIDO, type NidoSpec } from '../data/nido'
+import { DEFAULT_BASE, type NidoSpec } from '../data/nido'
 import { DEFAULT_PICNIC, type PicnicSpec } from '../data/picnic'
 import type { PhotoIntent } from '../data/photoCatalog'
 import { listProducts } from '../data/products'
@@ -74,7 +74,7 @@ export default function Quoter({ business }: { business: Business }) {
   const [recep, setRecep] = useState<ReceptionSpec>(DEFAULT_RECEPTION)
   // Los precios de la madera de la mesa de picnic se recuerdan en este teléfono.
   const [pic, setPicRaw] = useState<PicnicSpec>(() => { try { return { ...DEFAULT_PICNIC, ...JSON.parse(localStorage.getItem('houselite-picnic') ?? '{}') } } catch { return DEFAULT_PICNIC } })
-  const [nidoS, setNido] = useState<NidoSpec>(DEFAULT_NIDO)
+  const [nidoS, setNido] = useState<NidoSpec>(DEFAULT_BASE)
   // Los precios de tela, espuma y madera de los tapizados se recuerdan en este teléfono (las medidas no).
   const [tapizS, setTapizRaw] = useState<TapizSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tapiz2') ?? '{}') as Partial<TapizSpec>; return { ...DEFAULT_TAPIZ, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TAPIZ_PRICES)) } } catch { return DEFAULT_TAPIZ } })
   const setTapiz = (t: TapizSpec) => { setTapizRaw(t); try { localStorage.setItem('houselite-tapiz2', JSON.stringify(Object.fromEntries(Object.keys(TAPIZ_PRICES).map((k) => [k, t[k as keyof TapizSpec]])))) } catch { /* sin espacio */ } }
@@ -307,7 +307,7 @@ export default function Quoter({ business }: { business: Business }) {
                 {hasBoard && <option value={BOARD_KEY}>Tabla de picar</option>}
                 {hasRecep && <option value={RECEPTION_KEY}>Barra de recepción (recta o en L)</option>}
                 {!(PICNIC_KEY in types) && <option value={PICNIC_KEY}>Mesa de picnic de madera (por personas)</option>}
-                {!(NIDO_KEY in types) && <option value={NIDO_KEY}>Base de cama con individual que se saca y cajones</option>}
+                {!(NIDO_KEY in types) && <option value={NIDO_KEY}>Base de cama (sencilla, con cajones o con cama extra)</option>}
                 {!(TAPIZ_KEY in types) && <option value={TAPIZ_KEY}>Sillas, bancas, sillones y cabeceras tapizadas (madera sólida)</option>}
                 {hasSimple && <option value={SIMPLE_KEY}>Closet sencillo abierto (con tubos)</option>}
                 {Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
