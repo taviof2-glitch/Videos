@@ -3,7 +3,7 @@ import { Check, X } from 'lucide-react'
 import type { JobItem } from '../data/jobs'
 import type { Business } from '../data/types'
 import { updateJob } from '../data/jobs'
-import { cutPlan, cutText, drillPlans, jobSketchCut, setPieceState, shopData, stateOf, type CutSheet, type CutStep, type DrillPlan } from '../data/workshop'
+import { cutPlan, cutText, drillPlans, jobSketchCut, measurePlan, type MeasurePlan, setPieceState, shopData, stateOf, type CutSheet, type CutStep, type DrillPlan } from '../data/workshop'
 import SheetMap from './SheetMap'
 import { downloadBlob } from './share'
 import JobOffcuts from './JobOffcuts'
@@ -29,6 +29,33 @@ function detail(s: CutStep, d: DrillPlan | undefined, offcut: boolean) {
 }
 
 const mm = (n: number) => Math.round(n)
+
+/** Todo el trabajo por medida de guía: se pone la guía una vez y se corta todo lo que lleve esa medida. */
+function MeasureOrder({ plan }: { plan: MeasurePlan }) {
+  if (!plan.groups.length && !plan.sectioning.length) return null
+  return (
+    <section className="wm-sheet wm-medida" aria-label={`Cortes por medida · ${plan.kind}`}>
+      <h3>{plan.kind === 'Tablero' ? 'Cortes por medida' : 'Fondos de 3 mm por medida'}</h3>
+      {plan.sectioning.length > 0 && <>
+        <h4>1. Seccionar con la sierra circular</h4>
+        {plan.sectioning.map((s) => (
+          <div key={s.title}>{plan.sectioning.length > 1 && <strong>{s.title}</strong>}<ol className="wm-order s1">{s.cuts.map((c, n) => <li key={n}>{cutText(c)}</li>)}</ol></div>
+        ))}
+      </>}
+      <h4>{plan.sectioning.length ? '2. ' : ''}En la sierra de mesa: {plan.groups.length} {plan.groups.length === 1 ? 'medida' : 'medidas'} de guía</h4>
+      <small className="muted">Pon la guía en la medida y corta todo lo de esa medida, de todas las hojas, antes de moverla. De cada pedazo saca las tiras en el orden que quieras; lo último que queda ya no se corta.</small>
+      <ol className="wm-medidas">
+        {plan.groups.map((g, n) => (
+          <li key={n}>
+            <div className="wm-guia"><b>Guía a {g.m} mm</b><small>{g.cuts} {g.cuts === 1 ? 'corte' : 'cortes'}</small></div>
+            <ul>{g.items.map((it) => <li key={it.text}>{it.count > 1 && <b>{it.count} × </b>}{it.text} <small className="muted">({[...new Set(it.nos)].sort((a, b) => a - b).map((x) => `#${x}`).join(', ')})</small></li>)}</ul>
+          </li>
+        ))}
+      </ol>
+      {plan.missing.length > 0 && <small className="muted">{plan.missing.join(', ')}: no sale con cortes de orilla a orilla; su orden está abajo, en su hoja.</small>}
+    </section>
+  )
+}
 
 /** El orden de los cortes: primero seccionar con la sierra circular y luego cada sección en la sierra de mesa. */
 function CutOrder({ sheet }: { sheet: CutSheet }) {
@@ -71,6 +98,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
   const pickList = (no: number) => { setFromMap(false); setOpen(open === no ? null : no) }
   const pickMap = (no: number) => { setFromMap(true); setOpen(open === no && fromMap ? null : no) }
   const [order, setOrder] = useState(false)
+  const [how, setHow] = useState<'medida' | 'hoja'>('medida')
   const dir = item.job.cutDir ?? 'auto'
   const veta = !!item.quote?.quoter?.base?.opts.veta
   const turn = item.job.rotate ?? !veta
@@ -146,12 +174,20 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
         <small className="muted">{dir === 'largo' ? 'Tiras a lo largo de la hoja: primero cortes largos, luego cada tira se troza.' : dir === 'ancho' ? 'Tiras a lo ancho de la hoja: primero cortes cortos, luego cada tira se troza.' : 'Combina los dos sentidos para gastar menos hojas.'}</small>
         <label className="check"><input type="checkbox" checked={turn} onChange={(e) => void updateJob(item.id, { rotate: e.target.checked }).catch((er) => onError(er instanceof Error ? er.message : 'No se pudo guardar'))} /><span>Se pueden girar las piezas{veta && !turn ? ' (la cotización dice color con veta)' : ''}</span></label>
         <label className="check"><input type="checkbox" checked={order} onChange={(e) => setOrder(e.target.checked)} /><span>Ver el orden de los cortes</span></label>
+        {order && (
+          <div className="chips" role="group" aria-label="Cómo ordenar los cortes">
+            {([['medida', 'Por medida (sin mover la guía)'], ['hoja', 'Hoja por hoja']] as const).map(([k, l]) => (
+              <button key={k} type="button" className={`chip ${how === k ? 'on' : ''}`} aria-pressed={how === k} onClick={() => setHow(k)}>{l}</button>
+            ))}
+          </div>
+        )}
       </div>
       <div className="chips" role="group" aria-label="Qué piezas ver">
         {([['todas', `Todas (${all.length})`], ['faltan', `Faltan (${all.length - made})`], ['hechas', `Hechas (${made})`]] as [Filter, string][]).map(([k, l]) => (
           <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
         ))}
       </div>
+      {order && how === 'medida' && (['Tablero', 'Fondo 3 mm'] as const).map((k) => <MeasureOrder key={k} plan={measurePlan(plan.sheets, k)} />)}
       {plan.tooBig.length > 0 && <p className="error" role="alert">No caben en la hoja: {plan.tooBig.map((u) => `#${u.no} ${u.name}`).join(', ')}.</p>}
       {plan.sheets.map((sh) => {
         const steps = sh.steps.filter((s) => filter === 'todas' || (filter === 'hechas') === isCut(s.no))
@@ -163,7 +199,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
               <h3>{sh.offcut ? `Retazo ${Math.round(sh.l) / 10} × ${Math.round(sh.a) / 10} cm · ${sh.kind}` : `${sh.kind} · hoja ${sh.index} de ${kinds[sh.kind]}`}</h3>
               <small className="muted">{left.length ? `faltan ${left.length}` : 'completa'} · se usa {Math.round(sh.usedPct)} %</small>
             </div>
-            <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={pickMap} order={order} />
+            <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={pickMap} order={order && (how === 'hoja' || !sh.roots || 'lines')} />
             {fromMap && (() => {
               const s = sh.steps.find((x) => x.no === open)
               if (!s) return null
@@ -185,7 +221,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
                 </div>
               )
             })()}
-            {order && sh.cuts.length > 0 && <CutOrder sheet={sh} />}
+            {order && (how === 'hoja' || !sh.roots) && sh.cuts.length > 0 && <CutOrder sheet={sh} />}
             <ul className="wm-cutlist">
               {steps.map((s) => {
                 const d = drill.get(`${s.name.replace(/ \(\d+ de \d+\)$/, '')}|${s.l}|${s.a}`)

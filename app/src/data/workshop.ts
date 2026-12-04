@@ -174,7 +174,7 @@ export type CutStep = { no: number; name: string; l: number; a: number; edges: s
 export type OrderCut = Cut & { stage: 1 | 2; sec?: string }
 /** Pedazo de hoja que sale al seccionar (A, B, C…), medido desde la orilla izquierda y de arriba de la hoja. */
 export type CutSection = { label: string; x: number; y: number; w: number; h: number; nos: number[] }
-export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[] }
+export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[]; /** Árbol de cortes de cada sección (falta si no salió en guillotina). */ roots?: CutRoot[] }
 /** Arriba de este largo (mm) la hoja no cabe completa en la sierra de mesa: primero se secciona con la circular. */
 export const SECTION_OVER = 1500
 
@@ -206,14 +206,28 @@ function strips(r: Reg, ps: Box[], vert: boolean, cs: number[], k: number): { r:
   }
   return out
 }
-/** Orden de la sierra de mesa en una región: todos los cortes paralelos de una vez, luego cada tira con cortes al revés. */
-function walk(r: Reg, ps: Box[], vert: boolean, k: number, out: Cut[]): boolean {
-  if (!ps.length) return true
+/** Un pedazo de tablero ya cortado en tiras paralelas (`cs`); cada tira se vuelve a cortar al revés (`node`) o ya es pieza. */
+export type CutNode = { r: Reg; vert: boolean; cs: number[]; kids: { r: Reg; ps: Box[]; node: CutNode | null }[] }
+/** Cada pedazo con el que empieza la sierra de mesa: una sección o la hoja/retazo completo. */
+export type CutRoot = { label: string; node: CutNode | null; ps: Box[] }
+/** Árbol de guillotina de una región: todos los cortes paralelos de una vez, luego cada tira con cortes al revés. */
+function build(r: Reg, ps: Box[], vert: boolean, k: number): CutNode | null | false {
+  if (!ps.length) return null
   let cs = splits(r, ps, vert)
   if (!cs.length) { vert = !vert; cs = splits(r, ps, vert) }
-  if (!cs.length) return ps.length === 1
-  for (const c of cs) out.push(lineAt(r, vert, c))
-  return strips(r, ps, vert, cs, k).every((s) => walk(s.r, s.ps, !vert, k, out))
+  if (!cs.length) return ps.length === 1 ? null : false
+  const kids: CutNode['kids'] = []
+  for (const s of strips(r, ps, vert, cs, k)) {
+    const node = build(s.r, s.ps, !vert, k)
+    if (node === false) return false
+    kids.push({ r: s.r, ps: s.ps, node })
+  }
+  return { r, vert, cs, kids }
+}
+function flat(n: CutNode | null, out: Cut[]) {
+  if (!n) return
+  for (const c of n.cs) out.push(lineAt(n.r, n.vert, c))
+  for (const kid of n.kids) flat(kid.node, out)
 }
 
 /**
@@ -221,7 +235,7 @@ function walk(r: Reg, ps: Box[], vert: boolean, k: number, out: Cut[]): boolean 
  * de orilla a orilla, p. ej. a 1800 mm para un multiusos) y luego cada sección se corta en la sierra de mesa con su orden.
  * Si las piezas no salen con cortes de guillotina, se quedan los cortes del acomodo tal cual.
  */
-export function sectionCuts(l: number, a: number, steps: Pick<CutStep, 'no' | 'x' | 'y' | 'w' | 'h'>[], k: number, fallback: Cut[] = []): { cuts: OrderCut[]; sections: CutSection[] } {
+export function sectionCuts(l: number, a: number, steps: Pick<CutStep, 'no' | 'x' | 'y' | 'w' | 'h'>[], k: number, fallback: Cut[] = []): { cuts: OrderCut[]; sections: CutSection[]; roots?: CutRoot[] } {
   const ps: Box[] = steps.map(({ no, x, y, w, h }) => ({ no, x, y, w, h }))
   const root: Reg = { x0: 0, y0: 0, x1: l, y1: a }
   if (Math.max(l, a) > SECTION_OVER) {
@@ -231,23 +245,107 @@ export function sectionCuts(l: number, a: number, steps: Pick<CutStep, 'no' | 'x
     if (cs.length) {
       const cuts: OrderCut[] = cs.map((c) => ({ ...lineAt(root, vert, c), stage: 1 }))
       const sections: CutSection[] = []
+      const roots: CutRoot[] = []
       let ok = true
       for (const s of strips(root, ps, vert, cs, k)) {
         if (!s.ps.length) continue
         const label = String.fromCharCode(65 + sections.length)
         sections.push({ label, x: s.r.x0, y: s.r.y0, w: s.r.x1 - s.r.x0, h: s.r.y1 - s.r.y0, nos: s.ps.map((p) => p.no).sort((m, n) => m - n) })
+        const node = build(s.r, s.ps, !vert, k)
+        if (node === false) { ok = false; break }
+        roots.push({ label, node, ps: s.ps })
         const out: Cut[] = []
-        if (!walk(s.r, s.ps, !vert, k, out)) ok = false
+        flat(node, out)
         cuts.push(...out.map((c) => ({ ...c, stage: 2 as const, sec: label })))
       }
-      if (ok) return { cuts, sections }
+      if (ok) return { cuts, sections, roots }
     }
   }
-  const out: Cut[] = []
   const first = fallback[0]
-  const vert = first ? Math.abs(first.x1 - first.x2) < 1 : l < a
-  if (walk(root, ps, vert, k, out)) return { cuts: out.map((c) => ({ ...c, stage: 2 })), sections: [] }
+  const node = build(root, ps, first ? Math.abs(first.x1 - first.x2) < 1 : l < a, k)
+  if (node !== false) { const out: Cut[] = []; flat(node, out); return { cuts: out.map((c) => ({ ...c, stage: 2 })), sections: [], roots: [{ label: '', node, ps }] } }
   return { cuts: fallback.map((c) => ({ ...c, stage: 2 })), sections: [] }
+}
+
+/** Un renglón del plan por medida: de qué pedazo se corta y qué sale (con cuántas veces se repite). */
+export type MeasureItem = { text: string; count: number; nos: number[] }
+/** Todo lo que se corta con la guía puesta en `m` mm. */
+export type MeasureGroup = { m: number; items: MeasureItem[]; cuts: number }
+export type MeasurePlan = { kind: CutSheet['kind']; sectioning: { title: string; cuts: OrderCut[] }[]; groups: MeasureGroup[]; missing: string[] }
+
+/**
+ * Plan de la sierra de mesa por medida, para no mover la guía a cada rato: se pone la guía en una medida y se corta todo lo
+ * que la lleve en todas las hojas y secciones; luego la siguiente medida. En cada pedazo las tiras se pueden sacar en
+ * cualquier orden; la que queda al final (el sobrante, o la de la medida más rara) no necesita corte.
+ */
+export function measurePlan(sheets: CutSheet[], kind: CutSheet['kind']): MeasurePlan {
+  const list = sheets.filter((s) => s.kind === kind && s.steps.length)
+  const many = list.length > 1
+  const name = new Map(list.flatMap((s) => s.steps.map((st) => [st.no, st] as const)))
+  const title = (s: CutSheet) => (s.offcut ? `Retazo ${s.index}` : `Hoja ${s.index}`)
+  const mm = (n: number) => Math.round(n)
+  const width = (kid: CutNode['kids'][number], vert: boolean) => mm(Math.max(...kid.ps.map((p) => (vert ? p.x + p.w : p.y + p.h))) - Math.min(...kid.ps.map((p) => (vert ? p.x : p.y))))
+  // Cuántas veces sale cada medida en todo el trabajo (para dejar sin corte la más rara).
+  const freq = new Map<number, number>()
+  const count = (n: CutNode | null) => { if (!n) return; for (const kid of n.kids) { if (kid.ps.length) freq.set(width(kid, n.vert), (freq.get(width(kid, n.vert)) ?? 0) + 1); count(kid.node) } }
+  const roots: { label: string; node: CutNode | null }[] = []
+  const missing: string[] = []
+  for (const s of list) {
+    if (!s.roots) { missing.push(title(s)); continue }
+    for (const r of s.roots) { roots.push({ label: r.label ? `${many ? title(s) + ', ' : ''}sección ${r.label}` : title(s), node: r.node }); count(r.node) }
+  }
+  type Op = { m: number; from: string; node: CutNode; kid: CutNode['kids'][number] }
+  let avail: Op[] = []
+  const left = new Map<CutNode, { n: number; rest: CutNode['kids'][number] | undefined; label: string }>()
+  const kidLabel = (kid: CutNode['kids'][number], vert: boolean) => {
+    const only = kid.ps.length === 1 && !kid.node ? name.get(kid.ps[0].no) : undefined
+    if (only) return `${only.name.replace(/ \(\d+ de \d+\)$/, '')} ${only.l} × ${only.a} mm`
+    // Ancho = la medida de la guía; largo = lo que mide la tira de orilla a orilla.
+    return `tira de ${mm(vert ? kid.r.y1 - kid.r.y0 : kid.r.x1 - kid.r.x0)} × ${width(kid, vert)} mm`
+  }
+  const restOf = (node: CutNode) => node.kids.find((kid) => !kid.ps.length) ?? [...node.kids].sort((a, b) => (freq.get(width(a, node.vert)) ?? 0) - (freq.get(width(b, node.vert)) ?? 0))[0]
+  // Cuántos cortes faltan de cada medida en todo el trabajo (los que ya se pueden hacer y los que vienen después).
+  const todo = new Map<number, number>()
+  const plan = (n: CutNode | null) => { if (!n) return; const rest = restOf(n); for (const kid of n.kids) { if (kid.ps.length && kid !== rest) todo.set(width(kid, n.vert), (todo.get(width(kid, n.vert)) ?? 0) + 1); plan(kid.node) } }
+  for (const r of roots) plan(r.node)
+  const open = (node: CutNode | null, label: string) => {
+    if (!node) return
+    const full = node.kids.filter((kid) => kid.ps.length)
+    const rest = restOf(node)
+    const cut = full.filter((kid) => kid !== rest)
+    left.set(node, { n: cut.length, rest, label })
+    avail.push(...cut.map((kid) => ({ m: width(kid, node.vert), from: label, node, kid })))
+    if (!cut.length && rest) open(rest.node, kidLabel(rest, node.vert))
+  }
+  const groups: MeasureGroup[] = []
+  const run = (op: Op, g: MeasureGroup) => {
+    const text = `De ${op.from}: ${op.kid.node ? 'sale una ' : 'sale '}${kidLabel(op.kid, op.node.vert)}`
+    const it = g.items.find((x) => x.text === text)
+    if (it) { it.count++; it.nos.push(...op.kid.ps.map((p) => p.no)) } else g.items.push({ text, count: 1, nos: op.kid.ps.map((p) => p.no) })
+    g.cuts++
+    todo.set(op.m, (todo.get(op.m) ?? 1) - 1)
+    open(op.kid.node, kidLabel(op.kid, op.node.vert))
+    const st = left.get(op.node)!
+    if (--st.n === 0 && st.rest) open(st.rest.node, `lo que queda, ${kidLabel(st.rest, op.node.vert)}`)
+  }
+  for (const r of roots) open(r.node, r.label)
+  let cur: MeasureGroup | undefined
+  while (avail.length) {
+    const now = cur ? avail.filter((o) => o.m === cur!.m) : []
+    if (!now.length) {
+      const tally = new Map<number, number>()
+      for (const o of avail) tally.set(o.m, (tally.get(o.m) ?? 0) + 1)
+      // Primero una medida que se acabe de una vez (no le falta nada atrás de otro corte); luego la que tenga más cortes.
+      const whole = (m: number, n: number) => (todo.get(m) === n ? 1 : 0)
+      const m = [...tally].sort((a, b) => whole(b[0], b[1]) - whole(a[0], a[1]) || b[1] - a[1] || b[0] - a[0])[0][0]
+      cur = groups.find((g) => g.m === m && g === groups[groups.length - 1]) ?? { m, items: [], cuts: 0 }
+      if (cur !== groups[groups.length - 1]) groups.push(cur)
+      continue
+    }
+    avail = avail.filter((o) => !now.includes(o))
+    for (const o of now) run(o, cur!)
+  }
+  return { kind, sectioning: list.filter((s) => s.cuts.some((c) => c.stage === 1)).map((s) => ({ title: title(s), cuts: s.cuts.filter((c) => c.stage === 1) })), groups, missing }
 }
 export type JobOffcut = NonNullable<QuoteJob['useOffcuts']>[number]
 
@@ -266,14 +364,22 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
   const run = (kind: CutSheet['kind'], idx: number[], spec: { l: number; a: number; sierra: number; refile: number }) => {
     if (!idx.length) return
     const stock = chosen.filter((o) => (o.kind === 'fondo') === (kind === 'Fondo 3 mm')).map((o) => ({ l: o.l, a: o.a, q: 1 }))
-    const lay = optimize(one, idx, spec, veta, true, { dir, stock, stockRefile: 0 })
-    let whole = 0, off = 0
-    lay.sheets.forEach((s, i) => {
-      const l = s.size?.l ?? spec.l, a = s.size?.a ?? spec.a
-      const steps = [...s.placed].sort((m, n) => n.w * n.h - m.w * m.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h }))
-      sheets.push({ kind, index: s.size ? ++off : ++whole, l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? []) })
-    })
-    for (const i of lay.tooBig) tooBig.push(units[i])
+    // En «Mixto» se prueban los tres sentidos: menos hojas nuevas, luego más retazo aprovechado y luego menos cambios de guía.
+    let best: { out: CutSheet[]; tooBig: number[]; score: number[] } | undefined
+    for (const d of dir === 'auto' ? (['auto', 'largo', 'ancho'] as const) : [dir]) {
+      const lay = optimize(one, idx, spec, veta, true, { dir: d, stock, stockRefile: 0 })
+      let whole = 0, off = 0
+      const out: CutSheet[] = lay.sheets.map((s, i) => {
+        const l = s.size?.l ?? spec.l, a = s.size?.a ?? spec.a
+        const steps = [...s.placed].sort((m, n) => n.w * n.h - m.w * m.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h }))
+        return { kind, index: s.size ? ++off : ++whole, l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? []) }
+      })
+      const inStock = out.filter((s) => s.offcut).reduce((t, s) => t + s.steps.reduce((u, p) => u + p.w * p.h, 0), 0)
+      const score = [lay.tooBig.length, whole, -inStock, measurePlan(out, kind).groups.length]
+      if (!best || score.some((v, n) => score.slice(0, n).every((x, m) => x === best!.score[m]) && v < best!.score[n])) best = { out, tooBig: lay.tooBig, score }
+    }
+    sheets.push(...best!.out)
+    for (const i of best!.tooBig) tooBig.push(units[i])
   }
   run('Tablero', one.flatMap((p, i) => (p.mdf ? [] : [i])), sheetOf(cfg))
   run('Fondo 3 mm', one.flatMap((p, i) => (p.mdf ? [i] : [])), { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 })

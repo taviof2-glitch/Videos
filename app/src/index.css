@@ -1590,6 +1590,14 @@ h1:has(.hint) { position: relative; }
 .wm-order li::marker { color: #c0392b; font-weight: 800; }
 .wm-order.s1 li::marker { color: #1f4e8c; }
 .wm-seccion { display: grid; gap: .45rem; }
+.wm-medida { display: grid; gap: .45rem; }
+.wm-medida h4 { margin: .3rem 0 0; font-size: .95rem; }
+.wm-medidas { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; counter-reset: guia; }
+.wm-medidas > li { padding: .55rem .7rem; border-radius: 12px; background: color-mix(in srgb, #c0392b 6%, var(--card, #fff)); border: 1px solid color-mix(in srgb, #c0392b 25%, transparent); }
+.wm-medidas ul { margin: .3rem 0 0; padding-left: 1.1rem; display: grid; gap: .15rem; font-size: .92rem; }
+.wm-guia { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; counter-increment: guia; }
+.wm-guia b { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.wm-guia b::before { content: counter(guia) ". "; color: #c0392b; }
 .wm-sct { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .wm-sct small { flex-basis: 100%; }
 .wm-sct-msg { flex-basis: 100%; margin: 0; padding: .5rem .7rem; border-radius: 12px; background: color-mix(in srgb, #2e7d4f 12%, var(--card, #fff)); font-weight: 600; }

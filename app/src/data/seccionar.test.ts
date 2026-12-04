@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cutText, sectionCuts } from './workshop'
+import { cutText, measurePlan, sectionCuts } from './workshop'
 
 // Hoja de 2440 × 1220: dos tiras de 1800 a lo largo y, en lo que sobra, dos piezas de 600 × 500.
 const steps = [
@@ -29,5 +29,24 @@ describe('orden de corte seccionado', () => {
     expect(sections).toEqual([])
     expect(cuts.every((c) => c.stage === 2)).toBe(true)
     expect(cuts.length).toBeGreaterThan(0)
+  })
+})
+
+describe('cortes por medida', () => {
+  it('junta todo lo que lleva la misma medida para no mover la guía', () => {
+    const sec = sectionCuts(2440, 1220, steps, 4)
+    const sheet = { kind: 'Tablero' as const, index: 1, l: 2440, a: 1220, usedPct: 50, steps: steps.map((s) => ({ ...s, name: `P (${s.no} de 4)`, l: s.w, a: s.h, edges: '' })), ...sec }
+    const plan = measurePlan([sheet], 'Tablero')
+    expect(plan.missing).toEqual([])
+    expect(plan.sectioning[0].cuts.length).toBeGreaterThan(0)
+    const ms = plan.groups.map((g) => g.m)
+    // Cada medida sale una sola vez: no se regresa a una medida que ya se usó.
+    expect(new Set(ms).size).toBe(ms.length)
+    expect([...ms].sort()).toEqual([400, 500])
+    const g400 = plan.groups.find((g) => g.m === 400)!
+    expect(g400.cuts).toBe(2)
+    expect(g400.items[0]).toMatchObject({ count: 2 })
+    // Todas las piezas salen en algún corte o como lo que queda.
+    expect(plan.groups.flatMap((g) => g.items.flatMap((i) => i.nos)).length).toBeGreaterThanOrEqual(3)
   })
 })
