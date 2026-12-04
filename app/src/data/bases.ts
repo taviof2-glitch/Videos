@@ -718,6 +718,31 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
+    key: 'consola', name: 'Consola / mesa de recibidor', group: 'Mesas, sillas y bancos', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Largo', 1100, 600, 1800), f('alto', 'Alto', 800, 600, 1000), f('fondo', 'Fondo', 400, 250, 550), f('cajones', 'Cajones (uno junto al otro)', 2, 0, 3), f('frente', 'Alto del frente de cajón', 150, 100, 250), f('repisa', 'Repisa de abajo: altura desde el piso (0 = sin repisa)', 150, 0, 400), { k: 'vidrio', label: 'Vidrio encima', def: 0, choices: [[0, 'No'], [1, 'Sí']] }],
+    tips: ['Los dos costados llegan al piso y la cubierta va encima, con canto grueso en los 4 lados.', 'Los cajones cuelgan de la cubierta: entre cajón y cajón va una división para las correderas.', 'La repisa de abajo y el amarre trasero le dan rigidez; no la dejes sin los dos.'],
+    presets: [[800, 1000, 350, 2], [800, 1200, 400, 2], [850, 1400, 400, 3], [750, 900, 350, 1]].map(([alto, ancho, fondo, cajones]) => ({ name: `${ancho}×${alto}×${fondo} · ${cajones} cajón${cajones === 1 ? '' : 'es'}`, v: { alto, ancho, fondo, cajones } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const nc = int(v.cajones), F = nc ? v.frente : 0
+      const out: BPiece[] = [{ n: 'Cubierta', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Costado', l: H - e, a: D, q: 2, e: 'D-DD' }, { n: 'Amarre trasero', l: Wi, a: 120, q: 1, e: '----' }]
+      if (v.repisa > 0) out.push({ n: 'Repisa de abajo', l: Wi, a: D - 20, q: 1, e: 'D---' })
+      const hw = noHw()
+      const notes: string[] = []
+      if (nc) {
+        out.push({ n: 'Piso de cajones', l: Wi, a: D - 20, q: 1, e: 'D---' })
+        if (nc > 1) out.push({ n: 'División de cajones', l: D - 20, a: F, q: nc - 1, e: 'D---' })
+        drawers(nc, { wh: fl((Wi - (nc - 1) * e) / nc), dint: D - 40, tapaW: fl((W - 6 - 3 * (nc - 1)) / nc), tapaH: F - 4, e, holg: v.__holg, hw, out })
+      }
+      if (v.repisa > 0) notes.push(`La repisa de abajo va a ${v.repisa} mm del piso, atornillada por los costados.`)
+      if (v.vidrio === 1) notes.push(`Vidrio de 6 mm de ${W - 4} × ${D - 4} mm con cantos pulidos: cotízalo con tu vidriero y súmalo como material extra.`)
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes }
+    },
+  },
+  {
     key: 'centro_tv', name: 'Centro de entretenimiento con panel', group: 'Muebles de TV', fondo: 'sobrepuesto', piso: true,
     fields: [f('ancho', 'Ancho', 1800, 1200, 2400), f('alto', 'Alto total', 1800, 1200, 2200), f('fondo', 'Fondo de la mesa', 400, 300, 500), f('altoMesa', 'Alto de la mesa', 500, 350, 600), f('repisas', 'Repisas flotantes', 2, 0, 4), f('puertas', 'Puertas de la mesa', 2, 0, 4)],
     tips: ['El panel va atornillado al muro con taquetes en las 4 esquinas y al centro.', 'El vidrio de las repisas (5 mm) cotízalo con tu vidriero.'],

@@ -37,7 +37,7 @@ import { simpleClosetSketch } from '../data/sketch'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
-import { baseTitle, calcBase, initialBase, SHEET_PRESETS, type BaseState } from '../data/bases'
+import { baseTitle, calcBase, defaultOpts, defaultValues, initialBase, SHEET_PRESETS, TEMPLATES, type BaseState } from '../data/bases'
 import ServicesPanel from '../ui/ServicesPanel'
 import { isOn, serviceDefaults, servicePrices, serviceTitle, SERVICES, type Part, type ServConfig, type ServState } from '../data/services'
 
@@ -265,6 +265,8 @@ export default function Quoter({ business }: { business: Business }) {
     setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
   const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
+  // Muebles de Bases que se eligen desde aquí: abren su hoja de medidas (despiece exacto) y regresan con «Pasar al cotizador».
+  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; setBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }); setBasesKey((n) => n + 1); setTab('bases'); setMsg({ ok: true, text: `Pon las medidas de «${t.name}» y toca «Pasar al cotizador».` }) }
   // El mismo mueble en cada material, para compararlos y mandarlos como opciones.
   const compareOpts = (isNido
                     ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
@@ -357,7 +359,7 @@ export default function Quoter({ business }: { business: Business }) {
             )}
             <label>
               ¿Qué se va a hacer?
-              <select value={form.type} onChange={(e) => pickType(e.target.value)}>
+              <select value={form.type} onChange={(e) => (e.target.value.startsWith('base:') ? openBase(e.target.value.slice(5)) : pickType(e.target.value))}>
                 {Object.entries(types).map(([k, t]) => <option key={k} value={k}>{t.n}</option>)}
                 {hasDesk && <option value={DESK_KEY}>Escritorio a la medida</option>}
                 {hasBoard && <option value={BOARD_KEY}>Tabla de picar</option>}
@@ -368,6 +370,7 @@ export default function Quoter({ business }: { business: Business }) {
                 {!(TAPIZ_KEY in types) && <option value={TAPIZ_KEY}>Sillas, bancas, sillones y cabeceras tapizadas (madera sólida)</option>}
                 {hasSimple && <option value={SIMPLE_KEY}>Closet sencillo abierto (con tubos)</option>}
                 {Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                <option value="base:consola">Consola / mesa de recibidor (con cajones y repisa)</option>
               </select>
             </label>
             {medKind && !builtin && (
