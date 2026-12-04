@@ -1,5 +1,4 @@
 import RenderCard from '../ui/RenderCard'
-import PayLinkCard from '../ui/PayLinkCard'
 import ContractCard from '../ui/ContractCard'
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
@@ -147,7 +146,6 @@ export default function QuoteDetail({ business }: { business: Business }) {
       <QuoteColor business={business} quote={quote} />
       <RenderCard quote={quote} />
       <ContractCard business={business} quote={quote} items={items} contact={contact} today={today} />
-      {quote.status !== 'rejected' && <PayLinkCard business={business} quote={quote} contact={contact} />}
       <QuoteExtras business={business} quote={quote} contact={contact} />
       <Quote3D business={business} quote={quote} contact={contact} />
 
