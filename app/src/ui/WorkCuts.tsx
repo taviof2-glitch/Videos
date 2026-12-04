@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
-import { Check } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, X } from 'lucide-react'
 import type { JobItem } from '../data/jobs'
 import type { Business } from '../data/types'
 import { updateJob } from '../data/jobs'
-import { cutPlan, cutText, drillPlans, setPieceState, shopData, stateOf } from '../data/workshop'
+import { cutPlan, cutText, drillPlans, setPieceState, shopData, stateOf, type CutStep, type DrillPlan } from '../data/workshop'
 import SheetMap from './SheetMap'
 import JobOffcuts from './JobOffcuts'
 
@@ -17,6 +17,16 @@ function carries(edges: string, holes: number, note?: string): string {
   return out.join(' · ')
 }
 
+/** Dónde va la pieza en la hoja y cómo se perfora. */
+function detail(s: CutStep, d: DrillPlan | undefined, offcut: boolean) {
+  return (
+    <>
+      <p>Va {s.w === s.l ? 'a lo largo' : 'atravesada'} en {offcut ? 'el retazo' : 'la hoja'}, a {Math.round(s.x)} mm de la orilla izquierda y {Math.round(s.y)} mm de arriba (dorada en el dibujo).</p>
+      {d?.notes.length ? <ul>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="muted">Sin perforaciones especiales.</p>}
+    </>
+  )
+}
+
 /**
  * Lista de cortes del modo taller: el despiece completo acomodado hoja por hoja, con lo que lleva cada pieza,
  * para ir palomeando lo que ya se cortó y ver lo que falta.
@@ -26,6 +36,12 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
   const drill = useMemo(() => new Map(drillPlans(shopData(item.quote, business, item.job, item.hint ?? item.title).pieces).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [item.quote, business, item.job, item.hint ?? item.title])
   const [filter, setFilter] = useState<Filter>('todas')
   const [open, setOpen] = useState<number | null>(null)
+  // De dónde se escogió la pieza: tocando el dibujo sale su ficha justo debajo de la hoja; tocando la lista se abre ahí.
+  const [fromMap, setFromMap] = useState(false)
+  const pickRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (fromMap && open != null) pickRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [fromMap, open])
+  const pickList = (no: number) => { setFromMap(false); setOpen(open === no ? null : no) }
+  const pickMap = (no: number) => { setFromMap(true); setOpen(open === no && fromMap ? null : no) }
   const [order, setOrder] = useState(false)
   const dir = item.job.cutDir ?? 'auto'
   const { job } = item
@@ -79,7 +95,28 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
               <h3>{sh.offcut ? `Retazo ${Math.round(sh.l) / 10} × ${Math.round(sh.a) / 10} cm · ${sh.kind}` : `${sh.kind} · hoja ${sh.index} de ${kinds[sh.kind]}`}</h3>
               <small className="muted">{left.length ? `faltan ${left.length}` : 'completa'} · se usa {Math.round(sh.usedPct)} %</small>
             </div>
-            <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={(no) => setOpen(open === no ? null : no)} order={order} />
+            <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={pickMap} order={order} />
+            {fromMap && (() => {
+              const s = sh.steps.find((x) => x.no === open)
+              if (!s) return null
+              const d = drill.get(`${s.name.replace(/ \(\d+ de \d+\)$/, '')}|${s.l}|${s.a}`)
+              const cut = isCut(s.no)
+              return (
+                <div className={`wm-pick ${cut ? 'done' : ''}`} ref={pickRef} role="status">
+                  <div className="wm-pick-head">
+                    <button type="button" className="wm-check" role="checkbox" aria-checked={cut} aria-label={`Pieza ${s.no} ${s.name}: ${cut ? 'cortada' : 'por cortar'}`} onClick={() => toggle(s.no)}>{cut && <Check aria-hidden />}</button>
+                    <div>
+                      <small>Esta es la pieza</small>
+                      <strong>#{s.no} {s.name}</strong>
+                    </div>
+                    <button type="button" className="icon-btn" aria-label="Cerrar" onClick={() => setOpen(null)}><X aria-hidden /></button>
+                  </div>
+                  <p className="wm-pick-size">{s.l} × {s.a} mm</p>
+                  <small>{carries(s.edges, d?.holes.length ?? 0)}{cut ? ' · ya cortada' : ''}</small>
+                  {detail(s, d, !!sh.offcut)}
+                </div>
+              )
+            })()}
             {order && sh.cuts.length > 0 && (
               <ol className="wm-order" aria-label="Orden de los cortes">{sh.cuts.map((c, n) => <li key={n}>{cutText(c)}</li>)}</ol>
             )}
@@ -90,17 +127,12 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
                 return (
                   <li key={s.no} className={`${cut ? 'done' : ''} ${open === s.no ? 'open' : ''}`}>
                     <button type="button" className="wm-check" role="checkbox" aria-checked={cut} aria-label={`Pieza ${s.no} ${s.name}: ${cut ? 'cortada' : 'por cortar'}`} onClick={() => toggle(s.no)}>{cut && <Check aria-hidden />}</button>
-                    <button type="button" className="wm-cutrow" aria-expanded={open === s.no} onClick={() => setOpen(open === s.no ? null : s.no)}>
+                    <button type="button" className="wm-cutrow" aria-expanded={open === s.no && !fromMap} onClick={() => pickList(s.no)}>
                       <span><b>#{s.no}</b> {s.name}</span>
                       <strong>{s.l} × {s.a} mm</strong>
                       <small>{carries(s.edges, d?.holes.length ?? 0)}</small>
                     </button>
-                    {open === s.no && (
-                      <div className="wm-cutmore">
-                        <p>Va {s.w === s.l ? 'a lo largo' : 'atravesada'} en la hoja, a {Math.round(s.x)} mm de la orilla izquierda y {Math.round(s.y)} mm de arriba{sh.offcut ? ' del retazo' : ''} (dorada en el dibujo).</p>
-                        {d?.notes.length ? <ul>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="muted">Sin perforaciones especiales.</p>}
-                      </div>
-                    )}
+                    {open === s.no && !fromMap && <div className="wm-cutmore">{detail(s, d, !!sh.offcut)}</div>}
                   </li>
                 )
               })}
