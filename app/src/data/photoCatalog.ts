@@ -2,7 +2,7 @@
 // servicios de obra y productos del inventario. Arma la lista que ve el asistente y convierte su respuesta en qué abrir.
 import { defaultValues, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
 import { DEFAULT_SPECS, type CutSpec } from './cutlist'
-import { BOARD_KEY, BUILTIN_MEASURED, DEFAULT_DESK, DEFAULT_SIMPLE, DESK_KEY, MEASURED_KIND, SIMPLE_KEY, quoterSettings, type BoardSpec, type DeskSpec, type SimpleCloset } from './quoter'
+import { TABLAS_KEY, type TablasSpec, BOARD_KEY, BUILTIN_MEASURED, DEFAULT_DESK, DEFAULT_SIMPLE, DESK_KEY, MEASURED_KIND, SIMPLE_KEY, quoterSettings, type BoardSpec, type DeskSpec, type SimpleCloset } from './quoter'
 import { isOn, serviceDefaults, SERVICES, type ServState } from './services'
 import type { Business, Product } from './types'
 
@@ -13,6 +13,7 @@ export type PhotoGuess = { key: string; values: Record<string, number> }
 export type PhotoIntent =
   | { kind: 'base'; state: BaseState; label: string }
   | { kind: 'board'; board: BoardSpec; q: number; label: string }
+  | { kind: 'tablas'; tablas: TablasSpec; label: string }
   | { kind: 'cotizar'; type: string; q: number; med?: CutSpec; desk?: DeskSpec; simple?: SimpleCloset; label: string }
   | { kind: 'serv'; serv: ServState; label: string }
   | { kind: 'product'; product: Product; q: number; label: string }
@@ -27,6 +28,31 @@ export const BOARD_ITEM: PhotoItem = {
     { k: 'redonda', label: 'Redonda u ovalada', def: 0, choices: YESNO }, { k: 'mango', label: 'Con mango', def: 0, choices: YESNO },
     { k: 'mangoLargo', label: 'Largo del mango (mm)', def: 120 }, { k: 'piezas', label: 'Cuántas piezas', def: 1 },
   ],
+}
+
+/** Cuántas medidas distintas puede leer el asistente de una lista de tablas. */
+export const TABLAS_ROWS = 25
+/** Canto de cada fila: el número que manda el asistente y su código (largo 1, largo 2, ancho 1, ancho 2). */
+const TABLA_CANTO: [number, string, string][] = [[0, 'sin canto', '----'], [1, '1 largo', 'D---'], [2, '2 largos', 'DD--'], [3, '1 largo y 1 ancho', 'D-D-'], [4, '2 largos y 1 ancho', 'DDD-'], [5, '4 lados', 'DDDD'], [6, '1 largo grueso', 'G---'], [7, '4 lados grueso', 'GGGG']]
+export const TABLAS_ITEM: PhotoItem = {
+  key: TABLAS_KEY, name: 'Tablas de melamina sueltas cortadas a la medida: una lista de piezas o medidas para cortar (despiece), sin ser un mueble', group: 'Cotizar',
+  fields: Array.from({ length: TABLAS_ROWS }, (_, i) => [
+    { k: `t${i + 1}_largo`, label: `Fila ${i + 1}: largo (mm)`, def: 0 },
+    { k: `t${i + 1}_ancho`, label: `Fila ${i + 1}: ancho (mm)`, def: 0 },
+    { k: `t${i + 1}_cant`, label: `Fila ${i + 1}: cuántas`, def: 0 },
+    // Las opciones de canto van solo en la fila 1 para no repetir 25 veces lo mismo en el mensaje al asistente.
+    { k: `t${i + 1}_canto`, label: i ? `Fila ${i + 1}: canto (mismas opciones que la fila 1)` : 'Fila 1: canto', def: 0, ...(!i && { choices: TABLA_CANTO.map(([v, l]) => [v, l] as [number, string]) }) },
+  ]).flat(),
+}
+/** De las filas del asistente (mm) a la lista del cotizador (cm). */
+export function tablasFromGuess(v: Record<string, number>): TablasSpec {
+  const tablas: TablasSpec['tablas'] = []
+  for (let i = 1; i <= TABLAS_ROWS; i++) {
+    const l = v[`t${i}_largo`], a = v[`t${i}_ancho`]
+    if (!(l > 0 && a > 0)) continue
+    tablas.push({ n: `Tabla ${tablas.length + 1}`, largo: Math.round(Math.max(l, a)) / 10, ancho: Math.round(Math.min(l, a)) / 10, q: Math.max(1, Math.round(v[`t${i}_cant`] || 1)), e: TABLA_CANTO.find(([n]) => n === Math.round(v[`t${i}_canto`] || 0))?.[2] ?? '----' })
+  }
+  return { tablas: tablas.length ? tablas : [{ n: 'Tabla', largo: 0, ancho: 0, q: 1, e: '----' }] }
 }
 
 /** De lo que regresa el asistente (mm) a la tabla del cotizador (cm). */
@@ -58,13 +84,18 @@ export function photoCatalog(business: Business, products: Product[] = []): Phot
   if (!(SIMPLE_KEY in types)) cot.push({ key: `cot_${SIMPLE_KEY}`, name: 'Closet sencillo abierto con tubos, sin puertas (Cotizar)', group: 'Cotizar', fields: [{ k: 'ancho', label: 'Ancho (cm)', def: DEFAULT_SIMPLE.ancho }, { k: 'alto', label: 'Alto (cm)', def: DEFAULT_SIMPLE.alto }, { k: 'fondo', label: 'Fondo (cm)', def: DEFAULT_SIMPLE.fondo }, { k: 'tubos', label: 'Tubos', def: DEFAULT_SIMPLE.tubos }, { k: 'repisas', label: 'Repisas', def: DEFAULT_SIMPLE.repisas }] })
   const srv: PhotoItem[] = SERVICES.filter((s) => isOn(s.key, serv)).map((s) => ({ key: `srv_${safe(s.key)}`, name: `${s.name}: ${s.desc} (servicio de obra)`, group: 'Servicios', fields: s.fields.map((f) => ({ k: f.k, label: `${f.label}${f.unit ? ` (${f.unit})` : ''}`, def: f.def, ...(f.choices && { choices: f.choices }) })) }))
   const prods: PhotoItem[] = products.filter((p) => !p.deletedAt).slice(0, 60).map((p) => ({ key: `prod_${p.id.replace(/[^a-z0-9]/gi, '').slice(0, 12).toLowerCase()}`, name: `${p.name}${p.description ? ` — ${p.description.slice(0, 60)}` : ''} (producto del inventario, $${(p.priceCents / 100).toFixed(0)})`, group: 'Productos', fields: [{ k: 'piezas', label: 'Cuántas piezas', def: 1 }] }))
-  return [...bases, BOARD_ITEM, ...cot, ...srv, ...prods]
+  return [...bases, BOARD_ITEM, ...(TABLAS_KEY in types ? [] : [TABLAS_ITEM]), ...cot, ...srv, ...prods]
 }
 
 /** Qué abrir con la respuesta del asistente. */
 export function photoIntent(g: PhotoGuess, business: Business, products: Product[], baseOpts: BaseOpts): PhotoIntent | undefined {
   const v = g.values
   const n = (k: string, def: number) => (Number.isFinite(v[k]) && v[k] > 0 ? v[k] : def)
+  if (g.key === TABLAS_KEY) {
+    const tablas = tablasFromGuess(v)
+    const n = tablas.tablas.reduce((a, t) => a + (t.largo > 0 ? t.q : 0), 0)
+    return { kind: 'tablas', tablas, label: `Tablas de melamina (${n} ${n === 1 ? 'pieza' : 'piezas'})` }
+  }
   if (g.key === BOARD_KEY) {
     const { board, q } = boardFromGuess(v)
     return { kind: 'board', board, q, label: 'Tabla de picar' }

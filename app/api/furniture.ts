@@ -32,6 +32,11 @@ Medidas:
 - "explicacion": una o dos frases en español de México, directas, sobre qué elegiste y por qué.
 - "confianza": "alta" si la foto y las medidas son claras, "media" si estimaste algo, "baja" si casi todo es estimado.
 
+Tablas de melamina sueltas (clave "tablas_melamina", si está en la lista): úsala cuando mandan una LISTA de piezas o medidas para cortar (despiece, «tablas», «cortes», «piezas», escrita a mano, en una nota, en el chat o en varias fotos), aunque no digan qué mueble es. Nunca uses "caja_libre" ni otro mueble para una lista de medidas sueltas. Si son varias fotos, junta todo lo de todas.
+- Una fila por cada medida distinta: tN_largo y tN_ancho en milímetros (convierte: 60 cm = 600 mm; 1.20 m = 1200 mm), tN_cant = cuántas piezas de esa medida (si no dicen, 1), tN_canto = canto según lo que diga (0 sin canto si no dicen nada).
+- Empieza en la fila 1 y no te saltes filas; si dos renglones tienen la misma medida y canto, súmalos en una fila.
+- Si la lista trae más medidas de las filas que hay, llena todas las filas y dilo en "supuestos".
+
 Tablas de picar (clave "tabla_picar", si está en la lista): úsala para tablas de picar, de quesos, de servir o charcuteras de madera, aunque sean redondas o tengan mango. Nunca uses un mueble de melamina para eso.
 - madera: 1 = pino (clara, amarillenta, con nudos y vetas marcadas), 2 = parota (café medio con contraste fuerte de vetas claras y oscuras), 3 = cedro (rojizo o rosado, uniforme). Si te dicen la madera, manda la que dicen; si no se distingue, pino y dilo en "supuestos".
 - ancho y largo: del cuerpo de la tabla SIN el mango, en milímetros (el largo es el lado mayor). Si es redonda, ancho = largo = diámetro.
@@ -66,11 +71,13 @@ export async function POST(request: Request): Promise<Response> {
 
 }
 
-export type AnalyzeBody = { image?: string; mediaType?: string; text?: string; catalog?: CatalogItem[] }
+export type AnalyzeBody = { image?: string; images?: string[]; mediaType?: string; text?: string; catalog?: CatalogItem[] }
 
 /** Lo que hace la función ya con la sesión comprobada (se puede probar aparte). */
 export async function analyze(body: AnalyzeBody): Promise<Response> {
-  const image = typeof body.image === 'string' ? body.image : ''
+  // Una o varias fotos (p. ej. una lista de medidas en dos o tres hojas): hasta 4, y entre todas no más de lo permitido.
+  const images = [...(typeof body.image === 'string' && body.image ? [body.image] : []), ...(Array.isArray(body.images) ? body.images.filter((x): x is string => typeof x === 'string' && !!x) : [])].slice(0, 4)
+  const image = images.join('')
   const mediaType = body.mediaType === 'image/png' ? 'image/png' : 'image/jpeg'
   const text = typeof body.text === 'string' ? body.text.slice(0, 6000) : ''
   const catalog = (Array.isArray(body.catalog) ? body.catalog : []).filter((c) => c && /^[A-Za-z0-9_]{2,40}$/.test(c.key) && Array.isArray(c.fields)).slice(0, MAX_CATALOG)
@@ -81,7 +88,7 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
   // La lista de muebles va en el mensaje (como datos), con sus campos y valores normales.
   const list = catalog.map((c) => `- ${c.key}: ${c.name}${c.group ? ` (${c.group})` : ''}. Campos: ${c.fields.map((f) => `${f.k} = ${f.label}${f.choices ? ` [opciones: ${f.choices.map(([v, l]) => `${v} ${l}`).join(', ')}]` : ''} (normal ${f.def})`).join('; ')}`).join('\n')
   const content: Anthropic.Beta.BetaContentBlockParam[] = []
-  if (image) content.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data: image } })
+  for (const data of images) content.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })
   content.push({ type: 'text', text: `<muebles>\n${list}\n</muebles>\n\nMedidas y detalles que da el carpintero: ${text.trim() || '(no dio medidas)'}` })
 
   const schema = {

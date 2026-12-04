@@ -311,6 +311,7 @@ export default function Quoter({ business }: { business: Business }) {
             setRecep({ largo: (v.ancho || 2400) / 10, alto: (v.alto || 1100) / 10, fondo: (v.fondo || 600) / 10, retorno: (v.retorno || 0) / 10, cajoneras: v.cajoneras ?? 1, cajones: v.cajones || 3, led: v.led ?? 1, lambrin: v.lambrin !== 0 })
             setF({ ...f, type: RECEPTION_KEY, q: '1' }); setTab('cotizar')
           } else if (i.kind === 'base') { setBase(i.state); setBasesKey((k) => k + 1); setTab('bases') }
+          else if (i.kind === 'tablas') { setTablas(i.tablas); setF({ ...f, type: TABLAS_KEY, q: '1' }); setTab('cotizar') }
           else if (i.kind === 'board') { setBoard(i.board); setF({ ...f, type: BOARD_KEY, q: String(i.q) }); setTab('cotizar') }
           else if (i.kind === 'cotizar') {
             setF({ ...f, type: i.type, q: String(i.q) })

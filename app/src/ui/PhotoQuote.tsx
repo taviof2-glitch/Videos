@@ -9,14 +9,17 @@ import { analyzeFurniture, type FurnitureGuess } from '../sync/assistant'
 import { shrinkPhoto } from './photoShrink'
 
 const CONF: Record<FurnitureGuess['confidence'], string> = { alta: 'Confianza alta', media: 'Confianza media: revisa las medidas', baja: 'Confianza baja: casi todo es estimado, revisa todo' }
-const WHERE: Record<PhotoIntent['kind'], string> = { base: 'ya está en Bases', board: 'ya está en Cotizar', cotizar: 'ya está en Cotizar', serv: 'ya está en Servicios', product: 'producto de tu inventario' }
+const WHERE: Record<PhotoIntent['kind'], string> = { base: 'ya está en Bases', board: 'ya está en Cotizar', tablas: 'ya está en Cotizar', cotizar: 'ya está en Cotizar', serv: 'ya está en Servicios', product: 'producto de tu inventario' }
 
 /**
  * Cotizar desde una foto, de todo: el asistente reconoce si es un mueble de Bases, una tabla de picar, un trabajo de
  * Cotizar (closet, cocina, escritorio…), un servicio de obra o un producto del inventario, y la app abre lo que corresponde.
  */
+/** Hasta cuántas fotos se mandan juntas (una lista de medidas en varias hojas). */
+const MAX_PHOTOS = 4
+
 export default function PhotoQuote({ business, products, baseOpts, onIntent }: { business: Business; products: Product[]; baseOpts: BaseOpts; onIntent: (i: PhotoIntent) => void }) {
-  const [photo, setPhoto] = useState<{ data: string; preview: string }>()
+  const [photos, setPhotos] = useState<{ data: string; preview: string }[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -39,7 +42,7 @@ export default function PhotoQuote({ business, products, baseOpts, onIntent }: {
     setGuess(undefined)
     setSaved(undefined)
     try {
-      const g = await analyzeFurniture({ ...(photo && { image: photo.data, mediaType: 'image/jpeg' }), text, catalog: photoCatalog(business, products) })
+      const g = await analyzeFurniture({ ...(photos.length > 0 && { images: photos.map((p) => p.data), mediaType: 'image/jpeg' }), text, catalog: photoCatalog(business, products) })
       const intent = photoIntent(g, business, products, baseOpts)
       if (!intent) throw new Error('El asistente eligió algo que ya no está en la lista. Intenta de nuevo.')
       onIntent(intent)
@@ -54,17 +57,27 @@ export default function PhotoQuote({ business, products, baseOpts, onIntent }: {
     <details className="card photo-quote">
       <summary><Sparkles className="i-inline" aria-hidden /> <strong>Cotizar desde una foto o un chat</strong> <small className="muted">· con el asistente</small></summary>
       <div className="form">
-        <p className="muted">Toma o elige la foto y escribe las medidas o detalles que tengas. También puedes pegar la conversación de WhatsApp con el cliente (o subir su captura): saca lo que pidió, sus medidas y sus datos. El asistente reconoce qué es (mueble, closet, cocina, escritorio, tabla de picar, trabajo de obra o un producto tuyo) y abre su cotización ya llena.</p>
+        <p className="muted">Toma o elige la foto y escribe las medidas o detalles que tengas. También puedes pegar la conversación de WhatsApp con el cliente (o subir su captura): saca lo que pidió, sus medidas y sus datos. El asistente reconoce qué es (mueble, closet, cocina, escritorio, tabla de picar, trabajo de obra o un producto tuyo). Si mandas una lista de medidas para cortar (en una o varias fotos, o escrita), la abre en «Tablas de melamina» con cada medida. y abre su cotización ya llena.</p>
         <label className="btn ghost photo-add">
-          <Camera className="i-inline" aria-hidden /> {photo ? 'Cambiar foto' : 'Tomar o elegir foto'}
-          <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void shrinkPhoto(f).then(setPhoto, (err) => setError(err instanceof Error ? err.message : 'No se pudo leer la foto')) }} />
+          <Camera className="i-inline" aria-hidden /> {photos.length ? 'Agregar otra foto' : 'Tomar o elegir fotos'}
+          <input type="file" accept="image/*" multiple hidden disabled={photos.length >= MAX_PHOTOS} onChange={(e) => { const fs = [...(e.target.files ?? [])].slice(0, MAX_PHOTOS - photos.length); e.target.value = ''; void Promise.all(fs.map((f) => shrinkPhoto(f, 1600))).then((ps) => setPhotos((old) => [...old, ...ps].slice(0, MAX_PHOTOS)), (err) => setError(err instanceof Error ? err.message : 'No se pudo leer la foto')) }} />
         </label>
-        {photo && <img src={photo.preview} alt="Foto para cotizar" className="photo-quote-img" />}
+        {photos.length > 0 && (
+          <div className="photo-quote-list">
+            {photos.map((p, i) => (
+              <span key={i} className="photo-quote-thumb">
+                <img src={p.preview} alt={`Foto ${i + 1} para cotizar`} className="photo-quote-img" />
+                <button type="button" className="btn ghost small" aria-label={`Quitar foto ${i + 1}`} onClick={() => setPhotos((old) => old.filter((_, j) => j !== i))}>✕</button>
+              </span>
+            ))}
+          </div>
+        )}
+        {photos.length > 1 && <small className="muted">{photos.length} fotos: el asistente junta lo de todas (por ejemplo, una lista de medidas en varias hojas).</small>}
         <label>
           Medidas, detalles o el chat pegado
           <textarea rows={3} value={text} maxLength={6000} onChange={(e) => setText(e.target.value)} placeholder="Ej. closet de 2.40 de ancho con corredizas · 20 tablas de parota de 30 × 45 · muro de tablaroca de 4 × 2.40" />
         </label>
-        <button type="button" className="btn primary" disabled={busy || (!photo && !text.trim())} onClick={() => void analyze()}>{busy ? 'Analizando…' : 'Analizar y cotizar'}</button>
+        <button type="button" className="btn primary" disabled={busy || (!photos.length && !text.trim())} onClick={() => void analyze()}>{busy ? 'Analizando…' : 'Analizar y cotizar'}</button>
         {error && <p className="error" role="alert">{error}</p>}
         {guess && (
           <div className="note-box" role="status">

@@ -1621,3 +1621,7 @@ h1:has(.hint) { position: relative; }
 .tabla-row .tabla-name { grid-column: 1 / -1; }
 .tabla-row .tabla-edge { grid-column: span 2; }
 .tabla-row .icon-btn { justify-self: start; }
+.photo-quote-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.photo-quote-thumb { position: relative; display: block; }
+.photo-quote-list .photo-quote-img { max-height: 140px; }
+.photo-quote-thumb > button { position: absolute; top: 4px; right: 4px; min-width: 32px; min-height: 32px; padding: 0; background: var(--surface, #fff); }

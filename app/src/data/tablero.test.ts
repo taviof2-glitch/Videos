@@ -109,6 +109,9 @@ describe('foto: reconoce de todo', () => {
     const srvKey = photoCatalog(biz).find((c) => c.key.startsWith('srv_'))!.key
     expect(photoIntent({ key: srvKey, values: {} }, biz, [], opts)?.kind).toBe('serv')
     expect(photoIntent({ key: 'nada', values: {} }, biz, [], opts)).toBeUndefined()
+    expect(photoCatalog(biz).map((c) => c.key)).toContain('tablas_melamina')
+    const t = photoIntent({ key: 'tablas_melamina', values: { t1_largo: 600, t1_ancho: 350, t1_cant: 4, t1_canto: 1, t2_largo: 300, t2_ancho: 900, t2_cant: 2, t2_canto: 5, t4_largo: 120, t4_ancho: 0 } }, biz, [], opts)
+    expect(t).toMatchObject({ kind: 'tablas', label: 'Tablas de melamina (6 piezas)', tablas: { tablas: [{ largo: 60, ancho: 35, q: 4, e: 'D---' }, { largo: 90, ancho: 30, q: 2, e: 'DDDD' }] } })
   })
 })
 
