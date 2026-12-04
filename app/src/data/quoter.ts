@@ -514,7 +514,9 @@ export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f:
     const priceCents = unit * q
     return { priceCents, costCents: 0, materialCents: 0, laborCents: 0, shopCents: 0, profitCents: 0, hours: 0, perUnitCents: unit, advanceCents: Math.round((priceCents * cfg.anticipo) / 100), withPaint: false, withTop: false, ...(pct && { wholesalePct: pct, listUnitCents: list }) }
   }
-  return calcJob(cfg, jobOf(types, f, cfg) ?? Object.values(types)[0], f, mats, f.type === 'otro' ? standardOf(cfg, f) : undefined)
+  // Un mueble de Bases o un servicio ya trae su material y sus horas: no se le suma lo que «Otro a la medida» tenga puesto en Mis costos.
+  const own = f.type === 'otro' && (f.base || f.serv || f.parts?.length)
+  return calcJob(cfg, own ? DEFAULT_TYPES.otro : (jobOf(types, f, cfg) ?? Object.values(types)[0]), f, mats, f.type === 'otro' ? standardOf(cfg, f) : undefined)
 }
 
 /** El precio de un trabajo del que ya se sabe el material y las horas: igual que «Otro a la medida» en Cotizar. */
