@@ -6,6 +6,7 @@ import { useActor, useCan } from './actor'
 import defaultLogo from '../assets/houselite-logo.webp'
 import { ChevronDown, Lock, Search, Sparkles } from 'lucide-react'
 import TabIcon, { type TabIconName } from './TabIcon'
+import Fab from './Fab'
 
 const TABS: { to: string; label: string; icon: TabIconName }[] = [
   { to: '/', label: 'Inicio', icon: 'inicio' },
@@ -69,6 +70,7 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
           <Outlet />
         </Suspense>
       </main>
+      <Fab />
       <nav className="tabbar" aria-label="Navegación principal" style={{ gridTemplateColumns: `repeat(${tabs.length + (assistant ? 1 : 0)}, 1fr)` }}>
         {assistant ? tabs.slice(0, half).map(tab) : tabs.map(tab)}
         {assistant && (

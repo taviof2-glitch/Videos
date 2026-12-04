@@ -59,6 +59,8 @@ export interface Business {
   leadPrices?: Record<string, number>
   /** Muebles favoritos de Bases para cotizar con un toque. */
   favorites?: { name: string; state: unknown }[]
+  /** «Mis muebles de siempre»: cotizaciones del Cotizador guardadas como plantilla (ver quoteTemplates.ts). */
+  quoteTemplates?: { name: string; state: unknown }[]
   /** Para estimar impuestos del mes (aproximado; no sustituye al contador). */
   tax?: { regime: 'resico' | 'actividad' | 'ninguno'; chargesIva: boolean; /** % de los gastos que tienen factura. */ invoicedPct: number }
   createdAt: string
@@ -406,6 +408,8 @@ export interface QuoteJob {
   warrantyMonths?: number
   /** Fotos de la obra (JPEG reducido como data URI; máximo 4 para que la fila viaje ligera). */
   photos?: string[]
+  /** En qué etapa iba la obra cuando se tomó cada foto (mismo orden que `photos`; las de antes no lo traen). */
+  photoStages?: JobStage[]
   /** Ya lo liquidaron (pagó todo) aunque no se haya entregado. Se marca a mano cuando no hay abonos registrados. */
   paid?: boolean
   /** Código del enlace público de seguimiento (/s/<código>); solo existe si se compartió. */

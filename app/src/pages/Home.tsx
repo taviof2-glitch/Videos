@@ -6,7 +6,10 @@ import { balanceForRange, changeVsYesterday } from '../data/balance'
 import { addDays, dayKey, periodRange, shiftAnchor } from '../data/dates'
 import { debtSummary } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
-import { jobSummary, listJobs, pendingJobs } from '../data/jobs'
+import { dueThisWeek, isLate, jobSummary, listJobs, pendingJobs } from '../data/jobs'
+import { formatDay, weekdayShort } from '../data/dates'
+import { listContacts } from '../data/contacts'
+import GoalRing from '../ui/GoalRing'
 import { awaitingAdvance, loadIncoming } from '../data/incoming'
 import CountUp from '../ui/CountUp'
 import { afterSaleDue } from '../data/aftersale'
@@ -23,7 +26,7 @@ import type { Business } from '../data/types'
 import type { Permission } from '../data/team'
 import { useActor, useCan } from '../ui/actor'
 import { InstallBanner } from '../ui/install'
-import { type LucideIcon, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, Package, Plus, ShoppingBag, ShoppingCart, Sparkles, TriangleAlert, Wrench, Truck, Users, Zap } from 'lucide-react'
+import { type LucideIcon, Banknote, MessageCircle, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, Package, Plus, ShoppingBag, ShoppingCart, Sparkles, TriangleAlert, Wrench, Truck, Users, Zap } from 'lucide-react'
 
 const MODULES: { label: string; to: string; icon: LucideIcon; color: string; need?: Permission }[] = [
   { label: 'Inventario', color: '#a2845e', to: '/inventario', icon: Package },
@@ -85,6 +88,21 @@ export default function Home({ business }: { business: Business }) {
     const m = await fixedMonth(business, today, today)
     return { late: m.rows.filter((r) => r.state === 'vencido').length, pending: m.rows.filter((r) => r.state === 'pendiente').length, remainingCents: m.remainingCents }
   }, [business, today])
+  // «Qué sigue hoy»: lo concreto (a quién cobrarle, qué entregar, a quién escribirle), cada cosa con su botón.
+  const next = useLiveQuery(async () => {
+    const [inc, js, qs, cs] = await Promise.all([loadIncoming(business.id, today), listJobs(business.id), listQuotes(business.id), listContacts(business.id, 'customer')])
+    const who = new Map(cs.map((c) => [c.id, c.name.split(/\s+/)[0]]))
+    const name = (id?: string) => who.get(id ?? '') ?? 'cliente'
+    const collect = inc.groups.filter((g) => g.key === 'tarde' || g.key === 's0').flatMap((g) => g.items.map((i) => ({ i, late: g.key === 'tarde' }))).sort((a, b) => b.i.cents - a.i.cents)
+    const deliver = js.filter((j) => isLate(j.job, today) || dueThisWeek(j.job, today)).sort((a, b) => a.job.deliveryDate!.localeCompare(b.job.deliveryDate!))
+    const follow = qs.filter((q) => !q.job && followUpDue(q, today) !== undefined)
+    return {
+      collect: collect.slice(0, 2).map(({ i, late }) => ({ to: i.kind === 'obra' ? `/obras?abrir=${i.id}` : i.kind === 'aceptada' ? `/cotizaciones/${i.id}` : i.contactId ? `/deudas/${i.contactId}` : '/deudas', text: `Cobrar ${formatMoney(i.cents, business.currency)} a ${name(i.contactId)}`, sub: `${i.title}${late ? ' · ya debió pagar' : ' · esta semana'}`, late })),
+      deliver: deliver.slice(0, 2).map((j) => ({ to: `/obras?abrir=${j.id}`, text: `Entregar ${j.title.toLowerCase()} a ${name(j.contactId)}`, sub: isLate(j.job, today) ? `Atrasada · era el ${formatDay(j.job.deliveryDate!)}` : `${weekdayShort(j.job.deliveryDate!)} ${formatDay(j.job.deliveryDate!)}`, late: isLate(j.job, today) })),
+      follow: follow.slice(0, 2).map((q) => ({ to: `/cotizaciones/${q.id}`, text: `Escribirle a ${name(q.contactId)}`, sub: `Cotización de ${q.title.toLowerCase()} sin respuesta`, late: false })),
+      more: { collect: collect.length, deliver: deliver.length, follow: follow.length },
+    }
+  }, [business.id, business.currency, today])
   const backup = useLiveQuery(() => backupStatus(), [])
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
@@ -112,6 +130,14 @@ export default function Home({ business }: { business: Business }) {
   if (restock.length > 0) alerts.push({ pri: 15, to: '/inventario?reabastecer=1', icon: I(TriangleAlert), act: 'Ver', text: restock.length === 1 ? `Reabastece ${restock[0].name}` : `${restock.length} productos necesitan reabastecerse` })
   if (can('balance') && Number(today.slice(8, 10)) <= 5) alerts.push({ pri: 16, to: '/corte', icon: I(ChartLine), act: 'Ver', text: 'Ya puedes bajar el reporte del mes pasado para tu contador' })
   alerts.sort((x, y) => x.pri - y.pri)
+  // Lo concreto va primero; el aviso general de lo mismo solo se queda si hay más de lo que ya se enlistó.
+  const steps = [
+    ...(can('balance') ? (next?.collect ?? []).map((s) => ({ ...s, icon: Banknote, color: '#34c759', act: 'Cobrar' })) : []),
+    ...(next?.deliver ?? []).map((s) => ({ ...s, icon: Hammer, color: '#ff9500', act: 'Abrir' })),
+    ...(next?.follow ?? []).map((s) => ({ ...s, icon: MessageCircle, color: '#0a84ff', act: 'Escribir' })),
+  ]
+  const covered = (t: string) => !!next && ((/obras? atrasadas?|entregas? esta semana/.test(t) && next.more.deliver <= 2) || (/por dar seguimiento/.test(t) && next.more.follow <= 2))
+  const rest = alerts.filter((x) => !covered(x.text))
   return (
     <>
       {!can('balance') && (
@@ -155,16 +181,17 @@ export default function Home({ business }: { business: Business }) {
       </>
       )}
       <InstallBanner />
-      {alerts.length > 0 && (
-        <section className="todo" aria-label="Pendientes">
-          <h3>Pendientes · {alerts.length}</h3>
+      {steps.length + rest.length > 0 && (
+        <section className="todo" aria-label="Qué sigue hoy">
+          <h3>Qué sigue hoy · {steps.length + rest.length}</h3>
           <div className="todo-list">
-            {alerts.slice(0, 5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}
+            {steps.map((x) => <Link key={x.to + x.text} to={x.to} className={`alert step ${x.late ? 'late' : ''}`}><i className="al-ic" style={{ background: x.color }}><x.icon aria-hidden strokeWidth={2.1} /></i><b>{x.text}<small>{x.sub}</small></b><span className="go">{x.act}</span></Link>)}
+            {rest.slice(0, Math.max(2, 5 - steps.length)).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}
           </div>
-          {alerts.length > 5 && (
+          {rest.length > Math.max(2, 5 - steps.length) && (
             <details className="todo-more">
-              <summary>Ver {alerts.length - 5} {alerts.length - 5 === 1 ? 'pendiente más' : 'pendientes más'}</summary>
-              <div className="todo-list">{alerts.slice(5).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}</div>
+              <summary>Ver {rest.length - Math.max(2, 5 - steps.length)} más</summary>
+              <div className="todo-list">{rest.slice(Math.max(2, 5 - steps.length)).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}</div>
             </details>
           )}
         </section>
@@ -184,10 +211,19 @@ export default function Home({ business }: { business: Business }) {
         </Link>
       )}
       {goal && (
-        <Link to="/corte" className="card goal-card">
-          <div className="row-between"><strong>Meta del mes</strong><small className="muted">{formatMoney(goal.soldCents, business.currency)} de {formatMoney(goal.goalCents, business.currency)}</small></div>
-          <div className="goal-bar" aria-hidden><span style={{ width: `${goal.pct}%` }} /><i style={{ left: `${Math.min(100, (goal.expectedCents / goal.goalCents) * 100)}%` }} /></div>
-          <small className="muted">{goal.soldCents >= goal.goalCents ? '¡Meta cumplida! 🎉' : `${goal.pct} % · ${goal.soldCents >= goal.expectedCents ? 'vas adelantado' : 'vas atrasado'}`}</small>
+        <Link to="/corte" className="card goal-card ring">
+          <GoalRing pct={goal.pct} expectedPct={(goal.expectedCents / Math.max(1, goal.goalCents)) * 100} done={goal.soldCents >= goal.goalCents} />
+          <div>
+            <strong>Meta del mes</strong>
+            <span className="goal-num">{formatMoney(goal.soldCents, business.currency)} <small className="muted">de {formatMoney(goal.goalCents, business.currency)}</small></span>
+            <small className="muted">{goal.soldCents >= goal.goalCents ? '¡Meta cumplida! 🎉' : `${goal.soldCents >= goal.expectedCents ? 'Vas adelantado' : 'Vas atrasado'} · te faltan ${formatMoney(goal.goalCents - goal.soldCents, business.currency)}${goal.daysLeft > 0 ? ` (${formatMoney(goal.perDayCents, business.currency)} por día)` : ''}`}</small>
+          </div>
+        </Link>
+      )}
+      {!goal && can('balance') && isOwner && !business.monthGoalCents && month && month.incomeCents > 0 && (
+        <Link to="/corte" className="card goal-card ring empty">
+          <GoalRing pct={0} expectedPct={0} done={false} />
+          <div><strong>Ponte una meta del mes</strong><small className="muted">Dime cuánto quieres vender y te voy diciendo si vas bien.</small></div>
         </Link>
       )}
       {can('balance') && ((owed ?? receivable?.totalCents ?? 0) > 0 || (payable?.totalCents ?? 0) > 0) && (

@@ -67,7 +67,7 @@ export function newTrackToken(): string {
 
 export const trackUrl = (token: string, origin = location.origin) => `${origin}/s/${token}`
 
-export const MAX_JOB_PHOTOS = 4
+export const MAX_JOB_PHOTOS = 6
 const MAX_PHOTO_CHARS = 160_000
 
 /** Agrega una foto (data URI de JPEG ya reducido) a la obra. */
@@ -77,15 +77,18 @@ export async function addJobPhoto(quoteId: string, dataUri: string): Promise<voi
   await patchJob(quoteId, (q) => {
     const job = need(q)
     if ((job.photos?.length ?? 0) >= MAX_JOB_PHOTOS) throw new Error(`Máximo ${MAX_JOB_PHOTOS} fotos por obra`)
-    return { ...job, photos: [...(job.photos ?? []), dataUri] }
+    // Se anota en qué etapa iba, para ver el avance en orden.
+    const stages = [...(job.photoStages ?? []), ...Array<JobStage>(Math.max(0, (job.photos?.length ?? 0) - (job.photoStages?.length ?? 0))).fill('anticipo'), job.stage]
+    return { ...job, photos: [...(job.photos ?? []), dataUri], photoStages: stages }
   })
 }
 
 export async function removeJobPhoto(quoteId: string, index: number): Promise<void> {
   await patchJob(quoteId, (q) => {
-    const { photos = [], ...rest } = need(q)
+    const { photos = [], photoStages, ...rest } = need(q)
     const next = photos.filter((_, i) => i !== index)
-    return { ...rest, ...(next.length && { photos: next }) }
+    const stages = photoStages?.length === photos.length ? photoStages.filter((_, i) => i !== index) : undefined
+    return { ...rest, ...(next.length && { photos: next }), ...(next.length && stages && { photoStages: stages }) }
   })
 }
 

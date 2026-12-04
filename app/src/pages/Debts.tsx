@@ -7,6 +7,9 @@ import { formatMoney } from '../data/money'
 import type { Business } from '../data/types'
 import { ReceiptText, TriangleAlert } from 'lucide-react'
 import IncomingCard from '../ui/IncomingCard'
+import SwipeRow from '../ui/SwipeRow'
+import Hint from '../ui/Hint'
+import { reminderMessage, whatsappLink } from '../data/reminder'
 
 const KINDS: Record<DebtKind, { tab: string; total: string; empty: string; hint: string; cta: string; to: string }> = {
   receivable: {
@@ -30,7 +33,7 @@ export default function Debts({ business }: { business: Business }) {
 
   return (
     <>
-      <h1>Deudas</h1>
+      <h1>Deudas <Hint title="Deudas">Aquí ves quién te debe y a quién le debes. Toca un nombre para ver sus cuentas, o desliza la fila a la izquierda para cobrar o mandarle mensaje.</Hint></h1>
       <div className="tabs" role="tablist">
         {(['receivable', 'payable'] as const).map((k) => (
           <button key={k} type="button" role="tab" aria-selected={kind === k} className={`tab-btn ${kind === k ? 'on' : ''}`} onClick={() => setParams(k === 'payable' ? { t: 'pagar' } : {}, { replace: true })}>
@@ -61,7 +64,11 @@ export default function Debts({ business }: { business: Business }) {
           </section>
           <section className="card list">
             {summary.debtors.map((d) => (
-              <Link key={d.contact.id} to={`/deudas/${d.contact.id}`} className="product-row">
+              <SwipeRow key={d.contact.id} width={kind === 'receivable' ? 152 : 76} actions={<>
+                <Link to={`/deudas/${d.contact.id}/abono`} className="swipe-act pay">{kind === 'receivable' ? 'Cobrar' : 'Pagar'}</Link>
+                {kind === 'receivable' && <a className="swipe-act msg" href={whatsappLink(reminderMessage({ name: d.contact.name, businessName: business.name, balanceCents: d.balanceCents, currency: business.currency, dueDate: d.nextDue, overdue: d.overdueCents > 0 }), d.contact.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>}
+              </>}>
+              <Link to={`/deudas/${d.contact.id}`} className="product-row">
                 <div className="avatar-sm" aria-hidden>{d.contact.name.slice(0, 1).toUpperCase()}</div>
                 <div className="grow">
                   <strong>{d.contact.name}</strong>
@@ -71,6 +78,7 @@ export default function Debts({ business }: { business: Business }) {
                 </div>
                 <strong className={kind === 'receivable' ? 'pos' : 'neg'}>{money(d.balanceCents)}</strong>
               </Link>
+              </SwipeRow>
             ))}
           </section>
         </>

@@ -5,7 +5,9 @@ import PicnicFields from '../ui/PicnicPanel'
 import NidoFields from '../ui/NidoFields'
 import TapizFields from '../ui/TapizFields'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES, type TapizSpec } from '../data/tapiz'
-import { DEFAULT_BASE, type NidoSpec } from '../data/nido'
+import { DEFAULT_BASE, NIDO_MATERIAL, type NidoMaterial, type NidoSpec } from '../data/nido'
+import { listTemplates, removeTemplate, saveTemplate } from '../data/quoteTemplates'
+import Hint from '../ui/Hint'
 import { DEFAULT_PICNIC, type PicnicSpec } from '../data/picnic'
 import type { PhotoIntent } from '../data/photoCatalog'
 import { listProducts } from '../data/products'
@@ -91,6 +93,10 @@ export default function Quoter({ business }: { business: Business }) {
   const [partsSnap, setPartsSnap] = useState<Part[]>()
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
+  // «Mis muebles de siempre»: plantillas guardadas en el negocio.
+  const templates = listTemplates(business)
+  const [tplName, setTplName] = useState<string>()
+  const [tplEdit, setTplEdit] = useState(false)
 
   const customers = useLiveQuery(() => listContacts(business.id, 'customer'), [business.id]) ?? []
   const products = useLiveQuery(() => listProducts(business.id), [business.id]) ?? []
@@ -223,11 +229,32 @@ export default function Quoter({ business }: { business: Business }) {
   const bars: [string, number][] = [['Material', r.materialCents], ['Tu sueldo', r.laborCents], ['Taller y gasolina', r.shopCents], ['Ganancia', r.profitCents]]
   const topBar = Math.max(1, ...bars.map(([, v]) => v))
 
+  const applyTemplate = (state: unknown) => {
+    const s = state as { form: QuoterForm; desc?: string; delivery?: string; byMed?: boolean }
+    const m = s.form
+    setF({ type: m.type, q: String(m.q), km: f.km, suave: m.suave, pint: m.pint, cub: m.cub, xmat: String(m.xmat), xhrs: String(m.xhrs) })
+    setSinFondo(!!m.sinFondo)
+    setMat(m.mat ?? '')
+    if (m.med) setMed(medForm(m.med))
+    setByMed(s.byMed ?? (!!m.med || !(m.type in MEASURED_KIND)))
+    if (m.simple) setSimple(Object.fromEntries(Object.entries(m.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
+    if (m.board) setBoard(m.board)
+    if (m.recep) setRecep(m.recep)
+    if (m.picnic) setPicRaw(m.picnic)
+    if (m.nido) setNido(m.nido)
+    if (m.tapiz) setTapizRaw(m.tapiz)
+    if (m.desk) setDesk({ largo: String(m.desk.largo), fondo: String(m.desk.fondo), alto: String(m.desk.alto), cajones: String(m.desk.cajones) })
+    setDesc(s.desc ?? '')
+    if (s.delivery) setDelivery(s.delivery)
+    setQuoteId(undefined)
+    setLines([])
+    setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
+  }
   const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
   return (
     <>
       <section className="row-between">
-        <h1>Cotizador rápido</h1>
+        <h1>Cotizador rápido <Hint title="Cotizador">Elige el mueble, pon medidas y el precio sale solo arriba. «Bases» y «Servicios» arman muebles a detalle; «Lista de cortes» te da las piezas; en «Mis costos» pones lo que te cuesta el material y tu hora.</Hint></h1>
         <Link to="/cotizaciones" className="btn ghost small">Cotizaciones</Link>
       </section>
       <div className="inline-links"><span className="muted">También:</span><Link to="/casa" className="chip chip-ic"><HomeIcon aria-hidden />Casa completa</Link><Link to="/disenar" className="chip chip-ic"><Box aria-hidden />Mueble 3D</Link><Link to="/cocina-3d" className="chip chip-ic"><CookingPot aria-hidden />Cocina 3D</Link><Link to="/cortes" className="chip chip-ic"><Scissors aria-hidden />Lista de cortes</Link></div>
@@ -299,6 +326,16 @@ export default function Quoter({ business }: { business: Business }) {
                 <button key={k} type="button" className={`type-tile ${form.type === k ? 'on' : ''}`} aria-pressed={form.type === k} onClick={() => pickType(k)}><TypeGlyph kind={`${k} ${n.toLowerCase()}`} /><span>{n.replace(/^Cocina – /, '').replace(/ \/ .*/, '').replace(/^./, (c) => c.toUpperCase())}</span></button>
               ))}
             </div>
+            {(templates.length > 0 || tplEdit) && (
+              <div className="tpl">
+                <div className="row-between"><strong>Mis muebles de siempre</strong>{templates.length > 0 && <button type="button" className="link" onClick={() => setTplEdit(!tplEdit)}>{tplEdit ? 'Listo' : 'Quitar'}</button>}</div>
+                <div className="chips wrap">
+                  {templates.map((t) => tplEdit
+                    ? <button key={t.name} type="button" className="chip del" onClick={() => void removeTemplate(business, t.name)}>✕ {t.name}</button>
+                    : <button key={t.name} type="button" className="chip" onClick={() => applyTemplate(t.state)}>{t.name}</button>)}
+                </div>
+              </div>
+            )}
             <label>
               ¿Qué se va a hacer?
               <select value={form.type} onChange={(e) => pickType(e.target.value)}>
@@ -440,6 +477,21 @@ export default function Quoter({ business }: { business: Business }) {
                 </select>
               </label>
             )}
+            {((mats.length > 0 && !isBoard && !isRecep && !isPicnic && !isNido && !isTapiz && form.type !== 'otro') || isNido) && (
+              <details className="mini-fold compare">
+                <summary>Comparar materiales</summary>
+                <ul className="compare-list">
+                  {(isNido
+                    ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
+                    : ['', ...mats.map((m) => m.n)].map((n) => ({ key: n, name: n || 'Melamina de siempre', on: (form.mat ?? '') === n, cents: calcQuote(cfg, types, { ...form, mat: n || undefined, ...(/mdf/i.test(n) && { pint: true }) }, mats, over).priceCents, pick: () => { setMat(n); if (/mdf/i.test(n) && !f.pint) setF({ ...f, pint: true }) } }))
+                  ).map((o, _i, all) => {
+                    const min = Math.min(...all.map((x) => x.cents))
+                    return <li key={o.key}><button type="button" className={o.on ? 'on' : ''} aria-pressed={o.on} onClick={o.pick}><span>{o.name}</span><strong>{money(o.cents)}</strong><small>{o.cents === min ? 'el más barato' : `+ ${money(o.cents - min)}`}</small></button></li>
+                  })}
+                </ul>
+                <small className="muted">El mismo mueble en cada material. Toca uno para dejarlo puesto.</small>
+              </details>
+            )}
             {moreSpecs.length > 0 && (
               <div className="desk-box">
                 <strong>Proyecto de {moreSpecs.length + 1} muebles</strong>
@@ -507,6 +559,15 @@ export default function Quoter({ business }: { business: Business }) {
 
           <div className="quoter-actions">
             <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar cotización'}</button>
+            {form.type !== 'otro' && (tplName === undefined
+              ? <button type="button" className="link tpl-save" onClick={() => setTplName('')}>★ Guardar como «mueble de siempre»</button>
+              : (
+                <div className="tpl-new">
+                  <input autoFocus value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Nombre, ej. Closet 2.40 con puertas" maxLength={60} />
+                  <button type="button" className="btn small primary" disabled={!tplName.trim()} onClick={() => void saveTemplate(business, tplName, { form, desc, delivery, byMed }).then(() => { setTplName(undefined); setMsg({ ok: true, text: 'Guardado en «Mis muebles de siempre»: lo encuentras arriba.' }) }, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Guardar</button>
+                  <button type="button" className="btn small ghost" onClick={() => setTplName(undefined)}>Cancelar</button>
+                </div>
+              ))}
             <a className="btn sale" href={whatsappLink(text, phone, business.country)} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
             <button type="button" className="btn ghost" onClick={() => void copy()}>Copiar texto</button>
           </div>

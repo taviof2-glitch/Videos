@@ -107,16 +107,20 @@ describe('saldo y fotos de la obra', () => {
     expect((await jobSummary(biz, '2026-11-25')).unpaid).toBe(0)
   })
 
-  it('fotos: hasta 4 por obra, solo JPEG reducido, y se pueden quitar', async () => {
+  it('fotos: hasta 6 por obra, cada una con su etapa, solo JPEG reducido, y se pueden quitar', async () => {
     const q = await saveQuoterQuote(biz, tv, x)
     await startJob(q.id)
     const foto = (n: number) => `data:image/jpeg;base64,${'A'.repeat(100)}${n}`
     await expect(addJobPhoto(q.id, 'data:image/png;base64,AAAA')).rejects.toThrow('no es válida')
     await expect(addJobPhoto(q.id, `data:image/jpeg;base64,${'A'.repeat(200_000)}`)).rejects.toThrow('pesa demasiado')
-    for (let i = 0; i < 4; i++) await addJobPhoto(q.id, foto(i))
-    await expect(addJobPhoto(q.id, foto(5))).rejects.toThrow('Máximo 4')
+    for (let i = 0; i < 3; i++) await addJobPhoto(q.id, foto(i))
+    await setJobStage(q.id, 'corte')
+    for (let i = 3; i < 6; i++) await addJobPhoto(q.id, foto(i))
+    await expect(addJobPhoto(q.id, foto(7))).rejects.toThrow('Máximo 6')
     await removeJobPhoto(q.id, 0)
-    expect((await getQuote(q.id))!.job!.photos).toEqual([foto(1), foto(2), foto(3)])
+    const job = (await getQuote(q.id))!.job!
+    expect(job.photos).toEqual([foto(1), foto(2), foto(3), foto(4), foto(5)])
+    expect(job.photoStages).toEqual(['anticipo', 'anticipo', 'corte', 'corte', 'corte'])
   })
 })
 

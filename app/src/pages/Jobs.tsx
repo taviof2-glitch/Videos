@@ -19,6 +19,9 @@ import { capacity } from '../data/capacity'
 import { notifyNewJob } from '../ui/jobNotify'
 import MaterialUseCard from '../ui/MaterialUseCard'
 import JobMaterial from '../ui/JobMaterial'
+import JobBoard from '../ui/JobBoard'
+import Hint from '../ui/Hint'
+import { canShareFiles, shareFiles } from '../ui/share'
 import JobChanges from '../ui/JobChanges'
 import JobNotes from '../ui/JobNotes'
 import { settleJob } from '../data/settle'
@@ -36,6 +39,10 @@ export default function Jobs({ business }: { business: Business }) {
   const [params] = useSearchParams()
   const [open, setOpen] = useState<string | undefined>(() => params.get('abrir') ?? undefined)
   const [adding, setAdding] = useState(false)
+  // Lista o tablero: se recuerda en este teléfono.
+  const [view, setViewRaw] = useState<'lista' | 'tablero'>(() => { try { return localStorage.getItem('houselite-obras-vista') === 'tablero' ? 'tablero' : 'lista' } catch { return 'lista' } })
+  const setView = (v: 'lista' | 'tablero') => { setViewRaw(v); try { localStorage.setItem('houselite-obras-vista', v) } catch { /* sin espacio */ } }
+  const [boardError, setBoardError] = useState('')
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const contacts = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c])), [business.id])
   const names = useMemo(() => new Map([...(contacts ?? [])].map(([id, c]) => [id, c.name])), [contacts])
@@ -54,7 +61,7 @@ export default function Jobs({ business }: { business: Business }) {
   return (
     <>
       <section className="row-between">
-        <h1>Obras</h1>
+        <h1>Obras <Hint title="Obras">Cada trabajo aceptado avanza por etapas hasta entregarlo y cobrarlo. En «Tablero» las ves por columnas y las pasas de etapa arrastrando. La franja verde de cada obra te dice cuánto te deja.</Hint></h1>
         <Link to="/plan" className="btn ghost small">Plan de la semana</Link>
         <Link to="/material-necesario" className="btn ghost small">Qué comprar</Link>
         <Link to="/mas" className="btn ghost small">Más</Link>
@@ -144,7 +151,20 @@ export default function Jobs({ business }: { business: Business }) {
         </section>
       )}
 
-      {STAGES.filter((stage) => stage !== 'liquidado').map((stage) => {
+      {active.length > 0 && (
+        <div className="seg" role="tablist" aria-label="Cómo ver las obras">
+          {(['lista', 'tablero'] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'lista' ? 'Lista' : 'Tablero'}</button>)}
+        </div>
+      )}
+      {view === 'tablero' && active.length > 0 && (
+        <>
+          <JobBoard business={business} jobs={active} names={names} today={today} money={money} onError={setBoardError} onOpen={(id) => { setView('lista'); setOpen(id); setTimeout(() => document.getElementById(`obra-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80) }} />
+          {boardError && <p className="note-box bad">{boardError}</p>}
+          <small className="muted">Arrastra de la agarradera (⋮⋮) o usa las flechas. Para liquidar una obra, ábrela en la lista: ahí se registra el cobro.</small>
+        </>
+      )}
+
+      {view === 'lista' && STAGES.filter((stage) => stage !== 'liquidado').map((stage) => {
         const here = jobs.filter((q) => q.job.stage === stage)
         if (!here.length) return null
         return (
@@ -326,20 +346,25 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
         </figure>
       </div>
 
-      <h3>Fotos de la obra <small className="muted">({job.photos?.length ?? 0} de {MAX_JOB_PHOTOS})</small></h3>
+      <h3>Fotos del avance <small className="muted">({job.photos?.length ?? 0} de {MAX_JOB_PHOTOS})</small></h3>
+      <p className="muted">Toma una foto en cada etapa: quedan en orden con su etapa, listas para mandárselas al cliente cuando tú quieras.</p>
       {(job.photos?.length ?? 0) > 0 && (
         <div className="job-photos">
           {job.photos!.map((src, i) => (
             <figure key={i}>
               <a href={src} target="_blank" rel="noopener noreferrer"><img src={src} alt={`Foto ${i + 1} de la obra`} /></a>
+              {job.photoStages?.[i] && <figcaption className="photo-stage">{STAGE_LABEL[job.photoStages[i]]}</figcaption>}
               <button type="button" className="btn small ghost" onClick={() => void removeJobPhoto(item.id, i).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo quitar'))}>Quitar</button>
             </figure>
           ))}
         </div>
       )}
+      {(job.photos?.length ?? 0) > 0 && canShareFiles() && (
+        <button type="button" className="btn ghost" onClick={() => void Promise.all(job.photos!.map(async (src, i) => new File([await (await fetch(src)).blob()], `avance-${i + 1}.jpg`, { type: 'image/jpeg' }))).then((files) => shareFiles(files, `Avance: ${item.title}`, `Hola ${customer.split(' ')[0]}, así va tu ${item.title.toLowerCase()}.`)).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo compartir'))}>Mandar fotos del avance</button>
+      )}
       {(job.photos?.length ?? 0) < MAX_JOB_PHOTOS && (
         <label className="btn ghost photo-add">
-          Agregar foto
+          Foto de «{STAGE_LABEL[job.stage]}»
           <input type="file" accept="image/*" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void preparePhoto(file).then((uri) => addJobPhoto(item.id, uri)).then(() => setMsg('Foto guardada.'), (err) => onError(err instanceof Error ? err.message : 'No se pudo guardar la foto')) }} />
         </label>
       )}

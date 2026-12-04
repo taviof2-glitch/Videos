@@ -31,7 +31,7 @@ export default function Agenda({ business }: { business: Business }) {
   const draft = (useLocation().state as { cita?: AgendaDraft } | null)?.cita
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const [week, setWeek] = useState(() => weekStart(draft?.date ?? today))
-  const [editing, setEditing] = useState<Appointment | 'new' | undefined>(draft ? 'new' : undefined)
+  const [editing, setEditing] = useState<Appointment | 'new' | undefined>(draft || new URLSearchParams(location.search).has('nueva') ? 'new' : undefined)
   const end = addDays(week, 6)
   const list = useLiveQuery(() => listAppointments(business.id, week, end), [business.id, week, end])
   const late = useLiveQuery(() => overdueAppointments(business.id, today), [business.id, today]) ?? []
