@@ -81,7 +81,7 @@ export type Field = { k: string; label: string; def: number; min?: number; max?:
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
 export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2'; hours?: 'hLed' | 'hLambrin' }
 /** Una parte del frente para el dibujo (mm, desde la esquina de arriba a la izquierda). `open` = hueco abierto; `dim` = acotar su alto. */
-export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string }
+export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string; /** Sin jaladera (se abre por el canto). */ liso?: boolean }
 export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[]; /** Frente real del mueble para el plano y el 3D; sin esto se dibuja el frente genérico (cajones apilados y puertas). */ front?: FrontPart[] }
 export type Preset = { name: string; v: Record<string, number> }
 
@@ -100,6 +100,10 @@ export type Template = {
   fondo: FondoTipo
   /** Tu precio de venta de referencia ($), para ver si deja ganancia. */
   lista?: number
+  /** Va sobre ruedas: abre con «Ruedas» en Apoyo. */
+  ruedas?: boolean
+  /** Precio amarrado: el mueble con estas medidas se vende en `pesos`; las demás medidas y cajones se cobran en proporción. */
+  ref?: { v: Record<string, number>; pesos: number }
   tips: string[]
   presets?: Preset[]
   /** Medidas que salen en el título (ancho × alto × fondo). */
@@ -752,6 +756,32 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
+    key: 'carrito', name: 'Carrito auxiliar con cajones (con ruedas)', group: 'Personalizados', fondo: 'sobrepuesto', ruedas: true,
+    fields: [f('ancho', 'Ancho', 500, 300, 900), f('alto', 'Alto (con ruedas)', 900, 500, 1400), f('fondo', 'Fondo', 300, 250, 600), f('cajones', 'Cajones', 3, 0, 5), f('nicho', 'Alto del hueco abierto', 350, 0, 700)],
+    tips: ['Costados de piso a tope, charola arriba con respaldo, hueco abierto y cajones abajo; va sobre 4 ruedas.'],
+    ref: { v: { ancho: 500, alto: 900, fondo: 300, cajones: 3, nicho: 350 }, pesos: 1299 },
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e, RUEDA = 50, CEJA = 40
+      const Hb = H - RUEDA
+      const nc = int(v.cajones)
+      // Sin cajones todo es hueco; con cajones, el hueco deja al menos 100 mm de frente por cajón.
+      const nicho = nc ? clamp(v.nicho, 0, Hb - CEJA - 3 * e - nc * 100) : Hb - CEJA - 2 * e
+      const zona = Hb - CEJA - e - nicho - (nicho > 0 ? e : 0)
+      const out: BPiece[] = [{ n: 'Costado', l: Hb, a: D, q: 2, e: 'DDD-' }, { n: 'Charola de arriba', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Respaldo de la charola', l: Wi, a: CEJA, q: 1, e: 'D---' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }]
+      if (nicho > 0 && nc) out.push({ n: 'Piso del hueco', l: Wi, a: D, q: 1, e: 'D---' })
+      const hw = noHw()
+      if (nc) { drawers(nc, { wh: Wi, dint: D - 20, tapaW: W - 4, tapaH: fl(zona / nc) - 3, e, holg: v.__holg, hw, out }); hw.jal -= nc }
+      backPanel(out, Hb - CEJA, W, o.fondo)
+      const front: FrontPart[] = [{ x: e, y: 0, w: Wi, h: CEJA, kind: 'open' }]
+      if (nicho > 0) front.push({ x: e, y: CEJA + e, w: Wi, h: nicho, kind: 'open', dim: 'hueco' })
+      for (let i = 0; i < nc; i++) front.push({ x: 2, y: Hb - zona + (i * zona) / nc, w: W - 4, h: zona / nc, kind: 'drawer', liso: true, ...(i === 0 && { dim: 'cajón' }) })
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes: ['Sin jaladeras: los cajones se abren por el canto de arriba de la tapa (deja 3 mm entre tapas).', `Las 4 ruedas levantan el mueble ${RUEDA} mm: el alto que pones ya las cuenta.`], front }
+    },
+  },
+  {
     key: 'centro_tv', name: 'Centro de entretenimiento con panel', group: 'Muebles de TV', fondo: 'sobrepuesto', piso: true,
     fields: [f('ancho', 'Ancho', 1800, 1200, 2400), f('alto', 'Alto total', 1800, 1200, 2200), f('fondo', 'Fondo de la mesa', 400, 300, 500), f('altoMesa', 'Alto de la mesa', 500, 350, 600), f('repisas', 'Repisas flotantes', 2, 0, 4), f('puertas', 'Puertas de la mesa', 2, 0, 4)],
     tips: ['El panel va atornillado al muro con taquetes en las 4 esquinas y al centro.', 'El vidrio de las repisas (5 mm) cotízalo con tu vidriero.'],
@@ -1115,7 +1145,7 @@ export const defaultValues = (t: Template): Record<string, number> => Object.fro
 export type BaseState = { key: string; values: Record<string, number>; opts: BaseOpts; /** Solo con key = 'cocina'. */ kitchen?: KitchenState; /** Solo con key = 'disenador': el mueble armado en el diseñador. */ design?: import('./design').Design }
 
 export function defaultOpts(cfg: Pick<QuoterConfig, 'esp'>, t: Template): BaseOpts {
-  return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A' }
+  return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A', ...(t.ruedas && { apoyo: 'ruedas' as const }) }
 }
 
 /** Toda la cocina: el despiece de cada módulo junto. Los paneles de ajuste van como piezas sueltas. */
@@ -1269,7 +1299,25 @@ export function sheetOf(cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA' | 'sierra' | '
   return { l: cfg.hojaL, a: cfg.hojaA, sierra: cfg.sierra, refile: cfg.refile }
 }
 
+/**
+ * Precio amarrado a una referencia (`Template.ref`): material y horas se escalan para que el mueble de referencia
+ * (melamina, sin flete) salga en su precio; otras medidas, cajones o materiales se cobran en la misma proporción.
+ */
 export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
+  const r = calcBaseRaw(s, cfg)
+  const t = templateOf(s.key)
+  if (!t.ref) return r
+  const ref = calcBaseRaw({ key: s.key, values: { ...defaultValues(t), ...t.ref.v }, opts: defaultOpts(cfg, t) }, cfg)
+  const perHour = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
+  const full = (ref.material + ref.hours * perHour) * (1 + cfg.margen / 100)
+  if (!(full > 0)) return r
+  const k = t.ref.pesos / full
+  const mine = Math.ceil(((r.material + r.hours * perHour) * (1 + cfg.margen / 100)) / 50) * 50
+  const note = `Precio amarrado a tu referencia de $${t.ref.pesos.toLocaleString('es-MX')} (${t.dims({ ...defaultValues(t), ...t.ref.v }).join(' × ')} mm, sin flete). Con tus costos de «Mis costos» este saldría en $${mine.toLocaleString('es-MX')}.`
+  return { ...r, material: r.material * k, hours: r.hours * k, parts: r.parts.map(([n, v]) => [n, v * k]), built: { ...r.built, notes: [...r.built.notes, note] } }
+}
+
+function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   const tablero: Tablero = s.opts.tablero ?? 'melamina'
   const raw0 = buildBase(s, cfg)
   // MDF y madera no llevan cubrecanto: los cantos se lijan y se pintan o barnizan con lo demás.

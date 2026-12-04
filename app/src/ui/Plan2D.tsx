@@ -24,8 +24,8 @@ export default function Plan2D({ width, height, depth, doors, drawers, title, bu
     const x0 = 70, y0 = 70
     const sx = x0 + fw + 60
     const drawerW = drawers && doors ? fw / 3 : drawers ? fw : 0
-    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open'; mmW: number; mmH: number; dim?: string }[] = []
-    if (front) { for (const p of front) parts.push({ x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: p.kind, mmW: p.w, mmH: p.h, dim: p.dim }); return { fw, fh, sw, x0, y0, sx, parts } }
+    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open'; mmW: number; mmH: number; dim?: string; liso?: boolean }[] = []
+    if (front) { for (const p of front) parts.push({ x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: p.kind, mmW: p.w, mmH: p.h, dim: p.dim, liso: p.liso }); return { fw, fh, sw, x0, y0, sx, parts } }
     for (let i = 0; i < drawers; i++) parts.push({ x: x0, y: y0 + (i * fh) / drawers, w: drawerW, h: fh / drawers, kind: 'drawer', mmW: (drawerW / fw) * Wm, mmH: Hm / drawers })
     for (let i = 0; i < doors; i++) parts.push({ x: x0 + drawerW + (i * (fw - drawerW)) / doors, y: y0, w: (fw - drawerW) / doors, h: fh, kind: 'door', mmW: ((fw - drawerW) / fw) * Wm / doors, mmH: Hm })
     return { fw, fh, sw, x0, y0, sx, parts }
@@ -94,7 +94,7 @@ export default function Plan2D({ width, height, depth, doors, drawers, title, bu
             {p.kind === 'open'
               ? <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="#fff" stroke="#333" strokeWidth="1" />
               : <rect x={p.x + 2} y={p.y + 2} width={Math.max(1, p.w - 4)} height={Math.max(1, p.h - 4)} fill="#fff" stroke="#555" strokeWidth="1" />}
-            {p.kind === 'drawer' && <line x1={p.x + p.w / 2 - 12} y1={p.y + Math.min(10, p.h / 2)} x2={p.x + p.w / 2 + 12} y2={p.y + Math.min(10, p.h / 2)} stroke="#555" strokeWidth="2" />}
+            {p.kind === 'drawer' && !p.liso && <line x1={p.x + p.w / 2 - 12} y1={p.y + Math.min(10, p.h / 2)} x2={p.x + p.w / 2 + 12} y2={p.y + Math.min(10, p.h / 2)} stroke="#555" strokeWidth="2" />}
             {p.kind === 'door' && <line x1={i % 2 ? p.x + 8 : p.x + p.w - 8} y1={p.y + p.h / 2 - 12} x2={i % 2 ? p.x + 8 : p.x + p.w - 8} y2={p.y + p.h / 2 + 12} stroke="#555" strokeWidth="2" />}
           </g>
         ))}

@@ -41,7 +41,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
     const nt = templateOf(key)
     const values = defaultValues(nt)
     setRaw(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, String(v)])))
-    onChange({ key, values, opts: { ...state.opts, fondo: nt.fondo, cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) })
+    onChange({ key, values, opts: { ...state.opts, fondo: nt.fondo, cubierta: key === 'cocina', ...(nt.ruedas && { apoyo: 'ruedas' as const }) }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) })
     setMsg(undefined)
   }
   const [favName, setFavName] = useState<string>()

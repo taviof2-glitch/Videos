@@ -48,9 +48,9 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
     const sidePts = `${edge},${y0} ${edge + sx * dx},${y0 - dy} ${edge + sx * dx},${y0 + h - dy} ${edge},${y0 + h}`
     const topPts = `${x0},${y0} ${x0 + sx * dx},${y0 - dy} ${x0 + w + sx * dx},${y0 - dy} ${x0 + w},${y0}`
     // Frente: cajones a la izquierda (o todo) y puertas en el resto.
-    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open' }[] = []
+    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open'; liso?: boolean }[] = []
     const pad = 3
-    if (real) for (const p of real) parts.push(p.kind === 'open' ? { x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: 'open' } : { x: x0 + p.x * k + 1, y: y0 + p.y * k + 1, w: p.w * k - 2, h: p.h * k - 2, kind: p.kind })
+    if (real) for (const p of real) parts.push(p.kind === 'open' ? { x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: 'open' } : { x: x0 + p.x * k + 1, y: y0 + p.y * k + 1, w: p.w * k - 2, h: p.h * k - 2, kind: p.kind, liso: p.liso })
     const drawerW = drawers && doors ? w / 3 : drawers ? w : 0
     if (!real) for (let i = 0; i < drawers; i++) parts.push({ x: x0 + pad, y: y0 + pad + (i * (h - pad)) / drawers, w: drawerW - pad * 2, h: (h - pad) / drawers - pad, kind: 'drawer' })
     const rest = w - drawerW
@@ -113,7 +113,7 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
             <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill={face} stroke={line} strokeWidth="1" rx="1.5" />
             <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="url(#f3d-grain)" rx="1.5" />
             <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="url(#f3d-face)" rx="1.5" />
-            {p.kind === 'drawer'
+            {p.liso ? null : p.kind === 'drawer'
               ? <><rect x={p.x + p.w / 2 - Math.min(18, p.w / 4)} y={p.y + Math.min(8, p.h / 3) + 1.2} width={Math.min(36, p.w / 2)} height="3" rx="1.5" fill="#000" opacity=".18" /><rect x={p.x + p.w / 2 - Math.min(18, p.w / 4)} y={p.y + Math.min(8, p.h / 3)} width={Math.min(36, p.w / 2)} height="3" rx="1.5" fill="#b9bdc2" stroke="#7d8287" strokeWidth=".5" /></>
               : <><rect x={(i % 2 ? p.x + 5 : p.x + p.w - 8) + 1.2} y={p.y + p.h / 2 - Math.min(16, p.h / 6) + 1} width="3" height={Math.min(32, p.h / 3)} rx="1.5" fill="#000" opacity=".18" /><rect x={i % 2 ? p.x + 5 : p.x + p.w - 8} y={p.y + p.h / 2 - Math.min(16, p.h / 6)} width="3" height={Math.min(32, p.h / 3)} rx="1.5" fill="#b9bdc2" stroke="#7d8287" strokeWidth=".5" /></>}
           </g>
