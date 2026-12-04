@@ -455,6 +455,8 @@ export interface QuoteJob {
   pieces?: import('./bases').BPiece[]
   /** Retazos que se van a usar para cortar esta obra (mm): las piezas se acomodan primero ahí y lo demás en hojas enteras. `id` = el de la retacera, si salió de ahí; `taken` = ya se quitó de la retacera. */
   useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean }[]
+  /** Sentido de los cortes de la obra: tiras a lo largo de la hoja, a lo ancho, o mixto (lo que más convenga). */
+  cutDir?: 'auto' | 'largo' | 'ancho'
   /** Avance de cada pieza del despiece (clave = número de etiqueta): 1 cortada, 2 enchapada, 3 armada. */
   pieceState?: Record<string, number>
   /** Cambios que pidió el cliente a media obra, con su precio. */

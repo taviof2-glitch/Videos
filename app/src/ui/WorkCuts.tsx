@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import type { JobItem } from '../data/jobs'
 import type { Business } from '../data/types'
-import { cutPlan, drillPlans, setPieceState, shopData, stateOf } from '../data/workshop'
+import { updateJob } from '../data/jobs'
+import { cutPlan, cutText, drillPlans, setPieceState, shopData, stateOf } from '../data/workshop'
 import SheetMap from './SheetMap'
 import JobOffcuts from './JobOffcuts'
 
@@ -25,6 +26,8 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
   const drill = useMemo(() => new Map(drillPlans(shopData(item.quote, business, item.job, item.hint ?? item.title).pieces).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [item.quote, business, item.job, item.hint ?? item.title])
   const [filter, setFilter] = useState<Filter>('todas')
   const [open, setOpen] = useState<number | null>(null)
+  const [order, setOrder] = useState(false)
+  const dir = item.job.cutDir ?? 'auto'
   const { job } = item
   const all = plan.sheets.flatMap((s) => s.steps)
   const isCut = (no: number) => stateOf(job, no) >= 1
@@ -50,6 +53,16 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
         {kinds.Tablero} {kinds.Tablero === 1 ? 'hoja' : 'hojas'} de tablero{kinds['Fondo 3 mm'] ? ` y ${kinds['Fondo 3 mm']} de fondo` : ''}{offs.length ? `, más ${offs.length} ${offs.length === 1 ? 'retazo' : 'retazos'}` : ''}. Toca una pieza cuando la cortes; toca el renglón de abajo para ver cómo va.
       </small>
       <JobOffcuts item={item} business={business} sheets={plan.sheets} onError={onError} />
+      <div className="wm-dir">
+        <small className="muted">Sentido de los cortes (todos van derechos, de orilla a orilla)</small>
+        <div className="chips" role="group" aria-label="Sentido de los cortes">
+          {([['auto', 'Mixto'], ['largo', 'Horizontal'], ['ancho', 'Vertical']] as const).map(([k, l]) => (
+            <button key={k} type="button" className={`chip ${dir === k ? 'on' : ''}`} aria-pressed={dir === k} onClick={() => void updateJob(item.id, { cutDir: k === 'auto' ? undefined : k }).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))}>{l}</button>
+          ))}
+        </div>
+        <small className="muted">{dir === 'largo' ? 'Tiras a lo largo de la hoja: primero cortes largos, luego cada tira se troza.' : dir === 'ancho' ? 'Tiras a lo ancho de la hoja: primero cortes cortos, luego cada tira se troza.' : 'Combina los dos sentidos para gastar menos hojas.'}</small>
+        <label className="check"><input type="checkbox" checked={order} onChange={(e) => setOrder(e.target.checked)} /><span>Ver el orden de los cortes</span></label>
+      </div>
       <div className="chips" role="group" aria-label="Qué piezas ver">
         {([['todas', `Todas (${all.length})`], ['faltan', `Faltan (${all.length - made})`], ['hechas', `Hechas (${made})`]] as [Filter, string][]).map(([k, l]) => (
           <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
@@ -66,7 +79,10 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
               <h3>{sh.offcut ? `Retazo ${Math.round(sh.l) / 10} × ${Math.round(sh.a) / 10} cm · ${sh.kind}` : `${sh.kind} · hoja ${sh.index} de ${kinds[sh.kind]}`}</h3>
               <small className="muted">{left.length ? `faltan ${left.length}` : 'completa'} · se usa {Math.round(sh.usedPct)} %</small>
             </div>
-            <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={(no) => setOpen(open === no ? null : no)} />
+            <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={(no) => setOpen(open === no ? null : no)} order={order} />
+            {order && sh.cuts.length > 0 && (
+              <ol className="wm-order" aria-label="Orden de los cortes">{sh.cuts.map((c, n) => <li key={n}>{cutText(c)}</li>)}</ol>
+            )}
             <ul className="wm-cutlist">
               {steps.map((s) => {
                 const d = drill.get(`${s.name.replace(/ \(\d+ de \d+\)$/, '')}|${s.l}|${s.a}`)

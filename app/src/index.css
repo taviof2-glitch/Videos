@@ -1584,3 +1584,7 @@ h1:has(.hint) { position: relative; }
 .wm-offadd { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; align-items: end; }
 .wm-offadd label { display: grid; gap: .1rem; min-width: 0; } .wm-offadd span { font-size: .75rem; color: var(--muted); }
 .wm-offadd input, .wm-offadd select { width: 100%; min-width: 0; }
+
+.wm-dir { display: grid; gap: .35rem; }
+.wm-order { margin: 0; padding-left: 1.6rem; display: grid; gap: .15rem; font-size: .92rem; font-variant-numeric: tabular-nums; }
+.wm-order li::marker { color: #c0392b; font-weight: 800; }
