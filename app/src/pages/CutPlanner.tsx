@@ -43,6 +43,9 @@ export default function CutPlanner({ business }: { business: Business }) {
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const shopMats = listMaterials(business).filter((m) => /hoja/i.test(m.unit))
   const quote = useMemo(() => quoteProject(p, prices, cfg.sierra, cfg.refile), [p, prices, cfg.sierra, cfg.refile])
+  // Los tres modos de corte, para ver de un vistazo cuál gasta menos hojas y cortes.
+  const modes = useMemo(() => Object.fromEntries((['auto', 'largo', 'ancho'] as const).map((k) => { const q = k === (p.dir ?? 'auto') ? quote : quoteProject({ ...p, dir: k }, prices, cfg.sierra, cfg.refile); return [k, { sheets: q.plans.reduce((a, x) => a + x.sheets, 0), cuts: q.cutCount, m: q.cutM }] })) as Record<'auto' | 'largo' | 'ancho', { sheets: number; cuts: number; m: number }>, [p, prices, cfg.sierra, cfg.refile, quote])
+  const bestMode = (['auto', 'largo', 'ancho'] as const).reduce((a, k) => (modes[k].sheets < modes[a].sheets || (modes[k].sheets === modes[a].sheets && modes[k].m < modes[a].m) ? k : a), 'auto' as 'auto' | 'largo' | 'ancho')
   const numOf = (id: string) => p.pieces.findIndex((x) => x.id === id) + 1
   const sierra = p.sierra ?? cfg.sierra, refile = p.refile ?? cfg.refile
   const selPiece = p.pieces.find((x) => x.id === sel)
@@ -241,9 +244,11 @@ export default function CutPlanner({ business }: { business: Business }) {
             <label>Grueso del disco (mm)<input value={sierra} onChange={(e) => setP({ ...p, sierra: Math.max(0, num(e.target.value)) })} inputMode="decimal" /></label>
             <label>Refilado de orilla (mm)<input value={refile} onChange={(e) => setP({ ...p, refile: Math.max(0, num(e.target.value)) })} inputMode="decimal" /></label>
           </div>
+          <div>
+            <strong>Modo de corte</strong>
+            <div className="cut-modes" role="group" aria-label="Modo de corte">{([['auto', 'Mixto', 'combina los dos'], ['largo', 'Horizontal', 'tiras a lo largo'], ['ancho', 'Vertical', 'tiras a lo ancho']] as const).map(([k, n, d]) => { const m = modes[k]; return <button key={k} type="button" className={`cut-mode ${(p.dir ?? 'auto') === k ? 'on' : ''}`} aria-pressed={(p.dir ?? 'auto') === k} onClick={() => setP({ ...p, dir: k })}><strong>{n}</strong><small>{d}</small><span>{m.sheets} {m.sheets === 1 ? 'hoja' : 'hojas'} · {m.cuts} cortes</span>{k === bestMode && <em>el mejor</em>}</button> })}</div>
+          </div>
           <details className="mini-fold"><summary>Opciones de corte</summary>
-            <small className="muted">Sentido de los cortes de lado a lado</small>
-            <div className="chips wrap" role="group" aria-label="Sentido de los cortes">{([['auto', 'El que convenga'], ['largo', 'Tiras a lo largo'], ['ancho', 'Tiras a lo ancho']] as const).map(([k, n]) => <button key={k} type="button" className={`chip ${(p.dir ?? 'auto') === k ? 'on' : ''}`} aria-pressed={(p.dir ?? 'auto') === k} onClick={() => setP({ ...p, dir: k })}>{n}</button>)}</div>
             <small className="muted">Con las mismas hojas, ¿qué prefieres?</small>
             <div className="chips wrap" role="group" aria-label="Qué se busca">{([['hojas', 'El retazo más grande'], ['cortes', 'Menos cortes de sierra']] as const).map(([k, n]) => <button key={k} type="button" className={`chip ${(p.goal ?? 'hojas') === k ? 'on' : ''}`} aria-pressed={(p.goal ?? 'hojas') === k} onClick={() => setP({ ...p, goal: k })}>{n}</button>)}</div>
             <label className="check"><input type="checkbox" checked={!!p.descCanto} onChange={(e) => setP({ ...p, descCanto: e.target.checked })} /><span>Descontar el grueso del canto (la medida que pones es la pieza ya con canto)</span></label>

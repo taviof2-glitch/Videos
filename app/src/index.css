@@ -874,6 +874,12 @@ textarea { resize: vertical; line-height: 1.45; }
 .cut-quick .fav-row { flex-wrap: nowrap; }
 .cut-quick .fav-row > input { flex: 1 1 auto; }
 .cut-quick .fav-row > button { flex: none; }
+.cut-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; margin-top: .35rem; }
+.cut-mode { display: grid; gap: .1rem; justify-items: start; text-align: left; padding: .55rem .6rem; border-radius: 12px; border: 1.5px solid var(--line); background: none; color: inherit; font: inherit; min-width: 0; }
+.cut-mode small { opacity: .7; font-size: .72rem; }
+.cut-mode span { font-size: .78rem; font-variant-numeric: tabular-nums; }
+.cut-mode em { font-style: normal; font-size: .7rem; font-weight: 700; color: #1f8a4c; }
+.cut-mode.on { border-color: var(--brand); background: var(--brand-soft); }
 .cut-stock { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: .4rem; align-items: end; }
 .cut-stock label { font-weight: 500; min-width: 0; }
 .cut-stock input { min-width: 0; width: 100%; }
