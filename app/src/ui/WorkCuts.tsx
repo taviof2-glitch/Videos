@@ -3,8 +3,9 @@ import { Check, X } from 'lucide-react'
 import type { JobItem } from '../data/jobs'
 import type { Business } from '../data/types'
 import { updateJob } from '../data/jobs'
-import { cutPlan, cutText, drillPlans, setPieceState, shopData, stateOf, type CutSheet, type CutStep, type DrillPlan } from '../data/workshop'
+import { cutPlan, cutText, drillPlans, jobSketchCut, setPieceState, shopData, stateOf, type CutSheet, type CutStep, type DrillPlan } from '../data/workshop'
 import SheetMap from './SheetMap'
+import { downloadBlob, shareFile } from './share'
 import JobOffcuts from './JobOffcuts'
 
 type Filter = 'faltan' | 'hechas' | 'todas'
@@ -87,6 +88,15 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
     let j = job
     for (const no of nos) if (stateOf(j, no) < 1) { await setPieceState(item.id, j, no, 1); j = { ...j, pieceState: { ...j.pieceState, [String(no)]: 1 } } }
   })().catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
+  const [sent, setSent] = useState('')
+  const sendSct = (fondo: boolean) => void (async () => {
+    const text = jobSketchCut(item.quote, business, item.job, item.hint ?? item.title, fondo)
+    if (!text) return
+    const name = `${(item.title || 'obra').normalize('NFD').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'obra'}${fondo ? '-fondos' : ''}.sct`
+    const file = new File([text], name, { type: 'application/octet-stream' })
+    if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) { await shareFile(file, name, 'Despiece para SketchCut PRO'); setSent('') }
+    else setSent((await downloadBlob(file, name)) ? `Se descargó ${name}: ábrelo en SketchCut PRO.` : 'No se pudo descargar el archivo.')
+  })().catch((e) => onError(e instanceof Error ? e.message : 'No se pudo mandar el archivo'))
   const whole = plan.sheets.filter((s) => !s.offcut)
   const offs = plan.sheets.filter((s) => s.offcut)
   const kinds = { Tablero: whole.filter((s) => s.kind === 'Tablero').length, 'Fondo 3 mm': whole.filter((s) => s.kind === 'Fondo 3 mm').length }
@@ -97,6 +107,12 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
       <small className="muted">
         {kinds.Tablero} {kinds.Tablero === 1 ? 'hoja' : 'hojas'} de tablero{kinds['Fondo 3 mm'] ? ` y ${kinds['Fondo 3 mm']} de fondo` : ''}{offs.length ? `, más ${offs.length} ${offs.length === 1 ? 'retazo' : 'retazos'}` : ''}. Toca una pieza cuando la cortes; toca el renglón de abajo para ver cómo va.
       </small>
+      <div className="wm-sct">
+        <button type="button" className="btn ghost small" onClick={() => sendSct(false)}>Mandar a SketchCut (.sct)</button>
+        {kinds['Fondo 3 mm'] > 0 && <button type="button" className="btn ghost small" onClick={() => sendSct(true)}>Fondos a SketchCut (.sct)</button>}
+        <small className="muted">Va el despiece completo tal como está aquí (con tus correcciones), para acomodarlo en SketchCut PRO.{offs.length ? ' Los retazos se agregan allá.' : ''}</small>
+        {sent && <small role="status">{sent}</small>}
+      </div>
       <JobOffcuts item={item} business={business} sheets={plan.sheets} onError={onError} />
       <div className="wm-dir">
         <small className="muted">Sentido de los cortes (todos van derechos, de orilla a orilla)</small>

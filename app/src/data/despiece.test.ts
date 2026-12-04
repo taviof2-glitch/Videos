@@ -62,3 +62,14 @@ test('las piezas se giran para caber en el retazo, salvo que se diga que no', ()
   expect(off()[0].steps[0]).toMatchObject({ w: 300, h: 125 })
   expect(off(false)).toHaveLength(0)
 })
+
+test('el despiece de la obra sale tal cual para SketchCut', () => {
+  const pieces = [{ n: 'Lateral', l: 700, a: 400, q: 2, e: 'D---' }, { n: 'Fondo', l: 680, a: 380, q: 1, e: '----', mdf: true }]
+  const sct = workshop.jobSketchCut(undefined, business, { ...job, pieces } as QuoteJob, 'x')!
+  expect(sct.startsWith('<V3.0>')).toBe(true)
+  expect(sct).toContain('<Parts>1')
+  expect(sct).toContain('700X400X2')
+  expect(sct).not.toContain('680X380')
+  expect(workshop.jobSketchCut(undefined, business, { ...job, pieces } as QuoteJob, 'x', true)).toContain('680X380X1')
+  expect(workshop.jobSketchCut(undefined, business, { ...job, pieces: [pieces[0]] } as QuoteJob, 'x', true)).toBeNull()
+})

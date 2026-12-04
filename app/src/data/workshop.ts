@@ -1,6 +1,6 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
-import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, sheetOf, TEMPLATES, type BaseState, type BPiece, type Hardware } from './bases'
+import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, packSheets, sheetOf, TEMPLATES, writeSct, type BaseState, type BPiece, type Hardware } from './bases'
 import { updateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, DEFAULT_SPECS } from './cutlist'
@@ -278,6 +278,21 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
   run('Tablero', one.flatMap((p, i) => (p.mdf ? [] : [i])), sheetOf(cfg))
   run('Fondo 3 mm', one.flatMap((p, i) => (p.mdf ? [i] : [])), { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 })
   return { sheets, tooBig }
+}
+
+/**
+ * El despiece de la obra tal cual (con lo que se haya corregido a mano) en un archivo de SketchCut PRO (.sct), para
+ * acomodarlo allá. `fondo`: solo los fondos de 3 mm. Regresa null si no hay piezas de ese material.
+ */
+export function jobSketchCut(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string, fondo = false): string | null {
+  const j = job ?? q?.job
+  const { cfg } = quoterSettings(business)
+  const pieces = shopData(q, business, j, title).pieces.filter((p) => !!p.mdf === fondo && p.q > 0)
+  if (!pieces.length) return null
+  const veta = fondo ? false : j?.rotate != null ? !j.rotate : !!q?.quoter?.base?.opts.veta
+  const idx = pieces.map((_, i) => i)
+  const sheet = fondo ? { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 } : sheetOf(cfg)
+  return writeSct(pieces, packSheets(pieces, idx, sheet, veta), idx, sheet, sheet.refile, veta)
 }
 
 // ── Plano de perforaciones ──────────────────────────────────────────────────────────────────────────────────────────
