@@ -12,10 +12,13 @@ export default function SheetMap({ sheet, current, done, onPick, order }: { shee
           {Math.min(s.w, s.h) > 110 && <text x={s.x + s.w / 2} y={s.y + s.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={Math.min(90, Math.min(s.w, s.h) / 2.2)} fontWeight="700" fill="#222">{s.no}</text>}
         </g>
       ))}
-      {order && sheet.cuts.map((c, n) => { const mx = (c.x1 + c.x2) / 2, my = (c.y1 + c.y2) / 2; return (
+      {order && sheet.sections.map((s) => (
+        <text key={s.label} x={s.x + r * 0.5} y={s.y + r * 0.4} dominantBaseline="hanging" fontSize={r * 2.4} fontWeight="900" fill="#1f4e8c" fillOpacity=".55" pointerEvents="none">{s.label}</text>
+      ))}
+      {order && sheet.cuts.map((c, n) => { const mx = (c.x1 + c.x2) / 2, my = (c.y1 + c.y2) / 2, col = c.stage === 1 ? '#1f4e8c' : '#c0392b'; return (
         <g key={n} pointerEvents="none">
-          <line x1={c.x1} y1={c.y1} x2={c.x2} y2={c.y2} stroke="#c0392b" strokeWidth={r / 5} strokeDasharray={`${r * 0.8} ${r * 0.4}`} />
-          <circle cx={mx} cy={my} r={r} fill="#c0392b" /><text x={mx} y={my} textAnchor="middle" dominantBaseline="central" fontSize={r * 1.15} fontWeight="800" fill="#fff">{n + 1}</text>
+          <line x1={c.x1} y1={c.y1} x2={c.x2} y2={c.y2} stroke={col} strokeWidth={c.stage === 1 ? r / 3 : r / 5} strokeDasharray={c.stage === 1 ? undefined : `${r * 0.8} ${r * 0.4}`} />
+          <circle cx={mx} cy={my} r={r} fill={col} /><text x={mx} y={my} textAnchor="middle" dominantBaseline="central" fontSize={r * 1.15} fontWeight="800" fill="#fff">{n + 1}</text>
         </g>
       ) })}
     </svg>

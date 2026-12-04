@@ -3,7 +3,7 @@ import { Check, X } from 'lucide-react'
 import type { JobItem } from '../data/jobs'
 import type { Business } from '../data/types'
 import { updateJob } from '../data/jobs'
-import { cutPlan, cutText, drillPlans, setPieceState, shopData, stateOf, type CutStep, type DrillPlan } from '../data/workshop'
+import { cutPlan, cutText, drillPlans, setPieceState, shopData, stateOf, type CutSheet, type CutStep, type DrillPlan } from '../data/workshop'
 import SheetMap from './SheetMap'
 import JobOffcuts from './JobOffcuts'
 
@@ -24,6 +24,33 @@ function detail(s: CutStep, d: DrillPlan | undefined, offcut: boolean) {
       <p>Va {s.w === s.l ? 'a lo largo' : 'atravesada'} en {offcut ? 'el retazo' : 'la hoja'}, a {Math.round(s.x)} mm de la orilla izquierda y {Math.round(s.y)} mm de arriba (dorada en el dibujo).</p>
       {d?.notes.length ? <ul>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="muted">Sin perforaciones especiales.</p>}
     </>
+  )
+}
+
+const mm = (n: number) => Math.round(n)
+
+/** El orden de los cortes: primero seccionar con la sierra circular y luego cada sección en la sierra de mesa. */
+function CutOrder({ sheet }: { sheet: CutSheet }) {
+  const no = new Map(sheet.cuts.map((c, n) => [c, n + 1]))
+  const first = sheet.cuts.filter((c) => c.stage === 1)
+  if (!first.length) return <ol className="wm-order" aria-label="Orden de los cortes">{sheet.cuts.map((c, n) => <li key={n}>{cutText(c)}</li>)}</ol>
+  return (
+    <div className="wm-seccion" aria-label="Orden de los cortes">
+      <h4>1. Seccionar con la sierra circular</h4>
+      <ol className="wm-order s1">{first.map((c, n) => <li key={n}>{cutText(c)}</li>)}</ol>
+      <small className="muted">Quedan {sheet.sections.length} {sheet.sections.length === 1 ? 'sección' : 'secciones'}: {sheet.sections.map((s) => `${s.label} (${mm(s.w)} × ${mm(s.h)} mm)`).join(', ')}. Lo demás es sobrante.</small>
+      <h4>2. En la sierra de mesa, sección por sección</h4>
+      {sheet.sections.map((s) => {
+        const cs = sheet.cuts.filter((c) => c.sec === s.label)
+        return (
+          <div key={s.label} className="wm-sec">
+            <strong><span className="wm-sec-tag">{s.label}</span> {mm(s.w)} × {mm(s.h)} mm · {s.nos.length === 1 ? 'pieza' : 'piezas'} {s.nos.map((n) => `#${n}`).join(', ')}</strong>
+            {cs.length ? <ol className="wm-order" start={no.get(cs[0])}>{cs.map((c, n) => <li key={n}>{cutText(c, s)}</li>)}</ol> : <small className="muted">Ya sale a la medida: no lleva más cortes.</small>}
+          </div>
+        )
+      })}
+      <small className="muted">En cada sección las medidas son desde su orilla izquierda y de arriba, como queda en el dibujo.</small>
+    </div>
   )
 }
 
@@ -117,9 +144,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
                 </div>
               )
             })()}
-            {order && sh.cuts.length > 0 && (
-              <ol className="wm-order" aria-label="Orden de los cortes">{sh.cuts.map((c, n) => <li key={n}>{cutText(c)}</li>)}</ol>
-            )}
+            {order && sh.cuts.length > 0 && <CutOrder sheet={sh} />}
             <ul className="wm-cutlist">
               {steps.map((s) => {
                 const d = drill.get(`${s.name.replace(/ \(\d+ de \d+\)$/, '')}|${s.l}|${s.a}`)

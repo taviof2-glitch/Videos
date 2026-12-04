@@ -170,13 +170,84 @@ export function pieceProgress(job: QuoteJob, units: Label[]): { total: number; c
 
 // ── Modo corte ──────────────────────────────────────────────────────────────────────────────────────────────────────
 export type CutStep = { no: number; name: string; l: number; a: number; edges: string; x: number; y: number; w: number; h: number }
-export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta. */ cuts: Cut[] }
+/** Un corte en su turno: 1 = seccionar la hoja con la sierra circular; 2 = en la sierra de mesa, dentro de la sección `sec`. */
+export type OrderCut = Cut & { stage: 1 | 2; sec?: string }
+/** Pedazo de hoja que sale al seccionar (A, B, C…), medido desde la orilla izquierda y de arriba de la hoja. */
+export type CutSection = { label: string; x: number; y: number; w: number; h: number; nos: number[] }
+export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[] }
+/** Arriba de este largo (mm) la hoja no cabe completa en la sierra de mesa: primero se secciona con la circular. */
+export const SECTION_OVER = 1500
 
-/** Un corte dicho con palabras: «a lo largo, a 500 mm de la orilla de arriba (corta 1200 mm)». */
-export function cutText(c: Cut): string {
+/** Un corte dicho con palabras: «a lo largo, a 500 mm de la orilla de arriba (corta 1200 mm)». Con `o`, medido desde la esquina de esa sección. */
+export function cutText(c: Cut, o: { x: number; y: number } = { x: 0, y: 0 }): string {
   const vertical = Math.abs(c.x1 - c.x2) < 1
   const len = Math.round(vertical ? Math.abs(c.y2 - c.y1) : Math.abs(c.x2 - c.x1))
-  return vertical ? `Atravesado, a ${Math.round(c.x1)} mm de la orilla izquierda (corta ${len} mm)` : `A lo largo, a ${Math.round(c.y1)} mm de la orilla de arriba (corta ${len} mm)`
+  return vertical ? `Atravesado, a ${Math.round(c.x1 - o.x)} mm de la orilla izquierda (corta ${len} mm)` : `A lo largo, a ${Math.round(c.y1 - o.y)} mm de la orilla de arriba (corta ${len} mm)`
+}
+
+type Reg = { x0: number; y0: number; x1: number; y1: number }
+type Box = { no: number; x: number; y: number; w: number; h: number }
+/** Dónde se puede pasar la sierra de orilla a orilla de la región sin partir ninguna pieza (en la orilla final de alguna). */
+function splits(r: Reg, ps: Box[], vert: boolean): number[] {
+  const lo = vert ? r.x0 : r.y0, hi = vert ? r.x1 : r.y1
+  const st = (p: Box) => (vert ? p.x : p.y), en = (p: Box) => (vert ? p.x + p.w : p.y + p.h)
+  return [...new Set(ps.map((p) => Math.round(en(p) * 2) / 2))].sort((a, b) => a - b)
+    .filter((c) => c > lo + 0.5 && c < hi - 0.5 && ps.every((p) => en(p) <= c + 0.5 || st(p) >= c - 0.5))
+}
+const lineAt = (r: Reg, vert: boolean, c: number): Cut => (vert ? { x1: c, y1: r.y0, x2: c, y2: r.y1 } : { x1: r.x0, y1: c, x2: r.x1, y2: c })
+/** Los pedazos que quedan al pasar los cortes `cs` (cada uno se come `k` mm de sierra). */
+function strips(r: Reg, ps: Box[], vert: boolean, cs: number[], k: number): { r: Reg; ps: Box[] }[] {
+  const out: { r: Reg; ps: Box[] }[] = []
+  let s = vert ? r.x0 : r.y0
+  for (const b of [...cs, vert ? r.x1 : r.y1]) {
+    const a = s
+    if (b > a + 0.5) out.push({ r: vert ? { ...r, x0: a, x1: b } : { ...r, y0: a, y1: b }, ps: ps.filter((p) => { const m = vert ? p.x + p.w / 2 : p.y + p.h / 2; return m >= a && m <= b }) })
+    s = b + k
+  }
+  return out
+}
+/** Orden de la sierra de mesa en una región: todos los cortes paralelos de una vez, luego cada tira con cortes al revés. */
+function walk(r: Reg, ps: Box[], vert: boolean, k: number, out: Cut[]): boolean {
+  if (!ps.length) return true
+  let cs = splits(r, ps, vert)
+  if (!cs.length) { vert = !vert; cs = splits(r, ps, vert) }
+  if (!cs.length) return ps.length === 1
+  for (const c of cs) out.push(lineAt(r, vert, c))
+  return strips(r, ps, vert, cs, k).every((s) => walk(s.r, s.ps, !vert, k, out))
+}
+
+/**
+ * Orden de corte como en el taller: si la hoja es grande, primero se secciona con la sierra circular (cortes atravesados,
+ * de orilla a orilla, p. ej. a 1800 mm para un multiusos) y luego cada sección se corta en la sierra de mesa con su orden.
+ * Si las piezas no salen con cortes de guillotina, se quedan los cortes del acomodo tal cual.
+ */
+export function sectionCuts(l: number, a: number, steps: Pick<CutStep, 'no' | 'x' | 'y' | 'w' | 'h'>[], k: number, fallback: Cut[] = []): { cuts: OrderCut[]; sections: CutSection[] } {
+  const ps: Box[] = steps.map(({ no, x, y, w, h }) => ({ no, x, y, w, h }))
+  const root: Reg = { x0: 0, y0: 0, x1: l, y1: a }
+  if (Math.max(l, a) > SECTION_OVER) {
+    let vert = l >= a
+    let cs = splits(root, ps, vert)
+    if (!cs.length) { vert = !vert; cs = splits(root, ps, vert) }
+    if (cs.length) {
+      const cuts: OrderCut[] = cs.map((c) => ({ ...lineAt(root, vert, c), stage: 1 }))
+      const sections: CutSection[] = []
+      let ok = true
+      for (const s of strips(root, ps, vert, cs, k)) {
+        if (!s.ps.length) continue
+        const label = String.fromCharCode(65 + sections.length)
+        sections.push({ label, x: s.r.x0, y: s.r.y0, w: s.r.x1 - s.r.x0, h: s.r.y1 - s.r.y0, nos: s.ps.map((p) => p.no).sort((m, n) => m - n) })
+        const out: Cut[] = []
+        if (!walk(s.r, s.ps, !vert, k, out)) ok = false
+        cuts.push(...out.map((c) => ({ ...c, stage: 2 as const, sec: label })))
+      }
+      if (ok) return { cuts, sections }
+    }
+  }
+  const out: Cut[] = []
+  const first = fallback[0]
+  const vert = first ? Math.abs(first.x1 - first.x2) < 1 : l < a
+  if (walk(root, ps, vert, k, out)) return { cuts: out.map((c) => ({ ...c, stage: 2 })), sections: [] }
+  return { cuts: fallback.map((c) => ({ ...c, stage: 2 })), sections: [] }
 }
 export type JobOffcut = NonNullable<QuoteJob['useOffcuts']>[number]
 
@@ -197,10 +268,11 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
     const stock = chosen.filter((o) => (o.kind === 'fondo') === (kind === 'Fondo 3 mm')).map((o) => ({ l: o.l, a: o.a, q: 1 }))
     const lay = optimize(one, idx, spec, veta, true, { dir, stock, stockRefile: 0 })
     let whole = 0, off = 0
-    lay.sheets.forEach((s, i) => sheets.push({
-      kind, index: s.size ? ++off : ++whole, l: s.size?.l ?? spec.l, a: s.size?.a ?? spec.a, usedPct: s.usedPct, ...(s.size && { offcut: true }), cuts: lay.cuts[i] ?? [],
-      steps: [...s.placed].sort((a, b) => b.w * b.h - a.w * a.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h })),
-    }))
+    lay.sheets.forEach((s, i) => {
+      const l = s.size?.l ?? spec.l, a = s.size?.a ?? spec.a
+      const steps = [...s.placed].sort((m, n) => n.w * n.h - m.w * m.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h }))
+      sheets.push({ kind, index: s.size ? ++off : ++whole, l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? []) })
+    })
     for (const i of lay.tooBig) tooBig.push(units[i])
   }
   run('Tablero', one.flatMap((p, i) => (p.mdf ? [] : [i])), sheetOf(cfg))
