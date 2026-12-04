@@ -432,7 +432,7 @@ export const TEMPLATES: Template[] = [
       const A = m.a
       const div = Math.max(2, Math.ceil(L / 400))
       const out: BPiece[] = [
-        { n: 'Lateral', l: L, a: 300, q: 2, e: 'D---' }, { n: 'División central', l: A - 100, a: 300, q: div, e: '----' },
+        { n: 'Lateral', l: L, a: 300, q: 2, e: 'D---' }, { n: 'División central', l: A - 100, a: 300, q: div, e: 'D---' },
         { n: 'Placa de cama (en 2 partes)', l: L + 100, a: rd((A + 136) / 2), q: 2, e: '----' }, { n: 'Lateral flotante', l: L + 118, a: 300, q: 2, e: 'D-DD' },
         { n: 'Frente', l: A + 136, a: 300, q: 1, e: 'D-DD' }, { n: 'Cabecera', l: A + 172, a: 900, q: 1, e: 'GGGG' }, { n: 'Parante de cabecera', l: 900, a: 300, q: 2, e: 'D---' },
       ]
@@ -1387,18 +1387,33 @@ export function sketchCutFile(r: BaseResult, cfg: Pick<QuoterConfig, 'hojaL' | '
   return writeSct(r.built.pieces, lay, idx, sheet, which === 'board' ? cfg.refile : 0, veta)
 }
 
+/**
+ * Cantos de las piezas del cotizador por medidas (cocina, closet, TV, escritorio, librero, baño, barra), por su nombre:
+ * lo que se ve de frente lleva canto grueso (puertas, frentes, cubierta), el frente de la caja lleva delgado y lo que
+ * queda tapado no lleva. Orden: largo 1, largo 2, ancho 1, ancho 2.
+ */
+const CM_EDGES: [RegExp, string][] = [
+  [/^Fondo/i, '----'],
+  [/^Puerta|^Frente de caj[oó]n|^Tapa de caj[oó]n/i, 'GGGG'],
+  [/^Cubierta/i, 'G-GG'],
+  [/^Costado exterior/i, 'D-DD'],
+  [/^Costado|^Divisi[oó]n|^Entrepa[ñn]o|^Piso|^Techo|^Lateral de caj[oó]n|^Frente y trasera de caja/i, 'D---'],
+  [/^Zoclo|^Amarre|^Fald[oó]n/i, '----'],
+]
+export const cmEdges = (name: string, material = 'melamina') => (material === 'fondo' ? '----' : CM_EDGES.find(([re]) => re.test(name))?.[1] ?? '----')
+
 /** El despiece del cotizador normal (medidas en cm, hojas de 244 × 122) para SketchCut PRO. */
 export function sketchCutFromCm(pieces: { name: string; qty: number; largo: number; ancho: number; material: string }[], material: 'melamina' | 'fondo', girar: boolean): string {
   const list: BPiece[] = pieces
     .filter((p) => p.material === material && p.qty > 0)
-    .map((p) => normalize({ n: p.name, l: Math.round(p.largo * 10), a: Math.round(p.ancho * 10), q: p.qty, e: '----', ...(material === 'fondo' && { mdf: true }) }))
+    .map((p) => normalize({ n: p.name, l: Math.round(p.largo * 10), a: Math.round(p.ancho * 10), q: p.qty, e: cmEdges(p.name, material), ...(material === 'fondo' && { mdf: true }) }))
   const idx = list.map((_, i) => i)
   const sheet = { l: 2440, a: 1220 }
   const lay = packSheets(list, idx, { ...sheet, sierra: 4, refile: 0 }, !girar)
   return writeSct(list, lay, idx, sheet, 0, !girar)
 }
 
-function writeSct(pieces: BPiece[], lay: Layout, idx: number[], sheet: { l: number; a: number }, refile: number, veta: boolean): string {
+export function writeSct(pieces: BPiece[], lay: Layout, idx: number[], sheet: { l: number; a: number }, refile: number, veta: boolean): string {
   const placements = new Map<number, string[]>()
   lay.sheets.forEach((s, si) => {
     for (const p of s.placed) {

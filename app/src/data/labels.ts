@@ -1,6 +1,7 @@
 // Etiquetas para las piezas del despiece: una por pieza, con la obra, número, medidas y cantos. PDF tamaño carta
 // a dos columnas, con líneas para recortar.
 import { edgeText, type BPiece } from './bases'
+import { cmEdges } from './bases'
 import { buildPdf, LETTER_PAPER, toLatin1, type PdfLine } from './pdf'
 
 export type Label = { no: number; total: number; name: string; l: number; a: number; edges: string; mdf: boolean }
@@ -34,4 +35,4 @@ export function labelsPdf(pieces: BPiece[], title: string): Uint8Array {
 
 /** Piezas del despiece del cotizador (en cm) como piezas de Bases (mm) para las etiquetas. */
 export const fromCutPieces = (pieces: { name: string; qty: number; largo: number; ancho: number; material: string }[]): BPiece[] =>
-  pieces.filter((p) => p.material !== 'tubo').map((p) => ({ n: p.name, l: Math.round(Math.max(p.largo, p.ancho) * 10), a: Math.round(Math.min(p.largo, p.ancho) * 10), q: p.qty, e: '----', mdf: p.material === 'fondo' }))
+  pieces.filter((p) => p.material !== 'tubo').map((p) => ({ n: p.name, l: Math.round(Math.max(p.largo, p.ancho) * 10), a: Math.round(Math.min(p.largo, p.ancho) * 10), q: p.qty, e: cmEdges(p.name, p.material), mdf: p.material === 'fondo' }))

@@ -1,7 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, Copy, Plus, Scissors, Undo2, X } from 'lucide-react'
-import { edgeText } from '../data/bases'
+import { calcBase, defaultOpts, defaultValues, edgeText, TEMPLATES, writeSct, type BPiece } from '../data/bases'
+import { cutList, DEFAULT_SPECS, KIND_LABEL, type FurnitureKind } from '../data/cutlist'
+import { fromCutPieces } from '../data/labels'
+import { listQuotes } from '../data/quotes'
 import { cutSize, fmtLen, planDxf, toMm, UNIT_LABEL, type StockSheet, type Unit } from '../data/cutProject'
 import { listOffcuts, saveOffcuts } from '../data/offcuts'
 import { cortecloudJson, fromBases, newMaterial, newPiece, newProject, orderText, parsePieces, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, type CutPiece, type CutPrices, type CutProject, type Edge } from '../data/cutProject'
@@ -41,6 +44,7 @@ export default function CutPlanner({ business }: { business: Business }) {
   const [showPlan, setShowPlan] = useState(true)
   const [sel, setSel] = useState('')
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
+  const quotes = useLiveQuery(() => listQuotes(business.id), [business.id])
   const shopMats = listMaterials(business).filter((m) => /hoja/i.test(m.unit))
   const quote = useMemo(() => quoteProject(p, prices, cfg.sierra, cfg.refile), [p, prices, cfg.sierra, cfg.refile])
   // Los tres modos de corte, para ver de un vistazo cuál gasta menos hojas y cortes.
@@ -100,17 +104,34 @@ export default function CutPlanner({ business }: { business: Business }) {
     if (canShareFiles()) await shareFile(f, name, p.name || 'Despiece').catch(() => downloadBlob(f, name))
     else await downloadBlob(f, name)
   }
+  // Productos con medida estándar: los del Cotizador por medidas y todos los muebles de Bases, ya con sus cantos.
+  const products = useMemo(() => {
+    const groups: Record<string, { k: string; n: string }[]> = { 'Cotizador (por medidas)': (Object.keys(DEFAULT_SPECS) as FurnitureKind[]).map((k) => ({ k: `med:${k}`, n: KIND_LABEL[k] })) }
+    for (const t of TEMPLATES) if (t.key !== 'cocina' && t.key !== 'disenador') (groups[t.group] ??= []).push({ k: `base:${t.key}`, n: t.name })
+    return Object.entries(groups)
+  }, [])
+  // Cotizaciones del Cotizador que todavía no son obra.
+  const openQuotes = (quotes ?? []).filter((q) => q.quoter && !jobs?.some((j) => j.id === q.id)).slice(0, 40)
+  function fromProduct(k: string) {
+    const [kind, key] = k.split(':')
+    if (kind === 'med') return addPieces(fromCutPieces(cutList(DEFAULT_SPECS[key as FurnitureKind])), KIND_LABEL[key as FurnitureKind])
+    const t = TEMPLATES.find((x) => x.key === key)
+    if (t) addPieces(calcBase({ key: t.key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, cfg).built.pieces, t.name)
+  }
   function fromJob(id: string) {
-    const j = jobs?.find((x) => x.id === id)
-    if (!j) return
-    const pcs = shopData(j.quote, business).pieces
-    if (!pcs.length) return setMsg('Esa obra no tiene despiece (se cotizó sin medidas).')
+    const j = jobs?.find((x) => x.id === id), q = j?.quote ?? quotes?.find((x) => x.id === id)
+    if (!q) return
+    addPieces(shopData(q, business).pieces, j?.title ?? q.title ?? `Cotización ${q.number}`, q.color)
+  }
+  function addPieces(pcs: BPiece[], title: string, color?: string) {
+    if (!pcs.length) return setMsg('Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
+    const j = { title, quote: { color } }
     const board = p.materials.find((m) => m.esp > 6) ?? newMaterial(cfg, j.quote?.color ? `Melamina ${j.quote.color}` : 'Melamina blanca')
     const back = p.materials.find((m) => m.esp <= 6) ?? { ...newMaterial(cfg, 'Fondo MDF'), esp: 3, price: cfg.fondo }
     const mats = [...p.materials.filter((m) => m.id !== board.id && m.id !== back.id), board, back]
     const keep = p.pieces.filter((x) => x.l > 0 && x.a > 0)
     setP({ ...p, name: p.name || j.title, materials: mats, pieces: [...keep, ...fromBases(pcs, board, back)] })
-    setMsg(`Se agregaron ${pcs.reduce((s, x) => s + x.q, 0)} piezas de «${j.title}».`)
+    setMsg(`Se agregaron ${pcs.reduce((s, x) => s + x.q, 0)} piezas de «${j.title}», ya con sus cantos. Revisa las medidas.`)
   }
   const labels = () => void openPrint(`Etiquetas · ${p.name || 'Despiece'}`, `<div class="grid">${p.pieces.filter((x) => x.l > 0 && x.a > 0).flatMap((x) => Array.from({ length: x.qty }, (_, i) => `<div class="lab" style="display:block"><b>${escHtml(x.name || 'Pieza')}${x.qty > 1 ? ` (${i + 1}/${x.qty})` : ''}</b><br>${f(Math.max(x.l, x.a))} × ${f(Math.min(x.l, x.a))} ${UNIT_LABEL[u]}${p.descCanto ? ` (corte ${f(cutSize(p, x).l)} × ${f(cutSize(p, x).a)})` : ''}<br><small>${escHtml(p.materials.find((m) => m.id === x.materialId)?.name ?? '')} · ${escHtml(edgeText(`${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}`))}${x.drills35 ? ` · ${x.drills35} cazoletas` : ''}${x.groove ? ' · ranura' : ''}</small><br><small>${escHtml(p.name)}</small></div>`)).join('')}</div>`)
 
@@ -126,7 +147,11 @@ export default function CutPlanner({ business }: { business: Business }) {
         </div>
         <div className="chips wrap" role="group" aria-label="Unidad de las medidas">{(['mm', 'cm', 'in'] as Unit[]).map((k) => <button key={k} type="button" className={`chip ${u === k ? 'on' : ''}`} aria-pressed={u === k} onClick={() => setP({ ...p, unit: k })}>{k === 'mm' ? 'Milímetros' : k === 'cm' ? 'Centímetros' : 'Pulgadas'}</button>)}</div>
         {saved.length > 0 && <label>Abrir uno guardado<select value="" onChange={(e) => { const s = saved.find((x) => x.id === e.target.value); if (s) setP(structuredClone(s)) }}><option value="">Elige…</option>{saved.map((s) => <option key={s.id} value={s.id}>{s.name || 'Sin nombre'} · {s.pieces.length} piezas</option>)}</select></label>}
-        {jobs && jobs.length > 0 && <label>Traer las piezas de una obra<select value="" onChange={(e) => fromJob(e.target.value)}><option value="">Elige una obra…</option>{jobs.filter((j) => j.job.stage !== 'liquidado').map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</select></label>}
+        {((jobs?.length ?? 0) > 0 || openQuotes.length > 0) && <label>Traer las piezas de una obra o cotización<select value="" onChange={(e) => fromJob(e.target.value)}><option value="">Elige…</option>
+          {jobs && jobs.some((j) => j.job.stage !== 'liquidado') && <optgroup label="Obras">{jobs.filter((j) => j.job.stage !== 'liquidado').map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</optgroup>}
+          {openQuotes.length > 0 && <optgroup label="Cotizaciones">{openQuotes.map((q) => <option key={q.id} value={q.id}>#{q.number} · {q.title || 'Sin título'}</option>)}</optgroup>}
+        </select></label>}
+        <label>Traer un producto con su despiece y cantos<select value="" onChange={(e) => fromProduct(e.target.value)}><option value="">Elige un mueble (medida estándar)…</option>{products.map(([g, list]) => <optgroup key={g} label={g}>{list.map((x) => <option key={x.k} value={x.k}>{x.n}</option>)}</optgroup>)}</select></label>
         <details>
           <summary>Pegar piezas de Excel</summary>
           <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Largo, ancho, cantidad, nombre (una pieza por renglón)\n720\t560\t2\tLateral\n868\t560\t2\tBase y techo'} />
@@ -307,6 +332,7 @@ export default function CutPlanner({ business }: { business: Business }) {
           <button type="button" className="btn primary" disabled={!quote.pieceCount} onClick={() => void file(cortecloudJson(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.json`, 'application/json')}>Archivo para Cortecloud</button>
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(projectCsv(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.csv`, 'text/csv')}>Lista en Excel (CSV)</button>
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(planDxf(quote, (pi, i) => numOf(quote.plans[pi].ids[i])), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.dxf`, 'application/dxf')}>Plan en DXF (CAD / CNC)</button>
+          {quote.plans.map((pl) => <button key={pl.material.id} type="button" className="btn ghost" onClick={() => void file(writeSct(pl.pieces, pl.layout, pl.pieces.map((_, i) => i), { l: pl.material.l, a: pl.material.a }, pl.material.esp <= 6 ? 0 : refile, pl.material.veta), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}-${pl.material.name.replace(/[^\w-]+/g, '-')}.sct`, 'application/octet-stream')}>Archivo SketchCut{quote.plans.length > 1 ? ` · ${pl.material.name}` : ''}</button>)}
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={labels}>Imprimir etiquetas</button>
           <a className="btn sale" href={whatsappLink(orderText(p, quote, business.name))} target="_blank" rel="noopener noreferrer">Pedir por WhatsApp</a>
         </div>

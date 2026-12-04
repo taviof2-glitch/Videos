@@ -3,7 +3,9 @@
 import { calcBase, hingesFor, MDF_SHEET, packSheets, sheetOf, type BaseState, type BPiece, type Hardware } from './bases'
 import { updateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
-import { quoterSettings, RECEPTION_KEY, receptionState, type QuoterConfig } from './quoter'
+import { cutList } from './cutlist'
+import { nido } from './nido'
+import { NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, type QuoterConfig } from './quoter'
 import type { Business, Quote, QuoteJob } from './types'
 
 /** Los muebles de Bases que trae una cotización (suelto, barra de recepción y partidas). */
@@ -14,6 +16,26 @@ export function quoteBases(q: Quote, cfg: QuoterConfig): BaseState[] {
   if (s.base) out.push(s.base)
   if (s.type === RECEPTION_KEY && s.recep) out.push(receptionState(s.recep, cfg, s.q, s.suave))
   for (const p of s.parts ?? []) if (p.base) out.push(p.base)
+  // Los otros productos de la misma cotización.
+  for (const l of s.lines ?? []) {
+    if (l.form.base) out.push(l.form.base)
+    if (l.form.type === RECEPTION_KEY && l.form.recep) out.push(receptionState(l.form.recep, cfg, l.form.q, l.form.suave))
+    for (const p of l.form.parts ?? []) if (p.base) out.push(p.base)
+  }
+  return out
+}
+
+/** Piezas de tablero de las bases de cama y de los productos por medidas que van como «otro producto» de la cotización. */
+function extraPieces(q: Quote, cfg: QuoterConfig): BPiece[] {
+  const s = q.quoter
+  if (!s) return []
+  const out: BPiece[] = []
+  const bed = (spec: Parameters<typeof nido>[0], n: number) => { const r = nido(spec, cfg); if ('piezas' in r) out.push(...r.piezas.filter((p) => !r.solidas.includes(p)).map((p) => ({ ...p, q: p.q * Math.max(1, Math.round(n || 1)) }))) }
+  if (s.type === NIDO_KEY && s.nido) bed(s.nido, s.q)
+  for (const l of s.lines ?? []) {
+    if (l.form.type === NIDO_KEY && l.form.nido) bed(l.form.nido, l.form.q)
+    if (l.form.med) out.push(...fromCutPieces(cutList(l.form.med)))
+  }
   return out
 }
 
@@ -33,6 +55,7 @@ export function shopData(q: Quote | undefined, business: Business): ShopData {
     for (const k of ['bis', 'jal', 'pata', 'sop', 'tubo', 'riel', 'piston'] as const) out.hw[k] += built.hw[k]
     for (const [l, n] of Object.entries(built.hw.corr)) out.hw.corr[+l] = (out.hw.corr[+l] ?? 0) + n
   }
+  out.pieces.push(...extraPieces(q, cfg))
   const cut = q.quoter.cut
   if (cut) {
     const ps = fromCutPieces(cut.pieces)
