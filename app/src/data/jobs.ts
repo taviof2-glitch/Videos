@@ -57,7 +57,7 @@ export async function setJobStage(quoteId: string, stage: JobStage, today?: stri
   })
 }
 
-export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est'>>
+export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est'>>
 
 /** Código nuevo para el enlace de seguimiento (difícil de adivinar). */
 export function newTrackToken(): string {
@@ -126,6 +126,8 @@ export type JobItem = {
   kind: 'quote' | 'sale'
   job: QuoteJob
   title: string
+  /** Título y nombres de sus artículos: pista para proponer el despiece cuando no trae medidas. */
+  hint?: string
   contactId?: string
   /** «#12» de la cotización o «Venta» con su fecha. */
   folio: string
@@ -165,14 +167,18 @@ export async function listJobs(businessId: string): Promise<JobItem[]> {
   const [quotes, sales, paid, spent] = await Promise.all([listQuotes(businessId), liveSales(businessId), paidBySale(businessId), spentByJob(businessId)])
   const byId = new Map(sales.map((t) => [t.id, t]))
   const out: JobItem[] = []
+  // Nombres de los artículos de las cotizaciones hechas a mano: de ahí se propone su despiece.
+  const manual = quotes.filter((q) => q.job && !q.quoter).map((q) => q.id)
+  const itemNames = new Map<string, string[]>()
+  if (manual.length) for (const it of await db.quoteItem.where('quoteId').anyOf(manual).toArray()) itemNames.set(it.quoteId, [...(itemNames.get(it.quoteId) ?? []), it.name])
   for (const q of quotes) {
     if (!q.job) continue
     const sale = q.transactionId ? byId.get(q.transactionId) : undefined
-    out.push({ id: q.id, kind: 'quote', job: q.job, title: q.title, contactId: q.contactId, folio: docNumber(q), totalCents: q.totalCents, incomeCents: q.subtotalCents, balanceCents: q.job.paid ? 0 : sale ? saleBalance(sale, paid) : balanceDue(q), quote: q, ...(sale && { sale }), ...(spent.get(q.id) && { spentCents: spent.get(q.id) }) })
+    out.push({ id: q.id, kind: 'quote', job: q.job, title: q.title, hint: [q.title, ...(itemNames.get(q.id) ?? [])].join(' · '), contactId: q.contactId, folio: docNumber(q), totalCents: q.totalCents, incomeCents: q.subtotalCents, balanceCents: q.job.paid ? 0 : sale ? saleBalance(sale, paid) : balanceDue(q), quote: q, ...(sale && { sale }), ...(spent.get(q.id) && { spentCents: spent.get(q.id) }) })
   }
   for (const t of sales) {
     if (!t.job) continue
-    out.push({ id: t.id, kind: 'sale', job: t.job, title: t.concept || 'Venta', contactId: t.contactId, folio: `Venta del ${t.date.slice(8, 10)}/${t.date.slice(5, 7)}`, totalCents: t.amountCents, incomeCents: t.amountCents, balanceCents: t.job.paid ? 0 : saleBalance(t, paid), sale: t, ...(spent.get(t.id) && { spentCents: spent.get(t.id) }) })
+    out.push({ id: t.id, kind: 'sale', job: t.job, title: t.concept || 'Venta', hint: t.concept ?? '', contactId: t.contactId, folio: `Venta del ${t.date.slice(8, 10)}/${t.date.slice(5, 7)}`, totalCents: t.amountCents, incomeCents: t.amountCents, balanceCents: t.job.paid ? 0 : saleBalance(t, paid), sale: t, ...(spent.get(t.id) && { spentCents: spent.get(t.id) }) })
   }
   return out
 }

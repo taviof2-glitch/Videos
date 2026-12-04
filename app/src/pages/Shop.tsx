@@ -11,6 +11,7 @@ import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_S
 import { escHtml, openPrint } from '../ui/printHtml'
 import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
+import PiecesEditor, { PiecesSource } from '../ui/PiecesEditor'
 import { quoterSettings } from '../data/quoter'
 
 type Tab = 'corte' | 'piezas' | 'perforar' | 'armado'
@@ -22,12 +23,13 @@ export default function Shop({ business }: { business: Business }) {
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>(params.get('p') ? 'piezas' : 'corte')
   const [msg, setMsg] = useState('')
+  const [editing, setEditing] = useState(false)
   useWakeLock() // en el taller la pantalla se queda encendida
   const item = useLiveQuery(async () => (await listJobs(business.id)).find((j) => j.id === id) ?? null, [business.id, id])
   const customer = useLiveQuery(async () => (item?.contactId ? (await getContact(item.contactId))?.name ?? '' : ''), [item?.contactId]) ?? ''
-  const data = useMemo(() => shopData(item?.quote, business), [item?.quote, business])
-  const units = useMemo(() => shopUnits(item?.quote, business), [item?.quote, business])
-  const plan = useMemo(() => cutPlan(item?.quote, business), [item?.quote, business])
+  const data = useMemo(() => shopData(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
+  const units = useMemo(() => shopUnits(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
+  const plan = useMemo(() => cutPlan(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
 
   // Al escanear el QR de una pieza llega con ?p=<número>: esa pieza avanza un paso.
   const scanned = useRef('')
@@ -57,9 +59,8 @@ export default function Shop({ business }: { business: Business }) {
       {customer && <p className="muted">{customer} · {item.folio}</p>}
       {units.length > 0 && (() => { const w = furnitureWeight(data.pieces, quoterSettings(business).cfg.esp, item.quote?.quoter?.base?.opts.tablero ?? 'melamina'); return <p className="muted">Pesa unos <strong>{w.kg} kg</strong> ya armado: {w.people === 1 ? 'lo carga una persona' : w.people >= 4 ? 'llévalo desarmado o entre 4' : `se carga entre ${w.people}`}.</p> })()}
       <ToCutsButton pieces={data.pieces} title={item.title} color={item.quote?.color} className="btn ghost small" />
-      {units.length === 0 ? (
-        <section className="card"><p className="muted">Esta obra no tiene despiece: se cotizó a mano o sin medidas. Cotízala en Bases o en Cotizar por medidas para ver aquí sus piezas, cortes, perforaciones y armado.</p></section>
-      ) : (
+      {editing ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing(false)} /></section> : <PiecesSource data={data} onEdit={() => setEditing(true)} />}
+      {editing || units.length === 0 ? null : (
         <>
           <section className="card">
             <div className="fixed-totals">
@@ -227,7 +228,7 @@ function Exploded() {
 }
 
 function Assembly({ item, business }: { item: JobItem; business: Business }) {
-  const steps = useMemo(() => assemblySteps(shopData(item.quote, business)), [item.quote, business])
+  const steps = useMemo(() => assemblySteps(shopData(item.quote, business, item.job, item.hint ?? item.title)), [item.quote, business, item.job, item.hint ?? item.title])
   const [done, setDone] = useState<number[]>([])
   return (
     <section className="card">

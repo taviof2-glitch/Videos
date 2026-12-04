@@ -1,11 +1,11 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
-import { calcBase, hingesFor, MDF_SHEET, packSheets, sheetOf, type BaseState, type BPiece, type Hardware } from './bases'
+import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, packSheets, sheetOf, TEMPLATES, type BaseState, type BPiece, type Hardware } from './bases'
 import { updateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
-import { cutList } from './cutlist'
+import { cutList, DEFAULT_SPECS } from './cutlist'
 import { nido } from './nido'
-import { NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, type QuoterConfig } from './quoter'
+import { DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import type { Business, Quote, QuoteJob } from './types'
 
 /** Los muebles de Bases que trae una cotización (suelto, barra de recepción y partidas). */
@@ -39,11 +39,72 @@ function extraPieces(q: Quote, cfg: QuoterConfig): BPiece[] {
   return out
 }
 
-export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[] }
+/**
+ * De dónde sale el despiece: `guardado` lo corrigió y guardó el dueño; `medidas` sale de las medidas de la cotización;
+ * `propuesto` es uno estándar (por el tipo de mueble o por su nombre) para revisar y guardar; `vacio` no hay de dónde.
+ */
+export type ShopSource = 'guardado' | 'medidas' | 'propuesto' | 'vacio'
+export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; source: ShopSource; /** Qué mueble se tomó para proponerlo. */ from?: string }
+
+const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+/** Palabra del nombre → mueble de Bases con el que se propone el despiece (el primero que coincide). */
+const GUESS: [RegExp, string][] = [
+  [/alacena/, 'alacena'], [/fregadero|tarja/, 'coc_fregadero'], [/despensa|torre/, 'torre'], [/cocina|gabinete/, 'cocina'],
+  [/closet sencillo/, 'closet_sencillo'], [/closet|vestidor/, 'closet'], [/ropero|armario/, 'ropero'], [/buro|mesa de noche/, 'buro'],
+  [/comoda|cajonera/, 'comoda'], [/litera/, 'litera'], [/cabecera/, 'cabecera_buros'], [/cama/, 'cama'], [/librero|estante/, 'librero'],
+  [/zapatera/, 'zapatera'], [/tocador/, 'tocador'], [/escritorio/, 'escritorio'], [/panel/, 'panel_tv'], [/centro de entretenimiento/, 'centro_tv'],
+  [/tv|tele|pantalla/, 'tv'], [/recepcion/, 'recepcion'], [/mostrador/, 'mostrador'], [/barra|desayunador/, 'barra'], [/mesa de centro/, 'mesa_centro'],
+  [/consola|recibidor/, 'consola'], [/carrito/, 'carrito'], [/microondas/, 'portamicro'], [/lavabo|bano/, 'lavabo'], [/planchador/, 'planchador'],
+  [/esquinero/, 'esquinero_repisas'], [/repisa/, 'repisa'], [/cubo/, 'cubo'], [/multiusos/, 'multiusos8'], [/puerta/, 'puerta_mueble'],
+]
+const tplState = (key: string, cfg: QuoterConfig, v: Record<string, number> = {}, n = 1): BaseState | undefined => {
+  const t = TEMPLATES.find((x) => x.key === key)
+  if (!t) return undefined
+  const opts = defaultOpts(cfg, t)
+  return { key, values: { ...defaultValues(t), ...v }, opts: { ...opts, iguales: Math.max(1, Math.round(n || 1)) } }
+}
+
+/**
+ * Despiece estándar para una obra que no trae medidas: por metro lineal sale del tipo de mueble con sus metros;
+ * si no, del nombre («closet», «buró»…) con las medidas normales de ese mueble. Es para revisarlo y guardarlo.
+ */
+export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterConfig): { pieces: BPiece[]; from: string } | undefined {
+  const pieces: BPiece[] = []
+  const from: string[] = []
+  const base = (st: BaseState | undefined, name: string) => { if (!st) return; try { pieces.push(...calcBase(st, cfg).built.pieces); from.push(name) } catch { /* medidas fuera de rango: sin propuesta */ } }
+  const form = (f: Pick<QuoterForm, 'type' | 'q' | 'med' | 'simple' | 'base'>) => {
+    if (f.base || f.med) return
+    const kind = MEASURED_KIND[f.type]
+    if (f.type === SIMPLE_KEY) { const s = f.simple; base(tplState('closet_sencillo', cfg, s ? { ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas } : {}, f.q), 'Closet sencillo') }
+    else if (f.type === DESK_KEY) base(tplState('escritorio', cfg, {}, f.q), 'Escritorio')
+    else if (kind) { const d = DEFAULT_SPECS[kind]; const largo = Math.max(30, Math.round((f.q || 1) * 100)); pieces.push(...fromCutPieces(cutList({ ...d, largo }))); from.push(`${largo / 100} m de ${kind === 'bajo' ? 'cocina (bajos)' : kind}`) }
+  }
+  const s = q?.quoter
+  if (s) { form(s); for (const l of s.lines ?? []) form(l.form) }
+  if (!pieces.length) {
+    const names = [title, q?.title ?? '', s?.desc ?? ''].filter(Boolean)
+    const seen = new Set<string>()
+    for (const n of names) {
+      const hit = GUESS.find(([re]) => re.test(plain(n)))
+      if (!hit || seen.has(hit[1])) continue
+      seen.add(hit[1])
+      base(tplState(hit[1], cfg), TEMPLATES.find((t) => t.key === hit[1])?.name ?? hit[1])
+    }
+  }
+  return pieces.length ? { pieces, from: from.join(' + ') } : undefined
+}
 
 /** Todas las piezas y herrajes de la cotización (Bases y despiece de Cotizar). */
-export function shopData(q: Quote | undefined, business: Business): ShopData {
-  const out: ShopData = { pieces: [], hw: { bis: 0, corr: {}, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 }, puertas: 0, cajones: 0, notes: [] }
+export function shopData(q: Quote | undefined, business: Business, job: QuoteJob | undefined = q?.job, title = q?.title ?? ''): ShopData {
+  const out = computedShop(q, business)
+  if (job?.pieces?.length) return { ...out, pieces: job.pieces, source: 'guardado' }
+  if (out.pieces.length) return { ...out, source: 'medidas' }
+  const guess = proposePieces(q, title, quoterSettings(business).cfg)
+  return guess ? { ...out, pieces: guess.pieces, source: 'propuesto', from: guess.from } : out
+}
+
+function computedShop(q: Quote | undefined, business: Business): ShopData {
+  const out: ShopData = { pieces: [], hw: { bis: 0, corr: {}, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 }, puertas: 0, cajones: 0, notes: [], source: 'vacio' }
   if (!q?.quoter) return out
   const { cfg } = quoterSettings(business)
   for (const b of quoteBases(q, cfg)) {
@@ -72,7 +133,13 @@ export function shopData(q: Quote | undefined, business: Business): ShopData {
 }
 
 /** Una etiqueta por pieza (1 de N), igual que las que se imprimen. */
-export const shopUnits = (q: Quote | undefined, business: Business): Label[] => expandLabels(shopData(q, business).pieces)
+export const shopUnits = (q: Quote | undefined, business: Business, job?: QuoteJob, title?: string): Label[] => expandLabels(shopData(q, business, job ?? q?.job, title ?? q?.title ?? '').pieces)
+
+/** Guarda el despiece corregido de la obra (o lo quita, para volver al calculado). El avance por pieza empieza de cero: cambian los números. */
+export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined): Promise<void> {
+  const clean = (pieces ?? []).map((p) => ({ ...p, n: p.n.trim(), l: Math.round(Math.max(p.l, p.a)), a: Math.round(Math.min(p.l, p.a)), q: Math.round(p.q) })).filter((p) => p.n && p.l > 0 && p.a > 0 && p.q > 0)
+  await updateJob(jobId, { pieces: clean.length ? clean : undefined, pieceState: undefined })
+}
 
 // ── Avance por pieza ────────────────────────────────────────────────────────────────────────────────────────────────
 export const PIECE_STATES = ['Por cortar', 'Cortada', 'Enchapada', 'Armada'] as const
@@ -105,8 +172,8 @@ export type CutStep = { no: number; name: string; l: number; a: number; edges: s
 export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[] }
 
 /** Hojas en orden, y en cada una sus piezas de mayor a menor (primero los cortes largos). */
-export function cutPlan(q: Quote | undefined, business: Business): { sheets: CutSheet[]; tooBig: Label[] } {
-  const units = shopUnits(q, business)
+export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string): { sheets: CutSheet[]; tooBig: Label[] } {
+  const units = shopUnits(q, business, job, title)
   const { cfg } = quoterSettings(business)
   const one: BPiece[] = units.map((u) => ({ n: u.name, l: u.l, a: u.a, q: 1, e: '----', mdf: u.mdf }))
   const sheets: CutSheet[] = []

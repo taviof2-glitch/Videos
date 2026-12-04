@@ -1565,3 +1565,15 @@ h1:has(.hint) { position: relative; }
 .wm-cutlist > li.done .wm-cutrow span, .wm-cutlist > li.done .wm-cutrow strong { text-decoration: line-through; color: var(--muted); }
 .wm-cutmore { grid-column: 1 / -1; padding: 0 .6rem .6rem; font-size: .92rem; }
 .wm-cutmore p { margin: 0 0 .3rem; } .wm-cutmore ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .2rem; }
+
+/* Corregir el despiece de una obra */
+.pz-edit { display: grid; gap: .6rem; }
+.pz-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.pz-rows > li { display: grid; gap: .4rem; padding: .6rem; border: 1px solid var(--line); border-radius: 14px; }
+.pz-top { display: grid; grid-template-columns: 1fr auto; gap: .4rem; align-items: center; }
+.pz-nums { display: grid; grid-template-columns: 1fr 1fr 4.5rem; gap: .4rem; }
+.pz-nums label { display: grid; gap: .1rem; min-width: 0; } .pz-nums span { font-size: .75rem; color: var(--muted); }
+.pz-nums input, .pz-top input { width: 100%; min-width: 0; font-size: 1rem; }
+.pz-opts { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: center; }
+.pz-opts select { min-width: 0; width: 100%; }
+.link-btn { border: 0; background: transparent; color: var(--brand); font: inherit; font-weight: 700; text-decoration: underline; padding: .2rem 0; cursor: pointer; }

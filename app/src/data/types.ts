@@ -449,6 +449,8 @@ export interface QuoteJob {
   /** Postventa: día en que se le pidió reseña y en que se le ofreció el ajuste de los 6 meses. */
   reviewAsked?: string
   adjustOffered?: string
+  /** Despiece corregido y guardado a mano (mm): si existe, manda sobre el que se calcula de la cotización. */
+  pieces?: import('./bases').BPiece[]
   /** Avance de cada pieza del despiece (clave = número de etiqueta): 1 cortada, 2 enchapada, 3 armada. */
   pieceState?: Record<string, number>
   /** Cambios que pidió el cliente a media obra, con su precio. */

@@ -20,8 +20,8 @@ function carries(edges: string, holes: number, note?: string): string {
  * para ir palomeando lo que ya se cortó y ver lo que falta.
  */
 export default function WorkCuts({ item, business, onError }: { item: JobItem; business: Business; onError: (m: string) => void }) {
-  const plan = useMemo(() => cutPlan(item.quote, business), [item.quote, business])
-  const drill = useMemo(() => new Map(drillPlans(shopData(item.quote, business).pieces).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [item.quote, business])
+  const plan = useMemo(() => cutPlan(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
+  const drill = useMemo(() => new Map(drillPlans(shopData(item.quote, business, item.job, item.hint ?? item.title).pieces).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [item.quote, business, item.job, item.hint ?? item.title])
   const [filter, setFilter] = useState<Filter>('todas')
   const [open, setOpen] = useState<number | null>(null)
   const { job } = item
