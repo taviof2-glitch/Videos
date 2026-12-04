@@ -37,7 +37,9 @@ import { simpleClosetSketch } from '../data/sketch'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
-import { baseTitle, calcBase, defaultOpts, defaultValues, initialBase, SHEET_PRESETS, TEMPLATES, type BaseState } from '../data/bases'
+import { baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, SHEET_PRESETS, TEMPLATES, type BaseState } from '../data/bases'
+import { DESIGN_KEY } from '../data/design'
+import { DEFAULT_KITCHEN } from '../data/kitchen'
 import ServicesPanel from '../ui/ServicesPanel'
 import { isOn, serviceDefaults, servicePrices, serviceTitle, SERVICES, type Part, type ServConfig, type ServState } from '../data/services'
 
@@ -47,8 +49,10 @@ const num = (s: string) => Math.max(0, parseFloat(s) || 0)
 type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
-/** Muebles de Bases que se cotizan directo en Cotizar (opciones `base:<clave>` del selector). */
-const INLINE_BASES = ['consola']
+/** Muebles de Bases que NO se cotizan directo en Cotizar: llevan su propia pantalla (asistente de cocina, diseño libre). */
+const NOT_INLINE = ['cocina', DESIGN_KEY]
+/** Ya salen arriba en el selector con su cotizador propio. */
+const BASE_DUPES = ['recepcion', 'closet_sencillo', DESIGN_KEY]
 
 export default function Quoter({ business }: { business: Business }) {
   const can = useCan()
@@ -271,9 +275,9 @@ export default function Quoter({ business }: { business: Business }) {
   const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
   // Muebles de Bases que se eligen desde aquí: se cotizan aquí mismo con su despiece exacto (medidas bajo el selector).
   const applyBase = (st: BaseState) => { const br = calcBase(st, cfg); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined); setDesc(baseTitle(st)); setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: st.opts.suave }) }
-  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }); setInlineRaw({}); setDelivery('1 a 2 semanas'); setMsg({ ok: true, text: `Listo: «${t.name}» ya está cotizada. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
+  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; if (NOT_INLINE.includes(key)) { setBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }); setBasesKey((n) => n + 1); setTab('bases'); return } applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }); setInlineRaw({}); setDelivery('1 a 2 semanas'); setMsg({ ok: true, text: `Listo: «${t.name}» ya está cotizada. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
   // El mueble de Bases que se cotiza aquí mismo (sin salir de Cotizar): sus medidas salen bajo el selector.
-  const inlineT = f.type === 'otro' && baseSnap && INLINE_BASES.includes(baseSnap.key) ? TEMPLATES.find((x) => x.key === baseSnap.key) : undefined
+  const inlineT = f.type === 'otro' && baseSnap && !NOT_INLINE.includes(baseSnap.key) ? TEMPLATES.find((x) => x.key === baseSnap.key) : undefined
   // El mismo mueble en cada material, para compararlos y mandarlos como opciones.
   const compareOpts = (isNido
                     ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
@@ -377,7 +381,7 @@ export default function Quoter({ business }: { business: Business }) {
                 {!(TAPIZ_KEY in types) && <option value={TAPIZ_KEY}>Sillas, bancas, sillones y cabeceras tapizadas (madera sólida)</option>}
                 {hasSimple && <option value={SIMPLE_KEY}>Closet sencillo abierto (con tubos)</option>}
                 {Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                <option value="base:consola">Consola / mesa de recibidor (con cajones y repisa)</option>
+                {GROUPS.map((g) => <optgroup key={g} label={`Con despiece exacto · ${g}`}>{TEMPLATES.filter((x) => x.group === g && !BASE_DUPES.includes(x.key)).map((x) => <option key={x.key} value={`base:${x.key}`}>{x.name}</option>)}</optgroup>)}
               </select>
             </label>
             {inlineT && baseSnap && (
@@ -385,7 +389,7 @@ export default function Quoter({ business }: { business: Business }) {
                 <div className="two">
                   {inlineT.fields.map((fd) => (
                     <label key={fd.k}>
-                      <span>{fd.label}{!fd.choices && !/^(puertas|repisas|cajones)/.test(fd.k) && <small className="muted"> (mm)</small>}</span>
+                      <span>{fd.label}{!fd.choices && !/^(puertas|repisas|cajones|torres|secciones|niveles|columnas|porColumna|divisiones|tubos|cantidad)/.test(fd.k) && <small className="muted"> (mm)</small>}</span>
                       {fd.choices ? (
                         <select value={baseSnap.values[fd.k] ?? fd.def} onChange={(e) => applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: Number(e.target.value) } })}>
                           {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -395,8 +399,17 @@ export default function Quoter({ business }: { business: Business }) {
                       )}
                     </label>
                   ))}
+                  <label>
+                    ¿Cuántos iguales?
+                    <input value={inlineRaw.__n ?? String(baseSnap.opts.iguales || 1)} inputMode="numeric" onChange={(e) => { setInlineRaw({ ...inlineRaw, __n: e.target.value }); applyBase({ ...baseSnap, opts: { ...baseSnap.opts, iguales: Math.max(1, parseInt(e.target.value) || 1) } }) }} />
+                  </label>
                 </div>
-                <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver plano, 3D y despiece</button>
+                {!!inlineT.presets?.length && (
+                  <div className="chips wrap" role="group" aria-label="Medidas comunes">
+                    {inlineT.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { setInlineRaw({}); applyBase({ ...baseSnap, values: { ...baseSnap.values, ...ps.v } }) }}>{ps.name}</button>)}
+                  </div>
+                )}
+                <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver plano, 3D, despiece y más opciones</button>
               </>
             )}
             {medKind && !builtin && (
