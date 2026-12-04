@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { listContacts } from '../data/contacts'
@@ -9,12 +9,18 @@ import { autoUseOnCut } from '../data/materialUse'
 import { nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf } from '../data/workshop'
 import type { Business } from '../data/types'
 import { celebrate } from '../ui/celebrate'
+import { useWakeLock } from '../ui/useTilt'
+import WorkCuts from '../ui/WorkCuts'
 
 /** Modo taller: pantalla grande y sencilla con la obra que toca, sus piezas y un botón gigante para pasarla de etapa. */
 export default function WorkMode({ business }: { business: Business }) {
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const [at, setAt] = useState(0)
   const [error, setError] = useState('')
+  // Qué lista se ve: la de cortes mientras la obra no pasa de corte; después, todas las piezas. Un toque la cambia.
+  const [view, setView] = useState<{ key: string; v: 'cortes' | 'piezas' } | null>(null)
+  const cutsRef = useRef<HTMLElement>(null)
+  useWakeLock() // en el taller la pantalla se queda encendida
   const jobs = useLiveQuery(async () => (await listJobs(business.id)).filter((j) => !isDelivered(j.job) && j.job.stage !== 'liquidado')
     .sort((a, b) => (a.job.deliveryDate ?? '9').localeCompare(b.job.deliveryDate ?? '9')), [business.id])
   const names = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c.name])), [business.id])
@@ -34,8 +40,14 @@ export default function WorkMode({ business }: { business: Business }) {
   const data = shopData(item.quote, business)
   const units = data.pieces.length ? shopUnits(item.quote, business) : []
   const prog = units.length ? pieceProgress(job, units) : undefined
+  const vKey = `${item.id}|${job.stage}`
+  const show = view?.key === vKey ? view.v : s <= STAGES.indexOf('corte') ? 'cortes' : 'piezas'
   const advance = () => void setJobStage(item.id, next, today).then(async () => {
-    if (next === 'corte') await autoUseOnCut(business.id, item.id).catch(() => undefined)
+    if (next === 'corte') {
+      await autoUseOnCut(business.id, item.id).catch(() => undefined)
+      setView(null)
+      setTimeout(() => cutsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+    }
     celebrate(STAGE_LABEL[next])
     setError('')
   }, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))
@@ -56,7 +68,13 @@ export default function WorkMode({ business }: { business: Business }) {
         {job.note && <p className="note-box">{job.note}</p>}
       </section>
       {prog && (
-        <section className="card">
+        <section className="card" ref={cutsRef}>
+          <div className="tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={show === 'cortes'} className={`tab-btn ${show === 'cortes' ? 'on' : ''}`} onClick={() => setView({ key: vKey, v: 'cortes' })}>Lista de cortes</button>
+            <button type="button" role="tab" aria-selected={show === 'piezas'} className={`tab-btn ${show === 'piezas' ? 'on' : ''}`} onClick={() => setView({ key: vKey, v: 'piezas' })}>Todas las piezas</button>
+          </div>
+          {show === 'cortes' ? <WorkCuts item={item} business={business} onError={setError} /> : (
+          <>
           <div className="row-between"><strong>Piezas</strong><strong>{prog.built} de {prog.total} armadas</strong></div>
           <div className="wm-bar" aria-hidden><i style={{ width: `${prog.pct}%` }} /></div>
           <small className="muted">Toca una pieza para marcarla: cortada, enchapada, armada.</small>
@@ -67,6 +85,8 @@ export default function WorkMode({ business }: { business: Business }) {
               </button></li>
             ) })}
           </ul>
+          </>
+          )}
           <Link to={`/taller/${item.id}`} className="btn ghost">Corte, perforaciones y armado paso a paso</Link>
         </section>
       )}

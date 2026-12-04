@@ -1,0 +1,95 @@
+import { useMemo, useState } from 'react'
+import { Check } from 'lucide-react'
+import type { JobItem } from '../data/jobs'
+import type { Business } from '../data/types'
+import { cutPlan, drillPlans, setPieceState, shopData, stateOf } from '../data/workshop'
+import SheetMap from './SheetMap'
+
+type Filter = 'faltan' | 'hechas' | 'todas'
+
+/** Qué lleva una pieza además del corte: canto y perforaciones, en una línea. */
+function carries(edges: string, holes: number, note?: string): string {
+  const out = [edges === 'Fondo 3 mm' ? 'Fondo de 3 mm, sin canto' : edges === 'Sin canto' ? 'Sin canto' : `Canto: ${edges}`]
+  if (holes) out.push(`${holes} ${holes === 1 ? 'perforación' : 'perforaciones'}`)
+  if (note) out.push(note)
+  return out.join(' · ')
+}
+
+/**
+ * Lista de cortes del modo taller: el despiece completo acomodado hoja por hoja, con lo que lleva cada pieza,
+ * para ir palomeando lo que ya se cortó y ver lo que falta.
+ */
+export default function WorkCuts({ item, business, onError }: { item: JobItem; business: Business; onError: (m: string) => void }) {
+  const plan = useMemo(() => cutPlan(item.quote, business), [item.quote, business])
+  const drill = useMemo(() => new Map(drillPlans(shopData(item.quote, business).pieces).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [item.quote, business])
+  const [filter, setFilter] = useState<Filter>('todas')
+  const [open, setOpen] = useState<number | null>(null)
+  const { job } = item
+  const all = plan.sheets.flatMap((s) => s.steps)
+  const isCut = (no: number) => stateOf(job, no) >= 1
+  const made = all.filter((s) => isCut(s.no)).length
+  const toggle = (no: number) => {
+    const st = stateOf(job, no)
+    if (st > 1) return onError('Esa pieza ya está enchapada o armada: cámbiala en «Todas las piezas».')
+    onError('')
+    void setPieceState(item.id, job, no, st ? 0 : 1).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
+  }
+  const sheetAll = (nos: number[]) => void (async () => {
+    let j = job
+    for (const no of nos) if (stateOf(j, no) < 1) { await setPieceState(item.id, j, no, 1); j = { ...j, pieceState: { ...j.pieceState, [String(no)]: 1 } } }
+  })().catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
+  const kinds = { Tablero: plan.sheets.filter((s) => s.kind === 'Tablero').length, 'Fondo 3 mm': plan.sheets.filter((s) => s.kind === 'Fondo 3 mm').length }
+  return (
+    <div className="wm-cuts">
+      <div className="row-between"><strong>Lista de cortes</strong><strong>{made} de {all.length} cortadas</strong></div>
+      <div className="wm-bar" aria-hidden><i style={{ width: `${all.length ? (made / all.length) * 100 : 0}%` }} /></div>
+      <small className="muted">
+        {kinds.Tablero} {kinds.Tablero === 1 ? 'hoja' : 'hojas'} de tablero{kinds['Fondo 3 mm'] ? ` y ${kinds['Fondo 3 mm']} de fondo` : ''}. Toca una pieza cuando la cortes; toca el renglón de abajo para ver cómo va.
+      </small>
+      <div className="chips" role="group" aria-label="Qué piezas ver">
+        {([['todas', `Todas (${all.length})`], ['faltan', `Faltan (${all.length - made})`], ['hechas', `Hechas (${made})`]] as [Filter, string][]).map(([k, l]) => (
+          <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
+        ))}
+      </div>
+      {plan.tooBig.length > 0 && <p className="error" role="alert">No caben en la hoja: {plan.tooBig.map((u) => `#${u.no} ${u.name}`).join(', ')}.</p>}
+      {plan.sheets.map((sh) => {
+        const steps = sh.steps.filter((s) => filter === 'todas' || (filter === 'hechas') === isCut(s.no))
+        const left = sh.steps.filter((s) => !isCut(s.no))
+        if (!steps.length) return null
+        return (
+          <section key={`${sh.kind}${sh.index}`} className="wm-sheet">
+            <div className="row-between">
+              <h3>{sh.kind} · hoja {sh.index} de {kinds[sh.kind]}</h3>
+              <small className="muted">{left.length ? `faltan ${left.length}` : 'completa'} · se usa {Math.round(sh.usedPct)} %</small>
+            </div>
+            <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={(no) => setOpen(open === no ? null : no)} />
+            <ul className="wm-cutlist">
+              {steps.map((s) => {
+                const d = drill.get(`${s.name.replace(/ \(\d+ de \d+\)$/, '')}|${s.l}|${s.a}`)
+                const cut = isCut(s.no)
+                return (
+                  <li key={s.no} className={`${cut ? 'done' : ''} ${open === s.no ? 'open' : ''}`}>
+                    <button type="button" className="wm-check" role="checkbox" aria-checked={cut} aria-label={`Pieza ${s.no} ${s.name}: ${cut ? 'cortada' : 'por cortar'}`} onClick={() => toggle(s.no)}>{cut && <Check aria-hidden />}</button>
+                    <button type="button" className="wm-cutrow" aria-expanded={open === s.no} onClick={() => setOpen(open === s.no ? null : s.no)}>
+                      <span><b>#{s.no}</b> {s.name}</span>
+                      <strong>{s.l} × {s.a} mm</strong>
+                      <small>{carries(s.edges, d?.holes.length ?? 0)}</small>
+                    </button>
+                    {open === s.no && (
+                      <div className="wm-cutmore">
+                        <p>Va {s.w === s.l ? 'a lo largo' : 'atravesada'} en la hoja, a {Math.round(s.x)} mm de la orilla izquierda y {Math.round(s.y)} mm de arriba (dorada en el dibujo).</p>
+                        {d?.notes.length ? <ul>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="muted">Sin perforaciones especiales.</p>}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+            {left.length > 1 && <button type="button" className="btn ghost small" onClick={() => sheetAll(left.map((s) => s.no))}>Marcar toda la hoja como cortada</button>}
+          </section>
+        )
+      })}
+      {all.length > 0 && made === all.length && <p className="success" role="status">Todo cortado. Ya puedes pasar la obra a armado.</p>}
+    </div>
+  )
+}
