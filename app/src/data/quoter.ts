@@ -179,9 +179,10 @@ export type JobType = {
   /** tu precio de lista por unidad ($), 0 si no tienes */ lista: number
   /** 1 si el trabajo ya es de pintura */ pint?: number
   /** metros de cubierta por unidad (1 si no se indica) */ cubM?: number
+  /** Precio por el estándar del taller (m² de tablero), por unidad; sin él, costo + ganancia. */ precio?: number
 }
 
-export const JOB_FIELDS: Record<Exclude<keyof JobType, 'n' | 'u' | 'cub' | 'pint' | 'cubM'>, string> = {
+export const JOB_FIELDS: Record<Exclude<keyof JobType, 'n' | 'u' | 'cub' | 'pint' | 'cubM' | 'precio'>, string> = {
   h: 'Hojas melamina', f: 'Hojas fondo', b: 'Bisagras', c: 'Pares correderas', j: 'Jaladeras', m: 'Material directo $', hr: 'Horas', fr: 'm² de frente', lista: 'Tu precio lista $',
 }
 
@@ -241,7 +242,7 @@ export const simpleSummary = (s: SimpleCloset) => `${s.ancho} × ${s.alto} × ${
 export function simpleJob(s: SimpleCloset, cfg: QuoterConfig = DEFAULT_CONFIG): JobType {
   const t = templateOf(SIMPLE_KEY)
   const r = calcBase({ key: SIMPLE_KEY, values: { ...defaultValues(t), ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas }, opts: defaultOpts(cfg, t) }, cfg)
-  return { n: 'Closet sencillo abierto', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: r.material, hr: r.hours, fr: 0, cub: 0, lista: 0 }
+  return { n: 'Closet sencillo abierto', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: r.material, hr: r.hours, fr: 0, cub: 0, lista: 0, ...(r.precio != null && { precio: r.precio }) }
 }
 
 /** Escritorio a la medida (medidas en cm). */
@@ -314,7 +315,9 @@ export function deskJob(d: DeskSpec, cfg: QuoterConfig = DEFAULT_CONFIG): JobTyp
   const n = Math.max(0, Math.round(d.cajones))
   const body = l * f + 2 * f * a + l * (Math.max(0, cfg.deskFaldon) / 100)
   const drawers = n * Math.max(0, cfg.deskCajonM2)
+  const precio = cfg.deskLista > 0 ? undefined : m2Standard(cfg, body + drawers, n * (cfg.corr + cfg.jal) + Math.max(0, cfg.deskExtra) + n * Math.max(0, cfg.deskHCajon) * hourCost(cfg))
   return {
+    ...(precio != null && { precio }),
     n: 'Escritorio', u: 'piezas',
     h: (body + drawers) / SHEET_M2, f: (n * 0.4 * f) / SHEET_M2, b: 0, c: n, j: n, m: Math.max(0, cfg.deskExtra),
     hr: Math.max(0, cfg.deskHBase) + Math.max(0, cfg.deskHCajon) * n, fr: l * f + 2 * f * a + n * 0.08, cub: 0, lista: Math.max(0, cfg.deskLista),
@@ -361,6 +364,17 @@ export function medSummary(s: CutSpec): string {
  * Lo que lleva un mueble según sus medidas (por pieza). El material sale del mismo despiece que se corta:
  * m² de melamina y de fondo, bisagras por puerta según su alto, una corredera por cajón y una jaladera por puerta y cajón.
  */
+/**
+ * El estándar del taller para un mueble de melamina: tanto por m² de tablero; herrajes y trabajo de cajones y puertas
+ * van incluidos hasta el tope y lo que pase se suma a costo + ganancia. `undefined` si el estándar está apagado.
+ */
+export function m2Standard(cfg: QuoterConfig, m2: number, fino: number): number | undefined {
+  if (!(cfg.m2Precio > 0)) return undefined
+  const base = m2 * cfg.m2Precio
+  return Math.max(cfg.m2Min, base + (1 + cfg.margen / 100) * Math.max(0, fino - (base * cfg.m2Herr) / 100))
+}
+const hourCost = (cfg: QuoterConfig) => (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
+
 export function measuredJob(spec: CutSpec, cfg: QuoterConfig = DEFAULT_CONFIG, base?: JobType): JobType {
   const pieces = cutList(spec)
   const m2 = (pick: (name: string, material: string) => boolean) => pieces.filter((p) => pick(p.name, p.material)).reduce((a, p) => a + p.qty * p.largo * p.ancho, 0) / 10_000
@@ -377,9 +391,13 @@ export function measuredJob(spec: CutSpec, cfg: QuoterConfig = DEFAULT_CONFIG, b
   const fronts = m2((name) => name.startsWith('Puerta') || name.startsWith('Frente de cajón'))
   const mods = isKitchen(spec.kind) ? modules(spec).length : 0
   const metros = Math.max(0, spec.largo) / 100
+  const direct = edgeMeters(pieces) * Math.max(0, cfg.cantoML) + mods * Math.max(0, cfg.medModuloExtra) + tubeMeters * Math.max(0, cfg.tuboML) + (sliding ? metros * Math.max(0, cfg.rielML) : 0)
+  // Con precio de lista por metro manda la lista (se compara abajo); sin lista, el estándar por m².
+  const precio = base?.lista ? undefined : m2Standard(cfg, area, puertas * hinges * cfg.bisS + cajones * cfg.corr + (puertas + cajones) * cfg.jal + direct + (cajones * Math.max(0, cfg.deskHCajon) + puertas * Math.max(0, cfg.medHPuerta)) * hourCost(cfg))
   return {
+    ...(precio != null && { precio }),
     n: base?.n ?? KIND_LABEL[spec.kind], u: 'piezas',
-    h: area / SHEET_M2, f: m2((_, material) => material === 'fondo') / SHEET_M2, b: puertas * hinges, c: cajones, j: puertas + cajones, m: edgeMeters(pieces) * Math.max(0, cfg.cantoML) + mods * Math.max(0, cfg.medModuloExtra) + tubeMeters * Math.max(0, cfg.tuboML) + (sliding ? metros * Math.max(0, cfg.rielML) : 0),
+    h: area / SHEET_M2, f: m2((_, material) => material === 'fondo') / SHEET_M2, b: puertas * hinges, c: cajones, j: puertas + cajones, m: direct,
     hr: Math.max(0, cfg.medHBase) + area * Math.max(0, cfg.medHM2) + puertas * Math.max(0, cfg.medHPuerta) + cajones * Math.max(0, cfg.deskHCajon) + mods * Math.max(0, cfg.medHModulo),
     fr: fronts || (metros * Math.max(0, spec.alto)) / 100, cub: base?.cub ?? (spec.kind === 'bajo' ? 1 : 0), cubM: metros,
     // El precio de lista de estos trabajos es por metro lineal.
@@ -496,7 +514,7 @@ export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f:
     const b = nido(f.nido ?? DEFAULT_NIDO, cfg)
     const ok = 'hojas' in b
     const q = Math.max(1, Math.round(f.q || 1))
-    const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: f.suave, pint: false, cub: false, xmat: (ok ? b.materialPesos : 0) * q + Math.max(0, f.xmat || 0), xhrs: (ok ? b.horas : 0) * q + Math.max(0, f.xhrs || 0) }, [])
+    const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: f.suave, pint: false, cub: false, xmat: (ok ? b.materialPesos : 0) * q + Math.max(0, f.xmat || 0), xhrs: (ok ? b.horas : 0) * q + Math.max(0, f.xhrs || 0) }, [], ok && b.precio != null ? { precio: b.precio * q, mat: b.materialPesos * q, hrs: b.horas * q } : undefined)
     return { ...r, perUnitCents: Math.round(r.priceCents / q) }
   }
   if (f.type === PICNIC_KEY && !types[PICNIC_KEY]) {
@@ -563,6 +581,9 @@ function calcJob(cfg0: QuoterConfig, t: JobType, f: QuoterForm, mats: Mat[], std
   const shop = (hours * cfg.gastos) / hMes + Math.max(0, f.km || 0) * 2 * cfg.km
   const cost = mat + labor + shop
   const gain = 1 + cfg.margen / 100
+  // Trabajo con precio por m² propio (por medidas, escritorio, closet sencillo): su costo base es el de melamina de siempre,
+  // así pintura, cubierta, un tablero más caro, extras y flete se suman encima a costo + ganancia.
+  if (!std && t.precio != null) std = { precio: q * t.precio, mat: q * (t.h * cfg0.hoja * (1 + cfg.desp / 100) + (f.sinFondo ? 0 : t.f * cfg.fondo) + t.b * (f.suave ? cfg.bisS : cfg.bisN) + t.c * cfg.corr + t.j * cfg.jal + t.m), hrs: q * t.hr }
   // Con estándar por m²: el mueble vale su precio; lo que se le sume encima (extras, flete) va a costo + ganancia.
   const price = std
     ? Math.ceil(Math.max(0, std.precio + gain * (mat - std.mat + ((hours - std.hrs) * (cfg.sueldo + cfg.gastos)) / hMes + Math.max(0, f.km || 0) * 2 * cfg.km)) / 50) * 50

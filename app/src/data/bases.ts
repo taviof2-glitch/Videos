@@ -1334,7 +1334,6 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   const mdf = packSheets(built.pieces, mdfIdx, { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 }, false)
   const raw = edgeLength(built.pieces)
   const edge = { d: raw.d * 1.1, g: raw.g * 1.1 }
-  const count = built.pieces.reduce((a, p) => a + p.q, 0)
   const hw = built.hw
   const pares = Object.values(hw.corr).reduce((a, n) => a + n, 0)
   // Anexo A4, tornillos por tipo: 4×50 en la estructura (4 por pieza que se une, +10 %), 4×30 en correderas (6 por lado)
@@ -1392,7 +1391,11 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   const material = parts.reduce((a, [, v]) => a + v, 0)
   // Instalación: una vez por mueble; en la cocina, una por módulo.
   const installs = s.key === 'cocina' ? modulesOf(s.kitchen ?? DEFAULT_KITCHEN).filter((m) => moduleState(m, s.opts)).length : 1
-  const hours = count * cfg.hPieza + built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta + cfg.hInst * n * installs + finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0)
+  // Las piezas de la caja del cajón no se cuentan aparte: su trabajo ya va en las horas por cajón.
+  const loose = built.pieces.reduce((a, p) => a + (/^(Lateral de cajón|Frente y contrafrente de cajón|Fondo de cajón|Tapa de cajón)/.test(p.n) ? 0 : p.q), 0)
+  // Instalar o entregar: completo de 4 m² de tablero para arriba; un mueble chico se lleva una parte (mínimo la cuarta).
+  const instK = Math.min(1, Math.max(0.25, m2 / (n * installs) / 4))
+  const hours = loose * cfg.hPieza + built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta + cfg.hInst * n * installs * instK + finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0)
   // Estándar del taller: tanto por m² de tablero. Ya incluye canto, tornillos, pegamento, fondos y herrajes hasta un tope;
   // los herrajes y el trabajo de cajones y puertas que pasan del tope, y lo que no es tablero (cubierta, LED, lambrín, pintura, tablero más caro) se suman a costo + ganancia.
   let precio: number | undefined

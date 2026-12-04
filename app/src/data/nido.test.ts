@@ -26,7 +26,9 @@ describe('base King con individual que se saca y cajones', () => {
     const r = nido(DEFAULT_NIDO, DEFAULT_CONFIG)
     if ('error' in r) throw new Error(r.error)
     const f = { type: NIDO_KEY, q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, nido: DEFAULT_NIDO }
-    expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, f).priceCents).toBe(priceFromCost(DEFAULT_CONFIG, r.materialPesos, r.horas, 0, true).priceCents)
+    // Estándar del taller: $1,000 por m² de tablero (17.94 m²), redondeado a $50.
+    expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, f).priceCents).toBe(1795000)
+    expect(calcQuote({ ...DEFAULT_CONFIG, m2Precio: 0 }, DEFAULT_TYPES, f).priceCents).toBe(priceFromCost(DEFAULT_CONFIG, r.materialPesos, r.horas, 0, true).priceCents)
   })
 })
 

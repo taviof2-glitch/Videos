@@ -255,8 +255,12 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
             <h3>Material: {pesos(r.material)}</h3>
             <ul className="fixed-paid">{r.parts.map(([n, v]) => <li key={n}>{n}: {pesos(v)}</li>)}</ul>
             {listDiff !== undefined && (
-              <p className={`note-box ${listDiff < 0 ? 'bad' : ''}`}>
-                A tu precio de {pesos(t.lista! * Math.max(1, state.opts.iguales))} {listDiff >= 0 ? 'te quedan' : 'pierdes'} <strong>{money(Math.abs(listDiff))}</strong> después de material, tu sueldo y el taller.
+              <p className={`note-box ${listDiff + price.laborCents < 0 ? 'bad' : ''}`}>
+                {listDiff >= 0
+                  ? <>A tu precio de {pesos(t.lista! * Math.max(1, state.opts.iguales))} te quedan <strong>{money(listDiff)}</strong> después de material, tu sueldo y el taller.</>
+                  : <>A tu precio de {pesos(t.lista! * Math.max(1, state.opts.iguales))} {listDiff + price.laborCents >= 0
+                    ? <>cubres material y taller y te quedan <strong>{money(listDiff + price.laborCents)}</strong> por tu trabajo; para tu sueldo completo faltarían {money(-listDiff)}.</>
+                    : <>no alcanza para el material y taller que dice Mis costos ({money(price.materialCents + price.shopCents)}). Si a ti te cuesta menos (la hoja, las correderas…), cámbialo en Mis costos.</>}</>}
               </p>
             )}
           </>

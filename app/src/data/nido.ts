@@ -35,6 +35,8 @@ export const NIDO_SIZES: [string, number, number][] = [['King', 193, 203], ['Que
 export type NidoResult = {
   baseL: number; baseA: number; alto: number; nidoProf: number; cajonProf: number; cajonAncho: number
   piezas: BPiece[]; hojas: number; cantoM: number
+  /** Precio por el estándar del taller (m² de tablero), por base; sin él, costo + ganancia. */
+  precio?: number
   /** Madera: piezas de madera sólida y sus pies tablares. */
   solidas: BPiece[]; pt: number
   /** Lo que se ve (para pintar o barnizar), en m². */
@@ -165,12 +167,24 @@ function finish(s: NidoSpec, cfg: QuoterConfig, pz: BPiece[], o: { L: number; A:
   const todoM2 = piezas.reduce((t, p) => t + p.q * p.l * p.a, 0) / 1e6
   const esMadera = mat === 'madera' || mat === 'triplay'
   const acabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.pintM2 : esMadera ? vistaM2 * 1.3 * cfg.barnizM2 + todoM2 * cfg.barnizM2 * 0.4 : 0
-  const materialPesos = Math.round(hojas * precioHoja + cantoM * cfg.tcD + herrajes + pt * pie + acabado)
+  // El tablero se cobra por lo que se gasta (m² + desperdicio), no por hojas enteras: igual que en Bases.
+  const hojaM2 = hojaPiezas.reduce((t, p) => t + p.q * p.l * p.a, 0) / 1e6
+  const hojasUsadas = (hojaM2 / (((cfg.hojaL || 2440) * (cfg.hojaA || 1220)) / 1e6)) * (1 + cfg.desp / 100)
+  const materialPesos = Math.round(hojasUsadas * precioHoja + cantoM * cfg.tcD + herrajes + pt * pie + acabado)
   const horasBase = piezasN * cfg.hPieza + (n + (ruedas ? 2 : 0)) * cfg.hCajon + cfg.hInst + (ruedas ? 2 : 1)
   const horasAcabado = mat === 'mdf' ? vistaM2 * 1.3 * cfg.hPint : mat === 'triplay' ? vistaM2 * 1.3 * cfg.hBarniz + todoM2 * 0.15 : mat === 'madera' ? vistaM2 * 1.3 * cfg.hBarniz + todoM2 * 0.15 + horasBase * 0.1 : 0
   const horas = Math.round((horasBase + horasAcabado) * 10) / 10
+  // Estándar por m²: herrajes y trabajo de cajones hasta el tope; acabado, madera sólida y un tablero más caro, encima.
+  let precio: number | undefined
+  if (cfg.m2Precio > 0) {
+    const perHour = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
+    const base = todoM2 * cfg.m2Precio
+    const fino = n * cfg.corr + (n + (ruedas ? 2 : 0)) * cfg.jal + ruedas * cfg.rueda + 6 * cfg.pata + (n + (ruedas ? 2 : 0)) * cfg.hCajon * perHour
+    const extra = acabado + pt * pie + Math.max(0, hojasUsadas * (precioHoja - cfg.hoja)) + horasAcabado * perHour
+    precio = Math.max(cfg.m2Min, base + (1 + cfg.margen / 100) * (Math.max(0, fino - (base * cfg.m2Herr) / 100) + extra))
+  }
   const matText = mat === 'melamina' ? `${hojas} hojas de melamina de ${e} mm y ${cantoM} m de canto` : mat === 'mdf' ? `${hojas} hojas de MDF y pintura para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²` : mat === 'triplay' ? `${hojas} hojas de triplay y barniz para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²` : `${hojas} hojas de triplay, ${pt} pies tablares de madera sólida (lo que se ve) y barniz para ${Math.round(vistaM2 * 1.3 * 10) / 10} m²`
-  return { baseL: L, baseA: A, alto: H, nidoProf, cajonProf, cajonAncho: frenteCajon, piezas, hojas, cantoM, solidas, pt, vistaM2, materialPesos, horas, notas: notas(matText) }
+  return { baseL: L, baseA: A, alto: H, nidoProf, cajonProf, cajonAncho: frenteCajon, piezas, hojas, cantoM, solidas, pt, vistaM2, materialPesos, horas, notas: notas(matText), ...(precio != null && { precio }) }
 }
 
 export const nidoSummary = (s: NidoSpec) => `colchón ${s.colchonA} × ${s.colchonL} cm${hasIndividual(s) ? ` con individual de ${s.indA} × ${s.indL} que se saca y ${Math.round(s.cajones)} cajones` : Math.round(s.cajones) > 0 ? ` con ${Math.round(s.cajones) * (s.cajonesLados === 2 ? 2 : 1)} ${Math.round(s.cajones) === 1 && s.cajonesLados !== 2 ? 'cajón' : 'cajones'}${s.cajonesLados === 2 ? ' (por los dos lados)' : ''}` : ', sencilla'}${s.cabecera ? ', con cabecera' : ''}, de ${NIDO_MATERIAL[s.material ?? 'melamina'].toLowerCase()}`

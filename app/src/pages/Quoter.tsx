@@ -611,7 +611,20 @@ export default function Quoter({ business }: { business: Business }) {
                   ))}
                 </ul>
                 </details>
-                <div className="kv"><span>No bajes de</span><strong>{money(r.costCents)}</strong></div>
+                {r.profitCents >= 0
+                  ? <div className="kv"><span>No bajes de</span><strong>{money(r.costCents)}</strong></div>
+                  : (
+                    r.priceCents >= r.materialCents + r.shopCents ? (
+                      <p className="note-box">
+                        A este precio cubres material y taller ({money(r.materialCents + r.shopCents)}) y te quedan <strong>{money(r.priceCents - r.materialCents - r.shopCents)}</strong> por tu trabajo
+                        {r.hours > 0 && ` (${money(Math.round((r.priceCents - r.materialCents - r.shopCents) / r.hours))} por hora en ${Math.round(r.hours * 10) / 10} h; tu meta es ${money(Math.round(r.laborCents / r.hours))})`}.
+                      </p>
+                    ) : (
+                      <p className="note-box bad">
+                        Según Mis costos, el puro material y taller ({money(r.materialCents + r.shopCents)}) ya pasa de este precio. Si a ti te cuesta menos (la hoja, las correderas…), cámbialo en Mis costos y esto se acomoda solo.
+                      </p>
+                    )
+                  )}
                 {r.list && (
                   <p className={`note-box ${r.list.diffCents < 0 ? 'bad' : ''}`}>
                     {r.list.diffCents < 0

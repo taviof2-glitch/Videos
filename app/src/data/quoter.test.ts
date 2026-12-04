@@ -427,19 +427,20 @@ describe('más muebles por medidas: librero, baño y barra', () => {
 describe('closet sencillo en Cotizar', () => {
   it('cobra lo mismo que en Bases con esas medidas', async () => {
     const { calcBase, defaultOpts, defaultValues, templateOf } = await import('./bases')
-    const { priceFromCost, SIMPLE_KEY, DEFAULT_SIMPLE } = await import('./quoter')
+    const { baseStd, priceFromCost, SIMPLE_KEY, DEFAULT_SIMPLE } = await import('./quoter')
     const r = calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, { type: SIMPLE_KEY, q: 1, km: 5, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, simple: DEFAULT_SIMPLE })
     const t = templateOf(SIMPLE_KEY)
     const b = calcBase({ key: SIMPLE_KEY, values: defaultValues(t), opts: defaultOpts(DEFAULT_CONFIG, t) }, DEFAULT_CONFIG)
-    expect(r.priceCents).toBe(priceFromCost(DEFAULT_CONFIG, b.material, b.hours, 5).priceCents)
+    expect(r.priceCents).toBe(priceFromCost(DEFAULT_CONFIG, b.material, b.hours, 5, true, baseStd(b)).priceCents)
   })
 })
 
 describe('costos por trabajo', () => {
   it('los costos propios de un trabajo solo cambian ese trabajo', () => {
-    const tv = { type: 'tv', q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, med: DEFAULT_SPECS.tv }
+    // Con precio de lista por metro el trabajo se cobra por costo + ganancia (los que no tienen lista van por m²).
+    const tv = { type: 'cocina_inf', q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, med: DEFAULT_SPECS.bajo }
     const closet = { ...tv, type: 'closet', med: DEFAULT_SPECS.closet }
-    const over = { tv: { margen: 10, medHBase: 1 } }
+    const over = { cocina_inf: { margen: 10, medHBase: 1 } }
     expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, tv, [], over).priceCents).toBeLessThan(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, tv).priceCents)
     expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, closet, [], over).priceCents).toBe(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, closet).priceCents)
   })
