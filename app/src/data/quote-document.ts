@@ -68,6 +68,15 @@ function tapizSpecs(quote: Quote): TapizSpec[] {
   return out.filter((t, i) => out.findIndex((x) => x.kind === t.kind && x.ancho === t.ancho && x.alto === t.alto && x.fondo === t.fondo) === i).slice(0, 4)
 }
 
+/** Los bocetos que le tocan a la cotización por lo que trae (sin ver si el dueño los quitó con `noSketch`). */
+export function quoteSketches(quote: Quote): { title: string; sketch: Sketch }[] {
+  if (quote.quoter?.sketch && quote.quoter.cut) return [quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((spec) => ({ title: specTitle(spec), sketch: sketch(spec) }))
+  if (tapizSpecs(quote).length > 0 && !quote.quoter?.cut && !quote.quoter?.simple) return tapizSpecs(quote).map((t) => ({ title: `${tapizName(t)} · ${tapizSummary(t)}`, sketch: tapizSketch(t) }))
+  if (quote.quoter?.nido && !quote.quoter.cut && !quote.quoter.simple && !tapizSpecs(quote).length) return [{ title: `Base de cama · ${nidoSummary(quote.quoter.nido)}`, sketch: nidoSketch(quote.quoter.nido) }]
+  if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple) return [{ title: `Closet sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }]
+  return []
+}
+
 export function buildQuoteDoc(input: { business: Business; quote: Quote; items: QuoteItem[]; contact?: Contact }): QuoteDoc {
   const { business, quote, items, contact } = input
   return {
@@ -102,10 +111,7 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
     payByLabel: quote.payBy ? formatDay(quote.payBy) : '',
     notes: quote.notes,
     currency: business.currency,
-    ...(quote.quoter?.sketch && quote.quoter.cut && { sketches: [quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((spec) => ({ title: specTitle(spec), sketch: sketch(spec) })) }),
-    ...(tapizSpecs(quote).length > 0 && !quote.quoter?.cut && !quote.quoter?.simple && { sketches: tapizSpecs(quote).map((t) => ({ title: `${tapizName(t)} · ${tapizSummary(t)}`, sketch: tapizSketch(t) })) }),
-    ...(quote.quoter?.nido && !quote.quoter.cut && !quote.quoter.simple && !tapizSpecs(quote).length && { sketches: [{ title: `Base de cama · ${nidoSummary(quote.quoter.nido)}`, sketch: nidoSketch(quote.quoter.nido) }] }),
-    ...(quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple && { sketches: [{ title: `Closet sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }] }),
+    ...(!quote.noSketch && quoteSketches(quote).length > 0 && { sketches: quoteSketches(quote) }),
   }
 }
 

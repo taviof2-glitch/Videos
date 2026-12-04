@@ -38,6 +38,8 @@ export type QuoteInput = {
   /** Fecha estimada de pago del resto, 'YYYY-MM-DD'. */
   payBy?: string
   notes?: string
+  /** true = sin bocetos; false = con bocetos; sin indicar = como estaba. */
+  noSketch?: boolean
   items: QuoteItemInput[]
   /** Datos del cotizador rápido, si la cotización salió de ahí. */
   quoter?: QuoterSnapshot
@@ -178,7 +180,7 @@ export async function createQuote(businessId: string, input: QuoteInput): Promis
     const now = new Date().toISOString()
     const quote: Quote = {
       id: crypto.randomUUID(), businessId, number: (last?.number ?? 0) + 1, ...(pending && { numberPending: true }), ...(by && { createdBy: by }), title: input.title?.trim() ?? '', contactId: input.contactId,
-      validUntil: input.validUntil, status: 'pending', taxRate, ...totalsFields(totals), ...payment, notes: input.notes?.trim() ?? '',
+      validUntil: input.validUntil, status: 'pending', taxRate, ...totalsFields(totals), ...payment, notes: input.notes?.trim() ?? '', ...(input.noSketch && { noSketch: true }),
       ...(input.quoter && { quoter: input.quoter }), createdAt: now, updatedAt: now,
     }
     await db.quote.add(quote)
@@ -203,7 +205,7 @@ export async function updateQuote(id: string, input: QuoteInput): Promise<Quote>
     const totals = quoteTotals(lines, taxRate)
     const next: Quote = {
       ...old, title: input.title?.trim() ?? '', contactId: input.contactId, validUntil: input.validUntil, taxRate,
-      ...totalsFields(totals), ...checkPayment(input, totals.totalCents), notes: input.notes?.trim() ?? '', ...(input.quoter && { quoter: input.quoter }), updatedAt: new Date().toISOString(),
+      ...totalsFields(totals), ...checkPayment(input, totals.totalCents), notes: input.notes?.trim() ?? '', ...(input.quoter && { quoter: input.quoter }), ...(input.noSketch !== undefined && { noSketch: input.noSketch || undefined }), updatedAt: new Date().toISOString(),
     }
     await db.quoteItem.where({ quoteId: id }).delete()
     await db.quoteItem.bulkAdd(lines.map((l) => ({ ...l, id: crypto.randomUUID(), quoteId: id })))

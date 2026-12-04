@@ -8,6 +8,7 @@ import { formatMoney, parseMoney } from '../data/money'
 import { findByCode, listProducts } from '../data/products'
 import { optionKey, productOptions, toOption, type ProductOption } from '../ui/productOptions'
 import { formatQuantity, parseQuantity } from '../data/quantity'
+import { quoteSketches } from '../data/quote-document'
 import { DEFAULT_UNIT, DEFAULT_VALIDITY_DAYS, billedQuantity, createQuote, getQuote, getQuoteItems, quoteLineNet, quoteTotals, updateQuote } from '../data/quotes'
 import type { Business, Quote, QuoteItem } from '../data/types'
 import ContactSelect from '../ui/ContactSelect'
@@ -104,6 +105,8 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
   const [advance, setAdvance] = useState(quote?.advanceCents ? centsToInput(quote.advanceCents) : '')
   const [payBy, setPayBy] = useState(quote?.payBy ?? '')
   const [notes, setNotes] = useState(quote?.notes ?? '')
+  const sketchCount = quote ? quoteSketches(quote).length : 0
+  const [withSketch, setWithSketch] = useState(!quote?.noSketch)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -168,7 +171,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
     try {
       const customer = await resolveContactId(business.id, 'customer', contactId, newContact, setContactId)
       const input = {
-        title, contactId: customer, validUntil, taxRate, notes, advanceCents, payBy,
+        title, contactId: customer, validUntil, taxRate, notes, advanceCents, payBy, ...(sketchCount > 0 && { noSketch: !withSketch }),
         items: lines.map((l, i) => ({
           productId: l.productId, variantId: l.variantId, name: l.name, unit: l.unit, quantity: read[i].qty!, unitPriceCents: read[i].price!,
           discount: read[i].discount, width: read[i].width ?? undefined, height: read[i].height ?? undefined,
@@ -329,6 +332,12 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
           Notas y condiciones
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Ej. Entrega en 4 semanas." />
         </label>
+        {sketchCount > 0 && (
+          <label className="check">
+            <input type="checkbox" checked={withSketch} onChange={(e) => setWithSketch(e.target.checked)} />
+            <span>Incluir {sketchCount === 1 ? 'el boceto' : `los ${sketchCount} bocetos`} del mueble en la cotización</span>
+          </label>
+        )}
 
         <div className="totals" aria-label="Totales">
           {totals.discountCents > 0 && <p className="total-line"><span>Importe</span><span>{money(totals.grossCents)}</span></p>}

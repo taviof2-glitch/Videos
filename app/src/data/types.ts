@@ -337,6 +337,8 @@ export interface Quote extends Row {
   visit?: VisitSheet
   /** Fotos del espacio con las medidas marcadas encima (JPEG reducido; máximo 2). */
   measurePhotos?: string[]
+  /** El dueño quitó los bocetos de esta cotización (no salen en PDF, imagen ni presentación). */
+  noSketch?: boolean
   /** Consecutivo por negocio; no se reutiliza al borrar. */
   number: number
   /** T15: número provisional (creada sin conexión); el servidor asigna el definitivo al subirla. */
