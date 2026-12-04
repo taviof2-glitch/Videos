@@ -1293,6 +1293,10 @@ export type BaseResult = {
   /** Desglose del material en pesos. */
   parts: [string, number][]
   hours: number
+  /** m² de tablero en piezas (sin contar fondos de 3 mm). */
+  m2: number
+  /** Precio por el estándar del taller ($, sin redondear ni flete); sin él (`m2Precio` en 0) se cobra costo + ganancia. */
+  precio?: number
 }
 
 export function sheetOf(cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA' | 'sierra' | 'refile'>): SheetSpec {
@@ -1300,21 +1304,20 @@ export function sheetOf(cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA' | 'sierra' | '
 }
 
 /**
- * Precio amarrado a una referencia (`Template.ref`): material y horas se escalan para que el mueble de referencia
- * (melamina, sin flete) salga en su precio; otras medidas, cajones o materiales se cobran en la misma proporción.
+ * El despiece con su costo y su precio. El precio sigue el estándar del taller (`cfg.m2Precio` por m² de tablero en
+ * piezas, ver `calcBaseRaw`). Si el mueble tiene precio de lista (`Template.lista`, con sus medidas de fábrica) o de
+ * referencia (`Template.ref`), ese mueble sale en ese precio y las demás medidas, cajones o materiales en proporción.
  */
 export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
   const r = calcBaseRaw(s, cfg)
   const t = templateOf(s.key)
-  if (!t.ref) return r
-  const ref = calcBaseRaw({ key: s.key, values: { ...defaultValues(t), ...t.ref.v }, opts: defaultOpts(cfg, t) }, cfg)
-  const perHour = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
-  const full = (ref.material + ref.hours * perHour) * (1 + cfg.margen / 100)
-  if (!(full > 0)) return r
-  const k = t.ref.pesos / full
-  const mine = Math.ceil(((r.material + r.hours * perHour) * (1 + cfg.margen / 100)) / 50) * 50
-  const note = `Precio amarrado a tu referencia de $${t.ref.pesos.toLocaleString('es-MX')} (${t.dims({ ...defaultValues(t), ...t.ref.v }).join(' × ')} mm, sin flete). Con tus costos de «Mis costos» este saldría en $${mine.toLocaleString('es-MX')}.`
-  return { ...r, material: r.material * k, hours: r.hours * k, parts: r.parts.map(([n, v]) => [n, v * k]), built: { ...r.built, notes: [...r.built.notes, note] } }
+  const anchor = t.ref ?? (t.lista ? { v: {}, pesos: t.lista } : undefined)
+  if (!anchor || r.precio == null) return r
+  const rv = { ...defaultValues(t), ...anchor.v }
+  const ref = calcBaseRaw({ key: s.key, values: rv, opts: defaultOpts(cfg, t) }, cfg)
+  if (!(ref.precio! > 0)) return r
+  const note = `Precio amarrado a tu precio de lista: $${anchor.pesos.toLocaleString('es-MX')} el de ${t.dims(rv).filter((x) => x > 0).join(' × ')} mm. Por m² (sin lista) este saldría en $${(Math.ceil(r.precio / 50) * 50).toLocaleString('es-MX')}.`
+  return { ...r, precio: (anchor.pesos * r.precio) / ref.precio!, built: { ...r.built, notes: [...r.built.notes, note] } }
 }
 
 function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
@@ -1355,10 +1358,16 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   const especiales = apoyo !== 'normal' ? 4 * n : 0
   const deslizadores = apoyo === 'normal' && t.piso && hw.pata === 0 ? 4 * n : 0
   const patas = apoyo === 'normal' ? hw.pata : 0
+  // El tablero se cobra por lo que se gasta (m² de piezas + desperdicio), no por hojas enteras: el retazo se queda en el taller.
+  const waste = 1 + cfg.desp / 100
+  const m2 = built.pieces.reduce((a, p) => a + (p.mdf ? 0 : (p.l * p.a * p.q) / 1e6), 0)
+  const m2Mdf = built.pieces.reduce((a, p) => a + (p.mdf ? (p.l * p.a * p.q) / 1e6 : 0), 0)
+  const sheetsUsed = (m2 / ((cfg.hojaL * cfg.hojaA) / 1e6)) * waste
+  const mdfUsed = (m2Mdf / ((MDF_SHEET.l * MDF_SHEET.a) / 1e6)) * waste
   const parts: [string, number][] = [
-    [tablero === 'mdf' ? 'Hojas de MDF' : tablero === 'madera' ? 'Tableros de madera' : 'Hojas de tablero', (board.sheets.length + board.tooBig.length) * sheetPrice],
+    [tablero === 'mdf' ? 'Hojas de MDF' : tablero === 'madera' ? 'Tableros de madera' : 'Hojas de tablero', sheetsUsed * sheetPrice],
     [tablero === 'mdf' ? 'Pintura o laca y sellador' : 'Barniz o tinta', tablero === 'mdf' ? finishM2 * cfg.pintM2 : tablero === 'madera' ? finishM2 * cfg.barnizM2 : 0],
-    ['Hojas de fondo', mdf.sheets.length * cfg.fondo],
+    ['Hojas de fondo', mdfUsed * cfg.fondo],
     ['Canto delgado', edge.d * cfg.tcD],
     ['Canto grueso', edge.g * cfg.tcG],
     ['Bisagras', hw.bis * (s.opts.suave ? cfg.bisS : cfg.bisN)],
@@ -1384,7 +1393,22 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   // Instalación: una vez por mueble; en la cocina, una por módulo.
   const installs = s.key === 'cocina' ? modulesOf(s.kitchen ?? DEFAULT_KITCHEN).filter((m) => moduleState(m, s.opts)).length : 1
   const hours = count * cfg.hPieza + built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta + cfg.hInst * n * installs + finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0)
-  return { built, board, mdf, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours }
+  // Estándar del taller: tanto por m² de tablero. Ya incluye canto, tornillos, pegamento, fondos y herrajes hasta un tope;
+  // los herrajes y el trabajo de cajones y puertas que pasan del tope, y lo que no es tablero (cubierta, LED, lambrín, pintura, tablero más caro) se suman a costo + ganancia.
+  let precio: number | undefined
+  if (cfg.m2Precio > 0) {
+    const sum = (re: RegExp) => parts.reduce((a, [name, v]) => a + (re.test(name) ? v : 0), 0)
+    const herr = sum(/^(Bisagras|Correderas|Push-open|Jaladeras|Patas|Ruedas|Patas de madera|Soportes y colgadores|Tubo|Riel|Pistones)/)
+    const extraNames = new Set(['Pintura o laca y sellador', 'Barniz o tinta', 'Cubierta', ...(built.extras ?? []).map((x) => x.name)])
+    const extra = parts.reduce((a, [name, v]) => a + (extraNames.has(name) ? v : 0), 0) + Math.max(0, sheetsUsed * (sheetPrice - cfg.hoja))
+    const extraHrs = finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0)
+    const perHour = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
+    const base = m2 * cfg.m2Precio
+    // Cajones y puertas son el trabajo de más: sus horas cuentan junto con los herrajes contra el tope.
+    const fino = herr + (built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta) * perHour
+    precio = Math.max(cfg.m2Min * n, base + (1 + cfg.margen / 100) * (Math.max(0, fino - (base * cfg.m2Herr) / 100) + extra + extraHrs * perHour))
+  }
+  return { built, board, mdf, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours, m2, ...(precio != null && { precio }) }
 }
 
 /** Precio por metro de la cubierta según su tipo. */

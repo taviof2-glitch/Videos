@@ -78,6 +78,12 @@ export type QuoterConfig = {
   push: number
   pataMadera: number
   rueda: number
+  /** Estándar del taller: precio de venta por m² de tablero en piezas (0 = cobrar por costo + ganancia). */
+  m2Precio: number
+  /** Herrajes que ya van incluidos en ese precio, en % del precio; lo que pase se cobra aparte. */
+  m2Herr: number
+  /** Precio mínimo de un mueble con despiece. */
+  m2Min: number
   /** Bases: hoja de MDF crudo para pintar (2.44 × 1.22). */
   hojaMdf: number
   /** Bases: tablero de madera (pino o similar, 2.44 × 1.22 o equivalente). */
@@ -116,6 +122,7 @@ export const DEFAULT_CONFIG: QuoterConfig = {
   sueldo: 20000, gastos: 8000, dias: 24, hDia: 9, margen: 30, anticipo: 50, km: 3.5,
   deskHBase: 4, deskHCajon: 1.5, deskFaldon: 35, deskCajonM2: 0.45, deskExtra: 0, deskLista: 0,
   medHBase: 2, medHM2: 1.2, medHPuerta: 0.5, medHModulo: 0.5, medModuloExtra: 0, tuboML: 120, rielML: 350, cantoML: 8,
+  m2Precio: 1000, m2Herr: 20, m2Min: 400,
   esp: 15, hojaL: 2440, hojaA: 1220, sierra: 4, refile: 10, tcD: 6, tcG: 18, pata: 15, sop: 25, tor: 0.6, piston: 180, hPieza: 0.15, hCajon: 0.6, hPuerta: 0.3, hInst: 1.5, holgCajon: 20, tapa: 0.4, clavo: 0.15, deslz: 4, cubPiedra: 2800, cubSolido: 3500, tor30: 0.4, tor17: 0.25, angulo: 1.5, push: 45, pataMadera: 60, rueda: 35, hojaMdf: 750, hojaMadera: 2400, barnizM2: 160, hBarniz: 0.6, tablaPino: 0.16, tablaParota: 0.2, tablaCedro: 0.2, tablaRedonda: 10, may1Q: 15, may1Pct: 5, may2Q: 50, may2Pct: 10, may3Q: 100, may3Pct: 15, ledML: 180, ledFuente: 350, hLed: 0.4, lambrinM2: 650, hLambrin: 1,
 }
 
@@ -134,6 +141,7 @@ export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
   tcD: 'Canto delgado, por metro ($)', tcG: 'Canto grueso 2 mm, por metro ($)', pata: 'Pata niveladora, c/u ($)', sop: 'Soporte oculto o colgador, c/u ($)', tor: 'Tornillo 4×50 (estructura), c/u ($)', piston: 'Pistón, c/u ($)',
   hPieza: 'Horas por pieza (cortar, cantear, barrenar)', hCajon: 'Horas por cajón (armar y ajustar)', hPuerta: 'Horas por puerta (bisagras y ajuste)', hInst: 'Horas de instalación por mueble', holgCajon: 'Holgura atrás del cajón (mm)',
   tapa: 'Tapa tornillo, c/u ($)', clavo: 'Clavo de 1" para fondos, c/u ($)', deslz: 'Deslizador 3/4", c/u ($)', cubPiedra: 'Cubierta de piedra por metro ($)', cubSolido: 'Cubierta de superficie sólida por metro ($)',
+  m2Precio: 'Tu precio por m² de tablero ($; 0 = cobrar por costo + ganancia)', m2Herr: 'Herrajes, cajones y puertas incluidos en ese precio (% del precio)', m2Min: 'Precio mínimo por mueble ($)',
   tor30: 'Tornillo 4×30 (correderas y jaladeras), c/u ($)', tor17: 'Tornillo 3.5×17 (bisagras y fondos de cajón), c/u ($)', angulo: 'Ángulo de plástico 40×20, c/u ($)', push: 'Push-open, c/u ($)', pataMadera: 'Pata de madera de 20 cm, c/u ($)', rueda: 'Rueda, c/u ($)', hojaMdf: 'Hoja de MDF para pintar ($)', hojaMadera: 'Tablero de madera ($ por hoja de 2.44 × 1.22)', barnizM2: 'Barniz o tinta para madera, por m² ($)', hBarniz: 'Horas de lijado y barniz por m² de madera', tablaPino: 'Tabla de picar de pino, por cm² ($)', tablaParota: 'Tabla de picar de parota, por cm² ($)', tablaCedro: 'Tabla de picar de cedro, por cm² ($)', tablaRedonda: 'Tabla de picar redonda: % que se suma', may1Q: 'Mayoreo 1: desde cuántas piezas', may1Pct: 'Mayoreo 1: % de descuento', may2Q: 'Mayoreo 2: desde cuántas piezas', may2Pct: 'Mayoreo 2: % de descuento', may3Q: 'Mayoreo 3: desde cuántas piezas', may3Pct: 'Mayoreo 3: % de descuento', ledML: 'Tira LED con perfil y difusor, por metro ($)', ledFuente: 'Fuente para tira LED, c/u ($)', hLed: 'Horas por metro de LED', lambrinM2: 'Lambrín (tablillas) por m² ($)', hLambrin: 'Horas por m² de lambrín',
 }
 
@@ -141,7 +149,7 @@ export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
 export const MEASURED_COST_KEYS = ['medHBase', 'medHM2', 'medHPuerta', 'medHModulo', 'medModuloExtra', 'tuboML', 'rielML', 'cantoML'] as const satisfies readonly (keyof QuoterConfig)[]
 
 /** Los costos de la pestaña Bases (despiece en milímetros). */
-export const BASE_COST_KEYS = ['esp', 'hojaL', 'hojaA', 'sierra', 'refile', 'tcD', 'tcG', 'pata', 'sop', 'tor', 'piston', 'hPieza', 'hCajon', 'hPuerta', 'hInst', 'holgCajon', 'tapa', 'clavo', 'deslz', 'cubPiedra', 'cubSolido', 'tor30', 'tor17', 'angulo', 'push', 'pataMadera', 'rueda', 'hojaMdf', 'hojaMadera', 'barnizM2', 'hBarniz', 'ledML', 'ledFuente', 'hLed', 'lambrinM2', 'hLambrin'] as const satisfies readonly (keyof QuoterConfig)[]
+export const BASE_COST_KEYS = ['m2Precio', 'm2Herr', 'm2Min', 'esp', 'hojaL', 'hojaA', 'sierra', 'refile', 'tcD', 'tcG', 'pata', 'sop', 'tor', 'piston', 'hPieza', 'hCajon', 'hPuerta', 'hInst', 'holgCajon', 'tapa', 'clavo', 'deslz', 'cubPiedra', 'cubSolido', 'tor30', 'tor17', 'angulo', 'push', 'pataMadera', 'rueda', 'hojaMdf', 'hojaMadera', 'barnizM2', 'hBarniz', 'ledML', 'ledFuente', 'hLed', 'lambrinM2', 'hLambrin'] as const satisfies readonly (keyof QuoterConfig)[]
 
 /** Los costos que son del escritorio (van en su propia sección de «Mis costos»). */
 export const DESK_COST_KEYS = ['deskHBase', 'deskHCajon', 'deskFaldon', 'deskCajonM2', 'deskExtra', 'deskLista'] as const satisfies readonly (keyof QuoterConfig)[]
@@ -463,7 +471,7 @@ export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f:
   if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) {
     // Igual que en Bases: material y horas del despiece (con «cuántos iguales» = cantidad) y el precio de costo + margen.
     const b = calcBase(receptionState(f.recep ?? DEFAULT_RECEPTION, cfg, f.q, f.suave), cfg)
-    const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: f.suave, pint: false, cub: false, xmat: b.material + Math.max(0, f.xmat || 0), xhrs: b.hours + Math.max(0, f.xhrs || 0) }, [])
+    const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: f.suave, pint: false, cub: false, xmat: b.material + Math.max(0, f.xmat || 0), xhrs: b.hours + Math.max(0, f.xhrs || 0) }, [], baseStd(b))
     const q = Math.max(1, Math.round(f.q || 1))
     return { ...r, perUnitCents: Math.round(r.priceCents / q) }
   }
@@ -506,16 +514,37 @@ export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f:
     const priceCents = unit * q
     return { priceCents, costCents: 0, materialCents: 0, laborCents: 0, shopCents: 0, profitCents: 0, hours: 0, perUnitCents: unit, advanceCents: Math.round((priceCents * cfg.anticipo) / 100), withPaint: false, withTop: false, ...(pct && { wholesalePct: pct, listUnitCents: list }) }
   }
-  return calcJob(cfg, jobOf(types, f, cfg) ?? Object.values(types)[0], f, mats)
+  return calcJob(cfg, jobOf(types, f, cfg) ?? Object.values(types)[0], f, mats, f.type === 'otro' ? standardOf(cfg, f) : undefined)
 }
 
 /** El precio de un trabajo del que ya se sabe el material y las horas: igual que «Otro a la medida» en Cotizar. */
-export function priceFromCost(cfg: QuoterConfig, materialPesos: number, hours: number, km = 0, suave = true): QuoterResult {
-  return calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km, suave, pint: false, cub: false, xmat: materialPesos, xhrs: hours }, [])
+export function priceFromCost(cfg: QuoterConfig, materialPesos: number, hours: number, km = 0, suave = true, std?: Std): QuoterResult {
+  return calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km, suave, pint: false, cub: false, xmat: materialPesos, xhrs: hours }, [], std)
+}
+
+/**
+ * Precio por el estándar del taller (m² de tablero): `precio` es lo que se cobra por los muebles con despiece y
+ * `mat`/`hrs` su costo; lo que se agregue encima (material u horas extra, servicios) se cobra a costo + ganancia.
+ */
+export type Std = { precio: number; mat: number; hrs: number }
+export function baseStd(r: { precio?: number; material: number; hours: number }): Std | undefined {
+  return r.precio == null ? undefined : { precio: r.precio, mat: r.material, hrs: r.hours }
+}
+/** El estándar de una cotización: su mueble de Bases o las partes que son muebles de Bases. */
+export function standardOf(cfg: QuoterConfig, f: Pick<QuoterForm, 'base' | 'parts'>): Std | undefined {
+  const bases = f.base ? [f.base] : (f.parts ?? []).flatMap((p) => (p.base ? [p.base] : []))
+  if (!bases.length) return undefined
+  const out = { precio: 0, mat: 0, hrs: 0 }
+  for (const b of bases) {
+    const r = calcBase(b, cfg)
+    if (r.precio == null) return undefined
+    out.precio += r.precio; out.mat += r.material; out.hrs += r.hours
+  }
+  return out
 }
 
 /** El precio de un trabajo ya resuelto (lo que lleva por unidad). */
-function calcJob(cfg0: QuoterConfig, t: JobType, f: QuoterForm, mats: Mat[]): QuoterResult {
+function calcJob(cfg0: QuoterConfig, t: JobType, f: QuoterForm, mats: Mat[], std?: Std): QuoterResult {
   // Con otro material cambia el precio de la hoja.
   const hoja = (f.mat && mats.find((m) => m.n === f.mat)?.hoja) || cfg0.hoja
   const cfg = hoja === cfg0.hoja ? cfg0 : { ...cfg0, hoja }
@@ -531,7 +560,11 @@ function calcJob(cfg0: QuoterConfig, t: JobType, f: QuoterForm, mats: Mat[]): Qu
   const labor = (hours * cfg.sueldo) / hMes
   const shop = (hours * cfg.gastos) / hMes + Math.max(0, f.km || 0) * 2 * cfg.km
   const cost = mat + labor + shop
-  const price = Math.ceil((cost * (1 + cfg.margen / 100)) / 50) * 50
+  const gain = 1 + cfg.margen / 100
+  // Con estándar por m²: el mueble vale su precio; lo que se le sume encima (extras, flete) va a costo + ganancia.
+  const price = std
+    ? Math.ceil(Math.max(0, std.precio + gain * (mat - std.mat + ((hours - std.hrs) * (cfg.sueldo + cfg.gastos)) / hMes + Math.max(0, f.km || 0) * 2 * cfg.km)) / 50) * 50
+    : Math.ceil((cost * gain) / 50) * 50
   const out: QuoterResult = {
     priceCents: cents(price), costCents: cents(cost), materialCents: cents(mat), laborCents: cents(labor), shopCents: cents(shop), profitCents: cents(price - cost),
     hours, perUnitCents: q ? Math.round(cents(price) / q) : 0, advanceCents: suggestAdvance(cents(price), cfg.anticipo, cents(mat)).cents, withPaint, withTop,

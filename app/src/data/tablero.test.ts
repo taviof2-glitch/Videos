@@ -129,7 +129,7 @@ describe('melamina de 15 mm', () => {
   })
 })
 
-import { priceFromCost } from './quoter'
+import { baseStd, priceFromCost } from './quoter'
 describe('barra de recepción', () => {
   const rec = (values: Record<string, number>): BaseState => {
     const t = templateOf('recepcion')
@@ -164,7 +164,7 @@ describe('barra de recepción en Cotizar', () => {
   it('da el mismo precio que el mueble de Bases', () => {
     for (const r of [DEFAULT_RECEPTION, { ...DEFAULT_RECEPTION, retorno: 150, cajoneras: 2 }, { ...DEFAULT_RECEPTION, led: 0, lambrin: false, cajoneras: 0 }]) {
       const b = calcBase(receptionState(r, DEFAULT_CONFIG), DEFAULT_CONFIG)
-      expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, form(r)).priceCents).toBe(priceFromCost(DEFAULT_CONFIG, b.material, b.hours).priceCents)
+      expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, form(r)).priceCents).toBe(priceFromCost(DEFAULT_CONFIG, b.material, b.hours, 0, true, baseStd(b)).priceCents)
     }
   })
   it('el texto dice forma, cajoneras, LED y lambrín; 2 barras cuestan más', () => {

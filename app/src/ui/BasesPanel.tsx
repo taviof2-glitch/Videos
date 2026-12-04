@@ -9,7 +9,7 @@ import { labelsPdf } from '../data/labels'
 import { APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState, type Layout, type BPiece } from '../data/bases'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modulesOf, STD, walls, type KitchenState, type KKind, type KModule, type Pared, type Spot } from '../data/kitchen'
 import { formatMoney } from '../data/money'
-import { priceFromCost, type QuoterConfig } from '../data/quoter'
+import { baseStd, priceFromCost, type QuoterConfig } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
 import { downloadBlob } from './share'
@@ -32,7 +32,9 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
   const [raw, setRaw] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(state.values).map(([k, v]) => [k, String(v)])))
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const r = useMemo(() => calcBase(state, cfg), [state, cfg])
-  const price = priceFromCost(cfg, r.material, r.hours, km, state.opts.suave)
+  const price = priceFromCost(cfg, r.material, r.hours, km, state.opts.suave, baseStd(r))
+  const sheetM2 = (cfg.hojaL * cfg.hojaA) / 1e6
+  const used = r.board.sheets.length ? Math.round((r.m2 / (r.board.sheets.length * sheetM2)) * 100) : 0
   const money = (c: number) => formatMoney(c, business.currency)
   const pesos = (p: number) => money(Math.round(p * 100))
   const text = cutText(state, r, cfg)
@@ -110,6 +112,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         <strong className="quoter-big">{money(price.priceCents)}</strong>
         <small className="muted">
           {showCosts ? `Material ${pesos(r.material)} · ` : ''}{Math.round(r.hours * 10) / 10} h · {r.board.sheets.length} hoja{r.board.sheets.length === 1 ? '' : 's'} de tablero{r.mdf.sheets.length ? ` + ${r.mdf.sheets.length} de fondo` : ''}
+          <br />{Math.round(r.m2 * 100) / 100} m² de tablero en piezas{used ? ` · se aprovecha el ${used} % de ${r.board.sheets.length === 1 ? 'la hoja' : 'las hojas'}` : ''}{r.precio != null && r.m2 > 0 ? ` · ${pesos(Math.round(price.priceCents / 100 / r.m2))} por m²` : ''}
         </small>
       </section>
 

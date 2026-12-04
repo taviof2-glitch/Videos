@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
 import { calcBase, defaultOpts, defaultValues, TEMPLATES } from './bases'
-import { DEFAULT_CONFIG, priceFromCost } from './quoter'
+import { baseStd, DEFAULT_CONFIG, priceFromCost } from './quoter'
 
 const t = TEMPLATES.find((x) => x.key === 'carrito')!
 const calc = (v: Record<string, number> = {}) => calcBase({ key: 'carrito', values: { ...defaultValues(t), ...v }, opts: defaultOpts(DEFAULT_CONFIG, t) }, DEFAULT_CONFIG)
-const price = (v: Record<string, number> = {}) => { const r = calc(v); return priceFromCost(DEFAULT_CONFIG, r.material, r.hours, 0).priceCents / 100 }
+const price = (v: Record<string, number> = {}) => { const r = calc(v); return priceFromCost(DEFAULT_CONFIG, r.material, r.hours, 0, true, baseStd(r)).priceCents / 100 }
 
 test('carrito: el de referencia sale en su precio (redondeado a 50) y los demás en proporción', () => {
   expect(price()).toBe(1300)

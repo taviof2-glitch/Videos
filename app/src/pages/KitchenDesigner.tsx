@@ -6,7 +6,7 @@ import { calcBase, CUBIERTA_LABEL, edgeText, type BaseState, type CubiertaTipo }
 import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, modDoors, modDrawers, modHeight, STD, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
 import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, wallFit } from '../data/kitchen3d'
 import { formatMoney } from '../data/money'
-import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
+import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
 import type { Business } from '../data/types'
@@ -63,7 +63,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
   const r = useMemo(() => calcBase(state, cfg), [state, cfg])
-  const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave)
+  const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
   const swatch = swatches.find((s) => s.id === color)

@@ -5,7 +5,7 @@ import { Box, Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucid
 import { baseTitle, calcBase, edgeText, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
-import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
+import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
 import { saveDoc } from '../data/docs'
@@ -78,7 +78,7 @@ export default function Designer({ business }: { business: Business }) {
   const W = state.values.ancho, H = state.values.alto, D = state.values.fondo
   const layout = useMemo(() => layoutDesign(design, W, H, D, state.opts.esp), [design, W, H, D, state.opts.esp])
   const r = useMemo(() => calcBase(state, cfg), [state, cfg])
-  const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave)
+  const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatch = swatches.find((s) => s.id === color)
   const colorHex = COLORS[color] ?? '#c49a6c'

@@ -37,7 +37,7 @@ import { simpleClosetSketch } from '../data/sketch'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
-import { baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, SHEET_PRESETS, TEMPLATES, type BaseState } from '../data/bases'
+import { baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, SHEET_PRESETS, templateOf, TEMPLATES, type BaseState } from '../data/bases'
 import { DESIGN_KEY } from '../data/design'
 import { DEFAULT_KITCHEN } from '../data/kitchen'
 import ServicesPanel from '../ui/ServicesPanel'
@@ -277,6 +277,7 @@ export default function Quoter({ business }: { business: Business }) {
   const applyBase = (st: BaseState, more: Partial<typeof f> = {}) => { const br = calcBase(st, cfg); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined); setDesc(baseTitle(st)); setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: st.opts.suave, ...more }) }
   const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; if (NOT_INLINE.includes(key)) { setBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }); setBasesKey((n) => n + 1); setTab('bases'); return } applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, t.ref ? { km: '0' } : {}); setInlineRaw({}); setDelivery('1 a 2 semanas'); setMsg({ ok: true, text: t.ref ? `Listo: «${t.name}» con tu precio de referencia ($${t.ref.pesos.toLocaleString('es-MX')}), sin flete. Cambia medidas o cajones y el precio se ajusta en proporción.` : `Listo: «${t.name}» ya está cotizada. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
   // El mueble de Bases que se cotiza aquí mismo (sin salir de Cotizar): sus medidas salen bajo el selector.
+  const inlineInfo = (() => { if (!(f.type === 'otro' && baseSnap) || NOT_INLINE.includes(baseSnap.key)) return ''; try { const br = calcBase(baseSnap, cfg); const n = br.board.sheets.length; return `${Math.round(br.m2 * 100) / 100} m² de tablero en piezas · ${n} hoja${n === 1 ? '' : 's'}${br.precio != null && !templateOf(baseSnap.key).lista && !templateOf(baseSnap.key).ref ? ` · a $${cfg.m2Precio.toLocaleString('es-MX')} el m², más herrajes y trabajo que pasen del ${cfg.m2Herr} %` : br.precio != null ? ' · precio amarrado a tu precio de lista' : ''}` } catch { return '' } })()
   const inlineT = f.type === 'otro' && baseSnap && !NOT_INLINE.includes(baseSnap.key) ? TEMPLATES.find((x) => x.key === baseSnap.key) : undefined
   // El mismo mueble en cada material, para compararlos y mandarlos como opciones.
   const compareOpts = (isNido
@@ -409,6 +410,7 @@ export default function Quoter({ business }: { business: Business }) {
                     {inlineT.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { setInlineRaw({}); applyBase({ ...baseSnap, values: { ...baseSnap.values, ...ps.v } }) }}>{ps.name}</button>)}
                   </div>
                 )}
+                {inlineInfo && <small className="muted">{inlineInfo}</small>}
                 <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver plano, 3D, despiece y más opciones</button>
               </>
             )}

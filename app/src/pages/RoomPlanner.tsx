@@ -4,7 +4,7 @@ import { Copy, DoorOpen, Footprints, LayoutDashboard, Plus, Printer, RotateCw, S
 import { calcBase, type BaseState } from '../data/bases'
 import { linePrice, saveHouseQuote } from '../data/house'
 import { formatMoney, parseMoney } from '../data/money'
-import { priceFromCost, quoterSettings } from '../data/quoter'
+import { baseStd, priceFromCost, quoterSettings } from '../data/quoter'
 import { area, CATALOG, corners, FIXTURE_NAME, foot, fromDesign, fromHouse, gaps, itemLine, mergeLines, newItem, newRoom, openingZone, rotate, roomBoxes, roomLines, roomText, snapMove, wallName, wallsOf, type Fixture, type FixtureKind, type Obstacle, type Opening, type RoomItem, type RoomState } from '../data/room'
 import { activeName, addVariant, allWarnings, ARRANGE_PRESETS, arrangeOptions, idealDiagonal, installerHtml, newFixture, planSvg, removeVariant, squareness, switchVariant, variantsOf } from '../data/room2'
 import { saveOptions } from '../data/quoteOptions'
@@ -91,7 +91,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const casaHere = casa?.lines.filter((l) => l.on && l.place.trim().toLowerCase() === room.name.trim().toLowerCase()) ?? []
   const kitchenDraft = readJson<{ state: BaseState }>(`houselite-cocina3d-${business.id}`)
   const designDraft = readJson<{ state: BaseState }>(`houselite-diseno-${business.id}`)
-  const designPrice = (st: BaseState) => { try { const r = calcBase(st, cfg); return priceFromCost(cfg, r.material, r.hours, 0, st.opts.suave).priceCents } catch { return 0 } }
+  const designPrice = (st: BaseState) => { try { const r = calcBase(st, cfg); return priceFromCost(cfg, r.material, r.hours, 0, st.opts.suave, baseStd(r)).priceCents } catch { return 0 } }
 
   // ---- Arrastrar en el plano ----
   const toPlan = (e: React.PointerEvent) => {

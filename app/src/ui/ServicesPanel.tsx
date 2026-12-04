@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { formatMoney } from '../data/money'
-import { priceFromCost, type QuoterConfig } from '../data/quoter'
+import { priceFromCost, standardOf, type QuoterConfig } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import { calcService, isOn, materialText, serviceDefaults, serviceOf, serviceTitle, SERVICES, type Part, type ServConfig, type ServResult, type ServState } from '../data/services'
 import type { Business } from '../data/types'
@@ -33,7 +33,7 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
   const price = r ? priceFromCost(cfg, r.material, r.hours, km) : undefined
   const partsMat = parts.reduce((a, p) => a + p.material, 0)
   const partsHrs = parts.reduce((a, p) => a + p.hours, 0)
-  const partsPrice = parts.length ? priceFromCost(cfg, partsMat, partsHrs, km) : undefined
+  const partsPrice = parts.length ? priceFromCost(cfg, partsMat, partsHrs, km, true, standardOf(cfg, { parts })) : undefined
 
   function pick(key: string) {
     const s = serviceOf(key)
