@@ -3,7 +3,8 @@
 // perforado) y exporta el archivo para subirlo al proveedor (formato JSON de Cortecloud), CSV y etiquetas. Medidas en mm.
 import { db } from './db'
 import { removeDoc, saveDoc } from './docs'
-import { packSheets, type BPiece, type Layout } from './bases'
+import type { BPiece } from './bases'
+import { optimize, usefulOffcuts, type OptLayout } from './cutOptimizer'
 import type { QuoterConfig } from './quoter'
 
 export type Edge = '' | 'D' | 'G'
@@ -19,7 +20,7 @@ export type CutPiece = {
   note: string
 }
 export type CutPrices = { corteHoja: number; canteadoD: number; canteadoG: number; perforacion: number; ranuraM: number; cantoD: number; cantoG: number }
-export type CutProject = { id: string; name: string; customer: string; materials: CutMaterial[]; pieces: CutPiece[]; updatedAt: string }
+export type CutProject = { id: string; name: string; customer: string; materials: CutMaterial[]; pieces: CutPiece[]; updatedAt: string; /** Grueso del disco y refilado de orillas (mm) de este despiece; si faltan, los de «Mis costos». */ sierra?: number; refile?: number }
 
 export const DEFAULT_PRICES: CutPrices = { corteHoja: 120, canteadoD: 8, canteadoG: 14, perforacion: 6, ranuraM: 12, cantoD: 6, cantoG: 18 }
 export const pricesOf = (b: { cutPrices?: CutPrices }, cfg?: Pick<QuoterConfig, 'tcD' | 'tcG'>): CutPrices => ({ ...DEFAULT_PRICES, ...(cfg && { cantoD: cfg.tcD, cantoG: cfg.tcG }), ...b.cutPrices })
@@ -54,8 +55,8 @@ export function parsePieces(text: string, materialId: string): CutPiece[] {
   return out
 }
 
-export type MaterialPlan = { material: CutMaterial; pieces: BPiece[]; layout: Layout; sheets: number; usedPct: number }
-export type CutQuote = { plans: MaterialPlan[]; boardsCents: number; edgeD: number; edgeG: number; edgeCents: number; corteCents: number; canteadoCents: number; perforCents: number; ranuraCents: number; totalCents: number; drills: number; grooveM: number; pieceCount: number }
+export type MaterialPlan = { material: CutMaterial; pieces: BPiece[]; /** id de la pieza del despiece de cada renglón de `pieces`. */ ids: string[]; layout: OptLayout; sheets: number; usedPct: number; /** m² que sobran en las hojas usadas. */ wasteM2: number; /** Retazos aprovechables (mm). */ offcuts: { w: number; h: number }[] }
+export type CutQuote = { plans: MaterialPlan[]; /** Metros de sierra y cortes de todo el despiece. */ cutM: number; cutCount: number; boardsCents: number; edgeD: number; edgeG: number; edgeCents: number; corteCents: number; canteadoCents: number; perforCents: number; ranuraCents: number; totalCents: number; drills: number; grooveM: number; pieceCount: number }
 
 const r1 = (x: number) => Math.round(x * 10) / 10
 
@@ -67,9 +68,11 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
     const list = p.pieces.filter((x) => x.materialId === m.id && x.l > 0 && x.a > 0 && x.qty > 0)
     if (!list.length) continue
     const pieces: BPiece[] = list.map((x) => ({ n: x.name || 'Pieza', l: Math.max(x.l, x.a), a: Math.min(x.l, x.a), q: x.qty, e: edgeStr(x) }))
-    const layout = packSheets(pieces, pieces.map((_, i) => i), { l: m.l, a: m.a, sierra, refile: m.esp <= 6 ? 0 : refile }, m.veta)
+    const layout = optimize(pieces, pieces.map((_, i) => i), { l: m.l, a: m.a, sierra: p.sierra ?? sierra, refile: m.esp <= 6 ? 0 : (p.refile ?? refile) }, m.veta)
     const sheets = layout.sheets.length + layout.tooBig.length
-    plans.push({ material: m, pieces, layout, sheets, usedPct: layout.sheets.length ? Math.round(layout.sheets.reduce((s, x) => s + x.usedPct, 0) / layout.sheets.length) : 0 })
+    const usedMm2 = layout.sheets.reduce((s, sh) => s + sh.placed.reduce((a, q) => a + q.w * q.h, 0), 0)
+    const totalMm2 = layout.sheets.length * m.l * m.a
+    plans.push({ material: m, pieces, ids: list.map((x) => x.id), layout, sheets, usedPct: totalMm2 ? Math.round((usedMm2 / totalMm2) * 100) : 0, wasteM2: Math.round((totalMm2 - usedMm2) / 10000) / 100, offcuts: usefulOffcuts(layout.sheets.flatMap((sh) => sh.free)) })
     for (const x of list) {
       const L = Math.max(x.l, x.a), A = Math.min(x.l, x.a)
       for (const [side, len] of [[x.c1, L], [x.c2, L], [x.l1, A], [x.l2, A]] as const) { if (side === 'D') edgeD += (len * x.qty) / 1000; if (side === 'G') edgeG += (len * x.qty) / 1000 }
@@ -86,7 +89,7 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
   const canteadoCents = c(edgeD * prices.canteadoD + edgeG * prices.canteadoG)
   const perforCents = c(drills * prices.perforacion)
   const ranuraCents = c(grooveM * prices.ranuraM)
-  return { plans, boardsCents, edgeD: r1(edgeD), edgeG: r1(edgeG), edgeCents, corteCents, canteadoCents, perforCents, ranuraCents, totalCents: boardsCents + edgeCents + corteCents + canteadoCents + perforCents + ranuraCents, drills, grooveM: r1(grooveM), pieceCount: count }
+  return { plans, cutM: Math.round(plans.reduce((s, x) => s + x.layout.cutM, 0) * 10) / 10, cutCount: plans.reduce((s, x) => s + x.layout.cutCount, 0), boardsCents, edgeD: r1(edgeD), edgeG: r1(edgeG), edgeCents, corteCents, canteadoCents, perforCents, ranuraCents, totalCents: boardsCents + edgeCents + corteCents + canteadoCents + perforCents + ranuraCents, drills, grooveM: r1(grooveM), pieceCount: count }
 }
 
 /** Nombre del cubrecanto como lo piden las plataformas: color, grosor y ancho. */

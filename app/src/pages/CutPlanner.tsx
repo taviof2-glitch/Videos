@@ -13,6 +13,7 @@ import type { Business } from '../data/types'
 import { shopData } from '../data/workshop'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
+import { sheetSvg } from '../ui/sheetSvg'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 const NEXT: Record<Edge, Edge> = { '': 'D', D: 'G', G: '' }
@@ -27,9 +28,25 @@ export default function CutPlanner({ business }: { business: Business }) {
   const [paste, setPaste] = useState('')
   const [msg, setMsg] = useState('')
   const [showPlan, setShowPlan] = useState(true)
+  const [sel, setSel] = useState('')
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const shopMats = listMaterials(business).filter((m) => /hoja/i.test(m.unit))
   const quote = useMemo(() => quoteProject(p, prices, cfg.sierra, cfg.refile), [p, prices, cfg.sierra, cfg.refile])
+  const numOf = (id: string) => p.pieces.findIndex((x) => x.id === id) + 1
+  const sierra = p.sierra ?? cfg.sierra, refile = p.refile ?? cfg.refile
+  const selPiece = p.pieces.find((x) => x.id === sel)
+  const tapSheet = (pl: (typeof quote.plans)[number], e: React.MouseEvent) => {
+    const i = (e.target as Element).closest('[data-i]')?.getAttribute('data-i')
+    if (i == null) return setSel('')
+    const id = pl.ids[Number(i)]
+    setSel(sel === id ? '' : id)
+  }
+  const printPlan = () => {
+    const edge = (x: CutPiece) => edgeText(`${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}`)
+    const rows = p.pieces.filter((x) => x.l > 0 && x.a > 0 && x.qty > 0).map((x) => `<tr><td><b>${numOf(x.id)}</b></td><td>${escHtml(x.name || 'Pieza')}</td><td>${Math.max(x.l, x.a)} × ${Math.min(x.l, x.a)}</td><td>${x.qty}</td><td>${escHtml(p.materials.find((m) => m.id === x.materialId)?.name ?? '')}</td><td>${escHtml(edge(x))}${x.groove ? ' · ranura' : ''}${x.drills35 ? ` · ${x.drills35} cazoletas` : ''}${x.note ? ` · ${escHtml(x.note)}` : ''}</td><td class="chk"></td></tr>`).join('')
+    const maps = quote.plans.map((pl) => pl.layout.sheets.map((s, i) => `<div class="hoja"><p><b>${escHtml(pl.material.name)} ${pl.material.esp} mm</b> · hoja ${i + 1} de ${pl.layout.sheets.length} · ${pl.material.l} × ${pl.material.a} · aprovecha ${s.usedPct} %</p>${sheetSvg(pl, i, pl.ids.map(numOf))}</div>`).join('')).join('')
+    void openPrint(`Plan de corte · ${p.name || 'Despiece'}`, `<style>table{border-collapse:collapse;width:100%;margin:0 0 6mm}td,th{border:1px solid #999;padding:1.5mm 2mm;text-align:left;font-size:11px}.chk{width:8mm}.hoja{break-inside:avoid;margin:0 0 6mm}.hoja p{margin:0 0 1mm}.hoja svg{width:100%;height:auto}</style><p>${p.customer ? `Cliente: ${escHtml(p.customer)} · ` : ''}${quote.pieceCount} piezas · ${quote.plans.reduce((a, x) => a + x.sheets, 0)} hojas · disco ${sierra} mm · refilado ${refile} mm · ${quote.cutM} m de corte</p><p><span style="color:#1f8a4c">▬</span> canto delgado · <span style="color:#d2691e">▬</span> canto grueso · rayado = retazo</p><table><tr><th>#</th><th>Pieza</th><th>Medida (mm)</th><th>Cant.</th><th>Material</th><th>Cantos y notas</th><th>✓</th></tr>${rows}</table>${maps}`)
+  }
   const money = (c: number) => formatMoney(c, business.currency)
   const saved = useDocs<CutProject>(business.id, 'cutProject')
 
@@ -104,8 +121,9 @@ export default function CutPlanner({ business }: { business: Business }) {
         <h2>Piezas <small className="muted">· {quote.pieceCount} en total</small></h2>
         <small className="muted">Cantos: toca L1, L2 (lados largos) o A1, A2 (lados cortos) para poner canto delgado (D) o grueso (G).</small>
         {p.pieces.map((x) => (
-          <div key={x.id} className="cut-piece">
+          <div key={x.id} id={`pz-${x.id}`} className={`cut-piece ${sel === x.id ? 'sel' : ''}`}>
             <div className="fav-row">
+              <button type="button" className="cut-num" aria-label={`Ver la pieza ${numOf(x.id)} en la hoja`} onClick={() => setSel(sel === x.id ? '' : x.id)}>{numOf(x.id)}</button>
               <input aria-label="Nombre de la pieza" value={x.name} onChange={(e) => setPiece(x.id, { name: e.target.value })} placeholder="Nombre" />
               <button type="button" className="btn ghost small" aria-label="Otra igual" onClick={() => { const i = p.pieces.indexOf(x); setP({ ...p, pieces: [...p.pieces.slice(0, i + 1), { ...x, id: newPiece(x.materialId).id }, ...p.pieces.slice(i + 1)] }) }}><Copy size={15} aria-hidden /></button>
               <button type="button" className="btn ghost small" aria-label="Quitar pieza" onClick={() => setP({ ...p, pieces: p.pieces.filter((y) => y.id !== x.id) })}><X size={15} aria-hidden /></button>
@@ -132,19 +150,37 @@ export default function CutPlanner({ business }: { business: Business }) {
 
       <section className="card form">
         <h2>Acomodo en hojas</h2>
-        {quote.plans.length === 0 ? <p className="muted">Pon largo y ancho a las piezas para ver el acomodo.</p> : quote.plans.map((pl) => (
-          <div key={pl.material.id}>
-            <strong>{pl.material.name} {pl.material.esp} mm</strong> <small className="muted">· {pl.sheets} {pl.sheets === 1 ? 'hoja' : 'hojas'} · aprovecha {pl.usedPct} %</small>
-            {pl.layout.tooBig.length > 0 && <p className="note-box bad">No caben en la hoja: {pl.layout.tooBig.map((i) => pl.pieces[i].n).join(', ')}.</p>}
-            {showPlan && <div className="cut-sheets">{pl.layout.sheets.map((s, i) => (
-              <svg key={i} viewBox={`0 0 ${pl.material.l} ${pl.material.a}`} className="sheet-map" role="img" aria-label={`Hoja ${i + 1}`}>
-                <rect width={pl.material.l} height={pl.material.a} fill="#f1efe9" stroke="#8a8a80" strokeWidth="6" />
-                {s.placed.map((q, k) => <g key={k}><rect x={q.x} y={q.y} width={q.w} height={q.h} fill="#fff" stroke="#555" strokeWidth="4" />{Math.min(q.w, q.h) > 140 && <text x={q.x + q.w / 2} y={q.y + q.h / 2} textAnchor="middle" dominantBaseline="central" fontSize={Math.min(70, Math.min(q.w, q.h) / 3)} fill="#333">{Math.round(q.rot ? q.h : q.w)}×{Math.round(q.rot ? q.w : q.h)}</text>}</g>)}
-              </svg>
-            ))}</div>}
+        {quote.plans.length === 0 ? <p className="muted">Pon largo y ancho a las piezas para ver el acomodo.</p> : <>
+          <div className="cut-stats">
+            <div><strong>{quote.plans.reduce((a, x) => a + x.sheets, 0)}</strong><small>hojas</small></div>
+            <div><strong>{Math.round(quote.plans.reduce((a, x) => a + x.usedPct * x.sheets, 0) / Math.max(1, quote.plans.reduce((a, x) => a + x.sheets, 0)))} %</strong><small>aprovechado</small></div>
+            <div><strong>{quote.cutM} m</strong><small>de corte</small></div>
+            <div><strong>{quote.cutCount}</strong><small>cortes</small></div>
           </div>
-        ))}
-        {quote.plans.length > 0 && <button type="button" className="link" onClick={() => setShowPlan(!showPlan)}>{showPlan ? 'Ocultar dibujos' : 'Ver dibujos'}</button>}
+          <div className="two">
+            <label>Grueso del disco (mm)<input value={sierra} onChange={(e) => setP({ ...p, sierra: Math.max(0, num(e.target.value)) })} inputMode="decimal" /></label>
+            <label>Refilado de orilla (mm)<input value={refile} onChange={(e) => setP({ ...p, refile: Math.max(0, num(e.target.value)) })} inputMode="decimal" /></label>
+          </div>
+          {selPiece && <p className="note-box cut-selbox" role="status"><strong>{numOf(selPiece.id)}. {selPiece.name || 'Pieza'}</strong> · {Math.max(selPiece.l, selPiece.a)} × {Math.min(selPiece.l, selPiece.a)} mm · {selPiece.qty} {selPiece.qty === 1 ? 'pieza' : 'piezas'} · {edgeText(`${selPiece.c1 || '-'}${selPiece.c2 || '-'}${selPiece.l1 || '-'}${selPiece.l2 || '-'}`)} <button type="button" className="link" onClick={() => document.getElementById(`pz-${selPiece.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>Editar</button></p>}
+          {quote.plans.map((pl) => (
+            <div key={pl.material.id} className="cut-plan">
+              <strong>{pl.material.name} {pl.material.esp} mm</strong> <small className="muted">· {pl.sheets} {pl.sheets === 1 ? 'hoja' : 'hojas'} · aprovecha {pl.usedPct} % · sobran {pl.wasteM2} m²</small>
+              {pl.layout.tooBig.length > 0 && <p className="note-box bad">No caben en la hoja: {pl.layout.tooBig.map((i) => pl.pieces[i].n).join(', ')}.</p>}
+              {showPlan && pl.layout.sheets.map((s, i) => (
+                <figure key={i} className="cut-sheet">
+                  <figcaption>Hoja {i + 1} de {pl.layout.sheets.length} <small className="muted">· {s.usedPct} % · {s.placed.length} {s.placed.length === 1 ? 'pieza' : 'piezas'}</small></figcaption>
+                  <div onClick={(e) => tapSheet(pl, e)} dangerouslySetInnerHTML={{ __html: sheetSvg(pl, i, pl.ids.map(numOf), pl.ids.indexOf(sel)) }} />
+                </figure>
+              ))}
+              {pl.offcuts.length > 0 && <small className="muted">Retazos que sirven: {pl.offcuts.slice(0, 5).map((o) => `${o.w} × ${o.h}`).join(', ')}{pl.offcuts.length > 5 ? ` y ${pl.offcuts.length - 5} más` : ''}.</small>}
+            </div>
+          ))}
+          {showPlan && <small className="muted cut-legend"><i style={{ background: '#1f8a4c' }} /> canto delgado <i style={{ background: '#d2691e' }} /> canto grueso <i className="hatch" /> retazo. Toca una pieza para ver cuál es.</small>}
+          <div className="quick">
+            <button type="button" className="btn ghost" onClick={printPlan}>Imprimir plan de corte</button>
+            <button type="button" className="btn ghost" onClick={() => setShowPlan(!showPlan)}>{showPlan ? 'Ocultar dibujos' : 'Ver dibujos'}</button>
+          </div>
+        </>}
       </section>
 
       <section className="card form">

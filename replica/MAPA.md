@@ -154,3 +154,8 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - `ui/Design3D.tsx` (three.js; mueble, cocina, plano y casa): luz de estudio (`RoomEnvironment` + PMREM), sombras suaves (sol con `castShadow`, cámara de sombra ajustada al tamaño), tono ACES, fondo degradado, piso que se desvanece, veta pintada en canvas (`grain()`) cuando no hay foto de muestra, y jaladeras de barra. Paredes, piso y vidrio no hacen sombra (si no, el cuarto queda oscuro).
 - La imagen que se manda sale en grande: `canvas.toBlob` está envuelto para redibujar a ~1600 px antes de la foto (sirve a todas las pantallas que exportan).
 - `ui/Furniture3D.tsx` (isométrica SVG de Bases y Presentar): degradados, sombra en el piso, veta y jaladeras metálicas.
+
+## Mover piezas en el 3D y despiece mejorado
+
+- **Arrastrar en el 3D** (`ui/Design3D.tsx`, props `onGrab`/`onTap`/`highlight`/`hud`): en `/disenar` se arrastran divisiones y repisas fijas (`dragDivider` en `data/design.ts`, salta de 1 cm); en `/cocina-3d` se arrastran los módulos (`dragModule` en `data/kitchen3d.ts`, no pasan el esquinero). Las cajas llevan `grab { id, axis, sign }`. Pruebas: `data/drag3d.test.ts`.
+- **Despiece** (`/cortes`): `data/cutOptimizer.ts` (`optimize`) prueba muchos órdenes/ajustes/sentidos de corte de guillotina más revueltas con semilla fija y se queda con menos hojas y el retazo mayor; cuenta cortes y metros de sierra. `ui/sheetSvg.ts` dibuja cada hoja (número y medida, cantos de color, retazos rayados, veta) y sirve igual para pantalla y para «Imprimir plan de corte». Disco y refilado se guardan por despiece (`CutProject.sierra/refile`). Bases sigue usando `packSheets`.

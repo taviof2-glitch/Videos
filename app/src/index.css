@@ -1478,3 +1478,22 @@ h1:has(.hint) { position: relative; }
 .wm-pieces button.s3 span { text-decoration: line-through; color: var(--muted); }
 .final-rows { margin: .6rem 0; }
 .hud-3d { position: absolute; z-index: 2; top: .6rem; left: 50%; transform: translateX(-50%); background: rgba(20, 20, 20, .82); color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; padding: .35rem .8rem; border-radius: 999px; font-size: .95rem; pointer-events: none; white-space: nowrap; }
+
+/* Despiece: dibujos grandes de cada hoja, números de pieza y resumen del corte */
+.cut-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; text-align: center; }
+.cut-stats div { background: var(--bg, #f5f3ee); border-radius: 10px; padding: .45rem .2rem; display: grid; }
+.cut-stats strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.cut-stats small { font-size: .72rem; opacity: .75; }
+.cut-plan { margin-top: .6rem; }
+.cut-sheet { margin: .5rem 0 .8rem; }
+.cut-sheet figcaption { font-weight: 600; font-size: .9rem; }
+.cut-sheet .sheet-map { margin: .25rem 0 0; display: block; touch-action: manipulation; }
+.cut-num { flex: none; min-width: 2rem; height: 2rem; border-radius: 999px; border: 1.5px solid currentColor; background: none; font-weight: 700; font-variant-numeric: tabular-nums; color: inherit; }
+.cut-piece.sel { outline: 2px solid #b8860b; outline-offset: 4px; border-radius: 8px; }
+.cut-piece.sel .cut-num { background: #ffe9a8; color: #222; border-color: #b8860b; }
+.cut-selbox { position: sticky; top: .4rem; z-index: 2; }
+.cut-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+.cut-legend i { display: inline-block; width: 18px; height: 5px; border-radius: 2px; }
+.cut-legend i.hatch { height: 12px; background: repeating-linear-gradient(45deg, #b9b4a6 0 2px, #e9e5da 2px 6px); }
+.cut-piece .fav-row { flex-wrap: nowrap; }
+.cut-piece .fav-row > input { flex: 1 1 auto; min-width: 0; }
