@@ -26,13 +26,13 @@ export default function Present({ business }: { business: Business }) {
   const { quote, items, contact } = data
   const money = (c: number) => formatMoney(c, business.currency)
   const base = quote.quoter?.base
-  let view: { W: number; H: number; D: number; doors: number; drawers: number } | undefined
+  let view: { W: number; H: number; D: number; doors: number; drawers: number; front?: import('../data/bases').FrontPart[] } | undefined
   if (base) {
     try {
       const t = templateOf(base.key)
       const [W, H, D] = t.dims({ ...defaultValues(t), ...base.values })
       const b = calcBase(base, quoterSettings(business).cfg).built
-      if (W > 0 && H > 0) view = { W, H, D: D || 400, doors: b.puertas, drawers: b.cajones }
+      if (W > 0 && H > 0) view = { W, H, D: D || 400, doors: b.puertas, drawers: b.cajones, front: b.front }
     } catch { /* sin vista */ }
   }
   return (
@@ -44,7 +44,7 @@ export default function Present({ business }: { business: Business }) {
       </header>
       <h2>{quote.title || 'Tu mueble a la medida'}</h2>
       {quote.color && <p>Color: <strong>{quote.color}</strong></p>}
-      {view && <Furniture3D width={view.W} height={view.H} depth={view.D} doors={view.doors} drawers={view.drawers} title={quote.title} business={business.name} />}
+      {view && <Furniture3D width={view.W} height={view.H} depth={view.D} doors={view.doors} drawers={view.drawers} front={view.front} title={quote.title} business={business.name} />}
       {(quote.measurePhotos ?? []).map((src, i) => <img key={i} src={src} alt="Tu espacio con medidas" className="present-photo" />)}
       <section className="card">
         <ul className="moves">

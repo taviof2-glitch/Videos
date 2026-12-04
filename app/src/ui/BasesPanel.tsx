@@ -278,7 +278,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
 
       {(() => {
         const [W, H, D] = t.dims({ ...defaultValues(t), ...state.values })
-        return W > 0 && H > 0 ? <><Plan2D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} title={baseTitle(state)} business={business.name} /><Furniture3D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} title={baseTitle(state)} business={business.name} /></> : null
+        return W > 0 && H > 0 ? <><Plan2D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /><Furniture3D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /></> : null
       })()}
 
       <section className="card">

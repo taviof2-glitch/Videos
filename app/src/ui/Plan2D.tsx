@@ -1,9 +1,10 @@
+import type { FrontPart } from '../data/bases'
 import { useMemo, useRef, useState } from 'react'
 import { Ruler } from 'lucide-react'
 import { buildImagePdf } from '../data/pdf'
 import { canShareFiles, downloadBlob, shareFile } from './share'
 
-type Props = { width: number; height: number; depth: number; doors: number; drawers: number; title: string; business: string; customer?: string }
+type Props = { width: number; height: number; depth: number; doors: number; drawers: number; title: string; business: string; customer?: string; /** Frente real del mueble (mm); sin esto, frente genérico. */ front?: FrontPart[] }
 
 const W = 560, H = 420
 
@@ -11,7 +12,7 @@ const W = 560, H = 420
  * Plano de frente con todas las medidas (y un costado con el fondo), para que el cliente lo apruebe antes de cortar.
  * Medidas en mm; se muestran en cm. Se manda como PDF o imagen.
  */
-export default function Plan2D({ width, height, depth, doors, drawers, title, business, customer = '' }: Props) {
+export default function Plan2D({ width, height, depth, doors, drawers, title, business, customer = '', front }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const [msg, setMsg] = useState('')
   const cm = (mm: number) => `${Math.round(mm / 10 * 10) / 10}`.replace(/\.0$/, '')
@@ -23,11 +24,12 @@ export default function Plan2D({ width, height, depth, doors, drawers, title, bu
     const x0 = 70, y0 = 70
     const sx = x0 + fw + 60
     const drawerW = drawers && doors ? fw / 3 : drawers ? fw : 0
-    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer'; mmW: number; mmH: number }[] = []
+    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open'; mmW: number; mmH: number; dim?: string }[] = []
+    if (front) { for (const p of front) parts.push({ x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: p.kind, mmW: p.w, mmH: p.h, dim: p.dim }); return { fw, fh, sw, x0, y0, sx, parts } }
     for (let i = 0; i < drawers; i++) parts.push({ x: x0, y: y0 + (i * fh) / drawers, w: drawerW, h: fh / drawers, kind: 'drawer', mmW: (drawerW / fw) * Wm, mmH: Hm / drawers })
     for (let i = 0; i < doors; i++) parts.push({ x: x0 + drawerW + (i * (fw - drawerW)) / doors, y: y0, w: (fw - drawerW) / doors, h: fh, kind: 'door', mmW: ((fw - drawerW) / fw) * Wm / doors, mmH: Hm })
     return { fw, fh, sw, x0, y0, sx, parts }
-  }, [width, height, depth, doors, drawers])
+  }, [width, height, depth, doors, drawers, front])
 
   const dim = (x1: number, y1: number, x2: number, y2: number, label: string, side: 'h' | 'v', key: string) => {
     const tick = 5
@@ -89,15 +91,18 @@ export default function Plan2D({ width, height, depth, doors, drawers, title, bu
         <rect x={x0} y={y0} width={fw} height={fh} fill="#f6f4ef" stroke="#333" strokeWidth="1.5" />
         {parts.map((p, i) => (
           <g key={i}>
-            <rect x={p.x + 2} y={p.y + 2} width={Math.max(1, p.w - 4)} height={Math.max(1, p.h - 4)} fill="#fff" stroke="#555" strokeWidth="1" />
-            {p.kind === 'drawer' && <line x1={p.x + p.w / 2 - 12} y1={p.y + 10} x2={p.x + p.w / 2 + 12} y2={p.y + 10} stroke="#555" strokeWidth="2" />}
+            {p.kind === 'open'
+              ? <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="#fff" stroke="#333" strokeWidth="1" />
+              : <rect x={p.x + 2} y={p.y + 2} width={Math.max(1, p.w - 4)} height={Math.max(1, p.h - 4)} fill="#fff" stroke="#555" strokeWidth="1" />}
+            {p.kind === 'drawer' && <line x1={p.x + p.w / 2 - 12} y1={p.y + Math.min(10, p.h / 2)} x2={p.x + p.w / 2 + 12} y2={p.y + Math.min(10, p.h / 2)} stroke="#555" strokeWidth="2" />}
             {p.kind === 'door' && <line x1={i % 2 ? p.x + 8 : p.x + p.w - 8} y1={p.y + p.h / 2 - 12} x2={i % 2 ? p.x + 8 : p.x + p.w - 8} y2={p.y + p.h / 2 + 12} stroke="#555" strokeWidth="2" />}
           </g>
         ))}
         {dim(x0, y0 + fh + 22, x0 + fw, y0 + fh + 22, `${cm(width)} cm`, 'h', 'w')}
         {dim(x0 - 22, y0, x0 - 22, y0 + fh, `${cm(height)} cm`, 'v', 'h')}
         {doorsOnly.length > 1 && doorsOnly.map((p, i) => dim(p.x, y0 - 12, p.x + p.w, y0 - 12, cm(p.mmW), 'h', `d${i}`))}
-        {drawers > 1 && dim(x0 + fw + 14, y0 + (drawers ? 0 : 0), x0 + fw + 14, y0 + fh / drawers, cm(height / drawers), 'v', 'dr')}
+        {front && parts.filter((p) => p.dim && p.h > 12).map((p, i) => <text key={`fd${i}`} x={p.x + p.w / 2} y={p.y + p.h / 2 + (p.kind === 'drawer' ? 9 : 4)} fontSize="10" textAnchor="middle" fontFamily="system-ui, sans-serif" fill="#c0392b">{p.kind === 'open' ? `abierto · ${cm(p.mmH)} cm` : `${p.dim} ${cm(p.mmH)} cm`}</text>)}
+        {!front && drawers > 1 && dim(x0 + fw + 14, y0 + (drawers ? 0 : 0), x0 + fw + 14, y0 + fh / drawers, cm(height / drawers), 'v', 'dr')}
         <rect x={sx} y={y0} width={sw} height={fh} fill="#f6f4ef" stroke="#333" strokeWidth="1.5" />
         <text x={sx + sw / 2} y={y0 + fh / 2} fontSize="10" textAnchor="middle" fontFamily="system-ui, sans-serif" fill="#777">costado</text>
         {dim(sx, y0 + fh + 22, sx + sw, y0 + fh + 22, `${cm(depth)} cm`, 'h', 'dp')}

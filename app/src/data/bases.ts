@@ -80,7 +80,9 @@ export const CUBIERTA_LABEL: Record<CubiertaTipo, string> = { post: 'Postformado
 export type Field = { k: string; label: string; def: number; min?: number; max?: number; choices?: [number, string][] }
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
 export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2'; hours?: 'hLed' | 'hLambrin' }
-export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[] }
+/** Una parte del frente para el dibujo (mm, desde la esquina de arriba a la izquierda). `open` = hueco abierto; `dim` = acotar su alto. */
+export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string }
+export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[]; /** Frente real del mueble para el plano y el 3D; sin esto se dibuja el frente genérico (cajones apilados y puertas). */ front?: FrontPart[] }
 export type Preset = { name: string; v: Record<string, number> }
 
 export type Template = {
@@ -719,7 +721,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     key: 'consola', name: 'Consola / mesa de recibidor', group: 'Mesas, sillas y bancos', fondo: 'sobrepuesto', piso: true,
-    fields: [f('ancho', 'Largo', 1100, 600, 1800), f('alto', 'Alto', 800, 600, 1000), f('fondo', 'Fondo', 400, 250, 550), f('cajones', 'Cajones (uno junto al otro)', 2, 0, 3), f('frente', 'Alto del frente de cajón', 150, 100, 250), f('repisa', 'Repisa de abajo: altura desde el piso (0 = sin repisa)', 150, 0, 400), { k: 'vidrio', label: 'Vidrio encima', def: 0, choices: [[0, 'No'], [1, 'Sí']] }],
+    fields: [f('ancho', 'Largo', 1100, 600, 1800), f('alto', 'Alto', 800, 600, 1000), f('fondo', 'Fondo', 400, 250, 550), f('cajones', 'Cajones (uno junto al otro)', 2, 0, 3), f('frente', 'Alto del frente de cajón', 160, 100, 250), f('repisa', 'Repisa de abajo: altura desde el piso (0 = sin repisa)', 200, 0, 400), { k: 'vidrio', label: 'Vidrio encima', def: 0, choices: [[0, 'No'], [1, 'Sí']] }],
     tips: ['Los dos costados llegan al piso y la cubierta va encima, con canto grueso en los 4 lados.', 'Los cajones cuelgan de la cubierta: entre cajón y cajón va una división para las correderas.', 'La repisa de abajo y el amarre trasero le dan rigidez; no la dejes sin los dos.'],
     presets: [[800, 1000, 350, 2], [800, 1200, 400, 2], [850, 1400, 400, 3], [750, 900, 350, 1]].map(([alto, ancho, fondo, cajones]) => ({ name: `${ancho}×${alto}×${fondo} · ${cajones} cajón${cajones === 1 ? '' : 'es'}`, v: { alto, ancho, fondo, cajones } })),
     dims: WHD,
@@ -729,7 +731,8 @@ export const TEMPLATES: Template[] = [
       const Wi = W - 2 * e
       const nc = int(v.cajones), F = nc ? v.frente : 0
       const out: BPiece[] = [{ n: 'Cubierta', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Costado', l: H - e, a: D, q: 2, e: 'D-DD' }, { n: 'Amarre trasero', l: Wi, a: 120, q: 1, e: '----' }]
-      if (v.repisa > 0) out.push({ n: 'Repisa de abajo', l: Wi, a: D - 20, q: 1, e: 'D---' })
+      const rep = Math.min(v.repisa, H - 3 * e - F - 100)
+      if (rep > 0) out.push({ n: 'Repisa de abajo', l: Wi, a: D - 20, q: 1, e: 'D---' }, { n: 'Faldón de la repisa', l: Wi, a: 60, q: 1, e: 'D---' })
       const hw = noHw()
       const notes: string[] = []
       if (nc) {
@@ -737,9 +740,15 @@ export const TEMPLATES: Template[] = [
         if (nc > 1) out.push({ n: 'División de cajones', l: D - 20, a: F, q: nc - 1, e: 'D---' })
         drawers(nc, { wh: fl((Wi - (nc - 1) * e) / nc), dint: D - 40, tapaW: fl((W - 6 - 3 * (nc - 1)) / nc), tapaH: F - 4, e, holg: v.__holg, hw, out })
       }
-      if (v.repisa > 0) notes.push(`La repisa de abajo va a ${v.repisa} mm del piso, atornillada por los costados.`)
+      if (rep > 0) notes.push(`La repisa de abajo va a ${rep} mm del piso, atornillada por los costados; el faldón va debajo, al frente.`)
+      // Frente como es: cajones angostos arriba, hueco abierto en medio, repisa y hueco hasta el piso.
+      const front: FrontPart[] = []
+      const topIn = e + (nc ? F + e : 0)
+      for (let i = 0; i < nc; i++) front.push({ x: e + (i * Wi) / nc, y: e, w: Wi / nc, h: F, kind: 'drawer', ...(i === nc - 1 && { dim: 'cajón' }) })
+      if (rep > 0) front.push({ x: e, y: topIn, w: Wi, h: H - rep - e - topIn, kind: 'open', dim: 'hueco' }, { x: e, y: H - rep + 60, w: Wi, h: rep - 60, kind: 'open' })
+      else front.push({ x: e, y: topIn, w: Wi, h: H - topIn, kind: 'open', dim: 'hueco' })
       if (v.vidrio === 1) notes.push(`Vidrio de 6 mm de ${W - 4} × ${D - 4} mm con cantos pulidos: cotízalo con tu vidriero y súmalo como material extra.`)
-      return { pieces: out, hw, puertas: 0, cajones: nc, notes }
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes, front }
     },
   },
   {
@@ -1145,6 +1154,7 @@ export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'>): B
   return {
     pieces: mergePieces(b.pieces.filter((p) => p.q > 0 && p.l > 0 && p.a > 0).map(normalize)).map((p) => ({ ...p, q: p.q * n })),
     hw: scaleHw(b.hw, n), puertas: b.puertas * n, cajones: b.cajones * n, notes: b.notes,
+    ...(b.front && { front: b.front }),
     ...(b.extras?.length && { extras: b.extras.filter((x) => x.qty > 0).map((x) => ({ ...x, qty: Math.round(x.qty * n * 10) / 10 })) }),
   }
 }

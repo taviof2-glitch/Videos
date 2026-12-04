@@ -1,3 +1,4 @@
+import type { FrontPart } from '../data/bases'
 import { useMemo, useRef, useState } from 'react'
 import { Box } from 'lucide-react'
 import { canShareFiles, downloadBlob, shareFile } from './share'
@@ -12,13 +13,22 @@ const COLORS: Record<string, [string, string, string]> = {
   Tzalam: ['#a9825d', '#8d6a49', '#bf9873'],
 }
 
-type Props = { width: number; height: number; depth: number; doors: number; drawers: number; title: string; business: string }
+/** Interior de un hueco abierto: la pared de adentro que se alcanza a ver y el piso (la repisa o el suelo). */
+function hole(p: { x: number; y: number; w: number; h: number }, d: { dx: number; dy: number }, flip: boolean, what: 'wall' | 'floor'): string {
+  const ix = Math.min(d.dx, p.w / 3), iy = Math.min(d.dy, p.h / 2)
+  const a = flip ? p.x + p.w : p.x, b = flip ? p.x : p.x + p.w, s = flip ? -1 : 1
+  return what === 'wall'
+    ? `${a},${p.y} ${a + s * ix},${p.y} ${a + s * ix},${p.y + p.h - iy} ${a},${p.y + p.h}`
+    : `${a},${p.y + p.h} ${a + s * ix},${p.y + p.h - iy} ${b},${p.y + p.h - iy} ${b},${p.y + p.h}`
+}
+
+type Props = { width: number; height: number; depth: number; doors: number; drawers: number; title: string; business: string; /** Frente real del mueble (mm); sin esto, frente genérico. */ front?: FrontPart[] }
 
 /**
  * Vista 3D sencilla del mueble (isométrica) con su color, puertas y cajones, para mandarla al cliente junto con la
  * cotización. Medidas en mm.
  */
-export default function Furniture3D({ width, height, depth, doors, drawers, title, business }: Props) {
+export default function Furniture3D({ width, height, depth, doors, drawers, title, business, front: real }: Props) {
   const [color, setColor] = useState('Blanco')
   const [flip, setFlip] = useState(false)
   const [msg, setMsg] = useState('')
@@ -38,16 +48,17 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
     const sidePts = `${edge},${y0} ${edge + sx * dx},${y0 - dy} ${edge + sx * dx},${y0 + h - dy} ${edge},${y0 + h}`
     const topPts = `${x0},${y0} ${x0 + sx * dx},${y0 - dy} ${x0 + w + sx * dx},${y0 - dy} ${x0 + w},${y0}`
     // Frente: cajones a la izquierda (o todo) y puertas en el resto.
-    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' }[] = []
+    const parts: { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open' }[] = []
     const pad = 3
+    if (real) for (const p of real) parts.push(p.kind === 'open' ? { x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: 'open' } : { x: x0 + p.x * k + 1, y: y0 + p.y * k + 1, w: p.w * k - 2, h: p.h * k - 2, kind: p.kind })
     const drawerW = drawers && doors ? w / 3 : drawers ? w : 0
-    for (let i = 0; i < drawers; i++) parts.push({ x: x0 + pad, y: y0 + pad + (i * (h - pad)) / drawers, w: drawerW - pad * 2, h: (h - pad) / drawers - pad, kind: 'drawer' })
+    if (!real) for (let i = 0; i < drawers; i++) parts.push({ x: x0 + pad, y: y0 + pad + (i * (h - pad)) / drawers, w: drawerW - pad * 2, h: (h - pad) / drawers - pad, kind: 'drawer' })
     const rest = w - drawerW
-    for (let i = 0; i < doors; i++) parts.push({ x: x0 + drawerW + pad + (i * (rest - pad)) / doors, y: y0 + pad, w: (rest - pad) / doors - pad, h: h - pad * 2, kind: 'door' })
+    if (!real) for (let i = 0; i < doors; i++) parts.push({ x: x0 + drawerW + pad + (i * (rest - pad)) / doors, y: y0 + pad, w: (rest - pad) / doors - pad, h: h - pad * 2, kind: 'door' })
     // Sombra en el piso (hacia donde se ve el costado) y zoclo remetido.
     const shadow = `${x0 - sx * 4},${y0 + h} ${x0 + w + sx * 4},${y0 + h} ${x0 + w + sx * dx * 1.5},${y0 + h + dy * 0.75} ${x0 + sx * dx * 1.5},${y0 + h + dy * 0.75}`
-    return { front, sidePts, topPts, parts, vw: w + dx + 40, vh: h + dy + 70, x0, y0, w, h, shadow }
-  }, [width, height, depth, doors, drawers, flip])
+    return { front, sidePts, topPts, parts, vw: w + dx + 40, vh: h + dy + 70, x0, y0, w, h, shadow, in: { dx: dx * 0.5, dy: dy * 0.5 } }
+  }, [width, height, depth, doors, drawers, flip, real])
 
   async function save() {
     const el = svg.current
@@ -79,6 +90,7 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
           <linearGradient id="f3d-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fbfaf7" /><stop offset="1" stopColor="#e9e6de" /></linearGradient>
           <linearGradient id="f3d-face" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".22" /><stop offset=".5" stopColor="#fff" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity=".1" /></linearGradient>
           <linearGradient id="f3d-side" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#000" stopOpacity=".04" /><stop offset="1" stopColor="#000" stopOpacity=".22" /></linearGradient>
+          <linearGradient id="f3d-hole" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#000" stopOpacity=".3" /><stop offset=".5" stopColor="#000" stopOpacity=".1" /><stop offset="1" stopColor="#000" stopOpacity=".04" /></linearGradient>
           <filter id="f3d-blur" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="5" /></filter>
           <pattern id="f3d-grain" width="7" height="60" patternUnits="userSpaceOnUse"><path d="M1.5 0q1.2 15 0 30t0 30M5 0q-1 20 0 40t0 20" fill="none" stroke={color === 'Blanco' || color === 'Gris' || color === 'Negro' ? 'rgba(0,0,0,.025)' : 'rgba(0,0,0,.09)'} strokeWidth=".6" /></pattern>
         </defs>
@@ -88,7 +100,15 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
         <polygon points={g.sidePts} fill={side} stroke={line} strokeWidth="1" />
         <polygon points={g.sidePts} fill="url(#f3d-side)" />
         <polygon points={g.front} fill={face} stroke={line} strokeWidth="1.2" />
-        {g.parts.map((p, i) => (
+        {g.parts.map((p, i) => p.kind === 'open' ? (
+          <g key={i}>
+            <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="#d9d5cb" stroke={line} strokeWidth="1" />
+            <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="url(#f3d-hole)" />
+            <polygon points={hole(p, g.in, flip, 'wall')} fill={side} stroke={line} strokeWidth=".6" />
+            <polygon points={hole(p, g.in, flip, 'wall')} fill="#000" opacity=".18" />
+            <polygon points={hole(p, g.in, flip, 'floor')} fill={top} stroke={line} strokeWidth=".6" />
+          </g>
+        ) : (
           <g key={i}>
             <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill={face} stroke={line} strokeWidth="1" rx="1.5" />
             <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="url(#f3d-grain)" rx="1.5" />
