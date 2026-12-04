@@ -298,6 +298,35 @@ export function wholesalePct(cfg: Pick<QuoterConfig, 'may1Q' | 'may1Pct' | 'may2
   return tiers.filter(([from, pct]) => from > 0 && pct > 0 && q >= from).reduce((best, [, pct]) => Math.max(best, pct), 0)
 }
 
+// ── Tablas de melamina sueltas (cortadas a la medida, sin ser mueble): se cobran por m² como el estándar ───────────
+export const TABLAS_KEY = 'tablas_melamina'
+/** Una tabla: medidas en cm y canto en el orden largo 1, largo 2, ancho 1, ancho 2 (`D` delgado, `G` grueso, `-` sin). */
+export type Tabla = { n: string; largo: number; ancho: number; q: number; e: string }
+export type TablasSpec = { tablas: Tabla[] }
+export const DEFAULT_TABLAS: TablasSpec = { tablas: [{ n: 'Tabla', largo: 60, ancho: 30, q: 1, e: '----' }] }
+const okTabla = (t: Tabla) => t.largo > 0 && t.ancho > 0 && t.q > 0
+/** m² de tablero, metros de canto, material ($), horas y precio por el estándar del m². */
+export function tablasCalc(spec: TablasSpec, cfg: QuoterConfig, hoja = cfg.hoja): { m2: number; piezas: number; cantoM: number; materialPesos: number; horas: number; precio?: number } {
+  const ts = spec.tablas.filter(okTabla)
+  const m2 = ts.reduce((a, t) => a + (t.q * t.largo * t.ancho) / 10_000, 0)
+  const piezas = ts.reduce((a, t) => a + t.q, 0)
+  const cantoM = ts.reduce((a, t) => a + (t.q * ((t.e[0] && t.e[0] !== '-' ? t.largo : 0) + (t.e[1] && t.e[1] !== '-' ? t.largo : 0) + (t.e[2] && t.e[2] !== '-' ? t.ancho : 0) + (t.e[3] && t.e[3] !== '-' ? t.ancho : 0))) / 100, 0)
+  const sheetM2 = ((cfg.hojaL || 2440) * (cfg.hojaA || 1220)) / 1_000_000
+  const materialPesos = (m2 / sheetM2) * hoja * (1 + cfg.desp / 100) + cantoM * cfg.cantoML
+  const horas = piezas * cfg.hPieza
+  const precio = m2 > 0 ? m2Standard(cfg, m2, 0) : undefined
+  return { m2, piezas, cantoM, materialPesos, horas, ...(precio != null && { precio }) }
+}
+export const tablasSummary = (t: TablasSpec) => { const ts = t.tablas.filter(okTabla); const n = ts.reduce((a, x) => a + x.q, 0); return `${n} ${n === 1 ? 'tabla' : 'tablas'}: ${ts.map((x) => `${x.q > 1 ? `${x.q} × ` : ''}${x.largo} × ${x.ancho} cm`).join(', ')}` }
+/** Las tablas como piezas del despiece (mm; el largo siempre el lado mayor). */
+export function tablasPieces(t: TablasSpec): import('./bases').BPiece[] {
+  return t.tablas.filter(okTabla).map((x) => {
+    const l = Math.round(x.largo * 10), a = Math.round(x.ancho * 10)
+    const e = (x.e || '----').padEnd(4, '-')
+    return l >= a ? { n: x.n.trim() || 'Tabla', l, a, q: Math.round(x.q), e } : { n: x.n.trim() || 'Tabla', l: a, a: l, q: Math.round(x.q), e: e[2] + e[3] + e[0] + e[1] }
+  })
+}
+
 export const boardSummary = (b: BoardSpec) => `${BOARD_WOOD_LABEL[b.madera]}, ${b.ancho} × ${b.largo} cm${b.mango ? ` + mango de ${b.mangoLargo} cm` : ''}${b.redonda ? ', redonda' : ''}`
 export const DEFAULT_DESK: DeskSpec = { largo: 120, fondo: 60, alto: 75, cajones: 2 }
 
@@ -412,6 +441,7 @@ export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type'
   if (f.type === TARIMA_KEY && !types[TARIMA_KEY]) return { n: tarimaName(f.tarima ?? DEFAULT_TARIMA), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === NIDO_KEY && !types[NIDO_KEY]) return { n: 'Base de cama', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === PICNIC_KEY && !types[PICNIC_KEY]) return { n: 'Mesa de picnic', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
+  if (f.type === TABLAS_KEY && !types[TABLAS_KEY]) return { n: 'Tablas de melamina', u: 'juego', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === BOARD_KEY && !types[BOARD_KEY]) return { n: 'Tabla de picar', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === DESK_KEY && !types[DESK_KEY]) return deskJob(f.desk ?? DEFAULT_DESK, cfg)
   if (f.type === SIMPLE_KEY && !types[SIMPLE_KEY]) return simpleJob(f.simple ?? DEFAULT_SIMPLE, cfg)
@@ -429,6 +459,8 @@ export type QuoterForm = {
   mat?: string
   /** Tabla de picar (cm). */
   board?: BoardSpec
+  /** Tablas de melamina sueltas (cm). */
+  tablas?: TablasSpec
   /** Barra de recepción (cm). */
   recep?: ReceptionSpec
   desk?: DeskSpec
@@ -522,6 +554,14 @@ export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f:
     const p = picnic(f.picnic ?? DEFAULT_PICNIC)
     const q = Math.max(1, Math.round(f.q || 1))
     const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: false, pint: false, cub: false, xmat: (p?.materialPesos ?? 0) * q + Math.max(0, f.xmat || 0), xhrs: (p?.horas ?? 0) * q + Math.max(0, f.xhrs || 0) }, [])
+    return { ...r, perUnitCents: Math.round(r.priceCents / q) }
+  }
+  if (f.type === TABLAS_KEY && !types[TABLAS_KEY]) {
+    // Tablero por m² usado (más desperdicio) y canto; el precio es el estándar del m² (con su mínimo). Cantidad = juegos iguales.
+    const b = tablasCalc(f.tablas ?? DEFAULT_TABLAS, cfg, mats.find((m) => m.n === f.mat)?.hoja ?? cfg.hoja)
+    const q = Math.max(1, Math.round(f.q || 1))
+    const std = b.precio != null ? { precio: (m2Standard(cfg, b.m2 * q, 0) ?? b.precio * q), mat: b.materialPesos * q, hrs: b.horas * q } : undefined
+    const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: false, pint: false, cub: false, xmat: b.materialPesos * q + Math.max(0, f.xmat || 0), xhrs: b.horas * q + Math.max(0, f.xhrs || 0) }, [], std)
     return { ...r, perUnitCents: Math.round(r.priceCents / q) }
   }
   if (f.type === BOARD_KEY && !types[BOARD_KEY]) {
@@ -623,7 +663,7 @@ export type MessageExtras = { customer: string; description: string; delivery: s
 
 /** Las medidas y opciones de lo que se cotiza, en palabras (para el mensaje y la cotización). */
 export function jobSummary(types: Record<string, JobType>, f: QuoterForm): string {
-  return f.type === TARIMA_KEY && f.tarima ? tarimaSummary(f.tarima) : f.type === TAPIZ_KEY && f.tapiz ? tapizSummary(f.tapiz) : f.type === NIDO_KEY && f.nido ? nidoSummary(f.nido) : f.type === PICNIC_KEY && f.picnic ? picnicSummary(f.picnic) : f.type === RECEPTION_KEY && f.recep ? receptionSummary(f.recep) : f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
+  return f.type === TARIMA_KEY && f.tarima ? tarimaSummary(f.tarima) : f.type === TAPIZ_KEY && f.tapiz ? tapizSummary(f.tapiz) : f.type === NIDO_KEY && f.nido ? nidoSummary(f.nido) : f.type === PICNIC_KEY && f.picnic ? picnicSummary(f.picnic) : f.type === RECEPTION_KEY && f.recep ? receptionSummary(f.recep) : f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === TABLAS_KEY && f.tablas ? tablasSummary(f.tablas) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
 }
 
 /** Otro producto de la misma cotización: lo que se armó en el cotizador, con su precio ya calculado. */
@@ -718,7 +758,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const taxRate = x.iva ? x.ivaRate : 0
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
+  const snapshot: QuoterSnapshot = { type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
   const input = {
     title: lines.length ? `${lines[0].name} y ${lines.length + extras.length === 1 ? t.n.toLowerCase() : `${lines.length + extras.length} productos más`}` : extras.length ? `${t.n} y ${extras.length === 1 ? extras[0].name.toLowerCase() : `${extras.length} muebles más`}` : t.n,
     contactId: contact.id,
@@ -726,7 +766,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
     taxRate,
     advanceCents: suggestAdvance(total, cfg.anticipo, r.materialCents + extras.reduce((a, e) => a + e.result.materialCents, 0)).cents,
     notes: [x.delivery.trim() && `Entrega aprox.: ${x.delivery.trim()}`].filter(Boolean).join('\n'),
-    items: [...lines.map((l) => ({ name: `${l.name} · ${l.q} ${l.q === 1 ? unitName(l.u) : l.u}${l.detail ? ` · ${l.detail}` : ''}`, quantity: 1, unitPriceCents: l.priceCents })), { name: `${t.n} · ${f.q} ${f.q === 1 ? unitName(t.u) : t.u}${f.type === TARIMA_KEY && f.tarima ? ` · ${tarimaSummary(f.tarima)}` : f.type === TAPIZ_KEY && f.tapiz ? ` · ${tapizSummary(f.tapiz)}` : f.type === NIDO_KEY && f.nido ? ` · ${nidoSummary(f.nido)}` : f.type === PICNIC_KEY && f.picnic ? ` · ${picnicSummary(f.picnic)}` : f.type === RECEPTION_KEY && f.recep ? ` · ${receptionSummary(f.recep)}` : f.type === BOARD_KEY && f.board ? ` · ${boardSummary(f.board)}` : f.type === DESK_KEY && f.desk ? ` · ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? ` · ${simpleSummary(f.simple)}` : isMeasured(types, f) ? ` · ${medSummary(f.med!)}` : ''}${f.mat ? ` · ${f.mat}` : ''}${x.description.trim() ? ` · ${x.description.trim()}` : ''}`, quantity: 1, unitPriceCents: r.priceCents }, ...extras.map((e) => ({ name: `${e.name} · 1 pieza · ${e.summary}${f.mat ? ` · ${f.mat}` : ''}`, quantity: 1, unitPriceCents: e.result.priceCents }))],
+    items: [...lines.map((l) => ({ name: `${l.name} · ${l.q} ${l.q === 1 ? unitName(l.u) : l.u}${l.detail ? ` · ${l.detail}` : ''}`, quantity: 1, unitPriceCents: l.priceCents })), { name: `${t.n} · ${f.q} ${f.q === 1 ? unitName(t.u) : t.u}${f.type === TARIMA_KEY && f.tarima ? ` · ${tarimaSummary(f.tarima)}` : f.type === TAPIZ_KEY && f.tapiz ? ` · ${tapizSummary(f.tapiz)}` : f.type === NIDO_KEY && f.nido ? ` · ${nidoSummary(f.nido)}` : f.type === PICNIC_KEY && f.picnic ? ` · ${picnicSummary(f.picnic)}` : f.type === RECEPTION_KEY && f.recep ? ` · ${receptionSummary(f.recep)}` : f.type === BOARD_KEY && f.board ? ` · ${boardSummary(f.board)}` : f.type === TABLAS_KEY && f.tablas ? ` · ${tablasSummary(f.tablas)}` : f.type === DESK_KEY && f.desk ? ` · ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? ` · ${simpleSummary(f.simple)}` : isMeasured(types, f) ? ` · ${medSummary(f.med!)}` : ''}${f.mat ? ` · ${f.mat}` : ''}${x.description.trim() ? ` · ${x.description.trim()}` : ''}`, quantity: 1, unitPriceCents: r.priceCents }, ...extras.map((e) => ({ name: `${e.name} · 1 pieza · ${e.summary}${f.mat ? ` · ${f.mat}` : ''}`, quantity: 1, unitPriceCents: e.result.priceCents }))],
     quoter: snapshot,
   }
   // Las tablas de picar van con su cantidad y su precio por pieza.

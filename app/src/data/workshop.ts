@@ -6,7 +6,7 @@ import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, DEFAULT_SPECS } from './cutlist'
 import { optimize, type Cut } from './cutOptimizer'
 import { nido } from './nido'
-import { DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import { tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import type { Business, Quote, QuoteJob } from './types'
 
 /** Los muebles de Bases que trae una cotización (suelto, barra de recepción y partidas). */
@@ -118,6 +118,7 @@ function computedShop(q: Quote | undefined, business: Business): ShopData {
     for (const [l, n] of Object.entries(built.hw.corr)) out.hw.corr[+l] = (out.hw.corr[+l] ?? 0) + n
   }
   out.pieces.push(...extraPieces(q, cfg))
+  if (q.quoter.tablas) out.pieces.push(...tablasPieces(q.quoter.tablas))
   const cut = q.quoter.cut
   if (cut) {
     const ps = fromCutPieces(cut.pieces)

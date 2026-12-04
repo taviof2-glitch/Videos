@@ -1614,3 +1614,10 @@ h1:has(.hint) { position: relative; }
 .wm-pick > small { color: var(--muted); }
 .wm-pick p, .wm-pick ul { margin: 0; font-size: .92rem; } .wm-pick ul { padding-left: 1.1rem; }
 .wm-pick.done .wm-pick-size { text-decoration: line-through; color: var(--muted); }
+
+/* Tablas de melamina sueltas en el Cotizador */
+.tablas { display: grid; gap: .5rem; }
+.tabla-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem .5rem; align-items: end; padding-bottom: .5rem; border-bottom: 1px dashed var(--line, #ddd); }
+.tabla-row .tabla-name { grid-column: 1 / -1; }
+.tabla-row .tabla-edge { grid-column: span 2; }
+.tabla-row .icon-btn { justify-self: start; }

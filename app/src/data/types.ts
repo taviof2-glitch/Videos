@@ -541,6 +541,8 @@ export interface QuoterSnapshot {
   sinFondo?: boolean
   /** Tabla de picar (cm). */
   board?: import('./quoter').BoardSpec
+  /** Tablas de melamina sueltas (cm). */
+  tablas?: import('./quoter').TablasSpec
   /** Barra de recepción (cm). */
   recep?: import('./quoter').ReceptionSpec
   type: string
