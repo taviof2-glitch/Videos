@@ -133,7 +133,7 @@ function CutMode({ item, sheets, tooBig }: { item: JobItem; sheets: CutSheet[]; 
   return (
     <section className="card cut-mode">
       {allDone && <p className="note-box">✓ Todas las piezas están cortadas.</p>}
-      <div className="row-between"><strong>{sheet.kind} · hoja {sheet.index}</strong><small className="muted">Corte {at + 1} de {flat.length}</small></div>
+      <div className="row-between"><strong>{sheet.offcut ? `Retazo ${Math.round(sheet.l) / 10} × ${Math.round(sheet.a) / 10} cm · ${sheet.kind}` : `${sheet.kind} · hoja ${sheet.index}`}</strong><small className="muted">Corte {at + 1} de {flat.length}</small></div>
       <SheetMap sheet={sheet} current={st.no} done={(no) => stateOf(item.job, no) >= 1} />
       <div className="cut-now">
         <small className="muted">Pieza #{st.no}</small>

@@ -4,6 +4,7 @@ import type { JobItem } from '../data/jobs'
 import type { Business } from '../data/types'
 import { cutPlan, drillPlans, setPieceState, shopData, stateOf } from '../data/workshop'
 import SheetMap from './SheetMap'
+import JobOffcuts from './JobOffcuts'
 
 type Filter = 'faltan' | 'hechas' | 'todas'
 
@@ -38,14 +39,17 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
     let j = job
     for (const no of nos) if (stateOf(j, no) < 1) { await setPieceState(item.id, j, no, 1); j = { ...j, pieceState: { ...j.pieceState, [String(no)]: 1 } } }
   })().catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
-  const kinds = { Tablero: plan.sheets.filter((s) => s.kind === 'Tablero').length, 'Fondo 3 mm': plan.sheets.filter((s) => s.kind === 'Fondo 3 mm').length }
+  const whole = plan.sheets.filter((s) => !s.offcut)
+  const offs = plan.sheets.filter((s) => s.offcut)
+  const kinds = { Tablero: whole.filter((s) => s.kind === 'Tablero').length, 'Fondo 3 mm': whole.filter((s) => s.kind === 'Fondo 3 mm').length }
   return (
     <div className="wm-cuts">
       <div className="row-between"><strong>Lista de cortes</strong><strong>{made} de {all.length} cortadas</strong></div>
       <div className="wm-bar" aria-hidden><i style={{ width: `${all.length ? (made / all.length) * 100 : 0}%` }} /></div>
       <small className="muted">
-        {kinds.Tablero} {kinds.Tablero === 1 ? 'hoja' : 'hojas'} de tablero{kinds['Fondo 3 mm'] ? ` y ${kinds['Fondo 3 mm']} de fondo` : ''}. Toca una pieza cuando la cortes; toca el renglón de abajo para ver cómo va.
+        {kinds.Tablero} {kinds.Tablero === 1 ? 'hoja' : 'hojas'} de tablero{kinds['Fondo 3 mm'] ? ` y ${kinds['Fondo 3 mm']} de fondo` : ''}{offs.length ? `, más ${offs.length} ${offs.length === 1 ? 'retazo' : 'retazos'}` : ''}. Toca una pieza cuando la cortes; toca el renglón de abajo para ver cómo va.
       </small>
+      <JobOffcuts item={item} business={business} sheets={plan.sheets} onError={onError} />
       <div className="chips" role="group" aria-label="Qué piezas ver">
         {([['todas', `Todas (${all.length})`], ['faltan', `Faltan (${all.length - made})`], ['hechas', `Hechas (${made})`]] as [Filter, string][]).map(([k, l]) => (
           <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}</button>
@@ -57,9 +61,9 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
         const left = sh.steps.filter((s) => !isCut(s.no))
         if (!steps.length) return null
         return (
-          <section key={`${sh.kind}${sh.index}`} className="wm-sheet">
+          <section key={`${sh.kind}${sh.offcut ? 'r' : ''}${sh.index}`} className="wm-sheet">
             <div className="row-between">
-              <h3>{sh.kind} · hoja {sh.index} de {kinds[sh.kind]}</h3>
+              <h3>{sh.offcut ? `Retazo ${Math.round(sh.l) / 10} × ${Math.round(sh.a) / 10} cm · ${sh.kind}` : `${sh.kind} · hoja ${sh.index} de ${kinds[sh.kind]}`}</h3>
               <small className="muted">{left.length ? `faltan ${left.length}` : 'completa'} · se usa {Math.round(sh.usedPct)} %</small>
             </div>
             <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={(no) => setOpen(open === no ? null : no)} />
@@ -77,7 +81,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
                     </button>
                     {open === s.no && (
                       <div className="wm-cutmore">
-                        <p>Va {s.w === s.l ? 'a lo largo' : 'atravesada'} en la hoja, a {Math.round(s.x)} mm de la orilla izquierda y {Math.round(s.y)} mm de arriba (dorada en el dibujo).</p>
+                        <p>Va {s.w === s.l ? 'a lo largo' : 'atravesada'} en la hoja, a {Math.round(s.x)} mm de la orilla izquierda y {Math.round(s.y)} mm de arriba{sh.offcut ? ' del retazo' : ''} (dorada en el dibujo).</p>
                         {d?.notes.length ? <ul>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="muted">Sin perforaciones especiales.</p>}
                       </div>
                     )}

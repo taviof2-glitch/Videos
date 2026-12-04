@@ -57,7 +57,7 @@ export async function setJobStage(quoteId: string, stage: JobStage, today?: stri
   })
 }
 
-export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est'>>
+export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est'>>
 
 /** Código nuevo para el enlace de seguimiento (difícil de adivinar). */
 export function newTrackToken(): string {

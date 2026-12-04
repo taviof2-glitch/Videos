@@ -1577,3 +1577,10 @@ h1:has(.hint) { position: relative; }
 .pz-opts { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: center; }
 .pz-opts select { min-width: 0; width: 100%; }
 .link-btn { border: 0; background: transparent; color: var(--brand); font: inherit; font-weight: 700; text-decoration: underline; padding: .2rem 0; cursor: pointer; }
+
+/* Retazos para cortar la obra */
+.wm-off { display: grid; gap: .5rem; }
+.wm-offlist { list-style: none; margin: 0; padding: 0; display: grid; gap: .2rem; max-height: 32vh; overflow: auto; }
+.wm-offadd { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; align-items: end; }
+.wm-offadd label { display: grid; gap: .1rem; min-width: 0; } .wm-offadd span { font-size: .75rem; color: var(--muted); }
+.wm-offadd input, .wm-offadd select { width: 100%; min-width: 0; }

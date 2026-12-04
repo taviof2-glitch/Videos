@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { DEFAULT_CONFIG } from './quoter'
+import * as workshop from './workshop'
 import { proposePieces, shopData } from './workshop'
 import type { Business, Quote, QuoteJob } from './types'
 
@@ -29,4 +30,18 @@ test('el despiece guardado manda sobre el calculado', () => {
   const d = shopData(undefined, business, { ...job, pieces: saved } as QuoteJob, 'Closet')
   expect(d.source).toBe('guardado')
   expect(d.pieces).toEqual(saved)
+})
+
+test('con retazos escogidos, las piezas que caben salen de ahí y las demás de hojas', () => {
+  const pieces = [{ n: 'Lateral', l: 700, a: 400, q: 2, e: 'D---' }, { n: 'Techo', l: 2000, a: 500, q: 1, e: 'D---' }]
+  const { cutPlan } = workshop
+  const sin = cutPlan(undefined, business, { ...job, pieces } as QuoteJob, 'x')
+  expect(sin.sheets.every((s) => !s.offcut)).toBe(true)
+  const con = cutPlan(undefined, business, { ...job, pieces, useOffcuts: [{ l: 800, a: 850, kind: 'tablero' }] } as QuoteJob, 'x')
+  const off = con.sheets.filter((s) => s.offcut)
+  expect(off).toHaveLength(1)
+  expect(off[0].steps.map((s) => s.name)).toEqual(['Lateral (1 de 2)', 'Lateral (2 de 2)'])
+  expect(off[0].steps.every((s) => s.x + s.w <= off[0].l && s.y + s.h <= off[0].a)).toBe(true)
+  expect(con.sheets.filter((s) => !s.offcut).flatMap((s) => s.steps.map((x) => x.name))).toEqual(['Techo'])
+  expect(con.sheets.flatMap((s) => s.steps).length).toBe(3)
 })

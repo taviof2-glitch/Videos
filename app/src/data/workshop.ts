@@ -169,7 +169,8 @@ export function pieceProgress(job: QuoteJob, units: Label[]): { total: number; c
 
 // ── Modo corte ──────────────────────────────────────────────────────────────────────────────────────────────────────
 export type CutStep = { no: number; name: string; l: number; a: number; edges: string; x: number; y: number; w: number; h: number }
-export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[] }
+export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean }
+export type JobOffcut = NonNullable<QuoteJob['useOffcuts']>[number]
 
 /** Hojas en orden, y en cada una sus piezas de mayor a menor (primero los cortes largos). */
 export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string): { sheets: CutSheet[]; tooBig: Label[] } {
@@ -178,9 +179,33 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
   const one: BPiece[] = units.map((u) => ({ n: u.name, l: u.l, a: u.a, q: 1, e: '----', mdf: u.mdf }))
   const sheets: CutSheet[] = []
   const tooBig: Label[] = []
-  const run = (kind: CutSheet['kind'], idx: number[], spec: { l: number; a: number; sierra: number; refile: number }) => {
+  const veta = !!q?.quoter?.base?.opts.veta
+  const chosen = (job ?? q?.job)?.useOffcuts ?? []
+  // Primero los retazos elegidos: cada pieza (de mayor a menor) va al hueco donde sobra menos; lo que no cabe sigue a hojas enteras.
+  const inOffcuts = (kind: CutSheet['kind'], idx: number[]): number[] => {
+    const bins = chosen.filter((o) => (o.kind === 'fondo') === (kind === 'Fondo 3 mm')).map((o) => ({ o, free: [{ x: 0, y: 0, w: Math.max(o.l, o.a), h: Math.min(o.l, o.a) }], steps: [] as CutStep[] }))
+    if (!bins.length) return idx
+    const rest: number[] = []
+    for (const i of [...idx].sort((x, y) => one[y].l * one[y].a - one[x].l * one[x].a)) {
+      const p = one[i]
+      const ways: [number, number][] = veta || p.l === p.a ? [[p.l, p.a]] : [[p.l, p.a], [p.a, p.l]]
+      let best: { b: number; f: number; w: number; h: number; score: number } | undefined
+      bins.forEach((bn, b) => bn.free.forEach((fr, f) => { for (const [w, h] of ways) { if (w > fr.w || h > fr.h) continue; const score = Math.min(fr.w - w, fr.h - h) * 1e6 + (bn.o.l * bn.o.a) / 1e3; if (!best || score < best.score) best = { b, f, w, h, score } } }))
+      if (!best) { rest.push(i); continue }
+      const bn = bins[best.b]
+      const fr = bn.free.splice(best.f, 1)[0]
+      bn.steps.push({ no: units[i].no, name: units[i].name, l: units[i].l, a: units[i].a, edges: units[i].edges, x: fr.x, y: fr.y, w: best.w, h: best.h })
+      const rw = fr.w - best.w - cfg.sierra, bh = fr.h - best.h - cfg.sierra
+      if (rw * fr.h >= bh * fr.w) { if (rw > 0) bn.free.push({ x: fr.x + best.w + cfg.sierra, y: fr.y, w: rw, h: fr.h }); if (bh > 0) bn.free.push({ x: fr.x, y: fr.y + best.h + cfg.sierra, w: best.w, h: bh }) }
+      else { if (bh > 0) bn.free.push({ x: fr.x, y: fr.y + best.h + cfg.sierra, w: fr.w, h: bh }); if (rw > 0) bn.free.push({ x: fr.x + best.w + cfg.sierra, y: fr.y, w: rw, h: best.h }) }
+    }
+    bins.filter((bn) => bn.steps.length).forEach((bn, k) => { const L = Math.max(bn.o.l, bn.o.a), A = Math.min(bn.o.l, bn.o.a); sheets.push({ kind, index: k + 1, l: L, a: A, usedPct: Math.round((bn.steps.reduce((t, s) => t + s.w * s.h, 0) / (L * A)) * 100), steps: bn.steps, offcut: true }) })
+    return rest.sort((x, y) => x - y)
+  }
+  const run = (kind: CutSheet['kind'], all: number[], spec: { l: number; a: number; sierra: number; refile: number }) => {
+    const idx = inOffcuts(kind, all)
     if (!idx.length) return
-    const lay = packSheets(one, idx, spec, !!q?.quoter?.base?.opts.veta)
+    const lay = packSheets(one, idx, spec, veta)
     lay.sheets.forEach((s, i) => sheets.push({
       kind, index: i + 1, l: spec.l, a: spec.a, usedPct: s.usedPct,
       steps: [...s.placed].sort((a, b) => b.w * b.h - a.w * a.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h })),
