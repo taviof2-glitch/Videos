@@ -22,6 +22,8 @@ export type CutPiece = {
   note: string
   /** No girar esta pieza al acomodarla (aunque el material no tenga veta). */
   fijo?: boolean
+  /** Cómo va en la hoja: como caiga, a lo largo (sin girar) o atravesada. Si falta: según la veta del material. */
+  giro?: import('./cutOptimizer').Turn
 }
 export type CutPrices = { /** Corte por metro de sierra ($), además o en vez del corte por hoja. */ corteM?: number; corteHoja: number; canteadoD: number; canteadoG: number; perforacion: number; ranuraM: number; cantoD: number; cantoG: number }
 export type CutProject = { id: string; name: string; customer: string; materials: CutMaterial[]; pieces: CutPiece[]; updatedAt: string; /** Grueso del disco y refilado de orillas (mm) de este despiece; si faltan, los de «Mis costos». */ sierra?: number; refile?: number
@@ -96,7 +98,7 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
     const list = p.pieces.filter((x) => x.materialId === m.id && x.l > 0 && x.a > 0 && x.qty > 0)
     if (!list.length) continue
     const pieces: BPiece[] = list.map((x) => ({ n: x.name || 'Pieza', ...cutSize(p, x), q: x.qty, e: edgeStr(x) }))
-    const layout = optimize(pieces, pieces.map((_, i) => i), { l: m.l, a: m.a, sierra: p.sierra ?? sierra, refile: m.esp <= 6 ? 0 : (p.refile ?? refile) }, m.veta, false, { lock: list.map((x) => !!x.fijo), dir: p.dir, goal: p.goal, stock: m.stock })
+    const layout = optimize(pieces, pieces.map((_, i) => i), { l: m.l, a: m.a, sierra: p.sierra ?? sierra, refile: m.esp <= 6 ? 0 : (p.refile ?? refile) }, m.veta, false, { lock: list.map((x) => !!x.fijo), turn: list.map((x) => x.giro), dir: p.dir, goal: p.goal, stock: m.stock })
     const stockUsed = layout.sheets.filter((sh) => sh.size).length
     const sheets = layout.sheets.length - stockUsed + layout.tooBig.length
     const usedMm2 = layout.sheets.reduce((s, sh) => s + sh.placed.reduce((a, q) => a + q.w * q.h, 0), 0)

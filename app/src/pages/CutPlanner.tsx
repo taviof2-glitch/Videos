@@ -69,6 +69,8 @@ export default function CutPlanner({ business }: { business: Business }) {
     setKept(offKey)
   }
   const offKey = quote.plans.map((pl) => pl.offcuts.map((o) => `${o.w}x${o.h}`).join(',')).join('|')
+  // Cómo va cada pieza: lo que se eligió, o según la veta del material.
+  const giroOf = (x: CutPiece) => x.giro ?? (x.fijo || p.materials.find((m) => m.id === x.materialId)?.veta ? 'largo' : 'libre')
   const edgeSum = (x: CutPiece) => [x.c1, x.c2, x.l1, x.l2].filter(Boolean).length
   const readCsv = async (file?: File) => { if (!file) return; const got = parsePieces(await file.text(), p.materials[0].id); setP({ ...p, pieces: [...p.pieces.filter((x) => x.l > 0), ...got] }); setMsg(got.length ? `Se agregaron ${got.length} renglones del archivo.` : 'No encontré piezas en ese archivo (largo, ancho, cantidad, nombre).') }
   const tapSheet = (pl: (typeof quote.plans)[number], e: React.MouseEvent) => {
@@ -144,7 +146,7 @@ export default function CutPlanner({ business }: { business: Business }) {
               <label><small>Precio hoja</small><input value={m.price} onChange={(e) => setMat(m.id, { price: num(e.target.value) })} inputMode="decimal" /></label>
             </div>
             <div className="row-between">
-              <label className="check"><input type="checkbox" checked={m.veta} onChange={(e) => setMat(m.id, { veta: e.target.checked })} /><span>Con veta (no girar piezas)</span></label>
+              <label className="check"><input type="checkbox" checked={m.veta} onChange={(e) => setMat(m.id, { veta: e.target.checked })} /><span>Con veta (no girar, salvo las piezas que tú cambies)</span></label>
               {p.materials.length > 1 && <button type="button" className="link danger-link" onClick={() => setP({ ...p, materials: p.materials.filter((x) => x.id !== m.id), pieces: p.pieces.map((x) => (x.materialId === m.id ? { ...x, materialId: p.materials.find((y) => y.id !== m.id)!.id } : x)) })}>Quitar</button>}
             </div>
             <details className="mini-fold"><summary>Retazos u hojas que ya tienes{m.stock?.length ? ` (${m.stock.reduce((a, s) => a + s.q, 0)})` : ''}</summary>
@@ -180,7 +182,7 @@ export default function CutPlanner({ business }: { business: Business }) {
               <button type="button" className="cut-num" aria-label={`Ver la pieza ${numOf(x.id)} en la hoja`} onClick={() => setSel(sel === x.id ? '' : x.id)}>{numOf(x.id)}</button>
               {open === x.id || !(x.l > 0 && x.a > 0)
                 ? <input aria-label="Nombre de la pieza" value={x.name} onChange={(e) => setPiece(x.id, { name: e.target.value })} placeholder="Nombre" />
-                : <button type="button" className="cut-row" aria-expanded={false} onClick={() => setOpen(x.id)}><strong>{x.name || 'Pieza'}</strong><span>{f(x.l)} × {f(x.a)} · {x.qty} {x.qty === 1 ? 'pza' : 'pzas'}{edgeSum(x) ? ` · ${edgeSum(x)} ${edgeSum(x) === 1 ? 'canto' : 'cantos'}` : ''}{x.groove ? ' · ranura' : ''}{x.fijo ? ' · sin girar' : ''}</span><ChevronDown size={16} aria-hidden /></button>}
+                : <button type="button" className="cut-row" aria-expanded={false} onClick={() => setOpen(x.id)}><strong>{x.name || 'Pieza'}</strong><span>{f(x.l)} × {f(x.a)} · {x.qty} {x.qty === 1 ? 'pza' : 'pzas'}{edgeSum(x) ? ` · ${edgeSum(x)} ${edgeSum(x) === 1 ? 'canto' : 'cantos'}` : ''}{x.groove ? ' · ranura' : ''}{x.giro === 'cruz' ? ' · girada' : x.giro === 'largo' || x.fijo ? ' · sin girar' : x.giro === 'libre' && p.materials.find((m) => m.id === x.materialId)?.veta ? ' · como caiga' : ''}</span><ChevronDown size={16} aria-hidden /></button>}
               <button type="button" className="btn ghost small" aria-label="Otra igual" onClick={() => { const i = p.pieces.indexOf(x); setP({ ...p, pieces: [...p.pieces.slice(0, i + 1), { ...x, id: newPiece(x.materialId).id }, ...p.pieces.slice(i + 1)] }) }}><Copy size={15} aria-hidden /></button>
               <button type="button" className="btn ghost small" aria-label="Quitar pieza" onClick={() => setP({ ...p, pieces: p.pieces.filter((y) => y.id !== x.id) })}><X size={15} aria-hidden /></button>
             </div>
@@ -194,7 +196,10 @@ export default function CutPlanner({ business }: { business: Business }) {
             <div className="cut-edges">
               {SIDES.map(([k, l]) => <button key={k} type="button" className={`chip ${x[k] ? 'on' : ''}`} onClick={() => setPiece(x.id, { [k]: NEXT[x[k]] })}>{l}{x[k] ? `: ${x[k]}` : ''}</button>)}
               <label className="check"><input type="checkbox" checked={x.groove} onChange={(e) => setPiece(x.id, { groove: e.target.checked })} /><span>Ranura</span></label>
-              {!p.materials.find((m) => m.id === x.materialId)?.veta && <label className="check"><input type="checkbox" checked={!!x.fijo} onChange={(e) => setPiece(x.id, { fijo: e.target.checked })} /><span>No girar</span></label>}
+            </div>
+            <div className="cut-edges" role="group" aria-label="Cómo va en la hoja">
+              <small className="muted">En la hoja:</small>
+              {([['libre', 'Como caiga'], ['largo', 'Sin girar'], ['cruz', 'Girada']] as const).map(([k, n]) => <button key={k} type="button" className={`chip ${giroOf(x) === k ? 'on' : ''}`} aria-pressed={giroOf(x) === k} onClick={() => setPiece(x.id, { giro: k, fijo: undefined })}>{n}</button>)}
             </div>
             <div className="cut-piece-nums">
               <label><small>Cazoletas Ø35</small><input defaultValue={x.drills35 || ''} onChange={(e) => setPiece(x.id, { drills35: Math.max(0, Math.round(num(e.target.value))) })} inputMode="numeric" placeholder="0" /></label>

@@ -10,11 +10,15 @@ export type OptLayout = Layout & {
   /** Cuántas combinaciones se probaron. */ tried: number
 }
 
-type Item = { i: number; w: number; h: number; fix?: boolean }
+/** Cómo va la pieza en la hoja: como caiga mejor, con su largo a lo largo de la hoja, o atravesada. */
+export type Turn = 'libre' | 'largo' | 'cruz'
+type Item = { i: number; w: number; h: number; m?: Turn }
 /** Opciones del acomodo. */
 export type OptOpts = {
   /** Por pieza (mismo índice que `pieces`): no girarla aunque el material no tenga veta. */
   lock?: boolean[]
+  /** Por pieza: manda sobre la veta del material y sobre `lock`. */
+  turn?: (Turn | undefined)[]
   /** Sentido de los cortes de lado a lado: tiras a lo largo de la hoja, a lo ancho, o lo que más convenga. */
   dir?: 'auto' | 'largo' | 'ancho'
   /** Qué se busca primero después de usar menos hojas: el retazo más grande o menos metros de sierra. */
@@ -44,8 +48,9 @@ const FITS: Record<Fit, (fw: number, fh: number, w: number, h: number) => number
 /** Pone la pieza en el mejor hueco de las hojas abiertas (desde `from`). Regresa si cupo. */
 function place(sheets: Open[], it: Item, sheet: SheetSpec, fixed: boolean, fit: Fit, split: Split, first: boolean): boolean {
   const k = sheet.sierra, r = sheet.refile
-  const opts: [number, number, boolean][] = [[it.w, it.h, false]]
-  if (!fixed && !it.fix && it.w !== it.h) opts.push([it.h, it.w, true])
+  const m: Turn = it.m ?? (fixed ? 'largo' : 'libre')
+  const opts: [number, number, boolean][] = m === 'cruz' && it.w !== it.h ? [[it.h, it.w, true]] : [[it.w, it.h, false]]
+  if (m === 'libre' && it.w !== it.h) opts.push([it.h, it.w, true])
   let best: { s: number; f: number; w: number; h: number; rot: boolean; score: number } | undefined
   // `first`: llena primero las hojas ya abiertas (la primera donde quepa); si no, busca el mejor hueco de todas.
   for (let s = 0; s < sheets.length && !(first && best); s++) {
@@ -140,10 +145,10 @@ export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixe
   const tooBig: number[] = []
   for (const i of idx) {
     const p = pieces[i]
-    const fix = !!o.lock?.[i]
-    const fits = (p.l <= W && p.a <= H) || (!fixed && !fix && p.a <= W && p.l <= H)
+    const m: Turn = o.turn?.[i] ?? (o.lock?.[i] || fixed ? 'largo' : 'libre')
+    const fits = (m !== 'cruz' && p.l <= W && p.a <= H) || (m !== 'largo' && p.a <= W && p.l <= H)
     if (!fits) tooBig.push(i)
-    else for (let c = 0; c < p.q; c++) items.push({ i, w: p.l, h: p.a, ...(fix && { fix }) })
+    else for (let c = 0; c < p.q; c++) items.push({ i, w: p.l, h: p.a, m })
   }
   let best: ReturnType<typeof run> | undefined
   let bestScore: [number, number, number] | undefined

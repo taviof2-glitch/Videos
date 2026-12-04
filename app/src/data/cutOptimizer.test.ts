@@ -66,6 +66,20 @@ describe('opciones del despiece', () => {
     expect(optimize(tall, [0], sheet, false).tooBig).toEqual([])
     expect(optimize(tall, [0], sheet, false, false, { lock: [true] }).tooBig).toEqual([0])
   })
+  it('cada pieza elige: girada, sin girar o como caiga (manda sobre la veta)', () => {
+    const r = optimize(set, all(set), sheet, true, false, { turn: ['cruz', 'largo', 'libre'] })
+    const placed = r.sheets.flatMap((s) => s.placed)
+    expect(placed).toHaveLength(30)
+    expect(placed.filter((q) => q.i === 0).every((q) => q.rot && q.w === 580 && q.h === 1100)).toBe(true)
+    expect(placed.filter((q) => q.i === 1).every((q) => !q.rot)).toBe(true)
+    // Girada a fuerza y no cabe atravesada: no cabe.
+    const long = mk([[2000, 500, 1]])
+    expect(optimize(long, [0], sheet, false, false, { turn: ['cruz'] }).tooBig).toEqual([0])
+    // Material con veta pero la pieza «como caiga»: sí puede ir girada.
+    const tall = mk([[1000, 2000, 1]])
+    expect(optimize(tall, [0], sheet, true).tooBig).toEqual([0])
+    expect(optimize(tall, [0], sheet, true, false, { turn: ['libre'] }).tooBig).toEqual([])
+  })
   it('sentido del corte: a lo largo todos los cortes completos van horizontales', () => {
     const r = optimize(set, all(set), sheet, false, false, { dir: 'largo' })
     expect(r.sheets.flatMap((s) => s.placed)).toHaveLength(30)
@@ -101,6 +115,13 @@ describe('opciones del despiece', () => {
     expect(fmtLen(1220, 'in')).toBe('48.03')
     expect(toMm(48, 'in')).toBe(1219.2)
     expect(toMm(56.5, 'cm')).toBe(565)
+  })
+  it('el giro elegido en la pieza llega al acomodo', () => {
+    const p = newProject(DEFAULT_CONFIG)
+    p.pieces = [newPiece(p.materials[0].id, { l: 1000, a: 500, qty: 1, giro: 'cruz' })]
+    expect(quoteProject(p, DEFAULT_PRICES, 4, 10).plans[0].layout.sheets[0].placed[0]).toMatchObject({ rot: true, w: 500, h: 1000 })
+    p.pieces[0].giro = 'largo'
+    expect(quoteProject(p, DEFAULT_PRICES, 4, 10).plans[0].layout.sheets[0].placed[0]).toMatchObject({ rot: false, w: 1000, h: 500 })
   })
   it('corte por metro de sierra se suma al servicio', () => {
     const p = newProject(DEFAULT_CONFIG)
