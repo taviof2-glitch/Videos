@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Box, Columns3, DoorOpen, Rows3, Undo2 } from 'lucide-react'
 import { baseTitle, calcBase, edgeText, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
-import { DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, FILL_LABEL, findNode, layoutDesign, parentOf, setFill, setSize, unsplit, type Design, type Fill } from '../data/design'
+import { DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, FILL_LABEL, findNode, layoutDesign, parentOf, setFill, setSize, unsplit, type Design, type Fill, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
 import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
@@ -54,6 +54,28 @@ export default function Designer({ business }: { business: Business }) {
   const change = (next: BaseState) => { setHistory([...history.slice(-30), state]); setState(next) }
   const setDesign = (d: Design) => change({ ...state, design: d })
   const setVal = (k: string, v: number) => change({ ...state, values: { ...state.values, [k]: v } })
+  // Arrastrar divisiones y repisas fijas directo en el 3D; un toque elige el espacio.
+  const dragBase = useRef<{ state: BaseState; sizes: number[] }>(undefined)
+  const [hud, setHud] = useState<string>()
+  const onGrab = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
+    const [splitId, idx] = id.split(':')
+    if (phase === 'start') {
+      const sizes = layout.splits[splitId]
+      if (!sizes) return
+      dragBase.current = { state, sizes }
+      setHistory([...history.slice(-30), state])
+      return
+    }
+    const b = dragBase.current
+    if (!b) return
+    const d = dragDivider(b.state.design ?? DEFAULT_DESIGN, id, b.sizes, delta)
+    setState({ ...b.state, design: d })
+    const n = findNode(d.root, splitId)
+    const i = Number(idx)
+    if (n?.kind === 'split') setHud(`${Math.round(n.sizes[i] ?? b.sizes[i]) / 10} cm · ${Math.round(n.sizes[i + 1] ?? b.sizes[i + 1]) / 10} cm`)
+    if (phase === 'end') { dragBase.current = undefined; setHud(undefined) }
+  }
+  const onTap = (p: { x: number; y: number }) => setSel(layout.regions.find((g) => p.x >= g.x - 8 && p.x <= g.x + g.w + 8 && p.y >= g.y - 8 && p.y <= g.y + g.h + 8)?.id)
   const undo = () => { const prev = history[history.length - 1]; if (prev) { setState(prev); setHistory(history.slice(0, -1)) } }
 
   async function image() {
@@ -154,8 +176,9 @@ export default function Designer({ business }: { business: Business }) {
 
       <section className="card form">
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
+        <small className="muted">Toca un espacio para elegirlo. Agarra una división o una repisa fija y arrástrala para moverla.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} open={open} onCanvas={(c) => { canvas.current = c }} />
+          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} onTap={onTap} hud={hud} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
         </Suspense>
         <div className="chips wrap">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}

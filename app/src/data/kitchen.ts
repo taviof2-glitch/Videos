@@ -75,6 +75,8 @@ const id = () => `m${++seq}`
 
 /** Lo que ocupa cada pared: esquineros en las esquinas y los aparatos en su lugar; lo demás se reparte. */
 export function planKitchen(k: KitchenState): KModule[] {
+  // Los ids salen iguales cada vez que se reparte la misma cocina: así lo que se toca en el 3D es lo mismo que está en la lista.
+  seq = 0
   const out: KModule[] = []
   for (const pared of walls(k)) {
     const len = Math.max(0, k.paredes[pared] || 0)

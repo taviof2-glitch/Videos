@@ -1477,3 +1477,4 @@ h1:has(.hint) { position: relative; }
 .wm-pieces button.s3 i { background: #34c759; color: #fff; }
 .wm-pieces button.s3 span { text-decoration: line-through; color: var(--muted); }
 .final-rows { margin: .6rem 0; }
+.hud-3d { position: absolute; z-index: 2; top: .6rem; left: 50%; transform: translateX(-50%); background: rgba(20, 20, 20, .82); color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; padding: .35rem .8rem; border-radius: 999px; font-size: .95rem; pointer-events: none; white-space: nowrap; }

@@ -60,7 +60,9 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
     const lower = mods.filter((m) => m.pared === pared && !isUpper(m))
     const upper = mods.filter((m) => m.pared === pared && isUpper(m))
     const slots: number[] = []
+    const grabOf = (m: KModule): Box['grab'] => ({ id: m.id, axis: f.dx !== 0 ? 'x' : 'z', sign: (f.dx || f.dz) > 0 ? 1 : -1 })
     for (const m of lower) {
+      const from = boxes.length
       const pos = at
       placed.push({ m, pos })
       const w = m.ancho
@@ -94,6 +96,7 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
           if (m.kind === 'estufa') boxes.push(boxAt(f, pos + 30, w - 60, ZOCLO + CAJA + CUB - 1, 8, 60, 480, { name: 'Parrilla', role: 'parrilla' }))
         }
       }
+      for (let i = from; i < boxes.length; i++) boxes[i].grab = grabOf(m)
     }
     // Cubierta corrida sobre los bajos (tramos seguidos).
     const runs: [number, number][] = []
@@ -109,10 +112,12 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       const pos = slots[i] ?? ap
       ap = pos + m.ancho
       placed.push({ m, pos })
+      const from = boxes.length
       boxes.push(boxAt(f, pos, m.ancho, ALA_Y, ALA_H, 0, ALA_D, { name: 'Alacena', role: 'casco' }))
       const n = m.ancho >= 600 ? 2 : 1
       const each = (m.ancho - 3 * (n + 1)) / n
       for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + 3 + j * (each + 3), each, ALA_Y + 3, ALA_H - 6, ALA_D, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
+      for (let q = from; q < boxes.length; q++) boxes[q].grab = grabOf(m)
     })
   }
   const solid = boxes.filter((b) => b.role !== 'pared')
@@ -146,4 +151,25 @@ export function wallFit(k: KitchenState, pared: Pared): { used: number; len: num
   const used = start + frozen(k).filter((m) => m.pared === pared && !isUpper(m)).reduce((s, m) => s + m.ancho, 0)
   const len = k.paredes[pared] || 0
   return { used, len, diff: len - used }
+}
+
+/**
+ * Arrastrar un módulo en el 3D: `delta` (mm) a lo largo de su pared desde donde se agarró. Brinca a sus vecinos de la
+ * misma fila cuando pasa de la mitad de cada uno. Regresa la lista nueva y cuánto del arrastre ya se «gastó».
+ */
+export function dragModule(list: KModule[], id: string, delta: number): { list: KModule[]; used: number } {
+  let cur = list, used = 0
+  for (let guard = 0; guard < 40; guard++) {
+    const m = cur.find((x) => x.id === id)
+    if (!m) break
+    const same = cur.filter((x) => x.pared === m.pared && isUpper(x) === isUpper(m))
+    const i = same.findIndex((x) => x.id === id)
+    const rest = delta - used
+    const nb = rest > 0 ? same[i + 1] : same[i - 1]
+    // El esquinero y los ajustes no se brincan: van pegados a su esquina.
+    if (!nb || nb.kind === 'esquinero' || nb.kind === 'ajuste' || Math.abs(rest) < nb.ancho / 2) break
+    cur = moveModule(cur, id, rest > 0 ? 1 : -1)
+    used += rest > 0 ? nb.ancho : -nb.ancho
+  }
+  return { list: cur, used }
 }

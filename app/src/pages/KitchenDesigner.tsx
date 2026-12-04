@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Copy, CookingPot, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
 import { calcBase, CUBIERTA_LABEL, edgeText, type BaseState, type CubiertaTipo } from '../data/bases'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, STD, walls, type Forma, type KitchenState, type KKind, type Pared } from '../data/kitchen'
-import { frozen, isUpper, layoutKitchen, moveModule, newModule, wallFit } from '../data/kitchen3d'
+import { dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, wallFit } from '../data/kitchen3d'
 import { formatMoney } from '../data/money'
 import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
@@ -52,6 +52,20 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   /** Cambios de forma o medidas vuelven a repartir solo (si la lista no se había tocado). */
   const setShape = (patch: Partial<KitchenState>) => change({ ...state, kitchen: { ...k, ...patch, modules: undefined } })
   const setMods = (list: typeof mods) => setK({ modules: list })
+  // Arrastrar un módulo en el 3D lo cambia de lugar en su pared (brinca a sus vecinos); un toque lo elige.
+  const dragUsed = useRef<number>(undefined)
+  const onGrab = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
+    if (phase === 'start') { setSel(id); dragUsed.current = 0; setHistory([...history.slice(-30), state]); return }
+    if (dragUsed.current === undefined) return
+    const r = dragModule(mods, id, delta - dragUsed.current)
+    if (r.used) { dragUsed.current += r.used; setState({ ...state, kitchen: { ...k, modules: r.list } }) }
+    if (phase === 'end') dragUsed.current = undefined
+  }
+  const selBoxes = sel ? layout.boxes.filter((b) => b.grab?.id === sel) : []
+  const selBox = selBoxes.length ? (() => {
+    const x0 = Math.min(...selBoxes.map((b) => b.x)), y0 = Math.min(...selBoxes.map((b) => b.y)), z0 = Math.min(...selBoxes.map((b) => b.z))
+    return { x: x0, y: y0, z: z0, w: Math.max(...selBoxes.map((b) => b.x + b.w)) - x0, h: Math.max(...selBoxes.map((b) => b.y + b.h)) - y0, d: Math.max(...selBoxes.map((b) => b.z + b.d)) - z0 }
+  })() : undefined
   const undo = () => { const p = history[history.length - 1]; if (p) { setState(p); setHistory(history.slice(0, -1)) } }
 
   async function image() {
@@ -103,8 +117,9 @@ export default function KitchenDesigner({ business }: { business: Business }) {
 
       <section className="card form">
         <h2>En 3D <small className="muted">· gírala con el dedo</small></h2>
+        <small className="muted">Agarra un mueble y arrástralo sobre su pared para cambiarlo de lugar.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} open={open} onCanvas={(c) => { canvas.current = c }} />
+          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} highlight={open ? undefined : selBox} />
         </Suspense>
         <div className="chips wrap">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}

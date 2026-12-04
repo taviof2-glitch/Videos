@@ -58,11 +58,25 @@ export function setSize(d: Design, id: string, mm: number | null): Design {
   return { ...d, root: mapNode(d.root, p.id, (x) => (x.kind === 'split' ? { ...x, sizes: x.sizes.map((s, k) => (k === i ? (mm && mm > 0 ? Math.round(mm) : null) : s)) } : x)) }
 }
 
+/**
+ * Arrastrar una división (o repisa fija) en el 3D: la parte de antes crece `delta` mm y la de después se encoge lo mismo.
+ * `sizes` son las medidas reales del grupo al empezar a arrastrar. Se ajusta a centímetros y deja mínimo 10 cm por lado.
+ */
+export function dragDivider(d: Design, grabId: string, sizes: number[], delta: number, min = 100): Design {
+  const [splitId, idx] = grabId.split(':')
+  const i = Number(idx)
+  if (!(i >= 0) || i + 1 >= sizes.length) return d
+  const both = sizes[i] + sizes[i + 1]
+  if (both < 2 * min) return d
+  const a = Math.max(min, Math.min(both - min, Math.round((sizes[i] + delta) / 10) * 10))
+  return { ...d, root: mapNode(d.root, splitId, (x) => (x.kind === 'split' ? { ...x, sizes: sizes.map((_s, k) => (k === i ? a : k === i + 1 ? Math.round((both - a) * 10) / 10 : (x.sizes[k] ?? null))) } : x)) }
+}
+
 // ── Acomodo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 /** Caja 3D: posición desde la esquina de atrás, abajo, izquierda (x a la derecha, y hacia arriba, z hacia el frente). */
-export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x' }
+export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x'; /** Se puede arrastrar en el 3D: qué es (`id`), sobre qué eje se mueve y hacia dónde crece la medida. */ grab?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1 } }
 export type Region = { id: string; x: number; y: number; w: number; h: number; fill: Fill; n: number }
-export type DesignLayout = { boxes: Box[]; regions: Region[]; pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; ok: boolean }
+export type DesignLayout = { /** Medida real (mm) de cada parte de cada grupo, por id del grupo. */ splits: Record<string, number[]>; boxes: Box[]; regions: Region[]; pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; ok: boolean }
 
 const noHw = (): Hardware => ({ bis: 0, corr: {}, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 })
 const hinges = (alto: number) => (alto <= 900 ? 2 : alto <= 1500 ? 3 : alto <= 2000 ? 4 : 5)
@@ -83,6 +97,7 @@ function sizesOf(total: number, sizes: (number | null)[], esp: number): number[]
 export function layoutDesign(d: Design, W: number, H: number, D: number, esp: number, holg = 20): DesignLayout {
   const boxes: Box[] = []
   const regions: Region[] = []
+  const splits: Record<string, number[]> = {}
   const pieces: BPiece[] = []
   const hw = noHw()
   const notes: string[] = []
@@ -104,6 +119,7 @@ export function layoutDesign(d: Design, W: number, H: number, D: number, esp: nu
     if (w <= 0 || h <= 0) { ok = false; return }
     if (n.kind === 'split') {
       const sz = sizesOf(n.dir === 'col' ? w : h, n.sizes.length === n.parts.length ? n.sizes : n.parts.map(() => null), esp)
+      splits[n.id] = sz
       if (sz.some((s) => s < 60)) { ok = false; notes.push('Hay un espacio de menos de 6 cm: revisa las medidas fijas.') }
       let cur = n.dir === 'col' ? x : y + h // las filas se acomodan de arriba hacia abajo
       n.parts.forEach((p, i) => {
@@ -111,11 +127,11 @@ export function layoutDesign(d: Design, W: number, H: number, D: number, esp: nu
         if (n.dir === 'col') {
           place(p, cur, y, s, h)
           cur += s
-          if (i < n.parts.length - 1) { boxes.push({ name: 'División', role: 'casco', x: cur, y, z: 0, w: esp, h, d: D }); piece('División vertical', h, D, 'D---'); cur += esp }
+          if (i < n.parts.length - 1) { boxes.push({ name: 'División', role: 'casco', x: cur, y, z: 0, w: esp, h, d: D, grab: { id: `${n.id}:${i}`, axis: 'x', sign: 1 } }); piece('División vertical', h, D, 'D---'); cur += esp }
         } else {
           cur -= s
           place(p, x, cur, w, s)
-          if (i < n.parts.length - 1) { cur -= esp; boxes.push({ name: 'Repisa fija', role: 'casco', x, y: cur, z: 0, w, h: esp, d: D }); piece('Repisa fija', w, D, 'D---') }
+          if (i < n.parts.length - 1) { cur -= esp; boxes.push({ name: 'Repisa fija', role: 'casco', x, y: cur, z: 0, w, h: esp, d: D, grab: { id: `${n.id}:${i}`, axis: 'y', sign: -1 } }); piece('Repisa fija', w, D, 'D---') }
         }
       })
       return
@@ -176,7 +192,7 @@ export function layoutDesign(d: Design, W: number, H: number, D: number, esp: nu
   }
   place(d.root, inner.x, inner.y, inner.w, inner.h)
   if (W > 2440 || H > 2440) notes.push('El mueble mide más que una hoja (2.44 m): los laterales o la base van en dos partes.')
-  return { boxes, regions, pieces, hw, puertas, cajones, notes: [...new Set(notes)], ok }
+  return { splits, boxes, regions, pieces, hw, puertas, cajones, notes: [...new Set(notes)], ok }
 }
 
 /** Para Bases: el mueble diseñado como cualquier otro (piezas, herrajes y conteos). */
