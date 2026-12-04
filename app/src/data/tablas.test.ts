@@ -28,3 +28,17 @@ describe('tablas de melamina sueltas', () => {
     expect(tablasPieces({ tablas: [{ n: 'X', largo: 20, ancho: 50, q: 1, e: 'D---' }] })[0]).toMatchObject({ l: 500, a: 200, e: '--D-' })
   })
 })
+
+import { formPieces } from './workshop'
+describe('despiece en vivo del cotizador', () => {
+  const biz = { id: 'b', name: 'House Lite', currency: 'MXN' } as never
+  const base = { km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0 }
+  it('tablas: multiplica por los juegos', () => {
+    const d = formPieces(biz, { ...base, type: TABLAS_KEY, q: 2, tablas: spec }, [], undefined, 'Tablas')
+    expect(d.pieces.map((p) => [p.n, p.l, p.a, p.q])).toEqual([['Repisa', 1000, 300, 8], ['Tapa', 600, 400, 2]])
+  })
+  it('un escritorio trae su despiece', () => {
+    const d = formPieces(biz, { ...base, type: 'escritorio', q: 1, desk: { largo: 120, fondo: 60, alto: 75, cajones: 2 } } as never, [], undefined, 'Escritorio')
+    expect(d.pieces.length).toBeGreaterThan(3)
+  })
+})

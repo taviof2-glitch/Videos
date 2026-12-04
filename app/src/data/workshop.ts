@@ -6,8 +6,8 @@ import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, DEFAULT_SPECS } from './cutlist'
 import { optimize, type Cut } from './cutOptimizer'
 import { nido } from './nido'
-import { tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
-import type { Business, Quote, QuoteJob } from './types'
+import { formCut, tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import type { Business, Quote, QuoteJob, QuoterSnapshot } from './types'
 
 /** Los muebles de Bases que trae una cotización (suelto, barra de recepción y partidas). */
 export function quoteBases(q: Quote, cfg: QuoterConfig): BaseState[] {
@@ -26,6 +26,8 @@ export function quoteBases(q: Quote, cfg: QuoterConfig): BaseState[] {
   return out
 }
 
+const sets = (ps: BPiece[], n: number) => ps.map((p) => ({ ...p, q: p.q * Math.max(1, Math.round(n || 1)) }))
+
 /** Piezas de tablero de las bases de cama y de los productos por medidas que van como «otro producto» de la cotización. */
 function extraPieces(q: Quote, cfg: QuoterConfig): BPiece[] {
   const s = q.quoter
@@ -36,7 +38,10 @@ function extraPieces(q: Quote, cfg: QuoterConfig): BPiece[] {
   for (const l of s.lines ?? []) {
     if (l.form.type === NIDO_KEY && l.form.nido) bed(l.form.nido, l.form.q)
     if (l.form.med) out.push(...fromCutPieces(cutList(l.form.med)))
+    if (l.form.tablas) out.push(...sets(tablasPieces(l.form.tablas), l.form.q))
   }
+  // Tablas de melamina: la cantidad del cotizador son juegos iguales.
+  if (s.tablas) out.push(...sets(tablasPieces(s.tablas), s.q))
   return out
 }
 
@@ -118,7 +123,6 @@ function computedShop(q: Quote | undefined, business: Business): ShopData {
     for (const [l, n] of Object.entries(built.hw.corr)) out.hw.corr[+l] = (out.hw.corr[+l] ?? 0) + n
   }
   out.pieces.push(...extraPieces(q, cfg))
-  if (q.quoter.tablas) out.pieces.push(...tablasPieces(q.quoter.tablas))
   const cut = q.quoter.cut
   if (cut) {
     const ps = fromCutPieces(cut.pieces)
@@ -132,6 +136,14 @@ function computedShop(q: Quote | undefined, business: Business): ShopData {
     if (drawerFronts) out.hw.corr[450] = (out.hw.corr[450] ?? 0) + drawerFronts
   }
   return out
+}
+
+/** Las piezas de lo que está en el cotizador ahora mismo (sin guardar), para mandarlas al despiece. */
+export function formPieces(business: Business, f: QuoterForm, lines: QuoterSnapshot['lines'], cutPrefs: Parameters<typeof formCut>[2], title: string): ShopData {
+  const { types } = quoterSettings(business)
+  const cut = formCut(types, f, cutPrefs)
+  const quoter = { ...f, ...(lines?.length && { lines }), ...(cut && { cut }) } as unknown as QuoterSnapshot
+  return shopData({ title, quoter } as Quote, business, undefined, title)
 }
 
 /** Una etiqueta por pieza (1 de N), igual que las que se imprimen. */

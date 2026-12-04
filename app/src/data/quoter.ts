@@ -718,6 +718,11 @@ export function cutSpecOf(types: Record<string, JobType>, f: QuoterForm, grosor 
 }
 
 const buildCut = (specs: CutSpec[], girar: boolean): NonNullable<QuoterSnapshot['cut']> => ({ spec: specs[0], ...(specs.length > 1 && { more: specs.slice(1) }), girar, pieces: projectPieces(specs) })
+/** El despiece por medidas (escritorio, cocina, closet…) de lo que está en el cotizador, igual que al guardarlo. */
+export function formCut(types: Record<string, JobType>, f: QuoterForm, cutPrefs?: SaveExtras['cutPrefs']): QuoterSnapshot['cut'] {
+  const spec = cutSpecOf(types, f, cutPrefs?.grosor)
+  return spec ? buildCut([spec, ...(cutPrefs?.more ?? [])], cutPrefs?.girar ?? true) : undefined
+}
 
 /** Pone o quita el boceto en la cotización que recibe el cliente. */
 export async function setQuoteSketch(quoteId: string, on: boolean): Promise<void> {

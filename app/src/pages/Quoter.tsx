@@ -1,4 +1,5 @@
 import ToCutsButton from '../ui/ToCuts'
+import { formPieces } from '../data/workshop'
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
 import TypeGlyph from '../ui/TypeGlyph'
 import PhotoQuote from '../ui/PhotoQuote'
@@ -37,7 +38,7 @@ import { simpleClosetSketch } from '../data/sketch'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
-import { baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, SHEET_PRESETS, templateOf, TEMPLATES, type BaseState } from '../data/bases'
+import { edgeText, baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, SHEET_PRESETS, templateOf, TEMPLATES, type BaseState } from '../data/bases'
 import { DESIGN_KEY } from '../data/design'
 import { DEFAULT_KITCHEN } from '../data/kitchen'
 import ServicesPanel from '../ui/ServicesPanel'
@@ -155,6 +156,8 @@ export default function Quoter({ business }: { business: Business }) {
   const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
   const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, sinFondo ? moreSpecs.map((s) => ({ ...s, sinFondo: true })) : moreSpecs, mats, over) : []), [cfg, types, mats, over, formKey, sumMore, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
   const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
+  // El despiece de lo que se está cotizando (todo lo que tenga piezas de tablero), para verlo y mandarlo a Cortes.
+  const shop = useMemo(() => formPieces(business, form, lines, cutPrefs, type.n), [business, JSON.stringify(form), lines, cutPrefs, type.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project, lines }
   const text = quoteMessage(business, costsFor(cfg, over, form.type), types, form, r, extras)
   const total = iva ? Math.round(price * (1 + IVA_RATE / 100)) : price
@@ -334,6 +337,18 @@ export default function Quoter({ business }: { business: Business }) {
               {lines.length ? `${lines.length + 1 + project.length} productos · ` : project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(r.hours + project.reduce((a, e) => a + e.result.hours, 0) + lines.reduce((a, l) => a + l.hours, 0))} h de trabajo
             </small>
           </section>
+
+          {shop.pieces.length > 0 && (
+            <section className="card quoter-cut-card">
+              <details className="quoter-cut">
+                <summary><Scissors className="i-inline" aria-hidden /> Despiece: {shop.pieces.reduce((a, p) => a + p.q, 0)} piezas{shop.source === 'propuesto' ? ` (sale de «${shop.from}», revísalo)` : ''}</summary>
+                <ul className="quoter-cut-list">
+                  {shop.pieces.map((p, i) => <li key={i}><span>{p.q} × {p.n}</span><span className="num">{Math.round(p.l)} × {Math.round(p.a)} mm{p.e && /[^-]/.test(p.e) ? ` · ${edgeText(p.e)}` : ''}</span></li>)}
+                </ul>
+              </details>
+              <ToCutsButton pieces={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn ghost small" />
+            </section>
+          )}
 
           {lines.length > 0 && (
             <section className="card">
