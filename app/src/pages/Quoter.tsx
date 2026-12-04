@@ -47,6 +47,9 @@ const num = (s: string) => Math.max(0, parseFloat(s) || 0)
 type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
+/** Muebles de Bases que se cotizan directo en Cotizar (opciones `base:<clave>` del selector). */
+const INLINE_BASES = ['consola']
+
 export default function Quoter({ business }: { business: Business }) {
   const can = useCan()
   const canSeeCosts = can('balance')
@@ -91,6 +94,7 @@ export default function Quoter({ business }: { business: Business }) {
   const setPic = (p: PicnicSpec) => { setPicRaw(p); try { localStorage.setItem('houselite-picnic', JSON.stringify(p)) } catch { /* sin espacio */ } }
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
+  const [inlineRaw, setInlineRaw] = useState<Record<string, string>>({})
   const [photoMsg, setPhotoMsg] = useState<string>()
   const [base, setBase] = useState<BaseState>(() => initialBase(cfg))
   const [baseSnap, setBaseSnap] = useState<BaseState>()
@@ -265,8 +269,11 @@ export default function Quoter({ business }: { business: Business }) {
     setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
   const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
-  // Muebles de Bases que se eligen desde aquí: abren su hoja de medidas (despiece exacto) y regresan con «Pasar al cotizador».
-  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; setBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }); setBasesKey((n) => n + 1); setTab('bases'); setMsg({ ok: true, text: `Pon las medidas de «${t.name}» y toca «Pasar al cotizador».` }) }
+  // Muebles de Bases que se eligen desde aquí: se cotizan aquí mismo con su despiece exacto (medidas bajo el selector).
+  const applyBase = (st: BaseState) => { const br = calcBase(st, cfg); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined); setDesc(baseTitle(st)); setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: st.opts.suave }) }
+  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }); setInlineRaw({}); setDelivery('1 a 2 semanas'); setMsg({ ok: true, text: `Listo: «${t.name}» ya está cotizada. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
+  // El mueble de Bases que se cotiza aquí mismo (sin salir de Cotizar): sus medidas salen bajo el selector.
+  const inlineT = f.type === 'otro' && baseSnap && INLINE_BASES.includes(baseSnap.key) ? TEMPLATES.find((x) => x.key === baseSnap.key) : undefined
   // El mismo mueble en cada material, para compararlos y mandarlos como opciones.
   const compareOpts = (isNido
                     ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
@@ -359,7 +366,7 @@ export default function Quoter({ business }: { business: Business }) {
             )}
             <label>
               ¿Qué se va a hacer?
-              <select value={form.type} onChange={(e) => (e.target.value.startsWith('base:') ? openBase(e.target.value.slice(5)) : pickType(e.target.value))}>
+              <select value={inlineT ? `base:${inlineT.key}` : form.type} onChange={(e) => (e.target.value.startsWith('base:') ? openBase(e.target.value.slice(5)) : pickType(e.target.value))}>
                 {Object.entries(types).map(([k, t]) => <option key={k} value={k}>{t.n}</option>)}
                 {hasDesk && <option value={DESK_KEY}>Escritorio a la medida</option>}
                 {hasBoard && <option value={BOARD_KEY}>Tabla de picar</option>}
@@ -373,6 +380,25 @@ export default function Quoter({ business }: { business: Business }) {
                 <option value="base:consola">Consola / mesa de recibidor (con cajones y repisa)</option>
               </select>
             </label>
+            {inlineT && baseSnap && (
+              <>
+                <div className="two">
+                  {inlineT.fields.map((fd) => (
+                    <label key={fd.k}>
+                      <span>{fd.label}{!fd.choices && !/^(puertas|repisas|cajones)/.test(fd.k) && <small className="muted"> (mm)</small>}</span>
+                      {fd.choices ? (
+                        <select value={baseSnap.values[fd.k] ?? fd.def} onChange={(e) => applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: Number(e.target.value) } })}>
+                          {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                      ) : (
+                        <input value={inlineRaw[fd.k] ?? String(baseSnap.values[fd.k] ?? fd.def)} inputMode="numeric" onChange={(e) => { setInlineRaw({ ...inlineRaw, [fd.k]: e.target.value }); const n = parseFloat(e.target.value.replace(',', '.')); applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: Number.isFinite(n) ? n : 0 } }) }} />
+                      )}
+                    </label>
+                  ))}
+                </div>
+                <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver plano, 3D y despiece</button>
+              </>
+            )}
             {medKind && !builtin && (
               <div className="seg" role="group" aria-label="Cómo cotizar">
                 <button type="button" className={byMed ? 'on' : ''} aria-pressed={byMed} onClick={() => { setByMed(true); setF({ ...f, q: '1' }) }}>Por medidas</button>
