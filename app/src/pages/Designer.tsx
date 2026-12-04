@@ -1,3 +1,4 @@
+import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Box, Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
@@ -280,6 +281,7 @@ export default function Designer({ business }: { business: Business }) {
         </div>
         <small className="muted">Material {money(Math.round(r.material * 100))} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {layout.puertas} puertas · {layout.cajones} cajones. Con tus costos de «Mis costos».</small>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
+        <ToCutsButton pieces={r.built.pieces} title={name.trim() || baseTitle(state)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
         <div className="two">
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>

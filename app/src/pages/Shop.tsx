@@ -1,3 +1,4 @@
+import ToCutsButton from '../ui/ToCuts'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
@@ -54,6 +55,7 @@ export default function Shop({ business }: { business: Business }) {
       </section>
       {customer && <p className="muted">{customer} · {item.folio}</p>}
       {units.length > 0 && (() => { const w = furnitureWeight(data.pieces, quoterSettings(business).cfg.esp, item.quote?.quoter?.base?.opts.tablero ?? 'melamina'); return <p className="muted">Pesa unos <strong>{w.kg} kg</strong> ya armado: {w.people === 1 ? 'lo carga una persona' : w.people >= 4 ? 'llévalo desarmado o entre 4' : `se carga entre ${w.people}`}.</p> })()}
+      <ToCutsButton pieces={data.pieces} title={item.title} color={item.quote?.color} className="btn ghost small" />
       {units.length === 0 ? (
         <section className="card"><p className="muted">Esta obra no tiene despiece: se cotizó a mano o sin medidas. Cotízala en Bases o en Cotizar por medidas para ver aquí sus piezas, cortes, perforaciones y armado.</p></section>
       ) : (

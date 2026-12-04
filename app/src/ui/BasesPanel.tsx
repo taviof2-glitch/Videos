@@ -1,3 +1,4 @@
+import ToCutsButton from './ToCuts'
 import { useMemo, useState } from 'react'
 import Furniture3D from './Furniture3D'
 import Plan2D from './Plan2D'
@@ -302,6 +303,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           <button type="button" className="btn ghost" onClick={() => void copy()}>Copiar despiece</button>
           <a className="btn sale" href={whatsappLink(text, '', business.country)} target="_blank" rel="noopener noreferrer">Enviar despiece por WhatsApp</a>
         </div>
+        <ToCutsButton pieces={r.built.pieces} title={baseTitle(state)} />
         <button type="button" className="btn ghost" onClick={() => void sct('board')}>Descargar para SketchCut PRO (.sct)</button>
         {r.mdf.sheets.length > 0 && <button type="button" className="btn ghost" onClick={() => void sct('mdf')}>Fondos de 3 mm para SketchCut (.sct)</button>}
         <button type="button" className="btn ghost" onClick={() => void csv()}>Descargar CSV (para optimizador o maderería)</button>

@@ -5,6 +5,7 @@ import { calcBase, defaultOpts, defaultValues, edgeText, TEMPLATES, writeSct, ty
 import { cutList, DEFAULT_SPECS, KIND_LABEL, type FurnitureKind } from '../data/cutlist'
 import { fromCutPieces } from '../data/labels'
 import { listQuotes } from '../data/quotes'
+import { takeCutInbox } from '../ui/ToCuts'
 import { cutSize, fmtLen, planDxf, toMm, UNIT_LABEL, type StockSheet, type Unit } from '../data/cutProject'
 import { listOffcuts, saveOffcuts } from '../data/offcuts'
 import { cortecloudJson, fromBases, newMaterial, newPiece, newProject, orderText, parsePieces, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, type CutPiece, type CutPrices, type CutProject, type Edge } from '../data/cutProject'
@@ -97,6 +98,9 @@ export default function CutPlanner({ business }: { business: Business }) {
 
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify(p)) } catch { /* sin espacio */ } }, [business, p])
 
+  // Un mueble mandado desde Bases, el Cotizador o el Taller: abre un despiece nuevo con sus piezas (lo anterior queda en «Deshacer»).
+  useEffect(() => { const inbox = takeCutInbox(); if (inbox) addPieces(inbox.pieces, inbox.title, inbox.color, true) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   const setPiece = (id: string, patch: Partial<CutPiece>) => setP({ ...p, pieces: p.pieces.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
   const setMat = (id: string, patch: Partial<CutProject['materials'][number]>) => setP({ ...p, materials: p.materials.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
   const file = async (text: string, name: string, type: string) => {
@@ -123,7 +127,9 @@ export default function CutPlanner({ business }: { business: Business }) {
     if (!q) return
     addPieces(shopData(q, business).pieces, j?.title ?? q.title ?? `Cotización ${q.number}`, q.color)
   }
-  function addPieces(pcs: BPiece[], title: string, color?: string) {
+  const cur = p
+  function addPieces(pcs: BPiece[], title: string, color?: string, fresh = false) {
+    const p = fresh ? { ...newProject(cfg), name: title } : cur
     if (!pcs.length) return setMsg('Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
     const j = { title, quote: { color } }
     const board = p.materials.find((m) => m.esp > 6) ?? newMaterial(cfg, j.quote?.color ? `Melamina ${j.quote.color}` : 'Melamina blanca')
@@ -131,7 +137,7 @@ export default function CutPlanner({ business }: { business: Business }) {
     const mats = [...p.materials.filter((m) => m.id !== board.id && m.id !== back.id), board, back]
     const keep = p.pieces.filter((x) => x.l > 0 && x.a > 0)
     setP({ ...p, name: p.name || j.title, materials: mats, pieces: [...keep, ...fromBases(pcs, board, back)] })
-    setMsg(`Se agregaron ${pcs.reduce((s, x) => s + x.q, 0)} piezas de «${j.title}», ya con sus cantos. Revisa las medidas.`)
+    setMsg(fresh ? `Aquí está el despiece de «${title}»: ${pcs.reduce((s, x) => s + x.q, 0)} piezas con sus medidas y cantos.${cur.pieces.some((x) => x.l > 0 && x.a > 0) ? ' Lo que tenías antes vuelve con «Deshacer».' : ''}` : `Se agregaron ${pcs.reduce((s, x) => s + x.q, 0)} piezas de «${j.title}», ya con sus cantos. Revisa las medidas.`)
   }
   const labels = () => void openPrint(`Etiquetas · ${p.name || 'Despiece'}`, `<div class="grid">${p.pieces.filter((x) => x.l > 0 && x.a > 0).flatMap((x) => Array.from({ length: x.qty }, (_, i) => `<div class="lab" style="display:block"><b>${escHtml(x.name || 'Pieza')}${x.qty > 1 ? ` (${i + 1}/${x.qty})` : ''}</b><br>${f(Math.max(x.l, x.a))} × ${f(Math.min(x.l, x.a))} ${UNIT_LABEL[u]}${p.descCanto ? ` (corte ${f(cutSize(p, x).l)} × ${f(cutSize(p, x).a)})` : ''}<br><small>${escHtml(p.materials.find((m) => m.id === x.materialId)?.name ?? '')} · ${escHtml(edgeText(`${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}`))}${x.drills35 ? ` · ${x.drills35} cazoletas` : ''}${x.groove ? ' · ranura' : ''}</small><br><small>${escHtml(p.name)}</small></div>`)).join('')}</div>`)
 

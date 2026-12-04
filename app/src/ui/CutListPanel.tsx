@@ -1,3 +1,5 @@
+import { fromCutPieces } from '../data/labels'
+import ToCutsButton from './ToCuts'
 import { useEffect, useMemo, useState } from 'react'
 import { quoterSettings } from '../data/quoter'
 import OffcutTools from './OffcutTools'
@@ -207,6 +209,7 @@ export function CutListResults({ business, specs, girar, pieces: saved }: { busi
             <a className="btn sale" href={whatsappLink(text, '', business.country)} target="_blank" rel="noopener noreferrer">Enviar lista por WhatsApp</a>
             <button type="button" className="btn ghost" onClick={() => void copy()}>Copiar lista</button>
             <button type="button" className="btn ghost" onClick={() => void labels()}>Etiquetas de corte (PDF)</button>
+            <ToCutsButton pieces={fromCutPieces(pieces)} title={projectTitle(specs)} />
             <button type="button" className="btn ghost" onClick={() => void sct('melamina')}>Descargar para SketchCut PRO (.sct)</button>
             {pieces.some((p) => p.material === 'fondo') && <button type="button" className="btn ghost" onClick={() => void sct('fondo')}>Fondos para SketchCut (.sct)</button>}
           </div>

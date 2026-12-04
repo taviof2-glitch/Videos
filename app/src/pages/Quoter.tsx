@@ -1,3 +1,4 @@
+import ToCutsButton from '../ui/ToCuts'
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
 import TypeGlyph from '../ui/TypeGlyph'
 import PhotoQuote from '../ui/PhotoQuote'
@@ -427,6 +428,7 @@ export default function Quoter({ business }: { business: Business }) {
                   <label className="check"><input type="checkbox" checked={recep.lambrin} onChange={(e) => setRecep({ ...recep, lambrin: e.target.checked })} /><span>Frente con lambrín (tablillas)</span></label>
                   <p className="note-box">Lleva: {b.board.sheets.length} hoja{b.board.sheets.length === 1 ? '' : 's'} de melamina{b.mdf.sheets.length ? ` y ${b.mdf.sheets.length} de fondo` : ''}{(b.built.extras ?? []).map((x) => `, ${x.qty} ${x.qty === 1 && x.unit === 'piezas' ? 'pieza' : x.unit} de ${x.name.toLowerCase()}`).join('')}{b.built.cajones ? `, ${b.built.cajones} cajones con correderas` : ''}. {Math.round(b.hours * 10) / 10} h de trabajo.</p>
                   <small className="muted">Es el mismo cálculo que el mueble «Barra de recepción» de Bases (ahí ves el despiece y el acomodo en hojas). Los precios de LED y lambrín están en «Mis costos».</small>
+                  <ToCutsButton pieces={b.built.pieces} title="Barra de recepción" className="btn ghost small" />
                 </fieldset>
               )
             })()}
