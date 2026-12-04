@@ -1,0 +1,67 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { Link, useParams } from 'react-router-dom'
+import { X } from 'lucide-react'
+import { calcBase, defaultValues, templateOf } from '../data/bases'
+import { getContact } from '../data/contacts'
+import { formatDay } from '../data/dates'
+import { formatMoney } from '../data/money'
+import { formatQuantity } from '../data/quantity'
+import { quoterSettings } from '../data/quoter'
+import { billedQuantity, getQuote, getQuoteItems, isAreaItem, quoteLineNet } from '../data/quotes'
+import type { Business } from '../data/types'
+import Furniture3D from '../ui/Furniture3D'
+import { useWakeLock } from '../ui/useTilt'
+
+/** Modo presentación: la cotización en limpio para enseñársela al cliente, sin costos, ganancia ni menús. */
+export default function Present({ business }: { business: Business }) {
+  const { id = '' } = useParams()
+  useWakeLock()
+  const data = useLiveQuery(async () => {
+    const quote = await getQuote(id)
+    if (!quote) return null
+    return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined }
+  }, [id])
+  if (data === undefined) return <p className="loading">Cargando…</p>
+  if (!data) return <section className="card"><h1>Cotización no encontrada</h1><Link to="/cotizaciones" className="btn primary">Volver</Link></section>
+  const { quote, items, contact } = data
+  const money = (c: number) => formatMoney(c, business.currency)
+  const base = quote.quoter?.base
+  let view: { W: number; H: number; D: number; doors: number; drawers: number; front?: import('../data/bases').FrontPart[] } | undefined
+  if (base) {
+    try {
+      const t = templateOf(base.key)
+      const [W, H, D] = t.dims({ ...defaultValues(t), ...base.values })
+      const b = calcBase(base, quoterSettings(business).cfg).built
+      if (W > 0 && H > 0) view = { W, H, D: D || 400, doors: b.puertas, drawers: b.cajones, front: b.front }
+    } catch { /* sin vista */ }
+  }
+  return (
+    <div className="present">
+      <Link to={`/cotizaciones/${quote.id}`} className="present-close" aria-label="Salir de la presentación"><X size={22} aria-hidden /></Link>
+      <header>
+        {business.logo && <img src={business.logo} alt="" />}
+        <div><h1>{business.name}</h1><p className="muted">Cotización #{quote.number}{contact ? ` · ${contact.name}` : ''}</p></div>
+      </header>
+      <h2>{quote.title || 'Tu mueble a la medida'}</h2>
+      {quote.color && <p>Color: <strong>{quote.color}</strong></p>}
+      {view && <Furniture3D width={view.W} height={view.H} depth={view.D} doors={view.doors} drawers={view.drawers} front={view.front} title={quote.title} business={business.name} />}
+      {(quote.measurePhotos ?? []).map((src, i) => <img key={i} src={src} alt="Tu espacio con medidas" className="present-photo" />)}
+      <section className="card">
+        <ul className="moves">
+          {items.map((i) => <li key={i.id}><span>{isAreaItem(i) ? `${formatQuantity(billedQuantity(i))} m²` : formatQuantity(i.quantity)} × {i.name}</span><strong>{money(quoteLineNet(i))}</strong></li>)}
+        </ul>
+        {quote.taxCents > 0 && <p className="total-line"><span>IVA {quote.taxRate}%</span><span>{money(quote.taxCents)}</span></p>}
+        <p className="present-total"><span>Total</span><strong>{money(quote.totalCents)}</strong></p>
+        {quote.advanceCents > 0 && <p className="total-line"><span>Anticipo para empezar</span><strong>{money(quote.advanceCents)}</strong></p>}
+      </section>
+      {(quote.options?.length ?? 0) > 0 && (
+        <section className="card">
+          <h3>Opciones</h3>
+          <ul className="moves">{quote.options!.map((o, i) => <li key={i}><span><strong>{o.name}</strong>{quote.chosenOption === i ? ' ✓' : ''}<br /><small className="muted">{o.desc}</small></span><strong>{money(o.priceCents)}</strong></li>)}</ul>
+        </section>
+      )}
+      {quote.notes && <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>{quote.notes}</p>}
+      <p className="muted">Vigente hasta el {formatDay(quote.validUntil)}.</p>
+    </div>
+  )
+}
