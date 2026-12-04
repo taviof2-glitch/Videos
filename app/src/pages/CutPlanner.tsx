@@ -6,7 +6,7 @@ import { cutList, DEFAULT_SPECS, KIND_LABEL, type FurnitureKind } from '../data/
 import { fromCutPieces } from '../data/labels'
 import { listQuotes } from '../data/quotes'
 import { takeCutInbox } from '../ui/ToCuts'
-import { cutSize, fmtLen, planDxf, toMm, UNIT_LABEL, type StockSheet, type Unit } from '../data/cutProject'
+import { cutSize, fmtLen, planDxf, planLightburn, toMm, UNIT_LABEL, type StockSheet, type Unit } from '../data/cutProject'
 import { listOffcuts, saveOffcuts } from '../data/offcuts'
 import { cortecloudJson, fromBases, newMaterial, newPiece, newProject, orderText, parsePieces, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, type CutPiece, type CutPrices, type CutProject, type Edge } from '../data/cutProject'
 import { listJobs } from '../data/jobs'
@@ -338,6 +338,7 @@ export default function CutPlanner({ business }: { business: Business }) {
           <button type="button" className="btn primary" disabled={!quote.pieceCount} onClick={() => void file(cortecloudJson(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.json`, 'application/json')}>Archivo para Cortecloud</button>
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(projectCsv(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.csv`, 'text/csv')}>Lista en Excel (CSV)</button>
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(planDxf(quote, (pi, i) => numOf(quote.plans[pi].ids[i])), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.dxf`, 'application/dxf')}>Plan en DXF (CAD / CNC)</button>
+          <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(planLightburn(quote, (pi, i) => numOf(quote.plans[pi].ids[i])), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}-laser.svg`, 'image/svg+xml')}>Para LightBurn / láser (SVG)</button>
           {quote.plans.map((pl) => <button key={pl.material.id} type="button" className="btn ghost" onClick={() => void file(writeSct(pl.pieces, pl.layout, pl.pieces.map((_, i) => i), { l: pl.material.l, a: pl.material.a }, pl.material.esp <= 6 ? 0 : refile, pl.material.veta), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}-${pl.material.name.replace(/[^\w-]+/g, '-')}.sct`, 'application/octet-stream')}>Archivo SketchCut{quote.plans.length > 1 ? ` · ${pl.material.name}` : ''}</button>)}
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={labels}>Imprimir etiquetas</button>
           <a className="btn sale" href={whatsappLink(orderText(p, quote, business.name))} target="_blank" rel="noopener noreferrer">Pedir por WhatsApp</a>

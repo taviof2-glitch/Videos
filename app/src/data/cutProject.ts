@@ -174,6 +174,30 @@ export function orderText(p: CutProject, quote: CutQuote, business: string): str
 }
 
 /**
+ * El acomodo como SVG en milímetros para LightBurn (láser) u otro programa: cada color es una capa.
+ * Rojo = corte de las piezas, azul = número y medida (grabado), negro = orilla de la hoja (para ubicar; se apaga la capa).
+ * `only` deja una sola hoja (índice de plan y de hoja), por si la cama del láser es chica.
+ */
+export function planLightburn(quote: CutQuote, numOf: (planIdx: number, pieceIdx: number) => number, only?: { plan: number; sheet: number }): string {
+  const out: string[] = []
+  let ox = 0, maxH = 0
+  quote.plans.forEach((pl, pi) => pl.layout.sheets.forEach((s, si) => {
+    if (only && (only.plan !== pi || only.sheet !== si)) return
+    const W = s.size?.l ?? pl.material.l, H = s.size?.a ?? pl.material.a
+    out.push(`<rect x="${ox}" y="0" width="${W}" height="${H}" fill="none" stroke="#000000" stroke-width="0.2"/>`)
+    for (const q of s.placed) {
+      out.push(`<rect x="${ox + q.x}" y="${q.y}" width="${q.w}" height="${q.h}" fill="none" stroke="#FF0000" stroke-width="0.2"/>`)
+      const fs = Math.max(4, Math.min(30, q.h / 3, q.w / 7))
+      out.push(`<text x="${ox + q.x + q.w / 2}" y="${q.y + q.h / 2 + fs / 3}" font-size="${+fs.toFixed(1)}" text-anchor="middle" font-family="Arial, sans-serif" fill="#0000FF">${numOf(pi, q.i)} · ${q.w}×${q.h}</text>`)
+    }
+    ox += W + 50
+    maxH = Math.max(maxH, H)
+  }))
+  const W = Math.max(1, ox - 50)
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${maxH}mm" viewBox="0 0 ${W} ${maxH}">\n${out.join('\n')}\n</svg>\n`
+}
+
+/**
  * Plan de corte en DXF (para abrirlo en AutoCAD, en un programa de CNC o mandarlo al proveedor): las hojas una junto a
  * otra, cada pieza como rectángulo con su número. Medidas en mm; capas HOJA, PIEZA y TEXTO.
  */

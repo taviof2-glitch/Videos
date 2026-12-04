@@ -1533,3 +1533,10 @@ h1:has(.hint) { position: relative; }
 .size-rows .size-step { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center; gap: .5rem; }
 .size-rows .size-step > span > button { width: 2.8rem; }
 .mod-cat { min-width: 0; max-width: 100%; }
+
+/* Contrato y firma con el dedo */
+.sign-pad { display: grid; gap: .5rem; }
+.sign-pad canvas { width: 100%; height: auto; aspect-ratio: 600 / 220; background: #fff; border: 2px dashed var(--line, #c9c2b6); border-radius: 12px; touch-action: none; }
+.sign-img { max-width: 240px; width: 100%; background: #fff; border-radius: 8px; }
+.contract-text { font-size: .92rem; line-height: 1.45; }
+.contract-text ol { padding-left: 1.2rem; display: grid; gap: .45rem; }

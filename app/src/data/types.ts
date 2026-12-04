@@ -311,6 +311,22 @@ export interface Payment extends Row {
 export type QuoteStatus = 'pending' | 'accepted' | 'rejected' | 'converted'
 
 /** Cotización por pieza. Los totales se guardan al guardar (los precios no cambian aunque cambie el inventario). */
+/** Contrato de una obra: lo que no viene ya en la cotización, y la firma del cliente. */
+export interface QuoteContract {
+  /** Día del contrato, 'YYYY-MM-DD'. */
+  date: string
+  place: string
+  /** 'YYYY-MM-DD' o '' si se acuerda después. */
+  deliveryDate: string
+  warrantyMonths: number
+  /** Acuerdos especiales escritos por el dueño. */
+  extra: string
+  /** Quién firmó, cuándo (ISO) y la firma dibujada (PNG chico en data URL). Al cambiar el contrato se borra la firma. */
+  signer?: string
+  signedAt?: string
+  signature?: string
+}
+
 export interface Quote extends Row {
   /** Color o acabado que escogió el cliente (del muestrario). */
   color?: string
@@ -352,6 +368,8 @@ export interface Quote extends Row {
   transactionId?: string
   /** Si salió del cotizador rápido: los datos para volver a abrirla y cambiarla. */
   quoter?: QuoterSnapshot
+  /** Contrato (solo en obras grandes, si el dueño lo pide). */
+  contract?: QuoteContract
   /** Si ya es una obra del taller: en qué etapa va, cuándo se entrega y lo que costó de verdad (ver jobs.ts). */
   job?: QuoteJob
   /** Hasta qué día se conserva aunque no se concrete ('YYYY-MM-DD'); sin esto, 30 días desde que se hizo. */

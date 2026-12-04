@@ -47,7 +47,7 @@ describe('optimizador del despiece', () => {
   })
 })
 
-import { cutSize, fmtLen, newPiece, newProject, planDxf, quoteProject, toMm, DEFAULT_PRICES } from './cutProject'
+import { cutSize, fmtLen, newPiece, newProject, planDxf, planLightburn, quoteProject, toMm, DEFAULT_PRICES } from './cutProject'
 import { DEFAULT_CONFIG } from './quoter'
 
 describe('opciones del despiece', () => {
@@ -105,6 +105,10 @@ describe('opciones del despiece', () => {
     expect(q.plans[0].stockUsed).toBe(1)
     expect(q.boardsCents).toBe(0)
     expect(planDxf(q, () => 1)).toContain('retazo')
+    const svg = planLightburn(q, () => 7)
+    expect(svg).toContain('stroke="#FF0000"')
+    expect(svg).toMatch(/width="\d+mm"/)
+    expect(svg).toContain('>7 · ')
   })
   it('descontar el canto y unidades', () => {
     const x = { l: 700, a: 400, c1: 'G', c2: 'G', l1: 'D', l2: '' } as const
