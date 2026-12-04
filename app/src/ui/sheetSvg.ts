@@ -8,7 +8,7 @@ const TINT = ['#fffdf7', '#eaf3ff', '#eef8e8', '#fdf0e4', '#f3ecfb', '#e8f6f5', 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /** `nums[i]` = número que se le muestra a la pieza i del plan; `sel` = pieza resaltada. */
-export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1, fmt: (mm: number) => string = (mm) => String(Math.round(mm))): string {
+export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1, fmt: (mm: number) => string = (mm) => String(Math.round(mm)), order = false): string {
   const { veta } = pl.material
   const s = pl.layout.sheets[si]
   const W = s.size?.l ?? pl.material.l, H = s.size?.a ?? pl.material.a
@@ -56,6 +56,11 @@ export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1,
     }
     out.push(`<title>${nums[q.i]}. ${esc(p.n)} ${dims}</title></g>`)
   }
+  // Orden de los cortes de sierra: cada uno va de lado a lado del pedazo que se está cortando.
+  if (order) (pl.layout.cuts[si] ?? []).forEach((c, n) => {
+    const mx = (c.x1 + c.x2) / 2, my = (c.y1 + c.y2) / 2
+    out.push(`<line x1="${c.x1}" y1="${c.y1}" x2="${c.x2}" y2="${c.y2}" stroke="#c0392b" stroke-width="7" stroke-dasharray="26 14"/><circle cx="${mx}" cy="${my}" r="34" fill="#c0392b"/><text x="${mx}" y="${my}" text-anchor="middle" dominant-baseline="central" font-size="38" font-weight="700" fill="#fff">${n + 1}</text>`)
+  })
   if (veta) out.push(`<g stroke="#8a5a2b" stroke-width="9" fill="none" opacity=".8"><line x1="${W - 330}" y1="${H + 16}" x2="${W - 40}" y2="${H + 16}"/><path d="M${W - 70} ${H + 2} L${W - 40} ${H + 16} L${W - 70} ${H + 30}"/><path d="M${W - 300} ${H + 2} L${W - 330} ${H + 16} L${W - 300} ${H + 30}"/></g>`)
   out.push('</svg>')
   return out.join('')

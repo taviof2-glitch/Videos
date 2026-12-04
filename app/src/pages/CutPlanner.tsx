@@ -1,9 +1,9 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, Plus, Scissors, X } from 'lucide-react'
+import { ChevronDown, Copy, Plus, Scissors, Undo2, X } from 'lucide-react'
 import { edgeText } from '../data/bases'
 import { cutSize, fmtLen, planDxf, toMm, UNIT_LABEL, type StockSheet, type Unit } from '../data/cutProject'
-import { listOffcuts } from '../data/offcuts'
+import { listOffcuts, saveOffcuts } from '../data/offcuts'
 import { cortecloudJson, fromBases, newMaterial, newPiece, newProject, orderText, parsePieces, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, type CutPiece, type CutPrices, type CutProject, type Edge } from '../data/cutProject'
 import { listJobs } from '../data/jobs'
 import { bestPrice, listMaterials } from '../data/materials'
@@ -25,7 +25,16 @@ const DRAFT = (b: Business) => `houselite-cortes-${b.id}`
 /** Despiece libre: piezas con cantos, perforaciones y ranura; optimiza por material, cotiza el servicio y exporta para el proveedor. */
 export default function CutPlanner({ business }: { business: Business }) {
   const { cfg } = quoterSettings(business)
-  const [p, setP] = useState<CutProject>(() => { try { const d = JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as CutProject | null; return d?.materials?.length ? d : newProject(cfg) } catch { return newProject(cfg) } })
+  const [p, setPRaw] = useState<CutProject>(() => { try { const d = JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as CutProject | null; return d?.materials?.length ? d : newProject(cfg) } catch { return newProject(cfg) } })
+  // Deshacer: guarda cómo estaba antes de cada cambio (los que llegan seguidos, como teclear, cuentan como uno).
+  const [past, setPast] = useState<CutProject[]>([])
+  const [lastAt, setLastAt] = useState(0)
+  const setP = (next: CutProject) => { const now = Date.now(); if (now - lastAt > 1200) setPast((h) => [...h.slice(-29), p]); setLastAt(now); setPRaw(next) }
+  const undo = () => { const prev = past[past.length - 1]; if (!prev) return; setPast(past.slice(0, -1)); setLastAt(0); setPRaw(prev); setOpen(''); setMsg('Listo, se deshizo el último cambio.') }
+  // La pieza abierta para editar (las demás se ven en un renglón) y la captura rápida.
+  const [open, setOpen] = useState('')
+  const [quick, setQuick] = useState({ l: '', a: '', q: '1', n: '' })
+  const [showCuts, setShowCuts] = useState(false)
   const [prices, setPrices] = useState<CutPrices>(pricesOf(business, cfg))
   const [paste, setPaste] = useState('')
   const [msg, setMsg] = useState('')
@@ -44,6 +53,23 @@ export default function CutPlanner({ business }: { business: Business }) {
   const totalSheets = quote.plans.reduce((a, x) => a + x.sheets, 0), totalStock = quote.plans.reduce((a, x) => a + x.stockUsed, 0)
   const yard = listOffcuts(business)
   const setStock = (id: string, stock: StockSheet[]) => setP({ ...p, materials: p.materials.map((x) => (x.id === id ? { ...x, stock } : x)) })
+  const addQuick = () => {
+    const l = inU(quick.l), a = inU(quick.a)
+    if (!(l > 0 && a > 0)) return setMsg('Pon largo y ancho para agregar la pieza.')
+    const last = p.pieces[p.pieces.length - 1]
+    setP({ ...p, pieces: [...p.pieces.filter((x) => x.l > 0 || x.a > 0 || x.name), newPiece(last?.materialId ?? p.materials[0].id, { l, a, qty: Math.max(1, Math.round(num(quick.q)) || 1), name: quick.n.trim() })] })
+    setQuick({ l: '', a: '', q: '1', n: '' }); setMsg('')
+    document.getElementById('cut-quick-l')?.focus()
+  }
+  const [kept, setKept] = useState('')
+  const keepOffcuts = async () => {
+    const drafts = quote.plans.flatMap((pl) => pl.offcuts.map((o) => ({ l: o.w, a: o.h, esp: pl.material.esp, color: pl.material.name, kind: (pl.material.esp <= 6 ? 'fondo' : 'tablero') as 'fondo' | 'tablero', from: p.name || 'Lista de cortes' })))
+    const got = await saveOffcuts(business.id, drafts)
+    setMsg(`Se guardaron ${got.length} retazos en tu retacera.`)
+    setKept(offKey)
+  }
+  const offKey = quote.plans.map((pl) => pl.offcuts.map((o) => `${o.w}x${o.h}`).join(',')).join('|')
+  const edgeSum = (x: CutPiece) => [x.c1, x.c2, x.l1, x.l2].filter(Boolean).length
   const readCsv = async (file?: File) => { if (!file) return; const got = parsePieces(await file.text(), p.materials[0].id); setP({ ...p, pieces: [...p.pieces.filter((x) => x.l > 0), ...got] }); setMsg(got.length ? `Se agregaron ${got.length} renglones del archivo.` : 'No encontré piezas en ese archivo (largo, ancho, cantidad, nombre).') }
   const tapSheet = (pl: (typeof quote.plans)[number], e: React.MouseEvent) => {
     const i = (e.target as Element).closest('[data-i]')?.getAttribute('data-i')
@@ -54,7 +80,7 @@ export default function CutPlanner({ business }: { business: Business }) {
   const printPlan = () => {
     const edge = (x: CutPiece) => edgeText(`${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}`)
     const rows = p.pieces.filter((x) => x.l > 0 && x.a > 0 && x.qty > 0).map((x) => `<tr><td><b>${numOf(x.id)}</b></td><td>${escHtml(x.name || 'Pieza')}</td><td>${f(Math.max(x.l, x.a))} × ${f(Math.min(x.l, x.a))}${p.descCanto ? `<br><small>corte ${f(cutSize(p, x).l)} × ${f(cutSize(p, x).a)}</small>` : ''}</td><td>${x.qty}</td><td>${escHtml(p.materials.find((m) => m.id === x.materialId)?.name ?? '')}</td><td>${escHtml(edge(x))}${x.groove ? ' · ranura' : ''}${x.drills35 ? ` · ${x.drills35} cazoletas` : ''}${x.note ? ` · ${escHtml(x.note)}` : ''}</td><td class="chk"></td></tr>`).join('')
-    const maps = quote.plans.map((pl) => pl.layout.sheets.map((s, i) => `<div class="hoja"><p><b>${escHtml(pl.material.name)} ${pl.material.esp} mm</b> · ${s.size ? 'retazo' : 'hoja'} ${i + 1} de ${pl.layout.sheets.length} · ${f(s.size?.l ?? pl.material.l)} × ${f(s.size?.a ?? pl.material.a)} ${UNIT_LABEL[u]} · aprovecha ${s.usedPct} %</p>${sheetSvg(pl, i, pl.ids.map(numOf), -1, f)}</div>`).join('')).join('')
+    const maps = quote.plans.map((pl) => pl.layout.sheets.map((s, i) => `<div class="hoja"><p><b>${escHtml(pl.material.name)} ${pl.material.esp} mm</b> · ${s.size ? 'retazo' : 'hoja'} ${i + 1} de ${pl.layout.sheets.length} · ${f(s.size?.l ?? pl.material.l)} × ${f(s.size?.a ?? pl.material.a)} ${UNIT_LABEL[u]} · aprovecha ${s.usedPct} %</p>${sheetSvg(pl, i, pl.ids.map(numOf), -1, f, showCuts)}</div>`).join('')).join('')
     void openPrint(`Plan de corte · ${p.name || 'Despiece'}`, `<style>table{border-collapse:collapse;width:100%;margin:0 0 6mm}td,th{border:1px solid #999;padding:1.5mm 2mm;text-align:left;font-size:11px}.chk{width:8mm}.hoja{break-inside:avoid;margin:0 0 6mm}.hoja p{margin:0 0 1mm}.hoja svg{width:100%;height:auto}</style><p>${p.customer ? `Cliente: ${escHtml(p.customer)} · ` : ''}${quote.pieceCount} piezas · ${totalSheets} hojas${totalStock ? ` y ${totalStock} retazos` : ''} · medidas en ${UNIT_LABEL[u]}${p.descCanto ? ' · canto descontado' : ''} · disco ${sierra} mm · refilado ${refile} mm · ${quote.cutM} m de corte</p><p><span style="color:#1f8a4c">▬</span> canto delgado · <span style="color:#d2691e">▬</span> canto grueso · rayado = retazo</p><table><tr><th>#</th><th>Pieza</th><th>Medida (mm)</th><th>Cant.</th><th>Material</th><th>Cantos y notas</th><th>✓</th></tr>${rows}</table>${maps}`)
   }
   const money = (c: number) => formatMoney(c, business.currency)
@@ -149,13 +175,16 @@ export default function CutPlanner({ business }: { business: Business }) {
         <h2>Piezas <small className="muted">· {quote.pieceCount} en total</small></h2>
         <small className="muted">Cantos: toca L1, L2 (lados largos) o A1, A2 (lados cortos) para poner canto delgado (D) o grueso (G).</small>
         {p.pieces.map((x) => (
-          <div key={x.id} id={`pz-${x.id}`} className={`cut-piece ${sel === x.id ? 'sel' : ''}`}>
+          <div key={x.id} id={`pz-${x.id}`} className={`cut-piece ${sel === x.id ? 'sel' : ''}`} onFocus={() => { if (open !== x.id && !(x.l > 0 && x.a > 0)) setOpen(x.id) }}>
             <div className="fav-row">
               <button type="button" className="cut-num" aria-label={`Ver la pieza ${numOf(x.id)} en la hoja`} onClick={() => setSel(sel === x.id ? '' : x.id)}>{numOf(x.id)}</button>
-              <input aria-label="Nombre de la pieza" value={x.name} onChange={(e) => setPiece(x.id, { name: e.target.value })} placeholder="Nombre" />
+              {open === x.id || !(x.l > 0 && x.a > 0)
+                ? <input aria-label="Nombre de la pieza" value={x.name} onChange={(e) => setPiece(x.id, { name: e.target.value })} placeholder="Nombre" />
+                : <button type="button" className="cut-row" aria-expanded={false} onClick={() => setOpen(x.id)}><strong>{x.name || 'Pieza'}</strong><span>{f(x.l)} × {f(x.a)} · {x.qty} {x.qty === 1 ? 'pza' : 'pzas'}{edgeSum(x) ? ` · ${edgeSum(x)} ${edgeSum(x) === 1 ? 'canto' : 'cantos'}` : ''}{x.groove ? ' · ranura' : ''}{x.fijo ? ' · sin girar' : ''}</span><ChevronDown size={16} aria-hidden /></button>}
               <button type="button" className="btn ghost small" aria-label="Otra igual" onClick={() => { const i = p.pieces.indexOf(x); setP({ ...p, pieces: [...p.pieces.slice(0, i + 1), { ...x, id: newPiece(x.materialId).id }, ...p.pieces.slice(i + 1)] }) }}><Copy size={15} aria-hidden /></button>
               <button type="button" className="btn ghost small" aria-label="Quitar pieza" onClick={() => setP({ ...p, pieces: p.pieces.filter((y) => y.id !== x.id) })}><X size={15} aria-hidden /></button>
             </div>
+            {(open === x.id || !(x.l > 0 && x.a > 0)) && <>
             <div className="cut-piece-nums">
               <label><small>Largo ({UNIT_LABEL[u]})</small><input key={`l${u}`} defaultValue={x.l ? f(x.l) : ''} onChange={(e) => setPiece(x.id, { l: inU(e.target.value) })} inputMode="decimal" /></label>
               <label><small>Ancho ({UNIT_LABEL[u]})</small><input key={`a${u}`} defaultValue={x.a ? f(x.a) : ''} onChange={(e) => setPiece(x.id, { a: inU(e.target.value) })} inputMode="decimal" /></label>
@@ -172,9 +201,26 @@ export default function CutPlanner({ business }: { business: Business }) {
               <label><small>Perforaciones Ø5</small><input defaultValue={x.drills5 || ''} onChange={(e) => setPiece(x.id, { drills5: Math.max(0, Math.round(num(e.target.value))) })} inputMode="numeric" placeholder="0" /></label>
               <label><small>Nota</small><input value={x.note} onChange={(e) => setPiece(x.id, { note: e.target.value })} /></label>
             </div>
+            {x.l > 0 && x.a > 0 && <button type="button" className="link" onClick={() => setOpen('')}>Listo, cerrar</button>}
+            </>}
           </div>
         ))}
-        <button type="button" className="btn ghost" onClick={() => setP({ ...p, pieces: [...p.pieces, newPiece(p.pieces[p.pieces.length - 1]?.materialId ?? p.materials[0].id)] })}><Plus size={16} aria-hidden /> Agregar pieza</button>
+        <div className="cut-quick">
+          <strong>Agregar rápido</strong>
+          <div className="cut-quick-row">
+            <label><small>Largo</small><input id="cut-quick-l" value={quick.l} onChange={(e) => setQuick({ ...quick, l: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} inputMode="decimal" enterKeyHint="next" /></label>
+            <label><small>Ancho</small><input value={quick.a} onChange={(e) => setQuick({ ...quick, a: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} inputMode="decimal" /></label>
+            <label><small>Cant.</small><input value={quick.q} onChange={(e) => setQuick({ ...quick, q: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} inputMode="numeric" /></label>
+          </div>
+          <div className="fav-row">
+            <input aria-label="Nombre de la pieza nueva" value={quick.n} onChange={(e) => setQuick({ ...quick, n: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} placeholder="Nombre (opcional)" enterKeyHint="done" />
+            <button type="button" className="btn primary small" onClick={addQuick}><Plus size={16} aria-hidden /> Agregar</button>
+          </div>
+        </div>
+        <div className="quick">
+          <button type="button" className="btn ghost" onClick={() => { const n = newPiece(p.pieces[p.pieces.length - 1]?.materialId ?? p.materials[0].id); setP({ ...p, pieces: [...p.pieces, n] }); setOpen(n.id) }}><Plus size={16} aria-hidden /> Pieza con todo</button>
+          <button type="button" className="btn ghost" disabled={!past.length} onClick={undo}><Undo2 size={16} aria-hidden /> Deshacer</button>
+        </div>
       </section>
 
       <section className="card form">
@@ -201,7 +247,7 @@ export default function CutPlanner({ business }: { business: Business }) {
               <label>Canto grueso (mm)<input defaultValue={p.cantoGmm ?? 2} onChange={(e) => setP({ ...p, cantoGmm: Math.max(0, num(e.target.value)) })} inputMode="decimal" /></label>
             </div>}
           </details>
-          {selPiece && <p className="note-box cut-selbox" role="status"><strong>{numOf(selPiece.id)}. {selPiece.name || 'Pieza'}</strong> · {f(Math.max(selPiece.l, selPiece.a))} × {f(Math.min(selPiece.l, selPiece.a))} {UNIT_LABEL[u]}{p.descCanto ? ` (se corta a ${f(cutSize(p, selPiece).l)} × ${f(cutSize(p, selPiece).a)})` : ''} · {selPiece.qty} {selPiece.qty === 1 ? 'pieza' : 'piezas'} · {edgeText(`${selPiece.c1 || '-'}${selPiece.c2 || '-'}${selPiece.l1 || '-'}${selPiece.l2 || '-'}`)} <button type="button" className="link" onClick={() => document.getElementById(`pz-${selPiece.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}>Editar</button></p>}
+          {selPiece && <p className="note-box cut-selbox" role="status"><strong>{numOf(selPiece.id)}. {selPiece.name || 'Pieza'}</strong> · {f(Math.max(selPiece.l, selPiece.a))} × {f(Math.min(selPiece.l, selPiece.a))} {UNIT_LABEL[u]}{p.descCanto ? ` (se corta a ${f(cutSize(p, selPiece).l)} × ${f(cutSize(p, selPiece).a)})` : ''} · {selPiece.qty} {selPiece.qty === 1 ? 'pieza' : 'piezas'} · {edgeText(`${selPiece.c1 || '-'}${selPiece.c2 || '-'}${selPiece.l1 || '-'}${selPiece.l2 || '-'}`)} <button type="button" className="link" onClick={() => { setOpen(selPiece.id); document.getElementById(`pz-${selPiece.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }}>Editar</button></p>}
           {quote.plans.map((pl) => (
             <div key={pl.material.id} className="cut-plan">
               <strong>{pl.material.name} {pl.material.esp} mm</strong> <small className="muted">· {pl.sheets} {pl.sheets === 1 ? 'hoja' : 'hojas'}{pl.stockUsed ? ` + ${pl.stockUsed} ${pl.stockUsed === 1 ? 'retazo' : 'retazos'}` : ''} · aprovecha {pl.usedPct} % · sobran {pl.wasteM2} m²</small>
@@ -209,7 +255,7 @@ export default function CutPlanner({ business }: { business: Business }) {
               {showPlan && pl.layout.sheets.map((s, i) => (
                 <figure key={i} className="cut-sheet">
                   <figcaption>{s.size ? `Retazo de ${f(s.size.l)} × ${f(s.size.a)}` : `Hoja ${i + 1 - pl.stockUsed} de ${pl.layout.sheets.length - pl.stockUsed}`} <small className="muted">· {s.usedPct} % · {s.placed.length} {s.placed.length === 1 ? 'pieza' : 'piezas'}</small></figcaption>
-                  <div onClick={(e) => tapSheet(pl, e)} dangerouslySetInnerHTML={{ __html: sheetSvg(pl, i, pl.ids.map(numOf), pl.ids.indexOf(sel), f) }} />
+                  <div onClick={(e) => tapSheet(pl, e)} dangerouslySetInnerHTML={{ __html: sheetSvg(pl, i, pl.ids.map(numOf), pl.ids.indexOf(sel), f, showCuts) }} />
                 </figure>
               ))}
               {pl.offcuts.length > 0 && <small className="muted">Retazos que sirven: {pl.offcuts.slice(0, 5).map((o) => `${f(o.w)} × ${f(o.h)}`).join(', ')}{pl.offcuts.length > 5 ? ` y ${pl.offcuts.length - 5} más` : ''}.</small>}
@@ -219,6 +265,8 @@ export default function CutPlanner({ business }: { business: Business }) {
           <div className="quick">
             <button type="button" className="btn ghost" onClick={printPlan}>Imprimir plan de corte</button>
             <button type="button" className="btn ghost" onClick={() => setShowPlan(!showPlan)}>{showPlan ? 'Ocultar dibujos' : 'Ver dibujos'}</button>
+            {showPlan && <button type="button" className="btn ghost" aria-pressed={showCuts} onClick={() => setShowCuts(!showCuts)}>{showCuts ? 'Quitar orden de cortes' : 'Ver orden de cortes'}</button>}
+            {quote.plans.some((pl) => pl.offcuts.length > 0) && <button type="button" className="btn ghost" disabled={kept === offKey} onClick={() => void keepOffcuts()}>{kept === offKey ? 'Retazos guardados' : 'Guardar retazos en mi retacera'}</button>}
           </div>
         </>}
       </section>

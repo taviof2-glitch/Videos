@@ -41,43 +41,83 @@ const FITS: Record<Fit, (fw: number, fh: number, w: number, h: number) => number
   area: (fw, fh, w, h) => fw * fh - w * h,
 }
 
-function run(items: Item[], sheet: SheetSpec, fixed: boolean, sort: Sort | null, fit: Fit, split: Split, first = false, stock: { l: number; a: number }[] = []): Open[] {
-  const W = sheet.l - 2 * sheet.refile, H = sheet.a - 2 * sheet.refile, k = sheet.sierra
-  // Los retazos van abiertos desde el principio (los que queden vacíos se quitan al final).
-  const sheets: Open[] = stock.map((s) => ({ free: [{ x: 0, y: 0, w: s.l - 2 * sheet.refile, h: s.a - 2 * sheet.refile }], placed: [], cuts: [], size: s }))
-  for (const it of sort ? [...items].sort(SORTS[sort]) : items) {
-    const opts: [number, number, boolean][] = [[it.w, it.h, false]]
-    if (!fixed && !it.fix && it.w !== it.h) opts.push([it.h, it.w, true])
-    let best: { s: number; f: number; w: number; h: number; rot: boolean; score: number } | undefined
-    const tryIn = (s: number) => sheets[s].free.forEach((fr, fi) => {
+/** Pone la pieza en el mejor hueco de las hojas abiertas (desde `from`). Regresa si cupo. */
+function place(sheets: Open[], it: Item, sheet: SheetSpec, fixed: boolean, fit: Fit, split: Split, first: boolean): boolean {
+  const k = sheet.sierra, r = sheet.refile
+  const opts: [number, number, boolean][] = [[it.w, it.h, false]]
+  if (!fixed && !it.fix && it.w !== it.h) opts.push([it.h, it.w, true])
+  let best: { s: number; f: number; w: number; h: number; rot: boolean; score: number } | undefined
+  // `first`: llena primero las hojas ya abiertas (la primera donde quepa); si no, busca el mejor hueco de todas.
+  for (let s = 0; s < sheets.length && !(first && best); s++) {
+    const free = sheets[s].free
+    for (let fi = 0; fi < free.length; fi++) {
+      const fr = free[fi]
       for (const [w, h, rot] of opts) {
         if (w > fr.w || h > fr.h) continue
         const score = FITS[fit](fr.w, fr.h, w, h)
         if (!best || score < best.score) best = { s, f: fi, w, h, rot, score }
       }
-    })
-    // `first`: llena primero las hojas ya abiertas (la primera donde quepa); si no, busca el mejor hueco de todas.
-    for (let s = 0; s < sheets.length && !(first && best); s++) tryIn(s)
-    if (!best) { sheets.push({ free: [{ x: 0, y: 0, w: W, h: H }], placed: [], cuts: [] }); tryIn(sheets.length - 1) }
-    if (!best) continue
-    const sh = sheets[best.s]
-    const fr = sh.free.splice(best.f, 1)[0]
-    const r = sheet.refile
-    sh.placed.push({ i: it.i, x: fr.x + r, y: fr.y + r, w: best.w, h: best.h, rot: best.rot })
-    const rw = fr.w - best.w - k, bh = fr.h - best.h - k
-    // ¿El corte de lado a lado va en vertical (separa la franja de la derecha) u horizontal (separa la de abajo)?
-    const vertical = split === 'vertical' ? true : split === 'horizontal' ? false
-      : split === 'cortoEje' ? fr.w > fr.h : split === 'largoEje' ? fr.w <= fr.h
-      : rw * fr.h >= bh * fr.w
-    if (vertical) {
-      if (rw > 0) { sh.free.push({ x: fr.x + best.w + k, y: fr.y, w: rw, h: fr.h }); sh.cuts.push({ x1: fr.x + best.w + r, y1: fr.y + r, x2: fr.x + best.w + r, y2: fr.y + fr.h + r }) }
-      if (bh > 0) { sh.free.push({ x: fr.x, y: fr.y + best.h + k, w: best.w, h: bh }); sh.cuts.push({ x1: fr.x + r, y1: fr.y + best.h + r, x2: fr.x + best.w + r, y2: fr.y + best.h + r }) }
-    } else {
-      if (bh > 0) { sh.free.push({ x: fr.x, y: fr.y + best.h + k, w: fr.w, h: bh }); sh.cuts.push({ x1: fr.x + r, y1: fr.y + best.h + r, x2: fr.x + fr.w + r, y2: fr.y + best.h + r }) }
-      if (rw > 0) { sh.free.push({ x: fr.x + best.w + k, y: fr.y, w: rw, h: best.h }); sh.cuts.push({ x1: fr.x + best.w + r, y1: fr.y + r, x2: fr.x + best.w + r, y2: fr.y + best.h + r }) }
     }
   }
+  if (!best) return false
+  const sh = sheets[best.s]
+  const fr = sh.free.splice(best.f, 1)[0]
+  sh.placed.push({ i: it.i, x: fr.x + r, y: fr.y + r, w: best.w, h: best.h, rot: best.rot })
+  const rw = fr.w - best.w - k, bh = fr.h - best.h - k
+  // ¿El corte de lado a lado va en vertical (separa la franja de la derecha) u horizontal (separa la de abajo)?
+  const vertical = split === 'vertical' ? true : split === 'horizontal' ? false
+    : split === 'cortoEje' ? fr.w > fr.h : split === 'largoEje' ? fr.w <= fr.h
+    : rw * fr.h >= bh * fr.w
+  if (vertical) {
+    if (rw > 0) { sh.free.push({ x: fr.x + best.w + k, y: fr.y, w: rw, h: fr.h }); sh.cuts.push({ x1: fr.x + best.w + r, y1: fr.y + r, x2: fr.x + best.w + r, y2: fr.y + fr.h + r }) }
+    if (bh > 0) { sh.free.push({ x: fr.x, y: fr.y + best.h + k, w: best.w, h: bh }); sh.cuts.push({ x1: fr.x + r, y1: fr.y + best.h + r, x2: fr.x + best.w + r, y2: fr.y + best.h + r }) }
+  } else {
+    if (bh > 0) { sh.free.push({ x: fr.x, y: fr.y + best.h + k, w: fr.w, h: bh }); sh.cuts.push({ x1: fr.x + r, y1: fr.y + best.h + r, x2: fr.x + fr.w + r, y2: fr.y + best.h + r }) }
+    if (rw > 0) { sh.free.push({ x: fr.x + best.w + k, y: fr.y, w: rw, h: best.h }); sh.cuts.push({ x1: fr.x + best.w + r, y1: fr.y + r, x2: fr.x + best.w + r, y2: fr.y + best.h + r }) }
+  }
+  return true
+}
+const blank = (sheet: SheetSpec, size?: { l: number; a: number }): Open => ({ free: [{ x: 0, y: 0, w: (size?.l ?? sheet.l) - 2 * sheet.refile, h: (size?.a ?? sheet.a) - 2 * sheet.refile }], placed: [], cuts: [], ...(size && { size }) })
+
+function run(items: Item[], sheet: SheetSpec, fixed: boolean, sort: Sort | null, fit: Fit, split: Split, first = false, stock: { l: number; a: number }[] = []): Open[] {
+  // Los retazos van abiertos desde el principio (los que queden vacíos se quitan al final).
+  const sheets: Open[] = stock.map((s) => blank(sheet, s))
+  for (const it of sort ? [...items].sort(SORTS[sort]) : items) {
+    if (place(sheets, it, sheet, fixed, fit, split, first)) continue
+    sheets.push(blank(sheet))
+    place([sheets[sheets.length - 1]], it, sheet, fixed, fit, split, first)
+  }
   return sheets.filter((s) => s.placed.length)
+}
+
+/**
+ * Hoja por hoja: para cada hoja prueba varios órdenes y se queda con el que más la llena; lo que no cupo pasa a la
+ * siguiente. Así las primeras hojas quedan muy llenas y suele ahorrarse la última.
+ */
+function sheetBySheet(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Split[], stock: { l: number; a: number }[], tries: number, rnd: () => number): Open[] {
+  let left = [...items].sort(SORTS.area)
+  const out: Open[] = []
+  const pending = [...stock]
+  const sorts = Object.keys(SORTS) as Sort[], fits = Object.keys(FITS) as Fit[]
+  while (left.length) {
+    const size = pending.shift()
+    let best: { sh: Open; rest: Item[]; used: number } | undefined
+    for (let t = 0; t < tries; t++) {
+      let order: Item[]
+      if (t < sorts.length) order = [...left].sort(SORTS[sorts[t]])
+      else { order = [...left]; const swaps = 1 + Math.floor(rnd() * Math.max(2, order.length / 3)); for (let n = 0; n < swaps; n++) { const a = Math.floor(rnd() * order.length), b = Math.min(order.length - 1, a + 1 + Math.floor(rnd() * 8)); [order[a], order[b]] = [order[b], order[a]] } }
+      const sh = blank(sheet, size)
+      const rest: Item[] = []
+      const fit = fits[t % fits.length], split = splits[Math.floor(t / fits.length) % splits.length]
+      for (const it of order) if (!place([sh], it, sheet, fixed, fit, split, true)) rest.push(it)
+      const used = sh.placed.reduce((a, p) => a + p.w * p.h, 0)
+      if (!best || used > best.used) best = { sh, rest, used }
+    }
+    if (!best || !best.sh.placed.length) { if (size) continue; break }
+    out.push(best.sh)
+    left = best.rest
+  }
+  return out
 }
 
 /** Qué tan bueno es un acomodo: menos hojas; luego, la última hoja lo más vacía posible; luego, el retazo más grande. */
@@ -132,6 +172,13 @@ export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixe
       for (let k = 0; k < swaps; k++) { const a = Math.floor(rnd() * order.length), b = Math.min(order.length - 1, a + 1 + Math.floor(rnd() * 6)); [order[a], order[b]] = [order[b], order[a]] }
       keep(run(order, sheet, fixed, null, fits[n % 3], splits[n % splits.length], n % 2 === 0, stock))
     }
+  }
+  // Hoja por hoja, llenando cada una lo más posible (más intentos mientras menos piezas sean).
+  if (!fast && items.length > 2) {
+    let seed = 987654
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+    const tries = Math.max(10, Math.min(90, Math.round(6000 / items.length)))
+    for (let n = 0; n < (items.length > 150 ? 1 : 3); n++) keep(sheetBySheet(items, sheet, fixed, splits, stock, tries, rnd))
   }
   const sheets = best ?? []
   const area = sheet.l * sheet.a
