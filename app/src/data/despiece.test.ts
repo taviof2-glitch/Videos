@@ -55,3 +55,10 @@ test('los retazos no se refilan: una pieza del tamaño justo del retazo sale de 
   expect(off[0].cuts).toHaveLength(0)
   expect(con.sheets.filter((s) => !s.offcut)).toHaveLength(0)
 })
+
+test('las piezas se giran para caber en el retazo, salvo que se diga que no', () => {
+  const pieces = [{ n: 'Tira', l: 125, a: 300, q: 1, e: '----' }]
+  const off = (rotate?: boolean) => workshop.cutPlan(undefined, business, { ...job, pieces, rotate, useOffcuts: [{ l: 125, a: 310, kind: 'tablero' }] } as QuoteJob, 'x').sheets.filter((s) => s.offcut)
+  expect(off()[0].steps[0]).toMatchObject({ w: 300, h: 125 })
+  expect(off(false)).toHaveLength(0)
+})

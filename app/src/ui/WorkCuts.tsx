@@ -71,6 +71,8 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
   const pickMap = (no: number) => { setFromMap(true); setOpen(open === no && fromMap ? null : no) }
   const [order, setOrder] = useState(false)
   const dir = item.job.cutDir ?? 'auto'
+  const veta = !!item.quote?.quoter?.base?.opts.veta
+  const turn = item.job.rotate ?? !veta
   const { job } = item
   const all = plan.sheets.flatMap((s) => s.steps)
   const isCut = (no: number) => stateOf(job, no) >= 1
@@ -104,6 +106,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
           ))}
         </div>
         <small className="muted">{dir === 'largo' ? 'Tiras a lo largo de la hoja: primero cortes largos, luego cada tira se troza.' : dir === 'ancho' ? 'Tiras a lo ancho de la hoja: primero cortes cortos, luego cada tira se troza.' : 'Combina los dos sentidos para gastar menos hojas.'}</small>
+        <label className="check"><input type="checkbox" checked={turn} onChange={(e) => void updateJob(item.id, { rotate: e.target.checked }).catch((er) => onError(er instanceof Error ? er.message : 'No se pudo guardar'))} /><span>Se pueden girar las piezas{veta && !turn ? ' (la cotización dice color con veta)' : ''}</span></label>
         <label className="check"><input type="checkbox" checked={order} onChange={(e) => setOrder(e.target.checked)} /><span>Ver el orden de los cortes</span></label>
       </div>
       <div className="chips" role="group" aria-label="Qué piezas ver">

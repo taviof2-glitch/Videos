@@ -258,8 +258,8 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
   const one: BPiece[] = units.map((u) => ({ n: u.name, l: u.l, a: u.a, q: 1, e: '----', mdf: u.mdf }))
   const sheets: CutSheet[] = []
   const tooBig: Label[] = []
-  const veta = !!q?.quoter?.base?.opts.veta
   const j = job ?? q?.job
+  const veta = j?.rotate != null ? !j.rotate : !!q?.quoter?.base?.opts.veta
   const chosen = j?.useOffcuts ?? []
   const dir = j?.cutDir ?? 'auto'
   // Cortes de guillotina (de orilla a orilla, como salen en la sierra): primero se llenan los retazos escogidos y lo demás va en hojas enteras.
