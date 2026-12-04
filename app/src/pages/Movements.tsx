@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { summarizeTransactions } from '../data/balance'
 import { listCategories } from '../data/categories'
@@ -10,7 +10,9 @@ import {
   type Period,
 } from '../data/dates'
 import { formatMoney } from '../data/money'
-import { listTransactions } from '../data/transactions'
+import { listTransactions, voidTransaction } from '../data/transactions'
+import SwipeRow from '../ui/SwipeRow'
+import { useCan } from '../ui/actor'
 import type { Business, Transaction } from '../data/types'
 import { METHOD_LABEL, movementTitle } from '../ui/forms'
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, ReceiptText, Minus, Plus } from 'lucide-react'
@@ -51,6 +53,7 @@ export default function Movements({ business }: { business: Business }) {
   const tz = business.timezone
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState('')
+  const [swipeErr, setSwipeErr] = useState('')
   // "Hoy" se recalcula al montar; la pantalla se vuelve a abrir cada día en la práctica.
   const [today] = useState(() => dayKey(Date.now(), tz))
 
@@ -198,25 +201,41 @@ export default function Movements({ business }: { business: Business }) {
             <h2>Ningún movimiento coincide</h2>
           )}
         </section>
-      ) : (
-        view.groups.map((g) => (
+      ) : (<>
+        {swipeErr && <p className="error" role="alert">{swipeErr}</p>}
+        {view.groups.map((g) => (
           <section key={g.key} aria-label={groupLabel(g.key)}>
             <h2 className="group-title">{groupLabel(g.key)}</h2>
             <div className="card list">
               {g.entries.map((e) => (
-                <Link key={e.key} to={e.href} className="product-row">
+                <MoveRow key={e.key} e={e} onError={setSwipeErr}>
                   <div className={`dot ${e.type}`} aria-hidden>{e.type === 'sale' ? <ArrowUpRight aria-hidden /> : <ArrowDownLeft aria-hidden />}</div>
                   <div className="grow">
                     <strong>{e.title}</strong>
                     <small className="muted">{e.sub}</small>
                   </div>
                   <strong className={e.pending ? 'muted' : e.type === 'sale' ? 'pos' : 'neg'}>{e.type === 'sale' ? '+' : '−'}{money(e.amountCents)}</strong>
-                </Link>
+                </MoveRow>
               ))}
             </div>
           </section>
-        ))
-      )}
+        ))}
+      </>)}
     </>
+  )
+}
+
+/** Fila de Balance: una venta o gasto se desliza para editar o borrar; un abono solo se abre. */
+function MoveRow({ e, children, onError }: { e: Entry; children: ReactNode; onError: (m: string) => void }) {
+  const can = useCan()
+  const [sure, setSure] = useState(false)
+  const row = <Link to={e.href} className="product-row">{children}</Link>
+  const id = /^\/(venta|gasto)\/(.+)$/.exec(e.href)?.[2]
+  if (!id || !can('void')) return row
+  return (
+    <SwipeRow actions={<>
+      <Link to={`${e.href}/editar`} className="swipe-act msg">Editar</Link>
+      <button type="button" className="swipe-act del" onClick={() => (sure ? void voidTransaction(id).catch((x) => onError(x instanceof Error ? x.message : 'No se pudo borrar')) : setSure(true))}>{sure ? '¿Seguro?' : 'Borrar'}</button>
+    </>}>{row}</SwipeRow>
   )
 }

@@ -2,6 +2,7 @@ import { specTitle } from './cutlist'
 import { payLines } from './payinfo'
 import { simpleClosetSketch, sketch, type Sketch } from './sketch'
 import { simpleSummary, TAPIZ_KEY } from './quoter'
+import { nidoSketch, nidoSummary } from './nido'
 import { tapizName, tapizSketch, tapizSummary, type TapizSpec } from './tapiz'
 import { formatDay } from './dates'
 import { docNumber } from './folio'
@@ -103,6 +104,7 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
     currency: business.currency,
     ...(quote.quoter?.sketch && quote.quoter.cut && { sketches: [quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((spec) => ({ title: specTitle(spec), sketch: sketch(spec) })) }),
     ...(tapizSpecs(quote).length > 0 && !quote.quoter?.cut && !quote.quoter?.simple && { sketches: tapizSpecs(quote).map((t) => ({ title: `${tapizName(t)} · ${tapizSummary(t)}`, sketch: tapizSketch(t) })) }),
+    ...(quote.quoter?.nido && !quote.quoter.cut && !quote.quoter.simple && !tapizSpecs(quote).length && { sketches: [{ title: `Base de cama · ${nidoSummary(quote.quoter.nido)}`, sketch: nidoSketch(quote.quoter.nido) }] }),
     ...(quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple && { sketches: [{ title: `Closet sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }] }),
   }
 }

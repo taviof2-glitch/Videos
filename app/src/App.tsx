@@ -30,6 +30,7 @@ const Agenda = lazy(() => import('./pages/Agenda'))
 const Campaigns = lazy(() => import('./pages/Campaigns'))
 const Search = lazy(() => import('./pages/Search'))
 const WeekPlan = lazy(() => import('./pages/WeekPlan'))
+const WorkMode = lazy(() => import('./pages/WorkMode'))
 const Shop = lazy(() => import('./pages/Shop'))
 const Tools = lazy(() => import('./pages/Tools'))
 const Present = lazy(() => import('./pages/Present'))
@@ -149,6 +150,7 @@ export default function App() {
         <Route path="disenar" element={<Designer business={business} />} />
         <Route path="casa" element={<House business={business} />} />
         <Route path="herramientas" element={<Tools business={business} />} />
+        <Route path="modo-taller" element={<WorkMode business={business} />} />
         <Route path="plan" element={<WeekPlan business={business} />} />
         <Route path="material-necesario" element={<MaterialNeeds business={business} />} />
         <Route path="galeria" element={<Gallery business={business} />} />

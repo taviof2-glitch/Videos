@@ -2,6 +2,7 @@
 // el espacio que sobra son cajones. Melamina con los costos de «Mis costos» (hoja, canto, correderas, ruedas, horas).
 import { packSheets, type BPiece } from './bases'
 import type { QuoterConfig } from './quoter'
+import type { Shape, Sketch } from './sketch'
 
 export type NidoSpec = {
   /** Colchón de la cama grande (cm). */
@@ -16,6 +17,8 @@ export type NidoSpec = {
   altoCabecera: number
   /** Lleva la individual que se saca. Falta = sí (las cotizaciones de antes siempre la llevaban); false = base sencilla. */
   individual?: boolean
+  /** Base sencilla: los cajones van por un lado (falta o 1) o por los dos (2; `cajones` es por lado). */
+  cajonesLados?: 1 | 2
   /** Melamina; MDF pintado; o madera: triplay en lo de adentro y madera sólida en lo que se ve. */
   material?: NidoMaterial
   /** Triplay y madera: precio del pie tablar ($); la hoja de triplay se cobra por sus pies tablares. */
@@ -96,27 +99,29 @@ export function nido(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: stri
 function sencilla(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: string } {
   const e = cfg.esp || 15
   const L = mm(s.colchonL) + 20, A = mm(s.colchonA) + 20, H = mm(s.alto)
-  const n = Math.max(0, Math.min(6, Math.round(s.cajones)))
+  const lados = s.cajonesLados === 2 ? 2 : 1
+  const porLado = Math.max(0, Math.min(6, Math.round(s.cajones)))
+  const n = porLado * (porLado ? lados : 1)
   if (H < 150) return { error: 'La base debe medir al menos 15 cm de alto.' }
   if (n > 0 && H < 250) return { error: 'Para que lleve cajones la base debe medir al menos 25 cm de alto.' }
   const libreL = L - 2 * e
   const hUtil = H - e - 30
   // Los cajones van por un lado y llegan hasta el divisor del centro.
   const cajonProf = n ? Math.round((A - 3 * e) / 2) : 0
-  const hueco = n ? (libreL - (n - 1) * e) / n : 0
+  const hueco = n ? (libreL - (porLado - 1) * e) / porLado : 0
   const frenteCajon = Math.round(hueco - 6)
   const hCaja = Math.round(hUtil - 60)
   const profCaja = n ? Math.floor((cajonProf - cfg.holgCajon) / 50) * 50 : 0
   const anchoCaja = Math.round(hueco - 26 - 2 * e)
   const pz: BPiece[] = [
     { n: 'Cabecera y piecera', l: A, a: H, q: 2, e: 'D---' },
-    { n: 'Larguero', l: libreL, a: H, q: n ? 1 : 2, e: 'D---' },
-    ...(n ? [{ n: 'Larguero del lado de los cajones', l: libreL, a: H - hUtil, q: 1, e: 'D---' }] : []),
+    ...(n && lados === 2 ? [] : [{ n: 'Larguero', l: libreL, a: H, q: n ? 1 : 2, e: 'D---' }]),
+    ...(n ? [{ n: 'Larguero del lado de los cajones', l: libreL, a: H - hUtil, q: lados, e: 'D---' }] : []),
     { n: 'Divisor al centro', l: libreL, a: hUtil, q: 1, e: '----' },
-    { n: 'Travesaños', l: Math.round((A - 3 * e) / 2), a: hUtil, q: n ? 2 : 4, e: '----' },
+    ...(n && lados === 2 ? [] : [{ n: 'Travesaños', l: Math.round((A - 3 * e) / 2), a: hUtil, q: n ? 2 : 4, e: '----' }]),
     { n: 'Tapa (donde va el colchón)', l: L, a: Math.round(A / 2), q: 2, e: '----' },
     ...(n ? [
-      ...(n > 1 ? [{ n: 'Separadores de cajones', l: cajonProf, a: hUtil, q: n - 1, e: '----' }] : []),
+      ...(porLado > 1 ? [{ n: 'Separadores de cajones', l: cajonProf, a: hUtil, q: (porLado - 1) * lados, e: '----' }] : []),
       { n: 'Frentes de cajón', l: frenteCajon, a: hUtil - 6, q: n, e: 'DDDD' },
       { n: 'Costados de cajón', l: profCaja, a: hCaja, q: 2 * n, e: 'D---' },
       { n: 'Frente y trasero de caja', l: anchoCaja, a: hCaja, q: 2 * n, e: 'D---' },
@@ -125,7 +130,7 @@ function sencilla(s: NidoSpec, cfg: QuoterConfig): NidoResult | { error: string 
   ]
   return finish(s, cfg, pz, { L, A, H, n, ruedas: 0, nidoProf: 0, cajonProf, frenteCajon, notas: (matText) => [
     `Base sencilla de ${Math.round(L / 10)} × ${Math.round(A / 10)} cm y ${s.alto} cm de alto para colchón de ${s.colchonA} × ${s.colchonL}.`,
-    n ? `${n} ${n === 1 ? 'cajón' : 'cajones'} por un lado, de ${Math.round(frenteCajon / 10)} cm de ancho y ${Math.round(profCaja / 10)} cm de fondo (correderas de ${profCaja / 10} cm).` : 'Sin cajones ni cama extra: solo la base.',
+    n ? `${n} ${n === 1 ? 'cajón' : 'cajones'} ${lados === 2 ? `(${porLado} por cada lado)` : 'por un lado'}, de ${Math.round(frenteCajon / 10)} cm de ancho y ${Math.round(profCaja / 10)} cm de fondo (correderas de ${profCaja / 10} cm).` : 'Sin cajones ni cama extra: solo la base.',
     `${matText}${n ? `, ${n} ${n === 1 ? 'par' : 'pares'} de correderas` : ''}.`,
   ] })
 }
@@ -168,4 +173,43 @@ function finish(s: NidoSpec, cfg: QuoterConfig, pz: BPiece[], o: { L: number; A:
   return { baseL: L, baseA: A, alto: H, nidoProf, cajonProf, cajonAncho: frenteCajon, piezas, hojas, cantoM, solidas, pt, vistaM2, materialPesos, horas, notas: notas(matText) }
 }
 
-export const nidoSummary = (s: NidoSpec) => `colchón ${s.colchonA} × ${s.colchonL} cm${hasIndividual(s) ? ` con individual de ${s.indA} × ${s.indL} que se saca y ${Math.round(s.cajones)} cajones` : Math.round(s.cajones) > 0 ? ` con ${Math.round(s.cajones)} ${Math.round(s.cajones) === 1 ? 'cajón' : 'cajones'}` : ', sencilla'}${s.cabecera ? ', con cabecera' : ''}, de ${NIDO_MATERIAL[s.material ?? 'melamina'].toLowerCase()}`
+export const nidoSummary = (s: NidoSpec) => `colchón ${s.colchonA} × ${s.colchonL} cm${hasIndividual(s) ? ` con individual de ${s.indA} × ${s.indL} que se saca y ${Math.round(s.cajones)} cajones` : Math.round(s.cajones) > 0 ? ` con ${Math.round(s.cajones) * (s.cajonesLados === 2 ? 2 : 1)} ${Math.round(s.cajones) === 1 && s.cajonesLados !== 2 ? 'cajón' : 'cajones'}${s.cajonesLados === 2 ? ' (por los dos lados)' : ''}` : ', sencilla'}${s.cabecera ? ', con cabecera' : ''}, de ${NIDO_MATERIAL[s.material ?? 'melamina'].toLowerCase()}`
+
+/**
+ * Boceto de la base vista por su lado largo (cm, y hacia abajo): cabecera a la izquierda, colchón encima en gris y,
+ * abajo, los cajones o el frente de la cama extra que se saca.
+ */
+export function nidoSketch(s: NidoSpec): Sketch {
+  const L = Math.max(60, s.colchonL + 2), H = Math.max(15, s.alto)
+  const cab = s.cabecera ? Math.max(20, s.altoCabecera) : 0
+  const col = 22 // grueso del colchón dibujado
+  const top = Math.max(cab, col)
+  const total = H + top
+  const r1 = (n: number) => Math.round(n * 10) / 10
+  const shapes: Shape[] = []
+  const rect = (role: Extract<Shape, { t: 'rect' }>['role'], x: number, y: number, w: number, h: number) => { if (w > 0 && h > 0) shapes.push({ t: 'rect', role, x: r1(x), y: r1(y), w: r1(w), h: r1(h) }) }
+  const pull = (x: number, y: number, w: number) => shapes.push({ t: 'line', role: 'handle', x1: r1(x - w / 2), y1: r1(y), x2: r1(x + w / 2), y2: r1(y) })
+  const y0 = top // donde empieza la base
+  if (cab) rect('top', -4, total - H - cab, 4, H + cab)
+  rect('ghost', 1, y0 - col, L - 2, col)
+  rect('body', 0, y0, L, H)
+  rect('zoclo', 2, total - 3, L - 4, 3)
+  const ind = hasIndividual(s)
+  const n = Math.max(0, Math.min(6, Math.round(s.cajones)))
+  const inner = { x: 2.5, y: y0 + 3, w: L - 5, h: H - 7 }
+  if (ind) {
+    // Se dibuja el lado por donde sale la individual: un frente largo con dos jaladeras.
+    rect('door', inner.x, inner.y, inner.w, inner.h)
+    pull(inner.x + inner.w * 0.28, inner.y + inner.h / 2, 14); pull(inner.x + inner.w * 0.72, inner.y + inner.h / 2, 14)
+  } else if (n) {
+    const w = inner.w / n
+    for (let i = 0; i < n; i++) { rect('drawer', inner.x + i * w + 0.5, inner.y, w - 1, inner.h); pull(inner.x + i * w + w / 2, inner.y + inner.h / 2, Math.min(16, w / 3)) }
+  }
+  shapes.push({ t: 'text', role: 'dim', x: r1(L / 2), y: r1(total) + 1, text: `${r1(s.colchonL + 2)} cm`, anchor: 'middle' })
+  shapes.push({ t: 'text', role: 'dim', x: -6, y: r1(y0 + H / 2), text: `${r1(s.alto)} cm`, anchor: 'end' })
+  const notes = [`${r1(s.colchonA + 2)} cm de ancho`]
+  if (ind) notes.push(`sale cama de ${s.indA} × ${s.indL}`, `${n} cajones del otro lado`)
+  else if (n) notes.push(s.cajonesLados === 2 ? `${n} cajones por cada lado` : `${n} cajones`)
+  if (cab) notes.push(`cabecera de ${r1(cab)} cm`)
+  return { w: L, h: total, shapes, notes }
+}

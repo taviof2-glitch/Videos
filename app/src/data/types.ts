@@ -408,6 +408,8 @@ export interface QuoteJob {
   warrantyMonths?: number
   /** Fotos de la obra (JPEG reducido como data URI; máximo 4 para que la fila viaje ligera). */
   photos?: string[]
+  /** Obra que no salió del cotizador: qué mueble es y cuánto, para calcular su material y horas (ver jobProfit). */
+  est?: { type: string; q: number }
   /** En qué etapa iba la obra cuando se tomó cada foto (mismo orden que `photos`; las de antes no lo traen). */
   photoStages?: JobStage[]
   /** Ya lo liquidaron (pagó todo) aunque no se haya entregado. Se marca a mano cuando no hay abonos registrados. */

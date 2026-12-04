@@ -1,7 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState, useEffect } from 'react'
 import FollowUps from '../ui/FollowUps'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import SwipeRow from '../ui/SwipeRow'
+import { startJob } from '../data/jobs'
+import { whatsappLink } from '../data/reminder'
 import { docNumber } from '../data/folio'
 import { listContacts } from '../data/contacts'
 import { dayKey, formatDay } from '../data/dates'
@@ -23,6 +26,8 @@ const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '
 /** S26: lista de cotizaciones con pestañas, búsqueda por cliente y aviso de las que están por vencer. */
 export default function Quotes({ business }: { business: Business }) {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const [swipeErr, setSwipeErr] = useState('')
   const [search, setSearch] = useState('')
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const tab: Tab = TABS.some((t) => t.value === params.get('t')) ? (params.get('t') as Tab) : 'pendientes'
@@ -93,12 +98,17 @@ export default function Quotes({ business }: { business: Business }) {
             ))}
           </div>
           <input type="search" placeholder="Buscar por cliente o título" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar cotización" />
+          {swipeErr && <p className="error" role="alert">{swipeErr}</p>}
           {view.shown.length === 0 ? (
             <section className="card"><p className="muted">No hay cotizaciones en esta lista.</p></section>
           ) : (
             <section className="card list">
               {view.shown.map((x) => (
-                <Link key={x.id} to={`/cotizaciones/${x.id}`} className="quote-row">
+                <SwipeRow key={x.id} actions={<>
+                  {!x.job && quoteState(x, today) !== 'converted' && <button type="button" className="swipe-act pay" onClick={() => void startJob(x.id).then(() => navigate(`/obras?abrir=${x.id}`), (e) => setSwipeErr(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>}
+                  <a className="swipe-act msg" href={whatsappLink(`Hola ${(view.names.get(x.contactId) ?? '').split(/\s+/)[0]}, te escribo de ${business.name} por la cotización ${docNumber(x)}${x.title ? ` (${x.title})` : ''} de ${money(x.totalCents)}. ¿Qué te pareció? Cualquier duda aquí estoy.`, (customers ?? []).find((c) => c.id === x.contactId)?.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>
+                </>}>
+                <Link to={`/cotizaciones/${x.id}`} className="quote-row">
                   <div className="row-between">
                     <strong>{x.title || `Cotización ${docNumber(x)}`}</strong>
                     <strong>{money(x.totalCents)}</strong>
@@ -109,6 +119,7 @@ export default function Quotes({ business }: { business: Business }) {
                     <small className="muted">{quoteState(x, today) === 'converted' ? 'Vendida' : `Vigencia ${formatDay(x.validUntil)}`}</small>
                   </div>
                 </Link>
+                </SwipeRow>
               ))}
             </section>
           )}

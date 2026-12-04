@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_BASE, DEFAULT_NIDO, nido, nidoSummary } from './nido'
+import { DEFAULT_BASE, DEFAULT_NIDO, nido, nidoSketch, nidoSummary } from './nido'
 import { calcQuote, DEFAULT_CONFIG, DEFAULT_TYPES, NIDO_KEY, priceFromCost } from './quoter'
 
 describe('base King con individual que se saca y cajones', () => {
@@ -63,5 +63,19 @@ describe('base con individual: material', () => {
     expect(ok(nido(DEFAULT_NIDO, DEFAULT_CONFIG)).piezas.some((p) => /Individual/.test(p.n))).toBe(true)
     expect(nidoSummary(DEFAULT_BASE)).toMatch(/sencilla/)
     expect(nido({ ...DEFAULT_BASE, alto: 20, cajones: 2 }, DEFAULT_CONFIG)).toHaveProperty('error')
+  })
+
+  it('base sencilla con cajones por los dos lados y su boceto', () => {
+    const uno = nido({ ...DEFAULT_BASE, cajones: 2 }, DEFAULT_CONFIG)
+    const dos = nido({ ...DEFAULT_BASE, cajones: 2, cajonesLados: 2 }, DEFAULT_CONFIG)
+    if ('error' in uno || 'error' in dos) throw new Error('no debe fallar')
+    const cuenta = (r: typeof uno, re: RegExp) => r.piezas.filter((p) => re.test(p.n)).reduce((t, p) => t + p.q, 0)
+    expect(cuenta(dos, /frente/i)).toBe(cuenta(uno, /frente/i) * 2)
+    expect(dos.materialPesos).toBeGreaterThan(uno.materialPesos)
+    expect(dos.notas.join(' ')).toContain('por cada lado')
+    expect(nidoSummary({ ...DEFAULT_BASE, cajones: 2, cajonesLados: 2 })).toContain('4 cajones')
+    const sk = nidoSketch({ ...DEFAULT_BASE, cajones: 3 })
+    expect(sk.shapes.filter((h) => h.t === 'rect' && h.role === 'drawer')).toHaveLength(3)
+    expect(nidoSketch(DEFAULT_NIDO).shapes.some((h) => h.t === 'rect' && h.role === 'door')).toBe(true)
   })
 })

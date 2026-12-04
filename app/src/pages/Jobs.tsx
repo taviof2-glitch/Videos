@@ -9,6 +9,7 @@ import { docNumber } from '../data/folio'
 import { addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, isDelivered, isLate, jobProfit, listJobs, profitVerdict, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, pendingJobs, setNoJob, trackUrl, setJobPaid, setJobStage, STAGE_LABEL, STAGES, startJob, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import { listQuotes } from '../data/quotes'
+import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import type { Business, JobStage } from '../data/types'
 import { useActor, useCan } from '../ui/actor'
@@ -62,6 +63,7 @@ export default function Jobs({ business }: { business: Business }) {
     <>
       <section className="row-between">
         <h1>Obras <Hint title="Obras">Cada trabajo aceptado avanza por etapas hasta entregarlo y cobrarlo. En «Tablero» las ves por columnas y las pasas de etapa arrastrando. La franja verde de cada obra te dice cuánto te deja.</Hint></h1>
+        <Link to="/modo-taller" className="btn ghost small">Modo taller</Link>
         <Link to="/plan" className="btn ghost small">Plan de la semana</Link>
         <Link to="/material-necesario" className="btn ghost small">Qué comprar</Link>
         <Link to="/mas" className="btn ghost small">Más</Link>
@@ -210,6 +212,8 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
   // Cada paso avisa a los demás teléfonos del equipo que tengan los avisos activados.
   const [cutMsg, setCutMsg] = useState('')
   const [paidMsg, setPaidMsg] = useState('')
+  // Al pasar a «Material comprado» se pregunta ahí mismo cuánto se gastó.
+  const [askMat, setAskMat] = useState<string>()
   // Liquidar anota el dinero: la cotización se vuelve venta pagada o se abona lo que faltaba de la venta fiada.
   const settle = async () => {
     const r = await settleJob(business.id, item.id)
@@ -217,6 +221,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
   }
   const go = (stage: JobStage) => run((stage === 'liquidado' && item.balanceCents > 0 ? settle() : Promise.resolve()).then(() => setJobStage(item.id, stage, today)).then(async () => {
     notifyTeam(business.id, jobNotice({ customer, title: item.title, stageLabel: STAGE_LABEL[stage], by: actor.name }), actor.id)
+    if (stage === 'material' && can('balance') && !item.spentCents && job.realMaterialCents === undefined) setAskMat('')
     if (stage === 'corte') {
       const use = await autoUseOnCut(business.id, item.id).catch(() => undefined)
       if (use?.lines.length) setCutMsg(`Se descontó del taller: ${use.lines.map((l) => `${l.qty} ${l.unit} ${l.name}`).join(', ')}.`)
@@ -273,6 +278,13 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
       {item.job.stage === 'liquidado' && <FinalProfit business={business} item={item} money={money} />}
       <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>{open ? 'Ocultar detalles' : 'Detalles'}</button>
       {error && <p className="error" role="alert">{error}</p>}
+      {askMat !== undefined && (
+        <form className="ask-mat" onSubmit={(e) => { e.preventDefault(); const c = parseMoney(askMat); if (c !== null && c !== undefined && c > 0) run(updateJob(item.id, { realMaterialCents: c }).then(() => setAskMat(undefined))); else setAskMat(undefined) }}>
+          <label>¿Cuánto gastaste de material?<input autoFocus value={askMat} onChange={(e) => setAskMat(e.target.value)} inputMode="decimal" placeholder="0.00" /></label>
+          <button type="submit" className="btn primary small">Guardar</button>
+          <button type="button" className="btn ghost small" onClick={() => setAskMat(undefined)}>Luego</button>
+        </form>
+      )}
       {open && <JobDetails business={business} item={item} customer={customer} money={money} showCosts={can('balance')} onError={setError} />}
     </li>
   )
@@ -304,6 +316,21 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
       {showCosts && (
         <>
           <h3>Lo que costó y lo que te deja</h3>
+          {!quote?.quoter && (() => {
+            const types = quoterSettings(business).types
+            const est = job.est
+            return (
+              <div className="two">
+                <label>¿Qué mueble es? <small className="muted">(para calcular su material)</small>
+                  <select value={est?.type ?? ''} onChange={(e) => save({ est: e.target.value ? { type: e.target.value, q: est?.q || 1 } : undefined })}>
+                    <option value="">No sé / otro</option>
+                    {Object.entries(types).map(([k, t]) => <option key={k} value={k}>{t.n}</option>)}
+                  </select>
+                </label>
+                {est && <label>Cuánto <small className="muted">({types[est.type]?.u ?? 'piezas'})</small><input key={est.type} defaultValue={String(est.q)} onBlur={(e) => save({ est: { type: est.type, q: parseFloat(e.target.value.replace(',', '.')) || 1 } })} inputMode="decimal" /></label>}
+              </div>
+            )
+          })()}
           {item.spentCents ? <p className="muted">Gastos y compras registrados para esta obra: <strong>{money(item.spentCents)}</strong> (ya se suman).</p> : <p className="muted">Al registrar un gasto o una compra, elige «Para la obra» y se suma aquí solo.</p>}
           <div className="two">
             <label>{item.spentCents ? 'Otro material' : 'Material gastado'} <small className="muted">($, sin ticket)</small><input value={material} onChange={(e) => setMaterial(e.target.value)} onBlur={() => save({ realMaterialCents: material.trim() ? (parseMoney(material) ?? undefined) : undefined })} inputMode="decimal" placeholder="0.00" /></label>

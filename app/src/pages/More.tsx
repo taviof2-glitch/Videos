@@ -35,6 +35,7 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
   { title: 'Obras y taller', color: '#5856d6', items: [
     { to: '/obras', label: 'Obras', icon: Hammer },
     { to: '/agenda', label: 'Agenda', icon: CalendarDays },
+    { to: '/modo-taller', label: 'Modo taller', icon: Hammer },
     { to: '/plan', label: 'Plan de la semana', icon: CalendarRange },
     { to: '/herramientas', label: 'Herramientas', hint: 'calculadoras y nivel', icon: Wrench },
   ] },

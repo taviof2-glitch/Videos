@@ -6,8 +6,8 @@ import { balanceForRange, changeVsYesterday } from '../data/balance'
 import { addDays, dayKey, periodRange, shiftAnchor } from '../data/dates'
 import { debtSummary } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
-import { dueThisWeek, isLate, jobSummary, listJobs, pendingJobs } from '../data/jobs'
-import { formatDay, weekdayShort } from '../data/dates'
+import { dueThisWeek, isDelivered, isLate, jobLosing, jobProfit, jobSummary, listJobs, pendingJobs } from '../data/jobs'
+import { dayNumber, formatDay, weekdayShort } from '../data/dates'
 import { listContacts } from '../data/contacts'
 import GoalRing from '../ui/GoalRing'
 import { awaitingAdvance, loadIncoming } from '../data/incoming'
@@ -103,6 +103,23 @@ export default function Home({ business }: { business: Business }) {
       more: { collect: collect.length, deliver: deliver.length, follow: follow.length },
     }
   }, [business.id, business.currency, today])
+  // La semana de un vistazo: qué se entrega, qué citas hay y qué se cobra cada día.
+  const weekDays = useLiveQuery(async () => {
+    const [js, ap, inc] = await Promise.all([listJobs(business.id), listAppointments(business.id, today, addDays(today, 6)), loadIncoming(business.id, today)])
+    const owedItems = inc.groups.flatMap((g) => g.items)
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(today, i)
+      return {
+        d,
+        deliver: js.filter((j) => j.job.deliveryDate === d && !isDelivered(j.job)).map((j) => ({ to: `/obras?abrir=${j.id}`, text: `Entregar ${j.title.toLowerCase()}` })),
+        appts: ap.filter((a) => a.date === d && !a.done).map((a) => ({ to: '/agenda', text: `${KIND_LABEL[a.kind]}${a.time ? ` a las ${formatTime(a.time)}` : ''}${a.title ? ` · ${a.title}` : ''}` })),
+        collect: owedItems.filter((x) => x.date === d).map((x) => ({ to: x.kind === 'obra' ? `/obras?abrir=${x.id}` : x.contactId ? `/deudas/${x.contactId}` : '/deudas', text: `Cobrar ${formatMoney(x.cents, business.currency)} · ${x.title}` })),
+      }
+    })
+  }, [business.id, business.currency, today])
+  const [pickDay, setPickDay] = useState<string>()
+  // Obras que ya van perdiendo: gastaron más de lo cotizado (solo con gastos reales anotados).
+  const losing = useLiveQuery(async () => (can('balance') ? (await listJobs(business.id)).filter((j) => j.job.stage !== 'liquidado' && jobLosing(jobProfit(business, j))) : []), [business]) ?? []
   const backup = useLiveQuery(() => backupStatus(), [])
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
@@ -113,6 +130,7 @@ export default function Home({ business }: { business: Business }) {
   const lowMats = can('inventory') ? listMaterials(business).filter(isLow) : []
   const machineTasks = dueTasks(listMachines(business), today)
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
+  if (losing.length) alerts.push({ pri: 1, to: `/obras?abrir=${losing[0].id}`, icon: I(TriangleAlert), act: 'Revisar', text: losing.length === 1 ? `«${losing[0].title}» ya gastó más de lo cotizado` : `${losing.length} obras ya gastaron más de lo cotizado` })
   if (jobs && jobs.unpaid > 0) alerts.push({ pri: 2, to: '/obras', icon: I(Hammer), act: 'Cobrar', text: jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar` })
   if (isOwner && backup?.due) alerts.push({ pri: 3, to: '/mas', icon: I(HardDriveDownload), act: 'Hacer copia', text: backup.ageDays === null ? 'Aún no has hecho una copia de seguridad' : `Hace ${backup.ageDays} días que no haces una copia de seguridad` })
   if (noAdvance > 0) alerts.push({ pri: 3, to: '/deudas', icon: I(FileText), act: 'Ver', text: noAdvance === 1 ? '1 cotización aceptada hace 3 días o más sin anticipo' : `${noAdvance} cotizaciones aceptadas hace 3 días o más sin anticipo` })
@@ -181,6 +199,24 @@ export default function Home({ business }: { business: Business }) {
       </>
       )}
       <InstallBanner />
+      {weekDays && weekDays.some((x) => x.deliver.length + x.appts.length + x.collect.length > 0) && (() => {
+        const sel = weekDays.find((x) => x.d === pickDay)
+        const items = sel ? [...sel.deliver.map((x) => ({ ...x, c: 'd' })), ...sel.appts.map((x) => ({ ...x, c: 'a' })), ...sel.collect.map((x) => ({ ...x, c: 'c' }))] : []
+        return (
+          <section className="card week-strip" aria-label="Tu semana">
+            <div className="ws-days">
+              {weekDays.map((x, i) => (
+                <button key={x.d} type="button" className={`${x.d === pickDay ? 'on' : ''} ${i === 0 ? 'today' : ''}`} aria-pressed={x.d === pickDay} aria-label={`${weekdayShort(x.d)} ${dayNumber(x.d)}: ${x.deliver.length} entregas, ${x.appts.length} citas, ${x.collect.length} cobros`} onClick={() => setPickDay(x.d === pickDay ? undefined : x.d)}>
+                  <small>{i === 0 ? 'Hoy' : weekdayShort(x.d)}</small><b>{dayNumber(x.d)}</b>
+                  <span className="ws-dots">{x.deliver.length > 0 && <i className="d" />}{x.appts.length > 0 && <i className="a" />}{x.collect.length > 0 && <i className="c" />}</span>
+                </button>
+              ))}
+            </div>
+            {sel ? (items.length ? <ul className="ws-list">{items.map((x) => <li key={x.c + x.text}><Link to={x.to}><i className={x.c} />{x.text}</Link></li>)}</ul> : <p className="muted ws-none">Nada apuntado ese día.</p>)
+              : <p className="ws-legend"><span><i className="d" />Entregas</span><span><i className="a" />Citas</span><span><i className="c" />Cobros</span></p>}
+          </section>
+        )
+      })()}
       {steps.length + rest.length > 0 && (
         <section className="todo" aria-label="Qué sigue hoy">
           <h3>Qué sigue hoy · {steps.length + rest.length}</h3>

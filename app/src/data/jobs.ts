@@ -57,7 +57,7 @@ export async function setJobStage(quoteId: string, stage: JobStage, today?: stri
   })
 }
 
-export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieceState' | 'changes' | 'finish' | 'log'>>
+export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est'>>
 
 /** Código nuevo para el enlace de seguimiento (difícil de adivinar). */
 export function newTrackToken(): string {
@@ -283,8 +283,9 @@ export type JobProfit = {
 }
 
 /** Lo que el cotizador calcula hoy para la cotización de una obra: material y horas. */
-function quoterEstimate(business: Pick<Business, 'quoter'>, quote: Quote | undefined): { materialCents: number; hours: number } | undefined {
-  const snap = quote?.quoter
+function quoterEstimate(business: Pick<Business, 'quoter'>, quote: Quote | undefined, est?: QuoteJob['est']): { materialCents: number; hours: number } | undefined {
+  // Sin cotización del cotizador, sirve lo que el dueño dijo que es («qué mueble es» y cuánto).
+  const snap = quote?.quoter ?? (est && est.q > 0 ? { type: est.type, q: est.q, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0 } : undefined)
   if (!snap) return undefined
   try {
     const { cfg, types, mats, over } = quoterSettings(business)
@@ -304,7 +305,7 @@ export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem
   const { job, incomeCents } = item
   const { cfg } = quoterSettings(business)
   const hourly = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
-  const est = quoterEstimate(business, item.quote)
+  const est = quoterEstimate(business, item.quote, job.est)
   const noted = (item.spentCents ?? 0) + (job.realMaterialCents ?? 0)
   const fromShop = job.materialUse ? job.materialUse.lines.reduce((a, l) => a + l.costCents, 0) : 0
   const hasRealMat = noted > 0 || job.realMaterialCents !== undefined
@@ -336,6 +337,9 @@ export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem
     ...(estimatedCostCents !== undefined && { estimatedCostCents, overCents: realCostCents - estimatedCostCents }),
   }
 }
+
+/** La obra ya va perdiendo o gastó más material del que se calculó (solo con gastos reales anotados). */
+export const jobLosing = (p: JobProfit) => p.materialFrom === 'real' && (p.profitCents < 0 || (p.estimatedCostCents !== undefined && (p.overCents ?? 0) > 0))
 
 /**
  * Veredicto al terminar una obra: cuánto ganaste de verdad contra lo que planeaba el cotizador y, si quedó corto,

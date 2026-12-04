@@ -12,6 +12,7 @@ import { DEFAULT_PICNIC, type PicnicSpec } from '../data/picnic'
 import type { PhotoIntent } from '../data/photoCatalog'
 import { listProducts } from '../data/products'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { saveOptions } from '../data/quoteOptions'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
@@ -251,6 +252,11 @@ export default function Quoter({ business }: { business: Business }) {
     setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
   const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
+  // El mismo mueble en cada material, para compararlos y mandarlos como opciones.
+  const compareOpts = (isNido
+                    ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
+                    : ['', ...mats.map((m) => m.n)].map((n) => ({ key: n, name: n || 'Melamina de siempre', on: (form.mat ?? '') === n, cents: calcQuote(cfg, types, { ...form, mat: n || undefined, ...(/mdf/i.test(n) && { pint: true }) }, mats, over).priceCents, pick: () => { setMat(n); if (/mdf/i.test(n) && !f.pint) setF({ ...f, pint: true }) } })))
+
   return (
     <>
       <section className="row-between">
@@ -481,15 +487,15 @@ export default function Quoter({ business }: { business: Business }) {
               <details className="mini-fold compare">
                 <summary>Comparar materiales</summary>
                 <ul className="compare-list">
-                  {(isNido
-                    ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
-                    : ['', ...mats.map((m) => m.n)].map((n) => ({ key: n, name: n || 'Melamina de siempre', on: (form.mat ?? '') === n, cents: calcQuote(cfg, types, { ...form, mat: n || undefined, ...(/mdf/i.test(n) && { pint: true }) }, mats, over).priceCents, pick: () => { setMat(n); if (/mdf/i.test(n) && !f.pint) setF({ ...f, pint: true }) } }))
-                  ).map((o, _i, all) => {
+                  {compareOpts.map((o, _i, all) => {
                     const min = Math.min(...all.map((x) => x.cents))
                     return <li key={o.key}><button type="button" className={o.on ? 'on' : ''} aria-pressed={o.on} onClick={o.pick}><span>{o.name}</span><strong>{money(o.cents)}</strong><small>{o.cents === min ? 'el más barato' : `+ ${money(o.cents - min)}`}</small></button></li>
                   })}
                 </ul>
                 <small className="muted">El mismo mueble en cada material. Toca uno para dejarlo puesto.</small>
+                {quoteId
+                  ? <button type="button" className="btn ghost small" onClick={() => void saveOptions(quoteId, [...compareOpts].sort((x, y) => x.cents - y.cents).slice(0, 4).map((o) => ({ name: o.name, priceCents: o.cents, desc: '' }))).then(() => setMsg({ ok: true, text: 'Listo: la cotización ya lleva estas opciones con su precio.' }), (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Mandar estas opciones en la cotización</button>
+                  : <small className="muted">Guarda la cotización y aquí mismo podrás mandarle estas opciones al cliente.</small>}
               </details>
             )}
             {moreSpecs.length > 0 && (

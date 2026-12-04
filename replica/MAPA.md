@@ -125,3 +125,15 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - **Segunda pasada (dic 2026)**: barra de abajo con `ui/TabIcon.tsx` (iconos sólidos, dorado al activo); asistente animado (`.ai-hello`, puntos de «escribiendo»); Obras con `.hero-jobs` y `.steps`; Cotizador con mosaicos `ui/TypeGlyph.tsx` (`.type-tiles`, el select «¿Qué se va a hacer?» se queda: lo usan las pruebas); modo oscuro en `ui/theme.ts` (`data-theme` en `<html>`, se elige en Más → Apariencia; tokens al final de `index.css`); `ui/celebrate.ts` = palomita + vibración al guardar venta, gasto y pago; `.empty-state > svg` da el dibujo de las pantallas vacías; catálogo público (`catalog/catalog.css`) en negro y dorado con fotos cuadradas; PDF con encabezado `nightBand()`.
 - **Dinamismo (dic 2026)**: `ui/Fab.tsx` botón «+» flotante en `Layout` (se esconde en formularios, Cotizador y Asistente; «Cita» abre `/agenda?nueva=1`); `ui/SwipeRow.tsx` fila que se desliza (en Deudas: Cobrar y Mensaje); `ui/Hint.tsx` ayudita «?» (Deudas, Obras, Cotizador); `ui/GoalRing.tsx` anillo de la meta en Inicio; Inicio «Qué sigue hoy» = pasos concretos (`next` en Home: cobrar, entregar, escribir) + los avisos de siempre; `ui/JobBoard.tsx` tablero de obras por etapa (arrastrar de la agarradera o flechas; liquidar solo desde la lista; vista recordada en localStorage `houselite-obras-vista`); `data/quoteTemplates.ts` «Mis muebles de siempre» (`business.quoteTemplates`, guarda el `form` del Cotizador); «Comparar materiales» en el Cotizador; fotos del avance con etapa (`job.photoStages`, máximo 6) y botón para mandarlas.
 
+
+## Dinamismo, segunda tanda (dic 2026)
+
+- **Deslizar en más listas**: `ui/SwipeRow` ahora también en Balance (`MoveRow` en `pages/Movements.tsx`: Editar / Borrar con «¿Seguro?», solo con permiso `void`) y en Cotizaciones (Pasar a obra / Mensaje de WhatsApp, solo al tocar).
+- **Buscador en el «+»** (`ui/Fab.tsx`): manda a `/buscar?q=…`; `pages/Search.tsx` lee `q` de la URL.
+- **Semana en Inicio** (`.week-strip` en `pages/Home.tsx`): 7 días con puntos (entregas, citas, cobros); al tocar un día lista lo que toca.
+- **Material real en un toque**: al pasar a «Material comprado», `JobCard` pregunta cuánto se gastó (`.ask-mat` → `realMaterialCents`).
+- **Obras que no salieron del cotizador**: `QuoteJob.est = { type, q }` («¿Qué mueble es?» en `JobDetails`); `jobProfit` lo usa para calcular material y horas en vez de suponer el margen.
+- **Obra que pierde**: `jobLosing(jobProfit(...))` en `data/jobs.ts`; aviso de prioridad 1 en Inicio.
+- **Base sencilla**: `NidoSpec.cajonesLados` (1 o 2; `cajones` es por lado) y `nidoSketch()` (boceto en pantalla y en el PDF vía `quote-document.ts`).
+- **Comparar materiales → opciones**: botón que guarda los materiales como `Quote.options` (`saveOptions`) una vez guardada la cotización.
+- **Modo taller** (`/modo-taller`, `pages/WorkMode.tsx`): la obra que toca, sus piezas y un botón gigante de siguiente etapa. Aparte de `/taller/:id` (detalle de una obra).

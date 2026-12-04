@@ -1,14 +1,15 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Search as SearchIcon } from 'lucide-react'
 import { searchAll } from '../data/search'
 import type { Business } from '../data/types'
 
 /** Buscador general: clientes, obras, cotizaciones, ventas, pedidos, productos y citas. */
 export default function Search({ business }: { business: Business }) {
-  const [q, setQ] = useState('')
-  const [debounced, setDebounced] = useState('')
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(() => params.get('q') ?? '')
+  const [debounced, setDebounced] = useState(q)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => { input.current?.focus() }, [])
   useEffect(() => { const t = setTimeout(() => setDebounced(q), 180); return () => clearTimeout(t) }, [q])

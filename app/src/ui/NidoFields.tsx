@@ -1,5 +1,6 @@
 import { edgeText } from '../data/bases'
-import { hasIndividual, nido, NIDO_MATERIAL, NIDO_SIZES, type NidoMaterial, type NidoSpec } from '../data/nido'
+import Sketch from './Sketch'
+import { hasIndividual, nido, nidoSketch, nidoSummary, NIDO_MATERIAL, NIDO_SIZES, type NidoMaterial, type NidoSpec } from '../data/nido'
 import type { QuoterConfig } from '../data/quoter'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -19,12 +20,14 @@ export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec;
       <label className="check"><input type="checkbox" checked={s.cabecera} onChange={(e) => onChange({ ...s, cabecera: e.target.checked })} /><span>Con cabecera</span></label>
       <h4 className="sub-h">Cajones</h4>
       <div className="chips wrap" role="group" aria-label="Cajones">{drawerOpts.map((n) => <button key={n} type="button" className={`chip ${s.cajones === n ? 'on' : ''}`} aria-pressed={s.cajones === n} onClick={() => onChange({ ...s, cajones: n })}>{n ? `${n} cajones` : 'Sin cajones'}</button>)}</div>
+      {!ind && s.cajones > 0 && <div className="chips wrap" role="group" aria-label="Lados con cajones">{([1, 2] as const).map((l) => <button key={l} type="button" className={`chip ${(s.cajonesLados ?? 1) === l ? 'on' : ''}`} aria-pressed={(s.cajonesLados ?? 1) === l} onClick={() => onChange({ ...s, cajonesLados: l })}>{l === 1 ? 'Por un lado' : `Por los dos lados (${s.cajones * 2} en total)`}</button>)}</div>}
       <h4 className="sub-h">Cama extra que se saca</h4>
       <label className="check"><input type="checkbox" checked={ind} onChange={(e) => onChange(e.target.checked ? { ...s, individual: true, cajones: Math.max(2, s.cajones), alto: Math.max(40, s.alto) } : { ...s, individual: false })} /><span>Agregar la base individual con ruedas que sale por un lado</span></label>
       {ind && <div className="two">{field('indA', 'Individual: ancho (cm)')}{field('indL', 'Individual: largo (cm)')}</div>}
       {'error' in r ? <p className="note-box bad">{r.error}</p> : (<>
         <p className="note-box">{Math.round(r.baseL / 10)} × {Math.round(r.baseA / 10)} cm · {r.hojas} hojas · {r.horas} h</p>
         <ul className="notes">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
+        <Sketch drawing={{ title: `Base de cama · ${nidoSummary(s)}`, sketch: nidoSketch(s) }} />
         <details className="mini-fold"><summary>Despiece ({r.piezas.reduce((t, p) => t + p.q, 0)} piezas)</summary>
           <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida (mm)</th><th>Cantos</th></tr></thead><tbody>
             {r.piezas.map((p) => <tr key={p.n}><td>{p.n}{r.solidas.includes(p) ? ' (madera sólida)' : ''}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{edgeText(p.e)}</td></tr>)}

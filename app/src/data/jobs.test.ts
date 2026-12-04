@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { DEFAULT_SPECS } from './cutlist'
 import { db } from './db'
-import { addJobPhoto, awaitingPayment, balanceDue, balanceReminder, removeJobPhoto, dueThisWeek, isLate, jobProfit, jobSummary, listJobs, removeJob, setJobStage, shoppingList, shoppingText, startJob, updateJob, warrantyUntil } from './jobs'
+import { addJobPhoto, awaitingPayment, balanceDue, balanceReminder, removeJobPhoto, dueThisWeek, isLate, jobLosing, jobProfit, jobSummary, listJobs, removeJob, setJobStage, shoppingList, shoppingText, startJob, updateJob, warrantyUntil } from './jobs'
 import { DEFAULT_CONFIG, saveQuoterQuote } from './quoter'
 import { getQuote } from './quotes'
 import type { Business } from './types'
@@ -65,6 +65,16 @@ describe('obras del taller', () => {
     expect(p.realCostCents).toBe(150000 + 129630)
     expect(p.profitCents).toBe(quote.subtotalCents - p.realCostCents)
     expect(p.overCents).toBe(p.realCostCents - quote.quoter!.costCents)
+    // Obra que no salió del cotizador: sin decir qué mueble es se supone el margen; diciéndolo, se calcula.
+    const item = (await listJobs(biz.id))[0]
+    const bare = { ...item, quote: { ...item.quote!, quoter: undefined }, job: { ...item.job, realMaterialCents: undefined, realHours: undefined } }
+    expect(jobProfit(biz, bare).materialFrom).toBe('margen')
+    expect(jobProfit(biz, { ...bare, job: { ...bare.job, est: { type: 'tv', q: 1 } } })).toMatchObject({ materialFrom: 'cotizador', hoursFrom: 'cotizador' })
+    // Aviso de obra que pierde: solo con gasto real y pasándose de lo cotizado.
+    expect(jobLosing(auto)).toBe(false)
+    await updateJob(q.id, { realMaterialCents: 99999900 })
+    expect(jobLosing(jobProfit(biz, (await listJobs(biz.id))[0]))).toBe(true)
+    await updateJob(q.id, { realMaterialCents: 150000 })
     await updateJob(q.id, { realHours: undefined, note: 'color nogal', warrantyMonths: 12 })
     expect((await getQuote(q.id))!.job).toMatchObject({ realMaterialCents: 150000, note: 'color nogal', warrantyMonths: 12 })
     expect((await getQuote(q.id))!.job!.realHours).toBeUndefined()
