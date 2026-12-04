@@ -1,12 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Suspense, useEffect, type ReactNode } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { getCurrentBusiness } from './data/business'
 import { migrateDocs } from './data/docs'
 import { seedDefaultExpenseCategories } from './data/categories'
 import { can, currentActor, type Permission } from './data/team'
 import { ActorContext, useActor } from './ui/actor'
 import Layout from './ui/Layout'
+import { ErrorBoundary, lazyPage as lazy } from './ui/lazyPage'
 const ContactForm = lazy(() => import('./pages/ContactForm'))
 const BusinessProfile = lazy(() => import('./pages/BusinessProfile'))
 const Contacts = lazy(() => import('./pages/Contacts'))
@@ -72,6 +73,7 @@ function Need({ perm, children }: { perm: Permission | 'owner'; children: ReactN
 }
 
 export default function App() {
+  const { pathname } = useLocation()
   // undefined = cargando, null = no hay negocio todavía
   const business = useLiveQuery(async () => (await getCurrentBusiness()) ?? null, [])
 
@@ -91,11 +93,11 @@ export default function App() {
 
   if (business === null) {
     return (
-      <Suspense fallback={<p className="loading">Cargando…</p>}><Routes>
+      <ErrorBoundary path={pathname}><Suspense fallback={<p className="loading">Cargando…</p>}><Routes>
         <Route path="/bienvenida" element={<Welcome />} />
         <Route path="/cuenta" element={<main className="welcome"><Account business={null} /></main>} />
         <Route path="*" element={<Navigate to="/bienvenida" replace />} />
-      </Routes></Suspense>
+      </Routes></Suspense></ErrorBoundary>
     )
   }
 
@@ -104,7 +106,7 @@ export default function App() {
 
   return (
     <ActorContext.Provider value={actor}>
-    <Suspense fallback={<p className="loading">Cargando…</p>}><Routes>
+    <ErrorBoundary path={pathname}><Suspense fallback={<p className="loading">Cargando…</p>}><Routes>
       <Route element={<Layout businessName={business.name} businessId={business.id} logo={business.logo} />}>
         <Route index element={<Home business={business} />} />
         <Route path="balance" element={<Need perm="balance"><Movements business={business} /></Need>} />
@@ -172,7 +174,7 @@ export default function App() {
         <Route path="mas" element={<More business={business} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
-    </Routes></Suspense>
+    </Routes></Suspense></ErrorBoundary>
     </ActorContext.Provider>
   )
 }

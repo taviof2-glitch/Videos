@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, MemoryRouter } from 'react-router-dom'
 import App from './App'
 import StorageGate from './ui/StorageGate'
+import { reloadOnce } from './ui/lazyPage'
 import './index.css'
 import { initTheme } from './ui/theme'
 
@@ -44,6 +45,9 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && check())
   setInterval(check, 30 * 60_000)
 }
+
+// Un archivo de una versión vieja que ya no existe: se recarga una vez para tomar la nueva.
+window.addEventListener('vite:preloadError', (e) => { if (reloadOnce()) e.preventDefault() })
 
 // La versión publicada en claude.ai (npm run build:artifact) no mantiene rutas en la dirección: navega en memoria.
 const Router = import.meta.env.VITE_ROUTER === 'memory' ? MemoryRouter : BrowserRouter
