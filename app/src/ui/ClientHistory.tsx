@@ -7,6 +7,7 @@ import { STAGE_LABEL } from '../data/jobs'
 import { formatMoney } from '../data/money'
 import type { Business, Contact } from '../data/types'
 import { formatDateTime } from './forms'
+import { formatDay } from '../data/dates'
 
 /** Ficha del cliente: todo lo que ha comprado, lo que debe, sus cotizaciones, obras y fotos. */
 export default function ClientHistory({ business, contact }: { business: Business; contact: Contact }) {
@@ -31,6 +32,7 @@ export default function ClientHistory({ business, contact }: { business: Busines
       <div className="fixed-totals">
         <div><small className="muted">Ha comprado</small><strong className="amount sale">{money(total)}</strong></div>
         <div><small className="muted">Compras</small><strong>{data.sales.length}</strong></div>
+        {data.sales[0] && <div><small className="muted">Última compra</small><strong>{formatDay(data.sales[0].date.slice(0, 10))}</strong></div>}
         <div><small className="muted">Debe</small><strong className={data.balance > 0 ? 'amount expense' : ''}>{money(data.balance)}</strong></div>
       </div>
       {data.balance > 0 && <Link to={`/deudas/${contact.id}`} className="btn ghost small">Ver su deuda</Link>}

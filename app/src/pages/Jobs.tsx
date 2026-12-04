@@ -16,7 +16,9 @@ import { useActor, useCan } from '../ui/actor'
 import { jobNotice, notifyTeam } from '../sync/push'
 import PushToggle from '../ui/PushToggle'
 import AfterSaleCard from '../ui/AfterSaleCard'
-import { capacity } from '../data/capacity'
+import { capacity, deliveryLoad } from '../data/capacity'
+import { beforeAfterImage } from '../ui/beforeAfter'
+import { afterSaleMessage } from '../data/aftersale'
 import { notifyNewJob } from '../ui/jobNotify'
 import MaterialUseCard from '../ui/MaterialUseCard'
 import JobMaterial from '../ui/JobMaterial'
@@ -275,7 +277,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
           : item.balanceCents > 0 && <button type="button" className="btn ghost" onClick={() => run(settle())}>Ya lo liquidaron (falta entregar)</button>
       )}
       {paidMsg && <p className="success" role="status">✓ {paidMsg}</p>}
-      {item.job.stage === 'liquidado' && <FinalProfit business={business} item={item} money={money} />}
+      {item.job.stage === 'liquidado' && <FinalProfit business={business} item={item} money={money} customer={customer} phone={phone} />}
       <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>{open ? 'Ocultar detalles' : 'Detalles'}</button>
       {error && <p className="error" role="alert">{error}</p>}
       {askMat !== undefined && (
@@ -302,6 +304,9 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
   const [msg, setMsg] = useState('')
   const profit = jobProfit(business, item)
   const until = warrantyUntil(job)
+  const all = useLiveQuery(() => listJobs(business.id), [business.id])
+  const [today] = useState(() => dayKey(Date.now(), business.timezone))
+  const load = job.deliveryDate && job.deliveryDate >= today && all && !isDelivered(job) ? deliveryLoad(business, all, today, job.deliveryDate) : undefined
   const save = (patch: Parameters<typeof updateJob>[1]) => void updateJob(item.id, patch).then(() => setMsg('Guardado.'), (e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
 
   return (
@@ -310,6 +315,7 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
         <label>Fecha de entrega<DateInput value={job.deliveryDate ?? ''} onChange={(e) => save({ deliveryDate: e.target.value || undefined })} /></label>
         <label>Garantía <small className="muted">(meses)</small><input value={warranty} onChange={(e) => setWarranty(e.target.value)} onBlur={() => save({ warrantyMonths: parseInt(warranty) || undefined })} inputMode="numeric" placeholder="Ej. 12" /></label>
       </div>
+      {load?.over && <p className="note-box bad">Ojo: para el {formatDay(job.deliveryDate!)} hay que sacar como {load.neededHours} h de trabajo{load.others > 0 ? ` (esta y ${load.others} ${load.others === 1 ? 'obra más' : 'obras más'})` : ''} y solo caben {load.availableHours} h. Mueve la fecha o avísale al cliente.</p>}
       {until && <p className="note-box">Entregada el {formatDay(job.deliveredAt!)}. La garantía cubre hasta el <strong>{formatDay(until)}</strong>.</p>}
       <label>Notas de la obra<input value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => save({ note: note.trim() || undefined })} placeholder="Ej. color nogal, instalar por la tarde" /></label>
 
@@ -373,6 +379,9 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
         </figure>
       </div>
 
+      {job.before && (job.photos?.length ?? 0) > 0 && (
+        <button type="button" className="btn ghost" onClick={() => void beforeAfterImage(job.before!, job.photos![job.photos!.length - 1], business.name).then((f) => { void (canShareFiles() ? shareFiles([f], 'Antes y después', `${item.title} · ${business.name}`) : downloadBlob(f, f.name)) }, (e) => onError(e instanceof Error ? e.message : 'No se pudo armar la imagen'))}>Juntar antes y después en una imagen</button>
+      )}
       <h3>Fotos del avance <small className="muted">({job.photos?.length ?? 0} de {MAX_JOB_PHOTOS})</small></h3>
       <p className="muted">Toma una foto en cada etapa: quedan en orden con su etapa, listas para mandárselas al cliente cuando tú quieras.</p>
       {(job.photos?.length ?? 0) > 0 && (
@@ -537,7 +546,7 @@ function TrackShare({ business, item, customer }: { business: Business; item: Jo
 }
 
 /** Al liquidar: cuánto ganaste de verdad contra lo cotizado y si conviene subir el precio de ese tipo de mueble. */
-function FinalProfit({ business, item, money }: { business: Business; item: JobItem; money: (c: number) => string }) {
+function FinalProfit({ business, item, money, customer, phone }: { business: Business; item: JobItem; money: (c: number) => string; customer: string; phone: string }) {
   const p = jobProfit(business, item)
   const v = profitVerdict(p)
   const pct = (c: number) => `${Math.round((c / Math.max(1, p.incomeCents)) * 100)} %`
@@ -551,6 +560,13 @@ function FinalProfit({ business, item, money }: { business: Business; item: JobI
           : v.tone === 'good' ? 'Salió como se planeó o mejor. El precio está bien.'
           : `La próxima vez que hagas algo así, súbele como ${v.raisePct} % al precio${v.tone === 'ok' ? ' para ganar lo planeado' : ' para no perder'}, o revisa en qué se fue el material y las horas.`}
       </small>
+      <div className="cost-rows final-rows">
+        <div><span>Cobraste <small className="muted">(sin IVA)</small></span><b>{money(p.incomeCents)}</b></div>
+        <div><span>Material</span><b>− {money(p.materialCents)}</b></div>
+        <div><span>Tu trabajo y el taller <small className="muted">({Math.round(p.hours * 10) / 10} h)</small></span><b>− {money(p.laborCents)}</b></div>
+        {p.hours > 0 && <div><span>Te dejó por cada hora</span><b>{money(Math.round((p.incomeCents - p.materialCents) / p.hours))}</b></div>}
+      </div>
+      <a className="btn ghost small" href={whatsappLink(afterSaleMessage('review', { customer, title: item.title, business: business.name, reviewUrl: business.reviewUrl }), phone, business.country)} target="_blank" rel="noopener noreferrer">Pedirle una reseña a {customer.split(/\s+/)[0]}</a>
     </div>
   )
 }

@@ -19,6 +19,7 @@ import { monthGoal } from '../data/cashcut'
 import { formatTime, KIND_LABEL, listAppointments } from '../data/agenda'
 import { isLow, listMaterials } from '../data/materials'
 import { formatMoney } from '../data/money'
+import { PRICES_STALE_DAYS, pricesAgeDays } from '../data/quoter'
 import { listProducts } from '../data/products'
 import { listOrders } from '../data/orders'
 import { deletingSoon, listQuotes, needsAttention, purgeStaleQuotes } from '../data/quotes'
@@ -132,6 +133,9 @@ export default function Home({ business }: { business: Business }) {
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
   if (losing.length) alerts.push({ pri: 1, to: `/obras?abrir=${losing[0].id}`, icon: I(TriangleAlert), act: 'Revisar', text: losing.length === 1 ? `«${losing[0].title}» ya gastó más de lo cotizado` : `${losing.length} obras ya gastaron más de lo cotizado` })
   if (jobs && jobs.unpaid > 0) alerts.push({ pri: 2, to: '/obras', icon: I(Hammer), act: 'Cobrar', text: jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar` })
+  // Todas las cotizaciones salen de «Mis costos»: si llevan meses sin revisarse, se cotiza con precios viejos.
+  const priceAge = pricesAgeDays(business)
+  if (isOwner && business.quoter && (priceAge === undefined || priceAge >= PRICES_STALE_DAYS)) alerts.push({ pri: 3, to: '/cotizador?costos=1', icon: I(TriangleAlert), act: 'Revisar', text: priceAge === undefined ? 'Revisa que los precios de «Mis costos» sigan al día' : `Hace ${Math.round(priceAge / 30)} meses que no revisas los precios de «Mis costos»` })
   if (isOwner && backup?.due) alerts.push({ pri: 3, to: '/mas', icon: I(HardDriveDownload), act: 'Hacer copia', text: backup.ageDays === null ? 'Aún no has hecho una copia de seguridad' : `Hace ${backup.ageDays} días que no haces una copia de seguridad` })
   if (noAdvance > 0) alerts.push({ pri: 3, to: '/deudas', icon: I(FileText), act: 'Ver', text: noAdvance === 1 ? '1 cotización aceptada hace 3 días o más sin anticipo' : `${noAdvance} cotizaciones aceptadas hace 3 días o más sin anticipo` })
   if (sinObra > 0) alerts.push({ pri: 4, to: '/obras#sin-obra', icon: I(Hammer), act: 'Ver', text: sinObra === 1 ? '1 venta sin pasar a obra' : `${sinObra} ventas sin pasar a obra` })

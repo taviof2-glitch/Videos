@@ -23,6 +23,7 @@ import {
   costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName, lineOf, type QLine,
   type JobOverrides, type JobType, type QuoterConfig, type QuoterForm,
 } from '../data/quoter'
+import { suggestAdvance } from '../data/quoter'
 import { getQuote, listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
@@ -50,7 +51,7 @@ export default function Quoter({ business }: { business: Business }) {
   const navigate = useNavigate()
   const { cfg, types, mats, serv: servConf, over } = useMemo(() => quoterSettings(business), [business])
   const money = (c: number) => formatMoney(c, business.currency)
-  const [tab, setTab] = useState<Tab>('cotizar')
+  const [tab, setTab] = useState<Tab>(() => (params.get('costos') ? 'costos' : 'cotizar'))
 
   const [f, setF] = useState({ type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' })
   const [simple, setSimple] = useState(() => Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
@@ -138,7 +139,8 @@ export default function Quoter({ business }: { business: Business }) {
   const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project, lines }
   const text = quoteMessage(business, costsFor(cfg, over, form.type), types, form, r, extras)
   const total = iva ? Math.round(price * (1 + IVA_RATE / 100)) : price
-  const advance = Math.round((total * cfg.anticipo) / 100)
+  const adv = suggestAdvance(total, cfg.anticipo, r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0))
+  const advance = adv.cents
 
   // Abrir una cotización guardada (?q=id) para verla o cambiarla.
   const openId = params.get('q')
@@ -538,7 +540,7 @@ export default function Quoter({ business }: { business: Business }) {
           </section>
 
           <section className="card">
-            <div className="kv"><span>Anticipo para iniciar ({cfg.anticipo} %)</span><strong>{money(advance)}</strong></div>
+            <div className="kv"><span>Anticipo para iniciar ({adv.coversMaterial ? 'cubre el material' : `${cfg.anticipo} %`})</span><strong>{money(advance)}</strong></div>
             {canSeeCosts && !isBoard && (
               <>
                 <details className="mini-fold"><summary>Cómo se arma el precio</summary>

@@ -137,3 +137,14 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - **Base sencilla**: `NidoSpec.cajonesLados` (1 o 2; `cajones` es por lado) y `nidoSketch()` (boceto en pantalla y en el PDF vía `quote-document.ts`).
 - **Comparar materiales → opciones**: botón que guarda los materiales como `Quote.options` (`saveOptions`) una vez guardada la cotización.
 - **Modo taller** (`/modo-taller`, `pages/WorkMode.tsx`): la obra que toca, sus piezas y un botón gigante de siguiente etapa. Aparte de `/taller/:id` (detalle de una obra).
+
+## Tanda de dinero y taller (dic 2026)
+
+- **Precios viejos**: `Business.quoter.pricedAt` (lo pone `saveQuoterSettings` y `syncQuoterPrices`); `pricesAgeDays` + `PRICES_STALE_DAYS` (60) dan el aviso en Inicio, que abre `/cotizador?costos=1` (pestaña «Mis costos»). Guardar los costos lo apaga.
+- **Anticipo que cubre el material**: `suggestAdvance(total, %, material)` en `data/quoter.ts`; lo usan `calcQuote`, `quoteMessage`, `saveQuoterQuote` y la pantalla del Cotizador. Si el material pasa del % del negocio, el anticipo sube al material (redondeado a $100).
+- **Qué mueble te deja más** (`data/hourProfit.ts`, tarjeta en Estadísticas): ahora cuenta todas las obras usando `jobProfit` (estimado si no hay gastos anotados) y tiene «Todo / Este mes».
+- **Carga del taller**: `deliveryLoad` y `workDaysUntil` en `data/capacity.ts`; aviso rojo en los detalles de la obra cuando lo que hay que entregar para esa fecha no cabe en las horas disponibles.
+- **Cierre de obra**: `FinalProfit` (en `pages/Jobs.tsx`) desglosa cobrado, material, trabajo, ganancia por hora y trae botón para pedir reseña (solo al tocar).
+- **Antes y después en una imagen**: `ui/beforeAfter.ts` (canvas 1080×1350) desde los detalles de la obra.
+- **Modo taller**: cada pieza se toca para marcarla cortada / enchapada / armada (`setPieceState`).
+- Ya existían y no se tocaron: compras por proveedor con WhatsApp (`pages/MaterialNeeds.tsx`) y clientes que no vuelven (`pages/Campaigns.tsx`). A la ficha del cliente solo se le agregó «Última compra».

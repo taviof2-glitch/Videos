@@ -1467,3 +1467,13 @@ h1:has(.hint) { position: relative; }
 .wm-next { border: 0; border-radius: 22px; background: #34c759; color: #fff; font: inherit; font-size: 1.5rem; font-weight: 800; padding: 1.3rem 1rem; display: grid; gap: .15rem; justify-items: center; cursor: pointer; box-shadow: 0 8px 22px rgba(52, 199, 89, .35); transition: transform 140ms var(--ease-out); }
 .wm-next small { font-size: .8rem; font-weight: 600; opacity: .9; text-transform: uppercase; letter-spacing: .05em; }
 .wm-next:active { transform: scale(.97); }
+.wm-pieces li { display: block; padding: 0; }
+.wm-pieces button { width: 100%; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; display: grid; grid-template-columns: 2.6rem 1fr auto; gap: .5rem; align-items: center; padding: .6rem .2rem; cursor: pointer; min-height: 52px; }
+.wm-pieces button:active { background: var(--fill); }
+.wm-pieces button span { display: grid; } .wm-pieces button span small { color: var(--muted); }
+.wm-pieces button i { font-style: normal; font-size: .74rem; font-weight: 700; padding: .25rem .6rem; border-radius: 999px; background: var(--fill); color: var(--muted); }
+.wm-pieces button.s1 i { background: color-mix(in srgb, #ff9500 20%, transparent); color: #b36b00; }
+.wm-pieces button.s2 i { background: color-mix(in srgb, #0a84ff 18%, transparent); color: #0a66c2; }
+.wm-pieces button.s3 i { background: #34c759; color: #fff; }
+.wm-pieces button.s3 span { text-decoration: line-through; color: var(--muted); }
+.final-rows { margin: .6rem 0; }

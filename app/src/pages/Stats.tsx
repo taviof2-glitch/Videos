@@ -323,13 +323,16 @@ function JobsProfit({ business }: { business: Business }) {
 
 /** Qué tipo de mueble deja más por cada hora de trabajo. */
 function HourProfit({ business }: { business: Business }) {
-  const rows = useLiveQuery(async () => hourProfitByType(business, await listJobs(business.id)), [business])
-  if (!rows || !rows.length) return null
+  const [onlyMonth, setOnlyMonth] = useState(false)
+  const rows = useLiveQuery(async () => hourProfitByType(business, await listJobs(business.id), onlyMonth ? `${dayKey(Date.now(), business.timezone).slice(0, 7)}-01` : undefined), [business, onlyMonth])
+  if (!rows || (!rows.length && !onlyMonth)) return null
   const money = (c: number) => formatMoney(c, business.currency)
   const top = Math.max(...rows.map((r) => r.perHourCents), 1)
   return (
     <section className="card">
-      <h2>Ganancia por hora por tipo de mueble</h2>
+      <h2>Qué mueble te deja más</h2>
+      <div className="seg" role="tablist">{[false, true].map((m) => <button key={String(m)} type="button" role="tab" aria-selected={onlyMonth === m} className={onlyMonth === m ? 'on' : ''} onClick={() => setOnlyMonth(m)}>{m ? 'Este mes' : 'Todo'}</button>)}</div>
+      {!rows.length && <p className="muted">Este mes todavía no empiezas ninguna obra.</p>}
       <p className="muted">Lo cobrado (sin IVA) menos material y gastos de la obra, entre las horas de trabajo. Así ves qué muebles conviene más vender.</p>
       <ul className="moves">
         {rows.map((r) => (
@@ -339,7 +342,7 @@ function HourProfit({ business }: { business: Business }) {
           </li>
         ))}
       </ul>
-      <small className="muted">Anota las horas reales en Obras para que sea más exacto.</small>
+      <small className="muted">Donde no anotaste gastos ni horas se usa lo que calcula el cotizador. Anótalos en Obras para que sea más exacto.</small>
     </section>
   )
 }

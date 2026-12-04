@@ -106,6 +106,6 @@ export async function syncQuoterPrices(businessId: string, lines: { name: string
       changes.push(`${short}: $${pesos} la hoja (nuevo en el cotizador)`)
     }
   }
-  if (changes.length) await db.business.update(businessId, { quoter: { ...saved, cfg, mats }, updatedAt: new Date().toISOString() })
+  if (changes.length) await db.business.update(businessId, { quoter: { ...saved, cfg, mats, pricedAt: new Date().toISOString() }, updatedAt: new Date().toISOString() })
   return changes
 }

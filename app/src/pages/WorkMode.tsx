@@ -6,7 +6,7 @@ import { listContacts } from '../data/contacts'
 import { dayKey, formatDay, weekdayShort } from '../data/dates'
 import { isDelivered, isLate, listJobs, setJobStage, STAGE_LABEL, STAGES } from '../data/jobs'
 import { autoUseOnCut } from '../data/materialUse'
-import { pieceProgress, shopData, shopUnits } from '../data/workshop'
+import { nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf } from '../data/workshop'
 import type { Business } from '../data/types'
 import { celebrate } from '../ui/celebrate'
 
@@ -32,7 +32,8 @@ export default function WorkMode({ business }: { business: Business }) {
   const s = STAGES.indexOf(job.stage)
   const next = STAGES[s + 1]
   const data = shopData(item.quote, business)
-  const prog = data.pieces.length ? pieceProgress(job, shopUnits(item.quote, business)) : undefined
+  const units = data.pieces.length ? shopUnits(item.quote, business) : []
+  const prog = units.length ? pieceProgress(job, units) : undefined
   const advance = () => void setJobStage(item.id, next, today).then(async () => {
     if (next === 'corte') await autoUseOnCut(business.id, item.id).catch(() => undefined)
     celebrate(STAGE_LABEL[next])
@@ -58,8 +59,13 @@ export default function WorkMode({ business }: { business: Business }) {
         <section className="card">
           <div className="row-between"><strong>Piezas</strong><strong>{prog.built} de {prog.total} armadas</strong></div>
           <div className="wm-bar" aria-hidden><i style={{ width: `${prog.pct}%` }} /></div>
+          <small className="muted">Toca una pieza para marcarla: cortada, enchapada, armada.</small>
           <ul className="wm-pieces">
-            {data.pieces.map((p) => <li key={`${p.n}${p.l}${p.a}`}><b>{p.q}</b><span>{p.n}</span><small>{p.l} × {p.a} mm</small></li>)}
+            {units.map((u) => { const st = stateOf(job, u.no); return (
+              <li key={u.no}><button type="button" className={`s${st}`} onClick={() => void setPieceState(item.id, job, u.no, st >= 3 ? 0 : nextState(st, u.mdf)).catch((e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))}>
+                <b>#{u.no}</b><span>{u.name}<small>{u.l} × {u.a} mm</small></span><i>{PIECE_STATES[st]}</i>
+              </button></li>
+            ) })}
           </ul>
           <Link to={`/taller/${item.id}`} className="btn ghost">Corte, perforaciones y armado paso a paso</Link>
         </section>

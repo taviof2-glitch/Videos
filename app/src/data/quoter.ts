@@ -201,12 +201,26 @@ export function quoterSettings(business: Pick<Business, 'quoter'>): { cfg: Quote
   return { cfg: { ...DEFAULT_CONFIG, ...saved?.cfg, ...(saved?.cfg?.esp === 16 && { esp: 15 }) }, types: 'otro' in types ? types : { ...types, otro: DEFAULT_TYPES.otro }, mats: saved?.mats ?? DEFAULT_MATS, serv: saved?.serv ?? {}, over: saved?.over ?? {} }
 }
 
+/** Días desde que se guardaron los costos del cotizador; `undefined` si nunca se han confirmado. */
+export function pricesAgeDays(business: Pick<Business, 'quoter'>, now = Date.now()): number | undefined {
+  const at = business.quoter?.pricedAt
+  return at ? Math.max(0, Math.floor((now - Date.parse(at)) / 86400000)) : undefined
+}
+export const PRICES_STALE_DAYS = 60
+
+/** Anticipo sugerido: el porcentaje del negocio, pero nunca menos que el material (para no poner de tu bolsa). */
+export function suggestAdvance(totalCents: number, pct: number, materialCents = 0): { cents: number; coversMaterial: boolean } {
+  const byPct = Math.round((totalCents * pct) / 100)
+  const mat = Math.min(totalCents, Math.ceil(materialCents / 10000) * 10000)
+  return materialCents > byPct ? { cents: mat, coversMaterial: true } : { cents: byPct, coversMaterial: false }
+}
+
 export async function saveQuoterSettings(businessId: string, cfg: QuoterConfig, types: Record<string, JobType>, mats?: Mat[], serv?: import('./services').ServConfig, over?: JobOverrides): Promise<void> {
   const old = (await db.business.get(businessId))?.quoter
   const list = (mats ?? old?.mats ?? []).filter((m) => m.n.trim() && m.hoja > 0).map((m) => ({ n: m.n.trim(), hoja: m.hoja }))
   const services = serv ?? old?.serv
   const own = Object.fromEntries(Object.entries(over ?? old?.over ?? {}).filter(([, v]) => v && Object.keys(v).length))
-  await db.business.update(businessId, { quoter: { cfg, types, ...(list.length && { mats: list }), ...(services && { serv: services }), ...(Object.keys(own).length && { over: own }) }, updatedAt: new Date().toISOString() })
+  await db.business.update(businessId, { quoter: { pricedAt: new Date().toISOString(), cfg, types, ...(list.length && { mats: list }), ...(services && { serv: services }), ...(Object.keys(own).length && { over: own }) }, updatedAt: new Date().toISOString() })
 }
 
 /** Closet sencillo abierto con tubos (medidas en cm); el material y las horas salen del despiece de Bases. */
@@ -506,7 +520,7 @@ function calcJob(cfg0: QuoterConfig, t: JobType, f: QuoterForm, mats: Mat[]): Qu
   const price = Math.ceil((cost * (1 + cfg.margen / 100)) / 50) * 50
   const out: QuoterResult = {
     priceCents: cents(price), costCents: cents(cost), materialCents: cents(mat), laborCents: cents(labor), shopCents: cents(shop), profitCents: cents(price - cost),
-    hours, perUnitCents: q ? Math.round(cents(price) / q) : 0, advanceCents: cents((price * cfg.anticipo) / 100), withPaint, withTop,
+    hours, perUnitCents: q ? Math.round(cents(price) / q) : 0, advanceCents: suggestAdvance(cents(price), cfg.anticipo, cents(mat)).cents, withPaint, withTop,
   }
   if (t.lista && q) out.list = { totalCents: cents(t.lista * q), diffCents: cents(t.lista * q - cost) }
   return out
@@ -566,7 +580,7 @@ export function quoteMessage(business: Pick<Business, 'name' | 'currency'>, cfg:
   const lines = x.lines ?? []
   const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const total = x.iva ? Math.round(price * (1 + x.ivaRate / 100)) : price
-  const advance = Math.round((total * cfg.anticipo) / 100)
+  const advance = suggestAdvance(total, cfg.anticipo, r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0)).cents
   return [
     `Hola${x.customer ? ` ${x.customer}` : ''}, te comparto la cotización de ${business.name}:`,
     '',
@@ -640,7 +654,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
     contactId: contact.id,
     validUntil: addDays(dayKey(Date.now(), business.timezone), DEFAULT_VALIDITY_DAYS),
     taxRate,
-    advanceCents: Math.round((total * cfg.anticipo) / 100),
+    advanceCents: suggestAdvance(total, cfg.anticipo, r.materialCents + extras.reduce((a, e) => a + e.result.materialCents, 0)).cents,
     notes: [x.delivery.trim() && `Entrega aprox.: ${x.delivery.trim()}`].filter(Boolean).join('\n'),
     items: [...lines.map((l) => ({ name: `${l.name} · ${l.q} ${l.q === 1 ? unitName(l.u) : l.u}${l.detail ? ` · ${l.detail}` : ''}`, quantity: 1, unitPriceCents: l.priceCents })), { name: `${t.n} · ${f.q} ${f.q === 1 ? unitName(t.u) : t.u}${f.type === TAPIZ_KEY && f.tapiz ? ` · ${tapizSummary(f.tapiz)}` : f.type === NIDO_KEY && f.nido ? ` · ${nidoSummary(f.nido)}` : f.type === PICNIC_KEY && f.picnic ? ` · ${picnicSummary(f.picnic)}` : f.type === RECEPTION_KEY && f.recep ? ` · ${receptionSummary(f.recep)}` : f.type === BOARD_KEY && f.board ? ` · ${boardSummary(f.board)}` : f.type === DESK_KEY && f.desk ? ` · ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? ` · ${simpleSummary(f.simple)}` : isMeasured(types, f) ? ` · ${medSummary(f.med!)}` : ''}${f.mat ? ` · ${f.mat}` : ''}${x.description.trim() ? ` · ${x.description.trim()}` : ''}`, quantity: 1, unitPriceCents: r.priceCents }, ...extras.map((e) => ({ name: `${e.name} · 1 pieza · ${e.summary}${f.mat ? ` · ${f.mat}` : ''}`, quantity: 1, unitPriceCents: e.result.priceCents }))],
     quoter: snapshot,

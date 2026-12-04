@@ -52,3 +52,21 @@ export function capacity(business: Business, jobs: JobItem[], today: string, new
   const back = backlogHours(business, jobs)
   return { backlogHours: Math.round(back), backlogDays: Math.round((back / perDay) * 10) / 10, hoursPerDay: perDay, newHours, nextDelivery: addWorkDays(today, (back + newHours) / perDay) }
 }
+
+/** Días de trabajo (sin domingos) desde mañana hasta `date`, incluido. */
+export function workDaysUntil(today: string, date: string): number {
+  let n = 0
+  for (let d = addDays(today, 1); d <= date; d = addDays(d, 1)) if (new Date(`${d}T12:00:00Z`).getUTCDay() !== 0) n++
+  return n
+}
+
+export type DeliveryLoad = { neededHours: number; availableHours: number; over: boolean; others: number }
+
+/** ¿Cabe todo lo que hay que entregar de aquí a `date`? Suma las horas que les faltan a las obras con entrega ese día o antes. */
+export function deliveryLoad(business: Business, jobs: JobItem[], today: string, date: string): DeliveryLoad {
+  const perDay = Math.max(1, quoterSettings(business).cfg.hDia || 8)
+  const due = jobs.filter((j) => j.job.deliveryDate && j.job.deliveryDate <= date && LEFT[j.job.stage] > 0)
+  const needed = backlogHours(business, due)
+  const available = workDaysUntil(today, date) * perDay
+  return { neededHours: Math.round(needed), availableHours: available, over: needed > available + 0.5, others: Math.max(0, due.length - 1) }
+}

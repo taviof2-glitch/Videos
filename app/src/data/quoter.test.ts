@@ -18,7 +18,7 @@ const x = { customer: 'Olga', description: 'color nogal', delivery: '2 a 3 seman
 describe('cálculo del cotizador (mismos números que el artefacto Cotizador Houselite)', () => {
   it('cocina de 3 m lineales con cierre suave y cubierta, a 5 km', () => {
     const r = calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, DEFAULT_FORM)
-    expect(r).toMatchObject({ materialCents: 952350, costCents: 1266961, priceCents: 1650000, advanceCents: 825000, withTop: true, withPaint: false })
+    expect(r).toMatchObject({ materialCents: 952350, costCents: 1266961, priceCents: 1650000, advanceCents: 960000, withTop: true, withPaint: false })
     expect(Math.round(r.laborCents)).toBe(222222)
     expect(r.shopCents).toBe(92389)
     expect(r.hours).toBe(24)
@@ -69,7 +69,7 @@ describe('costos del negocio', () => {
 describe('guardar como cotización de Conta', () => {
   it('crea el cliente, la cotización con el precio, el anticipo y los datos para reabrirla', async () => {
     const q = await saveQuoterQuote(biz, DEFAULT_FORM, x)
-    expect(q).toMatchObject({ title: 'Cocina – muebles bajos', totalCents: 1650000, advanceCents: 825000, status: 'pending', taxRate: 0 })
+    expect(q).toMatchObject({ title: 'Cocina – muebles bajos', totalCents: 1650000, advanceCents: 960000, status: 'pending', taxRate: 0 })
     expect(q.quoter).toMatchObject({ type: 'cocina_inf', q: 3, desc: 'color nogal', costCents: 1266961 })
     const items = await getQuoteItems(q.id)
     expect(items).toHaveLength(1)
@@ -119,7 +119,7 @@ describe('texto para WhatsApp', () => {
     expect(t).toContain('*Cocina – muebles bajos*: 3 metros lineales (con cubierta, herrajes de cierre suave)')
     expect(t).toContain('color nogal')
     expect(t).toContain('Precio: *$16,500.00*')
-    expect(t).toContain('Anticipo para iniciar: $8,250.00')
+    expect(t).toContain('Anticipo para iniciar: $9,600.00')
     expect(t).toContain('Entrega aprox.: 2 a 3 semanas')
     expect(t).toContain('Vigencia de la cotización: 15 días.')
     expect(quoteMessage(biz, DEFAULT_CONFIG, DEFAULT_TYPES, DEFAULT_FORM, r, { ...x, iva: true })).toContain('Total: *$19,140.00*')

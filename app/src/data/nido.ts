@@ -206,8 +206,8 @@ export function nidoSketch(s: NidoSpec): Sketch {
     for (let i = 0; i < n; i++) { rect('drawer', inner.x + i * w + 0.5, inner.y, w - 1, inner.h); pull(inner.x + i * w + w / 2, inner.y + inner.h / 2, Math.min(16, w / 3)) }
   }
   shapes.push({ t: 'text', role: 'dim', x: r1(L / 2), y: r1(total) + 1, text: `${r1(s.colchonL + 2)} cm`, anchor: 'middle' })
-  shapes.push({ t: 'text', role: 'dim', x: -6, y: r1(y0 + H / 2), text: `${r1(s.alto)} cm`, anchor: 'end' })
-  const notes = [`${r1(s.colchonA + 2)} cm de ancho`]
+  // El alto va en nota: la cota vertical del dibujo abarcaría también la cabecera o el colchón.
+  const notes = [`base de ${r1(s.alto)} cm de alto`, `${r1(s.colchonA + 2)} cm de ancho`]
   if (ind) notes.push(`sale cama de ${s.indA} × ${s.indL}`, `${n} cajones del otro lado`)
   else if (n) notes.push(s.cajonesLados === 2 ? `${n} cajones por cada lado` : `${n} cajones`)
   if (cab) notes.push(`cabecera de ${r1(cab)} cm`)
