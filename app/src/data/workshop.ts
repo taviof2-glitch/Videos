@@ -195,7 +195,7 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
   const run = (kind: CutSheet['kind'], idx: number[], spec: { l: number; a: number; sierra: number; refile: number }) => {
     if (!idx.length) return
     const stock = chosen.filter((o) => (o.kind === 'fondo') === (kind === 'Fondo 3 mm')).map((o) => ({ l: o.l, a: o.a, q: 1 }))
-    const lay = optimize(one, idx, spec, veta, true, { dir, stock })
+    const lay = optimize(one, idx, spec, veta, true, { dir, stock, stockRefile: 0 })
     let whole = 0, off = 0
     lay.sheets.forEach((s, i) => sheets.push({
       kind, index: s.size ? ++off : ++whole, l: s.size?.l ?? spec.l, a: s.size?.a ?? spec.a, usedPct: s.usedPct, ...(s.size && { offcut: true }), cuts: lay.cuts[i] ?? [],

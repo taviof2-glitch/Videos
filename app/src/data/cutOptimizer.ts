@@ -25,8 +25,12 @@ export type OptOpts = {
   goal?: 'hojas' | 'cortes'
   /** Retazos u hojas que ya se tienen (mm): se llenan antes de abrir hojas nuevas. */
   stock?: { l: number; a: number; q: number }[]
+  /** Refilado de los retazos (mm); si no se dice, el mismo de la hoja. */
+  stockRefile?: number
 }
-type Open = { free: Free[]; placed: PlacedPiece[]; cuts: Cut[]; size?: { l: number; a: number } }
+/** `r`: refilado de esta hoja (los retazos pueden ir sin refilar). */
+type Open = { free: Free[]; placed: PlacedPiece[]; cuts: Cut[]; size?: { l: number; a: number }; r: number }
+type Stock = { l: number; a: number; r: number }
 type Free = { x: number; y: number; w: number; h: number }
 type Sort = 'lado' | 'area' | 'ancho' | 'alto' | 'perim'
 type Fit = 'corto' | 'largo' | 'area'
@@ -47,7 +51,7 @@ const FITS: Record<Fit, (fw: number, fh: number, w: number, h: number) => number
 
 /** Pone la pieza en el mejor hueco de las hojas abiertas (desde `from`). Regresa si cupo. */
 function place(sheets: Open[], it: Item, sheet: SheetSpec, fixed: boolean, fit: Fit, split: Split, first: boolean): boolean {
-  const k = sheet.sierra, r = sheet.refile
+  const k = sheet.sierra
   const m: Turn = it.m ?? (fixed ? 'largo' : 'libre')
   const opts: [number, number, boolean][] = m === 'cruz' && it.w !== it.h ? [[it.h, it.w, true]] : [[it.w, it.h, false]]
   if (m === 'libre' && it.w !== it.h) opts.push([it.h, it.w, true])
@@ -66,6 +70,7 @@ function place(sheets: Open[], it: Item, sheet: SheetSpec, fixed: boolean, fit: 
   }
   if (!best) return false
   const sh = sheets[best.s]
+  const r = sh.r
   const fr = sh.free.splice(best.f, 1)[0]
   sh.placed.push({ i: it.i, x: fr.x + r, y: fr.y + r, w: best.w, h: best.h, rot: best.rot })
   const rw = fr.w - best.w - k, bh = fr.h - best.h - k
@@ -82,9 +87,9 @@ function place(sheets: Open[], it: Item, sheet: SheetSpec, fixed: boolean, fit: 
   }
   return true
 }
-const blank = (sheet: SheetSpec, size?: { l: number; a: number }): Open => ({ free: [{ x: 0, y: 0, w: (size?.l ?? sheet.l) - 2 * sheet.refile, h: (size?.a ?? sheet.a) - 2 * sheet.refile }], placed: [], cuts: [], ...(size && { size }) })
+const blank = (sheet: SheetSpec, size?: Stock): Open => { const r = size ? size.r : sheet.refile; return { free: [{ x: 0, y: 0, w: (size?.l ?? sheet.l) - 2 * r, h: (size?.a ?? sheet.a) - 2 * r }], placed: [], cuts: [], r, ...(size && { size: { l: size.l, a: size.a } }) } }
 
-function run(items: Item[], sheet: SheetSpec, fixed: boolean, sort: Sort | null, fit: Fit, split: Split, first = false, stock: { l: number; a: number }[] = []): Open[] {
+function run(items: Item[], sheet: SheetSpec, fixed: boolean, sort: Sort | null, fit: Fit, split: Split, first = false, stock: Stock[] = []): Open[] {
   // Los retazos van abiertos desde el principio (los que queden vacíos se quitan al final).
   const sheets: Open[] = stock.map((s) => blank(sheet, s))
   for (const it of sort ? [...items].sort(SORTS[sort]) : items) {
@@ -99,7 +104,7 @@ function run(items: Item[], sheet: SheetSpec, fixed: boolean, sort: Sort | null,
  * Hoja por hoja: para cada hoja prueba varios órdenes y se queda con el que más la llena; lo que no cupo pasa a la
  * siguiente. Así las primeras hojas quedan muy llenas y suele ahorrarse la última.
  */
-function sheetBySheet(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Split[], stock: { l: number; a: number }[], tries: number, rnd: () => number): Open[] {
+function sheetBySheet(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Split[], stock: Stock[], tries: number, rnd: () => number): Open[] {
   let left = [...items].sort(SORTS.area)
   const out: Open[] = []
   const pending = [...stock]
@@ -140,7 +145,8 @@ function score(all: Open[], goal: 'hojas' | 'cortes' = 'hojas'): [number, number
 export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean, fast = false, o: OptOpts = {}): OptLayout {
   const W = sheet.l - 2 * sheet.refile, H = sheet.a - 2 * sheet.refile
   // Retazos de chico a grande: primero se intenta en el más chico donde quepa.
-  const stock = (o.stock ?? []).filter((s) => s.l > 2 * sheet.refile && s.a > 2 * sheet.refile && s.q > 0).flatMap((s) => Array.from({ length: Math.min(50, Math.round(s.q)) }, () => ({ l: Math.max(s.l, s.a), a: Math.min(s.l, s.a) }))).sort((a, b) => a.l * a.a - b.l * b.a)
+  const sr = Math.max(0, o.stockRefile ?? sheet.refile)
+  const stock: Stock[] = (o.stock ?? []).filter((s) => s.l > 2 * sr && s.a > 2 * sr && s.q > 0).flatMap((s) => Array.from({ length: Math.min(50, Math.round(s.q)) }, () => ({ l: Math.max(s.l, s.a), a: Math.min(s.l, s.a), r: sr }))).sort((a, b) => a.l * a.a - b.l * b.a)
   const items: Item[] = []
   const tooBig: number[] = []
   for (const i of idx) {
@@ -190,7 +196,7 @@ export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixe
   const cuts = sheets.map((s) => s.cuts)
   const all = cuts.flat()
   return {
-    sheets: sheets.map((s) => ({ ...(s.size && { size: s.size }), placed: s.placed, usedPct: Math.round((s.placed.reduce((a, p) => a + p.w * p.h, 0) / (s.size ? s.size.l * s.size.a : area)) * 100), free: s.free.map((f) => ({ ...f, x: f.x + sheet.refile, y: f.y + sheet.refile })) })),
+    sheets: sheets.map((s) => ({ ...(s.size && { size: s.size }), placed: s.placed, usedPct: Math.round((s.placed.reduce((a, p) => a + p.w * p.h, 0) / (s.size ? s.size.l * s.size.a : area)) * 100), free: s.free.map((f) => ({ ...f, x: f.x + s.r, y: f.y + s.r })) })),
     tooBig, cuts, tried,
     cutM: Math.round(all.reduce((a, c) => a + Math.abs(c.x2 - c.x1) + Math.abs(c.y2 - c.y1), 0) / 100) / 10,
     cutCount: all.length,

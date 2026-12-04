@@ -45,3 +45,13 @@ test('con retazos escogidos, las piezas que caben salen de ahí y las demás de 
   expect(con.sheets.filter((s) => !s.offcut).flatMap((s) => s.steps.map((x) => x.name))).toEqual(['Techo'])
   expect(con.sheets.flatMap((s) => s.steps).length).toBe(3)
 })
+
+test('los retazos no se refilan: una pieza del tamaño justo del retazo sale de ahí', () => {
+  const pieces = [{ n: 'Repisa', l: 800, a: 300, q: 1, e: 'D---' }]
+  const con = workshop.cutPlan(undefined, business, { ...job, pieces, useOffcuts: [{ l: 800, a: 300, kind: 'tablero' }] } as QuoteJob, 'x')
+  const off = con.sheets.filter((s) => s.offcut)
+  expect(off).toHaveLength(1)
+  expect(off[0].steps[0]).toMatchObject({ x: 0, y: 0, w: 800, h: 300 })
+  expect(off[0].cuts).toHaveLength(0)
+  expect(con.sheets.filter((s) => !s.offcut)).toHaveLength(0)
+})
