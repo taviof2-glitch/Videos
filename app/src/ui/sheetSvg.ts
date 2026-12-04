@@ -8,9 +8,10 @@ const TINT = ['#fffdf7', '#eaf3ff', '#eef8e8', '#fdf0e4', '#f3ecfb', '#e8f6f5', 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /** `nums[i]` = número que se le muestra a la pieza i del plan; `sel` = pieza resaltada. */
-export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1): string {
-  const { l: W, a: H, veta } = pl.material
+export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1, fmt: (mm: number) => string = (mm) => String(Math.round(mm))): string {
+  const { veta } = pl.material
   const s = pl.layout.sheets[si]
+  const W = s.size?.l ?? pl.material.l, H = s.size?.a ?? pl.material.a
   const out: string[] = []
   const id = `h${pl.material.id.replace(/\W/g, '')}${si}`
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -30 ${W + 60} ${H + 60}" class="sheet-map" role="img" aria-label="Hoja ${si + 1}">`)
@@ -22,7 +23,7 @@ export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1)
     const big = Math.max(f.w, f.h) >= 300 && Math.min(f.w, f.h) >= 100
     if (big) {
       const vert = f.h > f.w * 1.2
-      const label = `retazo ${Math.round(Math.max(f.w, f.h))}×${Math.round(Math.min(f.w, f.h))}`
+      const label = `retazo ${fmt(Math.max(f.w, f.h))}×${fmt(Math.min(f.w, f.h))}`
       // Que el letrero quepa a lo largo del retazo.
       const fs = Math.max(26, Math.min(64, Math.min(f.w, f.h) / 3.2, ((vert ? f.h : f.w) - 30) / (label.length * 0.52)))
       out.push(`<text x="${f.x + f.w / 2}" y="${f.y + f.h / 2}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" fill="#6b675c" font-style="italic"${vert ? ` transform="rotate(-90 ${f.x + f.w / 2} ${f.y + f.h / 2})"` : ''}>${label}</text>`)
@@ -44,7 +45,7 @@ export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1)
     const cx = q.x + q.w / 2, cy = q.y + q.h / 2
     const vert = q.h > q.w * 1.3
     const rot = vert ? ` transform="rotate(-90 ${cx} ${cy})"` : ''
-    const dims = `${Math.round(q.w)}×${Math.round(q.h)}`
+    const dims = `${fmt(q.w)}×${fmt(q.h)}`
     if (short >= 150 && long >= 330) {
       const fs = Math.max(40, Math.min(78, short / 3.4, long / 6))
       out.push(`<text x="${cx}" y="${cy - fs * 0.55}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="#111"${rot}>${nums[q.i]}</text>`)

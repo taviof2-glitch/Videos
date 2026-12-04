@@ -859,10 +859,13 @@ textarea { resize: vertical; line-height: 1.45; }
 .kitchen-row { align-items: center; }
 .kitchen-row > small { min-width: 3.2rem; }
 /* Despiece y corte */
-.cut-mat, .cut-piece { display: grid; gap: .4rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+.cut-mat, .cut-piece { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
 .cut-mat-nums, .cut-piece-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); gap: .4rem; }
 .cut-mat-nums label, .cut-piece-nums label { font-weight: 500; }
 .cut-edges { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.cut-stock { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: .4rem; align-items: end; }
+.cut-stock label { font-weight: 500; min-width: 0; }
+.cut-stock input { min-width: 0; width: 100%; }
 .cut-sheets { display: grid; gap: .5rem; margin: .4rem 0; }
 .room-plan { width: 100%; height: auto; max-height: 70vh; touch-action: none; user-select: none; -webkit-user-select: none; background: #fff; border-radius: 12px; border: 1px solid var(--line, #e5e2da); }
 .room-plan .plan-item { cursor: grab; }

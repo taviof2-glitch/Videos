@@ -46,3 +46,66 @@ describe('optimizador del despiece', () => {
     expect(usefulOffcuts([{ w: 80, h: 900 }, { w: 400, h: 1200 }, { w: 250, h: 250 }])).toEqual([{ w: 1200, h: 400 }])
   })
 })
+
+import { cutSize, fmtLen, newPiece, newProject, planDxf, quoteProject, toMm, DEFAULT_PRICES } from './cutProject'
+import { DEFAULT_CONFIG } from './quoter'
+
+describe('opciones del despiece', () => {
+  const sheet = { l: 2440, a: 1220, sierra: 4, refile: 10 }
+  const mk = (rows: [number, number, number][]): BPiece[] => rows.map(([l, a, q], i) => ({ n: `P${i + 1}`, l, a, q, e: '----' }))
+  const all = (p: BPiece[]) => p.map((_, i) => i)
+  const set = mk([[1100, 580, 6], [760, 380, 10], [400, 200, 14]])
+
+  it('«no girar» por pieza se respeta', () => {
+    const r = optimize(set, all(set), sheet, false, false, { lock: [true, false, true] })
+    for (const q of r.sheets.flatMap((s) => s.placed)) if (q.i !== 1) expect(q.rot).toBe(false)
+    expect(r.sheets.flatMap((s) => s.placed)).toHaveLength(30)
+  })
+  it('una pieza fija que solo cabe girada no cabe', () => {
+    const tall = mk([[1000, 2000, 1]])
+    expect(optimize(tall, [0], sheet, false).tooBig).toEqual([])
+    expect(optimize(tall, [0], sheet, false, false, { lock: [true] }).tooBig).toEqual([0])
+  })
+  it('sentido del corte: a lo largo todos los cortes completos van horizontales', () => {
+    const r = optimize(set, all(set), sheet, false, false, { dir: 'largo' })
+    expect(r.sheets.flatMap((s) => s.placed)).toHaveLength(30)
+    // El primer corte de cada hoja cruza todo el largo útil.
+    for (const c of r.cuts) expect(c.some((x) => x.y1 === x.y2 && Math.abs(x.x2 - x.x1) === 2420)).toBe(true)
+  })
+  it('menos cortes: no usa más hojas y no corta más metros', () => {
+    const a = optimize(set, all(set), sheet, false), b = optimize(set, all(set), sheet, false, false, { goal: 'cortes' })
+    expect(b.sheets.length).toBeLessThanOrEqual(a.sheets.length)
+    expect(b.cutM).toBeLessThanOrEqual(a.cutM)
+  })
+  it('usa primero los retazos y no los cuenta como hoja', () => {
+    const small = mk([[500, 300, 2]])
+    const r = optimize(small, [0], sheet, false, false, { stock: [{ l: 1200, a: 400, q: 1 }] })
+    expect(r.sheets).toHaveLength(1)
+    expect(r.sheets[0].size).toEqual({ l: 1200, a: 400 })
+    for (const q of r.sheets[0].placed) { expect(q.x + q.w).toBeLessThanOrEqual(1190); expect(q.y + q.h).toBeLessThanOrEqual(390) }
+    const p = newProject(DEFAULT_CONFIG)
+    p.materials[0].stock = [{ l: 1200, a: 400, q: 1 }]
+    p.pieces = [newPiece(p.materials[0].id, { l: 500, a: 300, qty: 2 })]
+    const q = quoteProject(p, DEFAULT_PRICES, 4, 10)
+    expect(q.plans[0].sheets).toBe(0)
+    expect(q.plans[0].stockUsed).toBe(1)
+    expect(q.boardsCents).toBe(0)
+    expect(planDxf(q, () => 1)).toContain('retazo')
+  })
+  it('descontar el canto y unidades', () => {
+    const x = { l: 700, a: 400, c1: 'G', c2: 'G', l1: 'D', l2: '' } as const
+    expect(cutSize({}, x)).toEqual({ l: 700, a: 400 })
+    expect(cutSize({ descCanto: true }, x)).toEqual({ l: 699.5, a: 396 })
+    expect(cutSize({ descCanto: true, cantoGmm: 1 }, x)).toEqual({ l: 699.5, a: 398 })
+    expect(fmtLen(1220, 'cm')).toBe('122')
+    expect(fmtLen(1220, 'in')).toBe('48.03')
+    expect(toMm(48, 'in')).toBe(1219.2)
+    expect(toMm(56.5, 'cm')).toBe(565)
+  })
+  it('corte por metro de sierra se suma al servicio', () => {
+    const p = newProject(DEFAULT_CONFIG)
+    p.pieces = [newPiece(p.materials[0].id, { l: 700, a: 400, qty: 4 })]
+    const a = quoteProject(p, DEFAULT_PRICES, 4, 10), b = quoteProject(p, { ...DEFAULT_PRICES, corteM: 10 }, 4, 10)
+    expect(b.corteCents - a.corteCents).toBe(Math.round(a.cutM * 10 * 100))
+  })
+})

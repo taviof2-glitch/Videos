@@ -1129,7 +1129,7 @@ export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'>): B
 export type SheetSpec = { l: number; a: number; sierra: number; refile: number }
 export type PlacedPiece = { i: number; x: number; y: number; w: number; h: number; rot: boolean }
 /** `free`: los huecos que quedan sin usar en la hoja (mm, ya con el refilado), para guardarlos como retazos. */
-export type Sheet = { placed: PlacedPiece[]; usedPct: number; free: { x: number; y: number; w: number; h: number }[] }
+export type Sheet = { placed: PlacedPiece[]; usedPct: number; free: { x: number; y: number; w: number; h: number }[]; /** Si es un retazo u hoja que ya se tenía: su medida (mm). */ size?: { l: number; a: number } }
 export type Layout = { sheets: Sheet[]; tooBig: number[] }
 
 /**
