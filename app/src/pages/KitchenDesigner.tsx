@@ -83,11 +83,12 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const setMods = (list: typeof mods) => setK({ modules: list })
   // Arrastrar un módulo en el 3D lo cambia de lugar en su pared (brinca a sus vecinos); un toque lo elige.
   const dragUsed = useRef<number>(undefined)
+  const dragSaved = useRef(false)
   const onGrab = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
-    if (phase === 'start') { setSel(id); dragUsed.current = 0; setHistory([...history.slice(-30), state]); return }
+    if (phase === 'start') { setSel(id); dragUsed.current = 0; dragSaved.current = false; return }
     if (dragUsed.current === undefined) return
     const r = dragModule(mods, id, delta - dragUsed.current)
-    if (r.used) { dragUsed.current += r.used; setState({ ...state, kitchen: { ...k, modules: r.list } }) }
+    if (r.used) { dragUsed.current += r.used; if (!dragSaved.current) { dragSaved.current = true; setHistory([...history.slice(-30), state]) } setState({ ...state, kitchen: { ...k, modules: r.list } }) }
     if (phase === 'end') dragUsed.current = undefined
   }
   const selBoxes = sel ? layout.boxes.filter((b) => b.grab?.id === sel) : []
@@ -201,6 +202,14 @@ export default function KitchenDesigner({ business }: { business: Business }) {
             </div>
             {(selMod.kind === 'bajo' || selMod.kind === 'fregadero' || selMod.kind === 'alacena') && <div className="chips wrap" role="group" aria-label="Puertas"><small className="muted">Puertas</small>{[0, 1, 2].map((n) => <button key={n} type="button" className={`chip ${modDoors(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { puertas: n })}>{n === 0 ? 'Abierto' : n}</button>)}</div>}
             {selMod.kind === 'cajonera' && <div className="chips wrap" role="group" aria-label="Cajones"><small className="muted">Cajones</small>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`chip ${modDrawers(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { cajones: n })}>{n}</button>)}</div>}
+            {(() => {
+              // Cerrar la pared con este módulo: se encoge o se estira lo que falte (solo los de abajo cuentan para el largo).
+              if (isUpper(selMod)) return null
+              const fit = wallFit({ ...k, modules: mods }, selMod.pared)
+              const to = selMod.ancho + fit.diff
+              if (Math.abs(fit.diff) <= 5 || to < 100 || to > 1200) return null
+              return <button type="button" className="btn ghost small" onClick={() => patchMod(selMod.id, { ancho: Math.round(to) })}>{fit.diff < 0 ? 'Encoger' : 'Estirar'} a {Math.round(to) / 10} cm para que cierre la pared</button>
+            })()}
             <div className="house-tools">
               <button type="button" className="link" onClick={() => setMods(moveModule(mods, selMod.id, -1))}><ArrowLeft size={14} aria-hidden /> Antes</button>
               <button type="button" className="link" onClick={() => setMods(moveModule(mods, selMod.id, 1))}>Después <ArrowRight size={14} aria-hidden /></button>

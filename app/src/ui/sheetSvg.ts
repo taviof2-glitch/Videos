@@ -3,6 +3,8 @@
 import type { MaterialPlan } from '../data/cutProject'
 
 const EDGE: Record<string, string> = { D: '#1f8a4c', G: '#d2691e' }
+/** Un tono suave por tipo de pieza, para distinguirlas de un vistazo (se imprime bien en blanco y negro). */
+const TINT = ['#fffdf7', '#eaf3ff', '#eef8e8', '#fdf0e4', '#f3ecfb', '#e8f6f5', '#fbeef2', '#f6f4dc']
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /** `nums[i]` = número que se le muestra a la pieza i del plan; `sel` = pieza resaltada. */
@@ -19,15 +21,17 @@ export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1)
     out.push(`<rect x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" fill="url(#${id})" opacity=".55"/>`)
     const big = Math.max(f.w, f.h) >= 300 && Math.min(f.w, f.h) >= 100
     if (big) {
-      const fs = Math.max(34, Math.min(64, Math.min(f.w, f.h) / 3.2))
-      const vert = f.h > f.w * 1.6
-      out.push(`<text x="${f.x + f.w / 2}" y="${f.y + f.h / 2}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" fill="#6b675c" font-style="italic"${vert ? ` transform="rotate(-90 ${f.x + f.w / 2} ${f.y + f.h / 2})"` : ''}>retazo ${Math.round(Math.max(f.w, f.h))}×${Math.round(Math.min(f.w, f.h))}</text>`)
+      const vert = f.h > f.w * 1.2
+      const label = `retazo ${Math.round(Math.max(f.w, f.h))}×${Math.round(Math.min(f.w, f.h))}`
+      // Que el letrero quepa a lo largo del retazo.
+      const fs = Math.max(26, Math.min(64, Math.min(f.w, f.h) / 3.2, ((vert ? f.h : f.w) - 30) / (label.length * 0.52)))
+      out.push(`<text x="${f.x + f.w / 2}" y="${f.y + f.h / 2}" text-anchor="middle" dominant-baseline="central" font-size="${fs}" fill="#6b675c" font-style="italic"${vert ? ` transform="rotate(-90 ${f.x + f.w / 2} ${f.y + f.h / 2})"` : ''}>${label}</text>`)
     }
   }
   for (const q of s.placed) {
     const p = pl.pieces[q.i]
     const on = q.i === sel
-    out.push(`<g data-i="${q.i}" style="cursor:pointer"><rect x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}" fill="${on ? '#ffe9a8' : '#fffdf7'}" stroke="${on ? '#b8860b' : '#444'}" stroke-width="${on ? 9 : 4}"/>`)
+    out.push(`<g data-i="${q.i}" style="cursor:pointer"><rect x="${q.x}" y="${q.y}" width="${q.w}" height="${q.h}" fill="${on ? '#ffd766' : TINT[(nums[q.i] - 1 + TINT.length * 99) % TINT.length]}" stroke="${on ? '#b8860b' : '#444'}" stroke-width="${on ? 9 : 4}"/>`)
     // Cantos: c1, c2 son los lados largos; l1, l2 los cortos. Girada, los largos quedan a los lados.
     const [c1, c2, l1, l2] = (p.e ?? '----').split('')
     const t = 13, m = 9

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { packSheets, type BPiece } from './bases'
+import { packSimple, type BPiece } from './bases'
 import { optimize, usefulOffcuts } from './cutOptimizer'
 
 const sheet = { l: 2440, a: 1220, sierra: 4, refile: 10 }
@@ -23,8 +23,8 @@ describe('optimizador del despiece', () => {
 
   it('nunca usa más hojas que el acomodo sencillo', () => {
     for (const set of [closet, mk([[1200, 600, 7], [900, 450, 9], [500, 350, 11]]), mk([[2400, 300, 5], [1100, 580, 6], [760, 380, 10], [400, 200, 14]])]) {
-      expect(optimize(set, all(set), sheet, false).sheets.length).toBeLessThanOrEqual(packSheets(set, all(set), sheet, false).sheets.length)
-      expect(optimize(set, all(set), sheet, true).sheets.length).toBeLessThanOrEqual(packSheets(set, all(set), sheet, true).sheets.length)
+      expect(optimize(set, all(set), sheet, false).sheets.length).toBeLessThanOrEqual(packSimple(set, all(set), sheet, false).sheets.length)
+      expect(optimize(set, all(set), sheet, true).sheets.length).toBeLessThanOrEqual(packSimple(set, all(set), sheet, true).sheets.length)
     }
   })
 

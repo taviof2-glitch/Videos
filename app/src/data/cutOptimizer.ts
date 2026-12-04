@@ -76,7 +76,7 @@ function score(sheets: { free: Free[]; placed: PlacedPiece[] }[]): [number, numb
   return [sheets.length, least, -bigFree]
 }
 
-export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean): OptLayout {
+export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean, fast = false): OptLayout {
   const W = sheet.l - 2 * sheet.refile, H = sheet.a - 2 * sheet.refile
   const items: Item[] = []
   const tooBig: number[] = []
@@ -102,7 +102,7 @@ export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixe
   // Si todavía usa más hojas que el mínimo posible, revuelve un poco el orden y vuelve a probar (siempre igual: la
   // «suerte» sale de una semilla fija, así el mismo despiece da el mismo acomodo).
   const minSheets = Math.ceil(items.reduce((a, it) => a + it.w * it.h, 0) / (W * H))
-  if (items.length > 2 && items.length <= 400) {
+  if (!fast && items.length > 2 && items.length <= 400) {
     let seed = 12345
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
     const base = [...items].sort(SORTS.lado)

@@ -58,13 +58,13 @@ function grain(color: THREE.Color): THREE.Texture {
 }
 import type { Box } from '../data/design'
 
-type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }) => void; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: { x: number; y: number; z: number; w: number; h: number; d: number }; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; walk?: { x: number; z: number; dx: number; dz: number } }
+type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }) => void; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: { x: number; y: number; z: number; w: number; h: number; d: number }; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Bolitas doradas para agarrar y estirar (no salen en la imagen que se manda). */ knobs?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1; x: number; y: number; z: number }[]; walk?: { x: number; z: number; dx: number; dz: number } }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra' }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', knobs }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
@@ -92,8 +92,11 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), pr = renderer.getPixelRatio()
       renderer.setPixelRatio(Math.max(pr, Math.min(4, 1600 / w)))
       renderer.setSize(w, h, false)
+      const hidden: THREE.Object3D[] = []
+      scene.traverse((o) => { if (o.userData.knob && o.visible) { o.visible = false; hidden.push(o) } })
       renderer.render(scene, camera)
       rawBlob(cb, type, quality)
+      for (const o of hidden) o.visible = true
       renderer.setPixelRatio(pr)
       renderer.setSize(w, h, false)
     }
@@ -131,14 +134,28 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const ray = new THREE.Raycaster()
     const ndc = (e: PointerEvent) => { const r = dom.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1) }
     const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) }
-    let drag: { id: string; axis: THREE.Vector3; sign: number; plane: THREE.Plane; start: THREE.Vector3; pid: number } | undefined
+    let drag: { id: string; axis: THREE.Vector3; sign: number; plane: THREE.Plane; start: THREE.Vector3; pid: number; moved: boolean; x: number; y: number; /** Píxeles de pantalla por metro sobre el eje, medidos al agarrar. */ sx: number; sy: number } | undefined
     let tap: { x: number; y: number } | undefined
     const grabOf = (o: THREE.Object3D | null): { id: string; axis: 'x' | 'y' | 'z'; sign: number } | undefined => { for (let c = o; c; c = c.parent) if (c.userData.grab) return c.userData.grab; return undefined }
+    // Cuántos píxeles se mueve en pantalla un metro sobre el eje, visto desde la cámara de ahora. El arrastre se mide
+    // con esto (y no contra la escena) para que no se dispare cuando el mueble cambia de tamaño y se vuelve a centrar.
+    const screenAxis = (at: THREE.Vector3, axis: THREE.Vector3) => {
+      const r = dom.getBoundingClientRect()
+      const a = at.clone().project(camera), b = at.clone().add(axis).project(camera)
+      return { sx: ((b.x - a.x) * r.width) / 2, sy: (-(b.y - a.y) * r.height) / 2 }
+    }
     const down = (e: PointerEvent) => {
       tap = { x: e.clientX, y: e.clientY }
       if (!cb.current.onGrab || !e.isPrimary) return
-      ray.setFromCamera(ndc(e), camera)
-      const hit = ray.intersectObjects(group.children, true).find((h) => (h.object as THREE.Mesh).isMesh)
+      const cast = (dx: number, dy: number) => {
+        const v = ndc(e); const r = dom.getBoundingClientRect()
+        ray.setFromCamera(new THREE.Vector2(v.x + (dx / r.width) * 2, v.y - (dy / r.height) * 2), camera)
+        const h = ray.intersectObjects(group.children, true).find((x) => (x.object as THREE.Mesh).isMesh)
+        return h && grabOf(h.object) ? h : undefined
+      }
+      // Con el dedo es difícil atinarle a una división de 15 mm: si no cayó justo, se busca alrededor (unos 14 px).
+      let hit = cast(0, 0)
+      if (!hit && e.pointerType !== 'mouse') for (const [dx, dy] of [[-8, 0], [8, 0], [0, -8], [0, 8], [-14, 0], [14, 0], [0, -14], [0, 14], [-10, -10], [10, -10], [-10, 10], [10, 10]]) { hit = cast(dx, dy); if (hit) break }
       const g = hit && grabOf(hit.object)
       if (!hit || !g) return
       e.stopImmediatePropagation()
@@ -147,7 +164,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       // Plano que contiene el eje de arrastre y da lo más de frente posible a la cámara.
       const view = camera.getWorldDirection(new THREE.Vector3())
       const n = view.clone().sub(axis.clone().multiplyScalar(view.dot(axis))).normalize()
-      drag = { id: g.id, axis, sign: g.sign, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit.point), start: hit.point.clone(), pid: e.pointerId }
+      drag = { id: g.id, axis, sign: g.sign, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit.point), start: hit.point.clone(), pid: e.pointerId, moved: false, x: e.clientX, y: e.clientY, ...screenAxis(hit.point, axis) }
       dom.setPointerCapture(e.pointerId)
       controls.enabled = false
       dom.style.cursor = 'grabbing'
@@ -155,12 +172,19 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     }
     const deltaOf = (e: PointerEvent) => {
       if (!drag) return 0
-      ray.setFromCamera(ndc(e), camera)
-      const p = ray.ray.intersectPlane(drag.plane, new THREE.Vector3())
-      return p ? p.sub(drag.start).dot(drag.axis) * 1000 * drag.sign : 0
+      const len2 = drag.sx * drag.sx + drag.sy * drag.sy
+      if (len2 < 1) return 0
+      return (((e.clientX - drag.x) * drag.sx + (e.clientY - drag.y) * drag.sy) / len2) * 1000 * drag.sign
     }
     const move = (e: PointerEvent) => {
-      if (drag && e.pointerId === drag.pid) { e.stopImmediatePropagation(); cb.current.onGrab?.(drag.id, deltaOf(e), 'move'); return }
+      if (drag && e.pointerId === drag.pid) {
+        e.stopImmediatePropagation()
+        // Hasta que el dedo se mueve unos píxeles no cuenta como arrastre (un toque no debe mover nada).
+        if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return
+        drag.moved = true
+        cb.current.onGrab?.(drag.id, deltaOf(e), 'move')
+        return
+      }
       if (cb.current.onGrab && e.pointerType === 'mouse' && !e.buttons) {
         ray.setFromCamera(ndc(e), camera)
         const hit = ray.intersectObjects(group.children, true).find((h) => (h.object as THREE.Mesh).isMesh)
@@ -171,7 +195,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       if (drag && e.pointerId === drag.pid) {
         e.stopImmediatePropagation()
         const d = drag
-        const delta = e.type === 'pointercancel' ? 0 : deltaOf(e)
+        const delta = e.type === 'pointercancel' || !drag.moved ? 0 : deltaOf(e)
         drag = undefined
         controls.enabled = true
         dom.style.cursor = ''
@@ -365,6 +389,13 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       mesh.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
       s.group.add(mesh)
     }
+    for (const kb of knobs ?? []) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(m(45), 20, 14), new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.35, metalness: 0.3, emissive: 0x5a4410 }))
+      ball.position.set(cx(kb.x, 0), m(kb.y), cz(kb.z, 0))
+      ball.userData.grab = { id: kb.id, axis: kb.axis, sign: kb.sign }
+      ball.userData.knob = true
+      s.group.add(ball)
+    }
     if (highlight) {
       const hl = new THREE.Mesh(new THREE.BoxGeometry(m(highlight.w), m(highlight.h), m(highlight.d)), new THREE.MeshBasicMaterial({ color: 0xc9a24a, transparent: true, opacity: 0.22, depthWrite: false }))
       hl.add(new THREE.LineSegments(new THREE.EdgesGeometry(hl.geometry), new THREE.LineBasicMaterial({ color: 0xc9a24a })))
@@ -372,7 +403,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       hl.raycast = () => {}
       s.group.add(hl)
     }
-  }, [boxes, W, D, color, texture, open, counterColor, handle, wallColor, floorColor, highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [boxes, W, D, color, texture, open, counterColor, handle, knobs?.map((k) => `${k.id}${k.x},${k.y},${k.z}`).join(), wallColor, floorColor, highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Dar un paso hacia donde se está viendo (o hacia atrás). */
   const step = (k: number) => {

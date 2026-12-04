@@ -1,5 +1,6 @@
 // Bases: muebles con despiece automático en milímetros (piezas con cantos, herrajes, horas, acomodo en hojas y precio).
 // Las fórmulas son reglas de taller redactadas con nuestras palabras; las medidas de los modelos son guía y se verifican en obra.
+import { optimize } from './cutOptimizer'
 import { counterMeters, DEFAULT_KITCHEN, kitchenTitle, moduleState, modulesOf, type KitchenState } from './kitchen'
 import type { QuoterConfig } from './quoter'
 
@@ -1135,7 +1136,11 @@ export type Layout = { sheets: Sheet[]; tooBig: number[] }
  * Guillotina «mejor ajuste por el lado corto»: piezas de mayor a menor, cada una al hueco donde sobre menos por su lado corto,
  * y el hueco se parte por el eje que deja el sobrante más grande. `fixed` = no girar (veta). `idx` dice qué piezas acomodar.
  */
-export function packSheets(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean): Layout {
+/** Acomodo de las hojas: el optimizador del despiece en su modo rápido (se recalcula a cada cambio en pantalla). */
+export const packSheets = (pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean): Layout => optimize(pieces, idx, sheet, fixed, true)
+
+/** Acomodo sencillo de una sola pasada (el de antes); queda de referencia para las pruebas. */
+export function packSimple(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean): Layout {
   const W = sheet.l - 2 * sheet.refile
   const H = sheet.a - 2 * sheet.refile
   const k = sheet.sierra

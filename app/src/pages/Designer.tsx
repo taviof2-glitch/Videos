@@ -93,17 +93,18 @@ export default function Designer({ business }: { business: Business }) {
   const setDesign = (d: Design) => change({ ...state, design: d })
   const setVal = (k: string, v: number) => change({ ...state, values: { ...state.values, [k]: v } })
   // Arrastrar divisiones y repisas fijas directo en el 3D; un toque elige el espacio.
-  const dragBase = useRef<{ state: BaseState; sizes: number[] }>(undefined)
+  const dragBase = useRef<{ state: BaseState; sizes: number[]; saved: boolean }>(undefined)
   const [hud, setHud] = useState<string>()
   const onGrab = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
     const [splitId, idx] = id.split(':')
     // Lateral derecho y techo: estiran o encogen todo el mueble (de 1 cm en 1 cm).
     if (id === 'W' || id === 'H') {
       const key = id === 'W' ? 'ancho' : 'alto'
-      if (phase === 'start') { dragBase.current = { state, sizes: [] }; setHistory([...history.slice(-30), state]); return }
+      if (phase === 'start') { dragBase.current = { state, sizes: [], saved: false }; return }
       const b = dragBase.current
       if (!b) return
       const v = Math.max(200, Math.min(3000, Math.round((b.state.values[key] + delta) / 10) * 10))
+      if (v !== b.state.values[key] && !b.saved) { b.saved = true; setHistory([...history.slice(-30), b.state]) }
       setState({ ...b.state, values: { ...b.state.values, [key]: v } })
       setHud(`${id === 'W' ? 'Ancho' : 'Alto'} ${v / 10} cm`)
       if (phase === 'end') { dragBase.current = undefined; setHud(undefined) }
@@ -112,13 +113,14 @@ export default function Designer({ business }: { business: Business }) {
     if (phase === 'start') {
       const sizes = layout.splits[splitId]
       if (!sizes) return
-      dragBase.current = { state, sizes }
-      setHistory([...history.slice(-30), state])
+      dragBase.current = { state, sizes, saved: false }
       return
     }
     const b = dragBase.current
     if (!b) return
     const d = dragDivider(b.state.design ?? DEFAULT_DESIGN, id, b.sizes, delta)
+    if (phase === 'move' && !b.saved) { b.saved = true; setHistory([...history.slice(-30), b.state]) }
+    if (phase === 'end' && !b.saved) { dragBase.current = undefined; setHud(undefined); return }
     setState({ ...b.state, design: d })
     const n = findNode(d.root, splitId)
     const i = Number(idx)
@@ -126,6 +128,7 @@ export default function Designer({ business }: { business: Business }) {
     if (phase === 'end') { dragBase.current = undefined; setHud(undefined) }
   }
   const onTap = (p: { x: number; y: number }) => setSel(layout.regions.find((g) => p.x >= g.x - 8 && p.x <= g.x + g.w + 8 && p.y >= g.y - 8 && p.y <= g.y + g.h + 8)?.id)
+  const knobs = useMemo(() => [{ id: 'W', axis: 'x' as const, sign: 1 as const, x: W + 70, y: H / 2, z: D }, { id: 'H', axis: 'y' as const, sign: 1 as const, x: W / 2, y: H + 70, z: D }], [W, H, D])
   const undo = () => { const prev = history[history.length - 1]; if (prev) { setState(prev); setHistory(history.slice(0, -1)) } }
 
   async function image() {
@@ -153,6 +156,14 @@ export default function Designer({ business }: { business: Business }) {
     await saveDoc(business.id, 'design', { id: same?.id ?? crypto.randomUUID(), name: n, state, color })
     setName(''); setMsg(`Diseño «${n}» guardado.`)
   }
+
+  // Lo que se le pone al espacio elegido: se muestra junto al dibujo de frente y también debajo del 3D.
+  const comboStrip = selNode && selRegion ? <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} onClick={() => { const r = applyCombo(design, selNode.id, c.make, selRegion); setDesign(r.design); setSel(r.id) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div> : null
+  const countRow = selNode && selRegion && (selRegion.fill === 'repisas' || selRegion.fill === 'cajones') ? (
+    <div className="fav-row"><span className="grow">¿Cuántos{selRegion.fill === 'repisas' ? ' entrepaños' : ' cajones'}?</span>
+      <button type="button" className="btn ghost small" aria-label="Uno menos" onClick={() => setDesign(setFill(design, selNode.id, selRegion.fill, Math.max(1, selRegion.n - 1)))}>−</button><strong>{selRegion.n}</strong>
+      <button type="button" className="btn ghost small" aria-label="Uno más" onClick={() => setDesign(setFill(design, selNode.id, selRegion.fill, selRegion.n + 1))}>+</button></div>
+  ) : null
 
   // Vista de frente: cada espacio se toca para elegirlo.
   const k = 300 / Math.max(W, H)
@@ -202,12 +213,8 @@ export default function Designer({ business }: { business: Business }) {
           <div className="design-tools">
             <strong>Espacio de {Math.round(selRegion.w)} × {Math.round(selRegion.h)} mm</strong>
             <small className="muted">¿Qué lleva? Toca uno:</small>
-            <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} onClick={() => { const r = applyCombo(design, selNode.id, c.make, selRegion); setDesign(r.design); setSel(r.id) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div>
-            {(selRegion.fill === 'repisas' || selRegion.fill === 'cajones') && (
-              <div className="fav-row"><span className="grow">¿Cuántos{selRegion.fill === 'repisas' ? ' entrepaños' : ' cajones'}?</span>
-                <button type="button" className="btn ghost small" onClick={() => setDesign(setFill(design, selNode.id, selRegion.fill, Math.max(1, selRegion.n - 1)))}>−</button><strong>{selRegion.n}</strong>
-                <button type="button" className="btn ghost small" onClick={() => setDesign(setFill(design, selNode.id, selRegion.fill, selRegion.n + 1))}>+</button></div>
-            )}
+            {comboStrip}
+            {countRow}
             <div className="quick">
               <button type="button" className="btn ghost" onClick={() => setDesign(divide(design, selNode.id, 'col', 2))}><Columns3 size={16} aria-hidden /> Dividir en columnas</button>
               <button type="button" className="btn ghost" onClick={() => setDesign(divide(design, selNode.id, 'row', 2))}><Rows3 size={16} aria-hidden /> Dividir en niveles</button>
@@ -235,10 +242,23 @@ export default function Designer({ business }: { business: Business }) {
 
       <section className="card form">
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
-        <small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; el costado derecho o el techo para hacer el mueble más ancho o más alto.</small>
+        <small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; las bolitas doradas hacen el mueble más ancho o más alto.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} onTap={onTap} hud={hud} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
+          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
         </Suspense>
+        {selNode && selRegion && (
+          <div className="design-tools">
+            <div className="row-between"><strong>Espacio de {Math.round(selRegion.w / 10)} × {Math.round(selRegion.h / 10)} cm</strong><button type="button" className="link" onClick={() => setSel(undefined)}>Listo</button></div>
+            {comboStrip}
+            {countRow}
+            <div className="chips wrap">
+              <button type="button" className="chip" onClick={() => setDesign(divide(design, selNode.id, 'col', 2))}><Columns3 size={14} aria-hidden /> Partir en 2 columnas</button>
+              <button type="button" className="chip" onClick={() => setDesign(divide(design, selNode.id, 'row', 2))}><Rows3 size={14} aria-hidden /> Partir en 2 niveles</button>
+              <button type="button" className="chip" onClick={() => { const r = duplicatePart(design, selNode.id); setDesign(r.design); setSel(r.id) }}><Copy size={14} aria-hidden /> Otro igual</button>
+              {selParent && <button type="button" className="chip danger-link" onClick={() => { setDesign(removePart(design, selNode.id)); setSel(undefined) }}><Trash2 size={14} aria-hidden /> Quitar</button>}
+            </div>
+          </div>
+        )}
         <div className="chips wrap">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
