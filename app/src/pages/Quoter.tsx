@@ -4,6 +4,8 @@ import PhotoQuote from '../ui/PhotoQuote'
 import PicnicFields from '../ui/PicnicPanel'
 import NidoFields from '../ui/NidoFields'
 import TapizFields from '../ui/TapizFields'
+import TarimaFields from '../ui/TarimaFields'
+import { DEFAULT_TARIMA, TARIMA_PRICES, type TarimaSpec } from '../data/tarima'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES, type TapizSpec } from '../data/tapiz'
 import { DEFAULT_BASE, NIDO_MATERIAL, type NidoMaterial, type NidoSpec } from '../data/nido'
 import { listTemplates, removeTemplate, saveTemplate } from '../data/quoteTemplates'
@@ -20,7 +22,7 @@ import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
 import { dayKey } from '../data/dates'
 import { formatMoney } from '../data/money'
 import {
-  costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName, lineOf, type QLine,
+  costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName, lineOf, type QLine,
   type JobOverrides, type JobType, type QuoterConfig, type QuoterForm,
 } from '../data/quoter'
 import { suggestAdvance } from '../data/quoter'
@@ -82,6 +84,9 @@ export default function Quoter({ business }: { business: Business }) {
   // Los precios de tela, espuma y madera de los tapizados se recuerdan en este teléfono (las medidas no).
   const [tapizS, setTapizRaw] = useState<TapizSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tapiz2') ?? '{}') as Partial<TapizSpec>; return { ...DEFAULT_TAPIZ, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TAPIZ_PRICES)) } } catch { return DEFAULT_TAPIZ } })
   const setTapiz = (t: TapizSpec) => { setTapizRaw(t); try { localStorage.setItem('houselite-tapiz2', JSON.stringify(Object.fromEntries(Object.keys(TAPIZ_PRICES).map((k) => [k, t[k as keyof TapizSpec]])))) } catch { /* sin espacio */ } }
+  // Lo que cuesta la tarima y sus horas se recuerdan en este teléfono (las medidas no).
+  const [tarimaS, setTarimaRaw] = useState<TarimaSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tarima') ?? '{}') as Partial<TarimaSpec>; return { ...DEFAULT_TARIMA, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TARIMA_PRICES)) } } catch { return DEFAULT_TARIMA } })
+  const setTarima = (t: TarimaSpec) => { setTarimaRaw(t); try { localStorage.setItem('houselite-tarima', JSON.stringify(Object.fromEntries(Object.keys(TARIMA_PRICES).map((k) => [k, t[k as keyof TarimaSpec]])))) } catch { /* sin espacio */ } }
   const setPic = (p: PicnicSpec) => { setPicRaw(p); try { localStorage.setItem('houselite-picnic', JSON.stringify(p)) } catch { /* sin espacio */ } }
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
@@ -113,7 +118,10 @@ export default function Quoter({ business }: { business: Business }) {
   const isRecep = hasRecep && f.type === RECEPTION_KEY
   const isPicnic = !(PICNIC_KEY in types) && f.type === PICNIC_KEY
   const isNido = !(NIDO_KEY in types) && f.type === NIDO_KEY
-  const isTapiz = !(TAPIZ_KEY in types) && f.type === TAPIZ_KEY
+  const isTapiz0 = !(TAPIZ_KEY in types) && f.type === TAPIZ_KEY
+  const isTarima = !(TARIMA_KEY in types) && f.type === TARIMA_KEY
+  // Los de tarima se portan igual que los tapizados: sin herrajes, fondo, material ni laca.
+  const isTapiz = isTapiz0 || isTarima
   const hasBoard = !(BOARD_KEY in types)
   const isBoard = hasBoard && f.type === BOARD_KEY
   const hasSimple = !(SIMPLE_KEY in types)
@@ -126,7 +134,7 @@ export default function Quoter({ business }: { business: Business }) {
   const isMed = !!medKind && (byMed || builtin)
   const [sinFondo, setSinFondo] = useState(false)
   const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
-  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz && { tapiz: tapizS }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
+  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz0 && { tapiz: tapizS }), ...(isTarima && { tarima: tarimaS }), type: f.type in types || isDesk || isSimple || isBoard || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
   const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   // Se recalcula con cualquier cambio del trabajo (todo lo que va en `form`), así ninguna opción nueva se queda sin mover el precio.
@@ -165,6 +173,7 @@ export default function Quoter({ business }: { business: Business }) {
       if (s.picnic) setPicRaw(s.picnic)
       if (s.nido) setNido(s.nido)
       if (s.tapiz) setTapizRaw(s.tapiz)
+      if (s.tarima) setTarimaRaw(s.tarima)
       if (s.desk) setDesk({ largo: String(s.desk.largo), fondo: String(s.desk.fondo), alto: String(s.desk.alto), cajones: String(s.desk.cajones) })
       const c = await getContact(q.contactId)
       setCustomer(c?.name ?? '')
@@ -246,6 +255,7 @@ export default function Quoter({ business }: { business: Business }) {
     if (m.picnic) setPicRaw(m.picnic)
     if (m.nido) setNido(m.nido)
     if (m.tapiz) setTapizRaw(m.tapiz)
+    if (m.tarima) setTarimaRaw(m.tarima)
     if (m.desk) setDesk({ largo: String(m.desk.largo), fondo: String(m.desk.fondo), alto: String(m.desk.alto), cajones: String(m.desk.cajones) })
     setDesc(s.desc ?? '')
     if (s.delivery) setDelivery(s.delivery)
@@ -253,7 +263,7 @@ export default function Quoter({ business }: { business: Business }) {
     setLines([])
     setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
-  const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
+  const pickType = (v: string) => { const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }) }); if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
   // El mismo mueble en cada material, para compararlos y mandarlos como opciones.
   const compareOpts = (isNido
                     ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
@@ -330,7 +340,7 @@ export default function Quoter({ business }: { business: Business }) {
               </label>
             </div>
             <div className="type-tiles" role="group" aria-label="Elegir rápido qué se va a hacer">
-              {[...Object.entries(types).map(([k, t]) => [k, t.n] as const), ...(hasDesk ? [[DESK_KEY, 'Escritorio'] as const] : []), ...(hasBoard ? [[BOARD_KEY, 'Tabla de picar'] as const] : []), ...(hasRecep ? [[RECEPTION_KEY, 'Recepción'] as const] : []), ...(!(PICNIC_KEY in types) ? [[PICNIC_KEY, 'Mesa de picnic'] as const] : []), ...(!(NIDO_KEY in types) ? [[NIDO_KEY, 'Base de cama'] as const] : []), ...(!(TAPIZ_KEY in types) ? [[TAPIZ_KEY, 'Tapizados'] as const] : []), ...(hasSimple ? [[SIMPLE_KEY, 'Closet sencillo'] as const] : [])].map(([k, n]) => (
+              {[...Object.entries(types).map(([k, t]) => [k, t.n] as const), ...(hasDesk ? [[DESK_KEY, 'Escritorio'] as const] : []), ...(hasBoard ? [[BOARD_KEY, 'Tabla de picar'] as const] : []), ...(hasRecep ? [[RECEPTION_KEY, 'Recepción'] as const] : []), ...(!(PICNIC_KEY in types) ? [[PICNIC_KEY, 'Mesa de picnic'] as const] : []), ...(!(NIDO_KEY in types) ? [[NIDO_KEY, 'Base de cama'] as const] : []), ...(!(TAPIZ_KEY in types) ? [[TAPIZ_KEY, 'Tapizados'] as const] : []), ...(!(TARIMA_KEY in types) ? [[TARIMA_KEY, 'De tarima'] as const] : []), ...(hasSimple ? [[SIMPLE_KEY, 'Closet sencillo'] as const] : [])].map(([k, n]) => (
                 <button key={k} type="button" className={`type-tile ${form.type === k ? 'on' : ''}`} aria-pressed={form.type === k} onClick={() => pickType(k)}><TypeGlyph kind={`${k} ${n.toLowerCase()}`} /><span>{n.replace(/^Cocina – /, '').replace(/ \/ .*/, '').replace(/^./, (c) => c.toUpperCase())}</span></button>
               ))}
             </div>
@@ -353,6 +363,7 @@ export default function Quoter({ business }: { business: Business }) {
                 {hasRecep && <option value={RECEPTION_KEY}>Barra de recepción (recta o en L)</option>}
                 {!(PICNIC_KEY in types) && <option value={PICNIC_KEY}>Mesa de picnic de madera (por personas)</option>}
                 {!(NIDO_KEY in types) && <option value={NIDO_KEY}>Base de cama (sencilla, con cajones o con cama extra)</option>}
+                {!(TARIMA_KEY in types) && <option value={TARIMA_KEY}>Muebles de madera de tarima (bancas, mesas, jardineras)</option>}
                 {!(TAPIZ_KEY in types) && <option value={TAPIZ_KEY}>Sillas, bancas, sillones y cabeceras tapizadas (madera sólida)</option>}
                 {hasSimple && <option value={SIMPLE_KEY}>Closet sencillo abierto (con tubos)</option>}
                 {Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
@@ -389,7 +400,8 @@ export default function Quoter({ business }: { business: Business }) {
               </fieldset>
             )}
             {isNido && <NidoFields spec={nidoS} onChange={setNido} cfg={cfg} />}
-            {isTapiz && <TapizFields spec={tapizS} onChange={setTapiz} cfg={cfg} currency={business.currency} showCosts={canSeeCosts} />}
+            {isTarima && <TarimaFields spec={tarimaS} onChange={setTarima} cfg={cfg} currency={business.currency} showCosts={canSeeCosts} />}
+            {isTapiz0 && <TapizFields spec={tapizS} onChange={setTapiz} cfg={cfg} currency={business.currency} showCosts={canSeeCosts} />}
             {isPicnic && <PicnicFields spec={pic} onChange={setPic} currency={business.currency} showCosts={canSeeCosts} />}
             {isRecep && (() => {
               const b = calcBase(receptionState(recep, cfg, num(f.q), f.suave), cfg)

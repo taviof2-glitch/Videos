@@ -505,6 +505,8 @@ export interface QuoterSnapshot {
   /** Base con individual que se saca y cajones. */
   nido?: import('./nido').NidoSpec
   tapiz?: import('./tapiz').TapizSpec
+  /** Mueble de madera de tarima. */
+  tarima?: import('./tarima').TarimaSpec
   /** Otros productos de la misma cotización. */
   lines?: import('./quoter').QLine[]
   /** No lleva fondo trasero. */

@@ -17,6 +17,7 @@ export default function TypeGlyph({ kind }: { kind: string }) {
   else if (/escritorio|desk/.test(k)) body = <>{r(3, 11, 34, 4, WD, 1)}{r(24, 15, 11, 18)}{l('M6 15v18M27 21h5M27 27h5')}</>
   else if (/tabla|board/.test(k)) body = <><rect x={7} y={9} width={22} height={26} rx={5} fill={WD} stroke="#8b7654" strokeWidth={0.8} transform="rotate(-18 18 22)" /><circle cx={12.5} cy={13.5} r={1.8} fill="#fff" /></>
   else if (/picnic/.test(k)) body = <>{r(4, 12, 32, 4, WD, 1)}{r(2, 22, 36, 3, W, 1)}{l('M12 16 7 34M28 16l5 18', '#8b7654', 2.2)}</>
+  else if (/tarima/.test(k)) body = <>{l('M8 6v28M32 6v28', WD, 3)}{r(5, 6, 30, 4, W, 1)}{r(9, 13, 22, 3, W, 1)}{r(4, 21, 32, 3, W, 1)}{r(6, 24, 28, 3, WD, 1)}</>
   else if (/nido|cama/.test(k)) body = <>{r(4, 8, 5, 24, WD)}{r(9, 16, 27, 7, '#f5f1e8', 3)}{r(9, 23, 27, 9)}{l('M15 27.5h5M25 27.5h5', K, 1.4)}</>
   else if (/tapiz|sill|sofa/.test(k)) body = <>{l('M8 30v5M32 30v5', WD, 2.4)}{r(7, 9, 26, 14, F, 4)}{r(4, 18, 6, 12, F, 3)}{r(30, 18, 6, 12, F, 3)}{r(8, 22, 24, 9, '#dfe5e3', 3)}</>
   else if (/otro/.test(k)) body = <>{r(5, 14, 30, 12, W, 2)}{l('M10 14v5M15 14v3M20 14v5M25 14v3M30 14v5', '#8b7654', 1.1)}</>
