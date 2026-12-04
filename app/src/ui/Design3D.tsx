@@ -58,13 +58,13 @@ function grain(color: THREE.Color): THREE.Texture {
 }
 import type { Box } from '../data/design'
 
-type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }) => void; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: { x: number; y: number; z: number; w: number; h: number; d: number }; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; walk?: { x: number; z: number; dx: number; dz: number } }
+type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }) => void; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: { x: number; y: number; z: number; w: number; h: number; d: number }; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; walk?: { x: number; z: number; dx: number; dz: number } }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra' }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
@@ -312,12 +312,19 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         // Jaladera de barra: tubo separado del frente con sus dos postes.
         const len = b.drawer ? m(Math.min(192, fw * 0.45)) : m(Math.min(192, b.h * 0.32))
         const pull = new THREE.Group()
+        if (handle === 'boton') {
+          const knob = new THREE.Mesh(new THREE.SphereGeometry(m(14), 16, 12), metal)
+          knob.position.z = m(24); knob.castShadow = true
+          const stem = new THREE.Mesh(new THREE.CylinderGeometry(m(5), m(7), m(20), 10), metal)
+          stem.rotation.x = Math.PI / 2; stem.position.z = m(10)
+          pull.add(knob, stem)
+        }
         const bar = new THREE.Mesh(new THREE.CylinderGeometry(m(5), m(5), len, 14), metal)
         if (b.drawer) bar.rotation.z = Math.PI / 2
         bar.position.z = m(26)
         bar.castShadow = true
-        pull.add(bar)
-        for (const k of [-1, 1]) {
+        if (handle === 'barra') pull.add(bar)
+        if (handle === 'barra') for (const k of [-1, 1]) {
           const post = new THREE.Mesh(new THREE.CylinderGeometry(m(4), m(4), m(26), 10), metal)
           post.rotation.x = Math.PI / 2
           post.position.set(b.drawer ? k * len * 0.36 : 0, b.drawer ? 0 : k * len * 0.36, m(13))
@@ -365,7 +372,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       hl.raycast = () => {}
       s.group.add(hl)
     }
-  }, [boxes, W, D, color, texture, open, counterColor, wallColor, floorColor, highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [boxes, W, D, color, texture, open, counterColor, handle, wallColor, floorColor, highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Dar un paso hacia donde se está viendo (o hacia atrás). */
   const step = (k: number) => {

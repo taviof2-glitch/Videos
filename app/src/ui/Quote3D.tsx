@@ -27,7 +27,7 @@ export default function Quote3D({ business, quote, contact }: { business: Busine
   return (
     <section className="card form">
       <h2><Box className="i-inline" aria-hidden /> 3D para el cliente</h2>
-      {show ? <Suspense fallback={<p className="loading">Cargando el 3D…</p>}><Design3D boxes={boxes} W={v.W} H={v.H} D={v.D} color={v.color} wallColor={v.wallColor} floorColor={v.floorColor} counterColor={v.counterColor} view={v.view} open={false} /></Suspense> : <button type="button" className="btn ghost small" onClick={() => setShow(true)}>Ver el 3D</button>}
+      {show ? <Suspense fallback={<p className="loading">Cargando el 3D…</p>}><Design3D boxes={boxes} W={v.W} H={v.H} D={v.D} color={v.color} wallColor={v.wallColor} floorColor={v.floorColor} counterColor={v.counterColor} view={v.view} handle={v.handle} open={false} /></Suspense> : <button type="button" className="btn ghost small" onClick={() => setShow(true)}>Ver el 3D</button>}
       <button type="button" className="btn primary" onClick={() => void share()}>{v.token ? 'Mandar otra vez el link del 3D' : 'Mandar link del 3D por WhatsApp'}</button>
       <small className="muted">El cliente lo abre en su teléfono sin descargar nada, lo gira y abre puertas. El link solo existe desde que lo mandas.</small>
       {msg && <p className="ok" role="status">{msg}</p>}

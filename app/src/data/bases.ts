@@ -57,6 +57,8 @@ export type BaseOpts = {
   cubiertaTipo?: CubiertaTipo
   /** Sin jaladeras: puertas y cajones con push-open. */
   pushOpen?: boolean
+  /** Cómo se dibujan las jaladeras en el 3D: barra (lo normal) o botón. */
+  jaladera?: 'barra' | 'boton'
   /** Cómo se apoya en el piso: lo normal del mueble, patas de madera de 20 cm o ruedas. */
   apoyo?: Apoyo
   /** De qué es el tablero: melamina (lo normal), MDF para pintar o madera. */

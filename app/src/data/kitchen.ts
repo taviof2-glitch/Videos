@@ -20,7 +20,40 @@ export type KitchenState = {
 }
 
 export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'esquinero' | 'ajuste' | 'alacena' | 'torre'
-export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number }
+export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number }
+
+/** Puertas, cajones y alto que de verdad lleva un módulo (con lo normal cuando no se ha cambiado). */
+export const modDoors = (m: KModule) => (m.kind === 'cajonera' || m.kind === 'refri' || m.kind === 'ajuste' ? 0 : m.kind === 'esquinero' ? 1 : m.kind === 'estufa' || m.kind === 'torre' ? 2 : Math.max(0, Math.min(2, Math.round(m.puertas ?? (m.ancho >= 600 ? 2 : 1)))))
+export const modDrawers = (m: KModule) => (m.kind === 'cajonera' ? Math.max(1, Math.min(6, Math.round(m.cajones ?? 3))) : 0)
+export const modHeight = (m: KModule) => (m.kind === 'alacena' ? Math.max(250, Math.min(1000, m.alto ?? 700)) : m.kind === 'torre' ? Math.max(1500, Math.min(2400, m.alto ?? 2100)) : 780)
+
+/** Catálogo de módulos ya hechos para agregar con un toque (medidas en mm). */
+export type Preset = { name: string; kind: KKind; ancho: number; puertas?: number; cajones?: number; alto?: number }
+export const CATALOG: { group: string; items: Preset[] }[] = [
+  { group: 'Bajos', items: [
+    { name: 'Bajo 1 puerta', kind: 'bajo', ancho: 450, puertas: 1 },
+    { name: 'Bajo 2 puertas', kind: 'bajo', ancho: 800, puertas: 2 },
+    { name: 'Botellero', kind: 'bajo', ancho: 150, puertas: 0 },
+    { name: 'Cajonera 2', kind: 'cajonera', ancho: 600, cajones: 2 },
+    { name: 'Cajonera 3', kind: 'cajonera', ancho: 600, cajones: 3 },
+    { name: 'Cajonera 4', kind: 'cajonera', ancho: 450, cajones: 4 },
+    { name: 'Fregadero', kind: 'fregadero', ancho: 900, puertas: 2 },
+    { name: 'Estufa', kind: 'estufa', ancho: 760 },
+    { name: 'Ajuste', kind: 'ajuste', ancho: 50 },
+  ] },
+  { group: 'Altos', items: [
+    { name: 'Alacena 1 puerta', kind: 'alacena', ancho: 450, puertas: 1, alto: 700 },
+    { name: 'Alacena 2 puertas', kind: 'alacena', ancho: 800, puertas: 2, alto: 700 },
+    { name: 'Alacena abierta', kind: 'alacena', ancho: 600, puertas: 0, alto: 700 },
+    { name: 'Sobre campana', kind: 'alacena', ancho: 760, puertas: 2, alto: 400 },
+    { name: 'Sobre refri', kind: 'alacena', ancho: 900, puertas: 2, alto: 400 },
+  ] },
+  { group: 'Columnas', items: [
+    { name: 'Torre despensa', kind: 'torre', ancho: 600, alto: 2100 },
+    { name: 'Torre angosta', kind: 'torre', ancho: 450, alto: 2100 },
+    { name: 'Refri', kind: 'refri', ancho: 900 },
+  ] },
+]
 
 export const KIND_NAME: Record<KKind, string> = {
   bajo: 'Puertas', cajonera: 'Cajonera', fregadero: 'Fregadero', estufa: 'Estufa', refri: 'Refri', esquinero: 'Esquinero', ajuste: 'Ajuste', alacena: 'Alacena', torre: 'Torre',
@@ -131,13 +164,13 @@ export function moduleState(m: KModule, opts: BaseOpts): BaseState | undefined {
   const o = { ...opts, iguales: 1, cubierta: false }
   const base = { alto: 780, fondo: 550 }
   switch (m.kind) {
-    case 'bajo': return { key: 'coc_bajo', values: { ...base, ancho: m.ancho, puertas: m.ancho >= 600 ? 2 : 1, repisas: 1 }, opts: o }
-    case 'cajonera': return { key: 'coc_caj', values: { ...base, ancho: m.ancho, cajones: 3 }, opts: o }
-    case 'fregadero': return { key: 'coc_fregadero', values: { ...base, ancho: m.ancho, puertas: m.ancho >= 600 ? 2 : 1 }, opts: o }
+    case 'bajo': return { key: 'coc_bajo', values: { ...base, ancho: m.ancho, puertas: modDoors(m), repisas: modDoors(m) ? 1 : 3 }, opts: o }
+    case 'cajonera': return { key: 'coc_caj', values: { ...base, ancho: m.ancho, cajones: modDrawers(m) }, opts: o }
+    case 'fregadero': return { key: 'coc_fregadero', values: { ...base, ancho: m.ancho, puertas: modDoors(m) }, opts: o }
     case 'estufa': return { key: 'coc_bajo', values: { ...base, ancho: m.ancho, puertas: 2, repisas: 0 }, opts: o }
     case 'esquinero': return { key: 'esquinero_L', values: { ladoA: CORNER, ladoB: CORNER, alto: 780, fondo: 550 }, opts: o }
-    case 'alacena': return { key: 'alacena', values: { ancho: m.ancho, alto: 700, fondo: 300, puertas: m.ancho >= 600 ? 2 : 1, repisas: 1 }, opts: o }
-    case 'torre': return { key: 'torre', values: { ancho: m.ancho, alto: 2100, fondo: 600, repisas: 4, puertas: 2 }, opts: o }
+    case 'alacena': return { key: 'alacena', values: { ancho: m.ancho, alto: modHeight(m), fondo: 300, puertas: modDoors(m), repisas: modHeight(m) >= 550 ? 1 : 0 }, opts: o }
+    case 'torre': return { key: 'torre', values: { ancho: m.ancho, alto: modHeight(m), fondo: 600, repisas: 4, puertas: 2 }, opts: o }
     default: return undefined
   }
 }

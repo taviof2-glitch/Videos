@@ -2,8 +2,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Copy, CookingPot, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
 import { calcBase, CUBIERTA_LABEL, edgeText, type BaseState, type CubiertaTipo } from '../data/bases'
-import { DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, STD, walls, type Forma, type KitchenState, type KKind, type Pared } from '../data/kitchen'
-import { dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, wallFit } from '../data/kitchen3d'
+import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, modDoors, modDrawers, modHeight, STD, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
+import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, wallFit } from '../data/kitchen3d'
 import { formatMoney } from '../data/money'
 import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
@@ -17,6 +17,30 @@ const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Nogal: '#8a5a36', Ro
 const COUNTER: Record<CubiertaTipo, string> = { post: '#d8d4cc', piedra: '#3a3836', solido: '#f2f0ea' }
 const FORMAS: [Forma, string][] = [['lineal', 'Recta'], ['L', 'En L'], ['U', 'En U'], ['paralela', 'Paralela']]
 const KINDS: KKind[] = ['bajo', 'cajonera', 'fregadero', 'estufa', 'refri', 'torre', 'alacena', 'ajuste']
+const HANDLES: ['barra' | 'boton' | 'ninguna', string][] = [['barra', 'Barra'], ['boton', 'Botón'], ['ninguna', 'Sin jaladera (push)']]
+
+/** Dibujito del módulo visto de frente, para el catálogo. */
+function ModIcon({ p }: { p: Preset }) {
+  const m = { id: '', pared: 'A', ...p } as KModule
+  const tall = p.kind === 'torre' || p.kind === 'refri', up = p.kind === 'alacena'
+  const w = Math.max(14, Math.min(44, p.ancho / 20)), h = tall ? 50 : up ? Math.max(16, modHeight(m) / 22) : 30
+  const x = (48 - w) / 2, y = up ? 6 : 54 - h
+  const d = modDoors(m), c = modDrawers(m)
+  return (
+    <svg viewBox="0 0 48 58" width="48" height="58" aria-hidden>
+      {!up && !tall && <rect x={x - 1} y={y - 3} width={w + 2} height="3" fill="currentColor" opacity=".55" />}
+      <rect x={x} y={y} width={w} height={h} rx="1.5" fill={p.kind === 'refri' ? 'currentColor' : 'none'} fillOpacity=".18" stroke="currentColor" strokeWidth="1.6" />
+      {d === 2 && <line x1="24" y1={y} x2="24" y2={y + h} stroke="currentColor" strokeWidth="1.2" />}
+      {d > 0 && Array.from({ length: d }, (_, i) => <line key={i} x1={d === 2 ? 24 + (i ? 3 : -3) : x + w - 4} y1={y + h / 2 - 4} x2={d === 2 ? 24 + (i ? 3 : -3) : x + w - 4} y2={y + h / 2 + 4} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />)}
+      {c > 0 && Array.from({ length: c }, (_, i) => <g key={i}>{i > 0 && <line x1={x} y1={y + (h * i) / c} x2={x + w} y2={y + (h * i) / c} stroke="currentColor" strokeWidth="1.2" />}<line x1="20" y1={y + (h * (i + 0.5)) / c} x2="28" y2={y + (h * (i + 0.5)) / c} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></g>)}
+      {d === 0 && c === 0 && (p.kind === 'bajo' || up) && <line x1={x} y1={y + h / 2} x2={x + w} y2={y + h / 2} stroke="currentColor" strokeWidth="1.2" />}
+      {p.kind === 'refri' && <line x1={x} y1={y + h * 0.35} x2={x + w} y2={y + h * 0.35} stroke="currentColor" strokeWidth="1.2" />}
+      {p.kind === 'estufa' && [0, 1].map((i) => <circle key={i} cx={24 + (i ? 6 : -6)} cy={y - 6} r="2.6" fill="none" stroke="currentColor" strokeWidth="1.2" />)}
+      {p.kind === 'fregadero' && <path d={`M${19} ${y - 4} v-5 h6`} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
+    </svg>
+  )
+}
+
 const DRAFT = (b: Business) => `houselite-cocina3d-${b.id}`
 
 /** Diseñador de cocinas en 3D: forma y paredes, módulo por módulo, y el 3D con cubierta, alacenas y aparatos. */
@@ -33,6 +57,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const [phone, setPhone] = useState('')
   const [err, setErr] = useState('')
   const [showCut, setShowCut] = useState(false)
+  const [wall, setWall] = useState<Pared>('A')
   const canvas = useRef<HTMLCanvasElement>(null)
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
@@ -44,6 +69,10 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const mods = frozen(k)
   const selMod = mods.find((m) => m.id === sel)
   const warns = kitchenWarnings(k)
+  const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen ? 'ninguna' : state.opts.jaladera ?? 'barra'
+  const toWall: Pared = selMod?.pared ?? (walls(k).includes(wall) ? wall : 'A')
+  const patchMod = (id: string, patch: Partial<KModule>) => setMods(mods.map((m) => (m.id === id ? { ...m, ...patch } : m)))
+  const add = (p: Preset) => { const r = addPreset(mods, p, toWall, sel); setMods(r.list); setSel(r.id) }
 
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color })) } catch { /* sin espacio */ } }, [business, state, color])
 
@@ -82,7 +111,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     try {
       const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: { ...state, kitchen: { ...k, modules: mods } } } as QuoterForm
       const q = await saveQuoterQuote(business, form, { customer, phone, description: `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: '', iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? '#c49a6c' : COLORS[color] ?? '#c49a6c', counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina' })).catch(() => undefined)
+      await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? '#c49a6c' : COLORS[color] ?? '#c49a6c', counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina', handle })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
@@ -119,16 +148,29 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <h2>En 3D <small className="muted">· gírala con el dedo</small></h2>
         <small className="muted">Agarra un mueble y arrástralo sobre su pared para cambiarlo de lugar.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} highlight={open ? undefined : selBox} />
+          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} highlight={open ? undefined : selBox} />
         </Suspense>
         <div className="chips wrap">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
+        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>
         </div>
+      </section>
+
+      <section className="card form">
+        <h2>Catálogo <small className="muted">· toca uno para agregarlo</small></h2>
+        {walls(k).length > 1 && <div className="chips wrap" role="group" aria-label="En qué pared"><small className="muted">En la pared</small>{walls(k).map((w) => <button key={w} type="button" className={`chip ${toWall === w ? 'on' : ''}`} onClick={() => { setWall(w); setSel(undefined) }}>{w}</button>)}</div>}
+        {CATALOG.map((g) => (
+          <div key={g.group} className="mod-group">
+            <small className="muted">{g.group}</small>
+            <div className="mod-cat">{g.items.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => add(p)}><ModIcon p={p} /><span>{p.name}</span><small>{p.ancho / 10} cm</small></button>)}</div>
+          </div>
+        ))}
+        <small className="muted">Se agrega {selMod ? `después de «${KIND_NAME[selMod.kind]} ${Math.round(selMod.ancho / 10)}»` : `al final de la pared ${toWall}`}. Luego arrástralo en el 3D para acomodarlo y cámbiale medidas, puertas o cajones aquí abajo.</small>
       </section>
 
       <section className="card form">
@@ -153,11 +195,16 @@ export default function KitchenDesigner({ business }: { business: Business }) {
             <strong>{KIND_NAME[selMod.kind]} de {selMod.ancho} mm · pared {selMod.pared}</strong>
             <div className="chips wrap">{KINDS.map((x) => <button key={x} type="button" className={`chip ${selMod.kind === x ? 'on' : ''}`} onClick={() => setMods(mods.map((m) => (m.id === selMod.id ? { ...m, kind: x } : m)))}>{KIND_NAME[x]}</button>)}</div>
             <div className="chips wrap">{STD.map((wd) => <button key={wd} type="button" className={`chip ${selMod.ancho === wd ? 'on' : ''}`} onClick={() => setMods(mods.map((m) => (m.id === selMod.id ? { ...m, ancho: wd } : m)))}>{wd / 10}</button>)}</div>
-            <label>Ancho a mano (mm)<input key={selMod.id} defaultValue={selMod.ancho} onChange={(e) => { const v = num(e.target.value); if (v >= 20) setMods(mods.map((m) => (m.id === selMod.id ? { ...m, ancho: Math.round(v) } : m))) }} inputMode="numeric" /></label>
+            <div className="two">
+              <label>Ancho a mano (mm)<input key={selMod.id} defaultValue={selMod.ancho} onChange={(e) => { const v = num(e.target.value); if (v >= 20) patchMod(selMod.id, { ancho: Math.round(v) }) }} inputMode="numeric" /></label>
+              {(selMod.kind === 'alacena' || selMod.kind === 'torre') && <label>Alto (mm)<input key={`${selMod.id}-${selMod.kind}`} defaultValue={modHeight(selMod)} onChange={(e) => { const v = num(e.target.value); if (v >= 250) patchMod(selMod.id, { alto: Math.round(v) }) }} inputMode="numeric" /></label>}
+            </div>
+            {(selMod.kind === 'bajo' || selMod.kind === 'fregadero' || selMod.kind === 'alacena') && <div className="chips wrap" role="group" aria-label="Puertas"><small className="muted">Puertas</small>{[0, 1, 2].map((n) => <button key={n} type="button" className={`chip ${modDoors(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { puertas: n })}>{n === 0 ? 'Abierto' : n}</button>)}</div>}
+            {selMod.kind === 'cajonera' && <div className="chips wrap" role="group" aria-label="Cajones"><small className="muted">Cajones</small>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`chip ${modDrawers(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { cajones: n })}>{n}</button>)}</div>}
             <div className="house-tools">
               <button type="button" className="link" onClick={() => setMods(moveModule(mods, selMod.id, -1))}><ArrowLeft size={14} aria-hidden /> Antes</button>
               <button type="button" className="link" onClick={() => setMods(moveModule(mods, selMod.id, 1))}>Después <ArrowRight size={14} aria-hidden /></button>
-              <button type="button" className="link" onClick={() => { const i = mods.indexOf(selMod); const c = newModule(selMod.pared, selMod.kind, selMod.ancho); setMods([...mods.slice(0, i + 1), c, ...mods.slice(i + 1)]) }}><Copy size={14} aria-hidden /> Otro igual</button>
+              <button type="button" className="link" onClick={() => { const i = mods.indexOf(selMod); const c = { ...selMod, id: newModule(selMod.pared, selMod.kind, selMod.ancho).id }; setMods([...mods.slice(0, i + 1), c, ...mods.slice(i + 1)]) }}><Copy size={14} aria-hidden /> Otro igual</button>
               <button type="button" className="link danger-link" onClick={() => { setMods(mods.filter((m) => m.id !== selMod.id)); setSel(undefined) }}><Trash2 size={14} aria-hidden /> Quitar</button>
             </div>
           </div>

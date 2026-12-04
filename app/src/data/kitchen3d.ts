@@ -1,11 +1,11 @@
 // Cocina en 3D: acomoda los módulos de la cocina (los de Bases → Cocina completa) en sus paredes y saca las cajas
 // para verlos en 3D: bajos con zoclo y cubierta, alacenas, torre, refri, estufa y tarja. Medidas en mm.
 import type { Box } from './design'
-import { KIND_NAME, modulesOf, planKitchen, walls, type KitchenState, type KKind, type KModule, type Pared } from './kitchen'
+import { KIND_NAME, modDoors, modDrawers, modHeight, modulesOf, planKitchen, walls, type KitchenState, type KKind, type KModule, type Pared, type Preset } from './kitchen'
 
 const ZOCLO = 100, CAJA = 780, CUB = 30, FONDO = 550, CUB_FONDO = 600
 const ALA_Y = ZOCLO + CAJA + CUB + 540, ALA_H = 700, ALA_D = 300
-const TORRE_H = 2100, TORRE_D = 600, REFRI_H = 1750, REFRI_D = 650, PASILLO = 1200
+const TORRE_D = 600, REFRI_H = 1750, REFRI_D = 650, PASILLO = 1200
 export const COUNTER_KINDS: KKind[] = ['bajo', 'cajonera', 'fregadero', 'estufa', 'esquinero', 'ajuste']
 export const UPPER: KKind[] = ['alacena']
 export const isUpper = (m: KModule) => UPPER.includes(m.kind)
@@ -82,15 +82,15 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
           boxes.push(boxAt(f, pos + 25, w - 50, 0, REFRI_H, 0, REFRI_D, { name: 'Refri', role: 'aparato' }))
           break
         case 'torre':
-          boxes.push(boxAt(f, pos, w, 0, TORRE_H, 0, TORRE_D, { name: 'Torre', role: 'casco' }))
-          front(2, 'door', 0, TORRE_H, TORRE_D)
+          boxes.push(boxAt(f, pos, w, 0, modHeight(m), 0, TORRE_D, { name: 'Torre', role: 'casco' }))
+          front(w >= 500 ? 2 : 1, 'door', 0, modHeight(m), TORRE_D)
           break
         default: {
           boxes.push(boxAt(f, pos + 2, w - 4, 0, ZOCLO, 60, FONDO - 120, { name: 'Zoclo', role: 'zoclo' }))
           boxes.push(boxAt(f, pos, w, ZOCLO, CAJA, 0, FONDO, { name: KIND_NAME[m.kind], role: 'casco' }))
-          if (m.kind === 'cajonera') front(3, 'drawer', ZOCLO, CAJA, FONDO)
-          else if (m.kind === 'esquinero') front(1, 'door', ZOCLO, CAJA, FONDO)
-          else if (m.kind !== 'ajuste') front(w >= 600 ? 2 : 1, 'door', ZOCLO, CAJA, FONDO)
+          if (m.kind === 'cajonera') front(modDrawers(m), 'drawer', ZOCLO, CAJA, FONDO)
+          else if (modDoors(m)) front(modDoors(m), 'door', ZOCLO, CAJA, FONDO)
+          else if (m.kind === 'bajo') for (let i = 1; i <= 2; i++) boxes.push(boxAt(f, pos + esp, w - 2 * esp, ZOCLO + (CAJA * i) / 3, esp, FONDO - 20, 20, { name: 'Repisa', role: 'repisa' }))
           if (m.kind === 'bajo' || m.kind === 'cajonera' || m.kind === 'fregadero') slots.push(pos)
           if (m.kind === 'fregadero') boxes.push(boxAt(f, pos + w / 2 - Math.min(380, w / 2 - 60), Math.min(760, w - 120), ZOCLO + CAJA + CUB - 2, 4, 90, 420, { name: 'Tarja', role: 'tarja' }))
           if (m.kind === 'estufa') boxes.push(boxAt(f, pos + 30, w - 60, ZOCLO + CAJA + CUB - 1, 8, 60, 480, { name: 'Parrilla', role: 'parrilla' }))
@@ -113,10 +113,13 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       ap = pos + m.ancho
       placed.push({ m, pos })
       const from = boxes.length
-      boxes.push(boxAt(f, pos, m.ancho, ALA_Y, ALA_H, 0, ALA_D, { name: 'Alacena', role: 'casco' }))
-      const n = m.ancho >= 600 ? 2 : 1
-      const each = (m.ancho - 3 * (n + 1)) / n
-      for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + 3 + j * (each + 3), each, ALA_Y + 3, ALA_H - 6, ALA_D, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
+      // Todas las alacenas rematan a la misma altura por arriba; las cortas (sobre campana o refri) quedan más arriba.
+      const ah = modHeight(m), ay = ALA_Y + ALA_H - ah
+      boxes.push(boxAt(f, pos, m.ancho, ay, ah, 0, ALA_D, { name: 'Alacena', role: 'casco' }))
+      const n = modDoors(m)
+      const each = n ? (m.ancho - 3 * (n + 1)) / n : 0
+      if (!n) boxes.push(boxAt(f, pos + esp, m.ancho - 2 * esp, ay + ah / 2, esp, ALA_D - 20, 20, { name: 'Repisa', role: 'repisa' }))
+      for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + 3 + j * (each + 3), each, ay + 3, ah - 6, ALA_D, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
       for (let q = from; q < boxes.length; q++) boxes[q].grab = grabOf(m)
     })
   }
@@ -130,7 +133,14 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
 export const frozen = (k: KitchenState): KModule[] => k.modules ?? planKitchen(k)
 
 let n = 0
-export const newModule = (pared: Pared, kind: KKind, ancho: number): KModule => ({ id: `e${Date.now().toString(36)}${++n}`, pared, kind, ancho })
+export const newModule = (pared: Pared, kind: KKind, ancho: number, extra: Partial<Pick<KModule, 'puertas' | 'cajones' | 'alto'>> = {}): KModule => ({ id: `e${Date.now().toString(36)}${++n}`, pared, kind, ancho, ...extra })
+
+/** Agrega un módulo del catálogo: después del elegido si van en la misma fila (abajo/arriba); si no, al final de la pared. */
+export function addPreset(list: KModule[], p: Preset, pared: Pared, afterId?: string): { list: KModule[]; id: string } {
+  const m = newModule(pared, p.kind, p.ancho, { ...(p.puertas !== undefined && { puertas: p.puertas }), ...(p.cajones !== undefined && { cajones: p.cajones }), ...(p.alto !== undefined && { alto: p.alto }) })
+  const i = list.findIndex((x) => x.id === afterId && x.pared === pared && isUpper(x) === isUpper(m))
+  return { list: i >= 0 ? [...list.slice(0, i + 1), m, ...list.slice(i + 1)] : [...list, m], id: m.id }
+}
 
 /** Mover un módulo un lugar a la izquierda (-1) o derecha (+1) dentro de su pared y su fila (bajos o alacenas). */
 export function moveModule(list: KModule[], id: string, dir: -1 | 1): KModule[] {

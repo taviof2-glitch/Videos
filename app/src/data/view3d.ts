@@ -5,8 +5,8 @@ import { newTrackToken } from './jobs'
 import { packBoxes } from './room2'
 import type { Quote, View3D } from './types'
 
-export function makeView(title: string, boxes: Box[], dims: { W: number; H: number; D: number }, look: { color: string; wallColor?: string; floorColor?: string; counterColor?: string; view?: 'frente' | 'cocina' }): View3D {
-  return { title, boxes: packBoxes(boxes), W: Math.round(dims.W), H: Math.round(dims.H), D: Math.round(dims.D), color: look.color, view: look.view ?? 'frente', ...(look.wallColor && { wallColor: look.wallColor }), ...(look.floorColor && { floorColor: look.floorColor }), ...(look.counterColor && { counterColor: look.counterColor }) }
+export function makeView(title: string, boxes: Box[], dims: { W: number; H: number; D: number }, look: { color: string; wallColor?: string; floorColor?: string; counterColor?: string; view?: 'frente' | 'cocina'; handle?: 'barra' | 'boton' | 'ninguna' }): View3D {
+  return { title, boxes: packBoxes(boxes), W: Math.round(dims.W), H: Math.round(dims.H), D: Math.round(dims.D), color: look.color, view: look.view ?? 'frente', ...(look.wallColor && { wallColor: look.wallColor }), ...(look.floorColor && { floorColor: look.floorColor }), ...(look.counterColor && { counterColor: look.counterColor }), ...(look.handle && look.handle !== 'barra' && { handle: look.handle }) }
 }
 
 /** Guarda el 3D en la cotización (sin link todavía). */

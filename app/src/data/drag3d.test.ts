@@ -32,3 +32,43 @@ describe('arrastrar en el 3D', () => {
     try { expect(planKitchen(k).map((x) => x.id)).toEqual(planKitchen(k).map((x) => x.id)) } catch (e) { if (!(e instanceof TypeError)) throw e }
   })
 })
+
+import { CATALOG, moduleState, modDoors, modDrawers, modHeight } from './kitchen'
+import { addPreset, layoutKitchen as lay } from './kitchen3d'
+import { DEFAULT_KITCHEN as DK } from './kitchen'
+
+describe('catálogo de módulos de cocina', () => {
+  const opts = { esp: 15, veta: false, suave: true, cubierta: true, cubiertaTipo: 'post', iguales: 1, fondo: 'embutido', estilo: 'A' } as never
+  const all = CATALOG.flatMap((g) => g.items)
+
+  it('agrega después del elegido y respeta puertas, cajones y alto', () => {
+    const p4 = all.find((p) => p.name === 'Cajonera 4')!
+    const base = [{ id: 'a', pared: 'A' as const, kind: 'bajo' as const, ancho: 600 }, { id: 'b', pared: 'A' as const, kind: 'bajo' as const, ancho: 600 }]
+    const r = addPreset(base, p4, 'A', 'a')
+    expect(r.list.map((m) => m.id)).toEqual(['a', r.id, 'b'])
+    const m = r.list[1]
+    expect(modDrawers(m)).toBe(4)
+    expect(moduleState(m, opts)?.values.cajones).toBe(4)
+    const boxes = lay({ ...DK, modules: r.list }, 15).boxes.filter((b) => b.grab?.id === r.id && b.drawer)
+    expect(boxes).toHaveLength(4)
+  })
+
+  it('una alacena va al final si el elegido es de abajo, y la corta remata arriba igual que las demás', () => {
+    const corta = all.find((p) => p.name === 'Sobre refri')!
+    const r = addPreset([{ id: 'a', pared: 'A', kind: 'bajo', ancho: 600 }], corta, 'A', 'a')
+    expect(r.list[1].id).toBe(r.id)
+    expect(modHeight(r.list[1])).toBe(400)
+    const normal = { id: 'n', pared: 'A' as const, kind: 'alacena' as const, ancho: 600 }
+    const bx = lay({ ...DK, modules: [...r.list, normal] }, 15).boxes
+    const top = (id: string) => Math.max(...bx.filter((b) => b.grab?.id === id).map((b) => b.y + b.h))
+    expect(top(r.id)).toBe(top('n'))
+  })
+
+  it('las puertas que se eligen llegan al despiece', () => {
+    const m = { id: 'x', pared: 'A' as const, kind: 'bajo' as const, ancho: 800, puertas: 1 }
+    expect(modDoors(m)).toBe(1)
+    expect(moduleState(m, opts)?.values.puertas).toBe(1)
+    expect(modDoors({ ...m, puertas: undefined })).toBe(2)
+    for (const p of all) expect(p.ancho).toBeGreaterThan(0)
+  })
+})

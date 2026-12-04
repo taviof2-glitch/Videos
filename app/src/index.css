@@ -1497,3 +1497,10 @@ h1:has(.hint) { position: relative; }
 .cut-legend i.hatch { height: 12px; background: repeating-linear-gradient(45deg, #b9b4a6 0 2px, #e9e5da 2px 6px); }
 .cut-piece .fav-row { flex-wrap: nowrap; }
 .cut-piece .fav-row > input { flex: 1 1 auto; min-width: 0; }
+
+/* Cocina 3D: catálogo de módulos ya hechos */
+.mod-cat { display: flex; gap: .5rem; overflow-x: auto; padding: .3rem 0 .6rem; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.mod-card { flex: none; width: 84px; display: grid; justify-items: center; gap: .1rem; padding: .45rem .3rem; border: 1.5px solid var(--line, #ddd); border-radius: 12px; background: none; color: inherit; scroll-snap-align: start; font-size: .74rem; line-height: 1.15; text-align: center; }
+.mod-card:active { transform: scale(.96); }
+.mod-card small { opacity: .65; }
+.mod-group { min-width: 0; }
