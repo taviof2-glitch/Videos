@@ -1,15 +1,14 @@
 // Liga de cobro con tarjeta (Mercado Pago, Checkout Pro). Opcional: solo funciona si el dueño guardó su llave de
 // Mercado Pago en Vercel (MP_ACCESS_TOKEN). La app manda el concepto y el monto; aquí se crea la liga y se regresa.
+// Vive dentro de api/factura.ts (POST /api/factura?cobro=1) porque el plan de Vercel solo deja 12 funciones.
 // No se le manda nada al cliente: el dueño decide a quién pasarle la liga.
 import { allowed } from './_auth.js'
-
-export const config = { maxDuration: 30 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 type Body = { title?: string; amountCents?: number; reference?: string }
 
-export async function POST(request: Request): Promise<Response> {
+export async function payLinkHandler(request: Request): Promise<Response> {
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
   if (!token) return json({ message: 'Entra a tu cuenta en «Cuenta y nube» para hacer ligas de cobro.' }, 401)
   if (!process.env.MP_ACCESS_TOKEN) return json({ error: 'sin_llave', message: 'El cobro con tarjeta no está activado: falta la llave de Mercado Pago en Vercel (MP_ACCESS_TOKEN).' }, 503)

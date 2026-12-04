@@ -1,6 +1,7 @@
 // Factura electrónica (CFDI 4.0) con Facturapi. Opcional: solo funciona si el negocio guardó su llave de Facturapi
 // en Vercel (FACTURAPI_KEY) y subió ahí su e.firma/CSD. La app arma los datos de la venta; aquí solo se timbran.
 import { allowed } from './_auth.js'
+import { payLinkHandler } from './_cobro.js'
 
 export const config = { maxDuration: 60 }
 
@@ -52,6 +53,8 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // Liga de cobro de Mercado Pago: comparte esta función (límite de 12 funciones en Vercel).
+  if (new URL(request.url).searchParams.has('cobro')) return payLinkHandler(request)
   const denied = await gate(request)
   if (denied) return denied
   let body: Body
