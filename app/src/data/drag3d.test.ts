@@ -72,3 +72,44 @@ describe('catálogo de módulos de cocina', () => {
     for (const p of all) expect(p.ancho).toBeGreaterThan(0)
   })
 })
+
+import { addColumn, applyCombo, COMBOS, DESIGN_PRESETS, duplicatePart, layoutDesign as ld, leaf as lf, removePart, split as sp } from './design'
+
+describe('diseñador: modelos y ajustes rápidos', () => {
+  it('todos los modelos se arman bien con sus medidas', () => {
+    for (const p of DESIGN_PRESETS) expect(ld(p.make(), p.v.ancho, p.v.alto, p.v.fondo, 15).ok, p.name).toBe(true)
+  })
+  it('una combinación parte el espacio y deja elegido el primero', () => {
+    const d = { zoclo: 0, fondo: true, root: lf('abierto') }
+    const r = applyCombo(d, d.root.id, COMBOS.find((c) => c.name === 'Tubo y cajones')!.make)
+    const L = ld(r.design, 900, 2000, 550, 15)
+    expect(L.regions.map((g) => g.fill)).toEqual(['tubo', 'cajones'])
+    expect(L.regions[0].id).toBe(r.id)
+    expect(L.cajones).toBe(3)
+  })
+  it('otro igual, quitar y agregar torre', () => {
+    const a = lf('cajones', 4), b = lf('repisas', 2)
+    const d = { zoclo: 0, fondo: true, root: sp('col', [a, b], [500, null]) }
+    const dup = duplicatePart(d, a.id)
+    expect(ld(dup.design, 1800, 900, 500, 15).regions.map((g) => g.fill)).toEqual(['cajones', 'cajones', 'repisas'])
+    expect(dup.id).not.toBe(a.id)
+    const rem = removePart(dup.design, dup.id)
+    expect(ld(rem, 1800, 900, 500, 15).regions).toHaveLength(2)
+    expect(removePart(d, a.id).root).toBe(b)
+    const add = addColumn(d)
+    expect(ld(add.design, 1800, 900, 500, 15).regions).toHaveLength(3)
+    expect(addColumn({ ...d, root: a }).design.root.kind).toBe('split')
+  })
+  it('el costado derecho y el techo se pueden agarrar para cambiar ancho y alto', () => {
+    const ids = ld(DESIGN_PRESETS[0].make(), 1800, 2400, 600, 15).boxes.map((x) => x.grab?.id)
+    expect(ids).toContain('W'); expect(ids).toContain('H')
+  })
+})
+
+it('una combinación en un espacio chico se reparte parejo en vez de no caber', () => {
+  const d = { zoclo: 0, fondo: true, root: lf('abierto') }
+  const r = applyCombo(d, d.root.id, COMBOS.find((c) => c.name === 'Puertas y cajones')!.make, { w: 600, h: 350 })
+  const L = ld(r.design, 630, 380, 400, 15)
+  expect(L.ok).toBe(true)
+  expect(L.regions).toHaveLength(2)
+})

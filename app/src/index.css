@@ -1504,3 +1504,12 @@ h1:has(.hint) { position: relative; }
 .mod-card:active { transform: scale(.96); }
 .mod-card small { opacity: .65; }
 .mod-group { min-width: 0; }
+.mod-cat.all { flex-wrap: wrap; overflow: visible; }
+.mod-card.on { border-color: var(--accent, #3d5a4c); box-shadow: inset 0 0 0 1px var(--accent, #3d5a4c); }
+.size-step > span { display: flex; align-items: stretch; gap: 2px; }
+.size-step > span > input { min-width: 0; flex: 1; text-align: center; padding-left: .2rem; padding-right: .2rem; }
+.size-step > span > button { flex: none; width: 1.9rem; border: 0; border-radius: 8px; background: var(--line, #e5e5e5); color: inherit; font-size: 1.1rem; font-weight: 700; }
+.size-rows { display: grid; gap: .4rem; }
+.size-rows .size-step { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: center; gap: .5rem; }
+.size-rows .size-step > span > button { width: 2.8rem; }
+.mod-cat { min-width: 0; max-width: 100%; }

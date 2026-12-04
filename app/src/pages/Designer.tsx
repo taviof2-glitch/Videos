@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Box, Columns3, DoorOpen, Rows3, Undo2 } from 'lucide-react'
+import { Box, Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
 import { baseTitle, calcBase, edgeText, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
-import { DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, FILL_LABEL, findNode, layoutDesign, parentOf, setFill, setSize, unsplit, type Design, type Fill, dragDivider } from '../data/design'
+import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
 import { priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
@@ -16,7 +16,43 @@ const Design3D = lazy(() => import('../ui/Design3D'))
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Nogal: '#8a5a36', Roble: '#c49a6c', Negro: '#2e2e2e', Gris: '#9a9c9e', Tzalam: '#a9825d' }
 const DRAFT = (b: Business) => `houselite-diseno-${b.id}`
+const HANDLES: ['barra' | 'boton' | 'ninguna', string][] = [['barra', 'Barra'], ['boton', 'Botón'], ['ninguna', 'Sin jaladera (push)']]
+
+/** Dibujito de frente de un mueble o de lo que va en un espacio (sale del mismo acomodo que el 3D). */
+function Thumb({ root, W, H, zoclo = 0 }: { root: DNode; W: number; H: number; zoclo?: number }) {
+  const L = layoutDesign({ root, zoclo, fondo: false }, W, H, 400, 18)
+  const k = Math.min(46 / W, 52 / H)
+  const w = W * k, h = H * k, ox = (48 - w) / 2, oy = 56 - h
+  const X = (x: number) => ox + x * k, Y = (y: number, hh: number) => oy + h - (y + hh) * k
+  return (
+    <svg viewBox="0 0 48 58" width="48" height="58" aria-hidden>
+      <rect x={ox} y={oy} width={w} height={h} rx="1" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      {L.boxes.filter((b) => b.name === 'División' || b.name === 'Repisa fija').map((b, i) => <line key={i} x1={X(b.x)} y1={Y(b.y, b.name === 'División' ? b.h : 0)} x2={X(b.name === 'División' ? b.x : b.x + b.w)} y2={Y(b.y, 0)} stroke="currentColor" strokeWidth="1.1" />)}
+      {L.regions.map((g) => (
+        <g key={g.id} stroke="currentColor" fill="none" strokeLinecap="round">
+          {g.fill === 'repisas' && Array.from({ length: g.n }, (_, i) => <line key={i} x1={X(g.x)} x2={X(g.x + g.w)} y1={Y(g.y + ((i + 1) * g.h) / (g.n + 1), 0)} y2={Y(g.y + ((i + 1) * g.h) / (g.n + 1), 0)} strokeWidth=".8" opacity=".7" />)}
+          {(g.fill === 'tubo' || g.fill === 'tubo2') && [g.y + g.h - 60, ...(g.fill === 'tubo2' ? [g.y + g.h / 2 - 60] : [])].map((ty, i) => <g key={i}><line x1={X(g.x) + 1} x2={X(g.x + g.w) - 1} y1={Y(ty, 0)} y2={Y(ty, 0)} strokeWidth="1.6" /><path d={`M${X(g.x + g.w / 2)} ${Y(ty, 0)} l-3 5 h6 z`} strokeWidth=".8" opacity=".7" /></g>)}
+          {g.fill === 'cajones' && Array.from({ length: g.n }, (_, i) => <g key={i}>{i > 0 && <line x1={X(g.x)} x2={X(g.x + g.w)} y1={Y(g.y + (i * g.h) / g.n, 0)} y2={Y(g.y + (i * g.h) / g.n, 0)} strokeWidth=".9" />}<line x1={X(g.x + g.w / 2) - 2.5} x2={X(g.x + g.w / 2) + 2.5} y1={Y(g.y + ((i + 0.5) * g.h) / g.n, 0)} y2={Y(g.y + ((i + 0.5) * g.h) / g.n, 0)} strokeWidth="1.4" /></g>)}
+          {(g.fill === 'puerta' || g.fill === 'puertas') && <><rect x={X(g.x)} y={Y(g.y, g.h)} width={g.w * k} height={g.h * k} fill="currentColor" fillOpacity=".12" stroke="none" />{g.fill === 'puertas' && <line x1={X(g.x + g.w / 2)} x2={X(g.x + g.w / 2)} y1={Y(g.y, g.h)} y2={Y(g.y, 0)} strokeWidth=".9" />}{(g.fill === 'puertas' ? [-2, 2] : [g.w * k / 2 - 3]).map((dx, i) => <line key={i} x1={X(g.x + g.w / 2) + dx} x2={X(g.x + g.w / 2) + dx} y1={Y(g.y + g.h / 2, 0) - 2.5} y2={Y(g.y + g.h / 2, 0) + 2.5} strokeWidth="1.4" />)}</>}
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+/** Medida con botones de − y + (de 5 en 5 cm) para ajustar sin teclear. */
+function Size({ label, value, onChange, step = 50 }: { label: string; value: number; onChange: (v: number) => void; step?: number }) {
+  return (
+    <label className="size-step">{label}
+      <span><button type="button" aria-label={`Menos ${label}`} onClick={() => onChange(Math.max(step, value - step))}>−</button><input value={value} onChange={(e) => onChange(num(e.target.value))} inputMode="numeric" /><button type="button" aria-label={`Más ${label}`} onClick={() => onChange(value + step)}>+</button></span>
+    </label>
+  )
+}
 type Saved = { id: string; name: string; state: BaseState; color: string }
+
+// Los dibujitos se arman una sola vez (cada `make()` da ids nuevos).
+const models = DESIGN_PRESETS.map((p) => { const d = p.make(); return { ...p, root: d.root, zoclo: d.zoclo } })
+const combos = COMBOS.map((c) => { const root = c.make(); return { ...c, root, fill: root.kind === 'leaf' ? root.fill : undefined } })
 
 /** Diseñador de muebles en 3D por módulos: medidas, divisiones y lo que va en cada espacio; sale el despiece y el precio. */
 export default function Designer({ business }: { business: Business }) {
@@ -48,6 +84,8 @@ export default function Designer({ business }: { business: Business }) {
   const selNode = sel ? findNode(design.root, sel) : undefined
   const selParent = sel ? parentOf(design.root, sel) : undefined
   const selRegion = layout.regions.find((x) => x.id === sel)
+  const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen ? 'ninguna' : state.opts.jaladera ?? 'barra'
+  const [allModels, setAllModels] = useState(false)
 
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color })) } catch { /* sin espacio */ } }, [business, state, color])
 
@@ -59,6 +97,18 @@ export default function Designer({ business }: { business: Business }) {
   const [hud, setHud] = useState<string>()
   const onGrab = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
     const [splitId, idx] = id.split(':')
+    // Lateral derecho y techo: estiran o encogen todo el mueble (de 1 cm en 1 cm).
+    if (id === 'W' || id === 'H') {
+      const key = id === 'W' ? 'ancho' : 'alto'
+      if (phase === 'start') { dragBase.current = { state, sizes: [] }; setHistory([...history.slice(-30), state]); return }
+      const b = dragBase.current
+      if (!b) return
+      const v = Math.max(200, Math.min(3000, Math.round((b.state.values[key] + delta) / 10) * 10))
+      setState({ ...b.state, values: { ...b.state.values, [key]: v } })
+      setHud(`${id === 'W' ? 'Ancho' : 'Alto'} ${v / 10} cm`)
+      if (phase === 'end') { dragBase.current = undefined; setHud(undefined) }
+      return
+    }
     if (phase === 'start') {
       const sizes = layout.splits[splitId]
       if (!sizes) return
@@ -92,7 +142,7 @@ export default function Designer({ business }: { business: Business }) {
     try {
       const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: state } as QuoterForm
       const q = await saveQuoterQuote(business, form, { customer, phone, description: `Diseño ${W}×${H}×${D} mm: ${designSummary(design)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: '', iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? '#c49a6c' : colorHex })).catch(() => undefined)
+      await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? '#c49a6c' : colorHex, handle })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
@@ -113,12 +163,13 @@ export default function Designer({ business }: { business: Business }) {
     <>
       <h1><Box className="i-inline" aria-hidden /> Diseñar mueble en 3D</h1>
       <section className="card form">
-        <label>Empezar con<select value="" onChange={(e) => { const p = DESIGN_PRESETS[+e.target.value]; if (p) { change({ ...state, values: { ...p.v }, design: p.make() }); setSel(undefined) } }}><option value="">Elige un mueble…</option>{DESIGN_PRESETS.map((p, i) => <option key={p.name} value={i}>{p.name}</option>)}</select></label>
+        <div className="row-between"><strong>Modelos <small className="muted">· toca uno para empezar</small></strong><button type="button" className="link" onClick={() => setAllModels(!allModels)}>{allModels ? 'Ver menos' : 'Ver todos'}</button></div>
+        <div className={`mod-cat ${allModels ? 'all' : ''}`}>{models.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => { change({ ...state, values: { ...p.v }, design: p.make() }); setSel(undefined) }}><Thumb root={p.root} W={p.v.ancho} H={p.v.alto} zoclo={p.zoclo} /><span>{p.name}</span><small>{p.v.ancho / 10} × {p.v.alto / 10}</small></button>)}</div>
         {saved.length > 0 && <div className="chips wrap">{saved.map((x) => <button key={x.id} type="button" className="chip" onClick={() => { change(x.state); setColor(x.color); setSel(undefined) }}>{x.name}</button>)}</div>}
-        <div className="house-nums">
-          <label>Ancho (mm)<input value={W} onChange={(e) => setVal('ancho', num(e.target.value))} inputMode="numeric" /></label>
-          <label>Alto (mm)<input value={H} onChange={(e) => setVal('alto', num(e.target.value))} inputMode="numeric" /></label>
-          <label>Fondo (mm)<input value={D} onChange={(e) => setVal('fondo', num(e.target.value))} inputMode="numeric" /></label>
+        <div className="size-rows">
+          <Size label="Ancho (mm)" value={W} onChange={(v) => setVal('ancho', v)} />
+          <Size label="Alto (mm)" value={H} onChange={(v) => setVal('alto', v)} />
+          <Size label="Fondo (mm)" value={D} onChange={(v) => setVal('fondo', v)} />
         </div>
         <div className="house-nums">
           <label>Zoclo (mm)<input value={design.zoclo} onChange={(e) => setDesign({ ...design, zoclo: num(e.target.value) })} inputMode="numeric" /></label>
@@ -150,7 +201,8 @@ export default function Designer({ business }: { business: Business }) {
         {selNode && selRegion ? (
           <div className="design-tools">
             <strong>Espacio de {Math.round(selRegion.w)} × {Math.round(selRegion.h)} mm</strong>
-            <div className="chips wrap">{(Object.keys(FILL_LABEL) as Fill[]).map((f) => <button key={f} type="button" className={`chip ${selRegion.fill === f ? 'on' : ''}`} onClick={() => setDesign(setFill(design, selNode.id, f))}>{FILL_LABEL[f]}</button>)}</div>
+            <small className="muted">¿Qué lleva? Toca uno:</small>
+            <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} onClick={() => { const r = applyCombo(design, selNode.id, c.make, selRegion); setDesign(r.design); setSel(r.id) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div>
             {(selRegion.fill === 'repisas' || selRegion.fill === 'cajones') && (
               <div className="fav-row"><span className="grow">¿Cuántos{selRegion.fill === 'repisas' ? ' entrepaños' : ' cajones'}?</span>
                 <button type="button" className="btn ghost small" onClick={() => setDesign(setFill(design, selNode.id, selRegion.fill, Math.max(1, selRegion.n - 1)))}>−</button><strong>{selRegion.n}</strong>
@@ -159,6 +211,10 @@ export default function Designer({ business }: { business: Business }) {
             <div className="quick">
               <button type="button" className="btn ghost" onClick={() => setDesign(divide(design, selNode.id, 'col', 2))}><Columns3 size={16} aria-hidden /> Dividir en columnas</button>
               <button type="button" className="btn ghost" onClick={() => setDesign(divide(design, selNode.id, 'row', 2))}><Rows3 size={16} aria-hidden /> Dividir en niveles</button>
+            </div>
+            <div className="house-tools">
+              <button type="button" className="link" onClick={() => { const r = duplicatePart(design, selNode.id); setDesign(r.design); setSel(r.id) }}><Copy size={14} aria-hidden /> Otro igual</button>
+              {selParent && <button type="button" className="link danger-link" onClick={() => { setDesign(removePart(design, selNode.id)); setSel(undefined) }}><Trash2 size={14} aria-hidden /> Quitar este espacio</button>}
             </div>
             {selParent && (
               <>
@@ -170,20 +226,24 @@ export default function Designer({ business }: { business: Business }) {
             )}
           </div>
         ) : <p className="muted">Toca un espacio del dibujo para dividirlo o decir qué lleva.</p>}
-        <button type="button" className="btn ghost small" disabled={!history.length} onClick={undo}><Undo2 size={16} aria-hidden /> Deshacer</button>
+        <div className="quick">
+          <button type="button" className="btn ghost small" onClick={() => { const r = addColumn(design); change({ ...state, design: r.design }); setSel(r.id) }}><Plus size={16} aria-hidden /> Agregar torre</button>
+          <button type="button" className="btn ghost small" disabled={!history.length} onClick={undo}><Undo2 size={16} aria-hidden /> Deshacer</button>
+        </div>
         {layout.notes.map((n) => <p key={n} className="note-box bad">{n}</p>)}
       </section>
 
       <section className="card form">
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
-        <small className="muted">Toca un espacio para elegirlo. Agarra una división o una repisa fija y arrástrala para moverla.</small>
+        <small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; el costado derecho o el techo para hacer el mueble más ancho o más alto.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} onTap={onTap} hud={hud} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
+          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} onTap={onTap} hud={hud} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
         </Suspense>
         <div className="chips wrap">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
+        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>

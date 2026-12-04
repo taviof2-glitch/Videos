@@ -26,6 +26,13 @@ export const DESIGN_PRESETS: { name: string; v: { ancho: number; alto: number; f
   { name: 'Librero', v: { ancho: 1200, alto: 1800, fondo: 300 }, make: () => ({ zoclo: 80, fondo: true, root: split('col', [leaf('repisas', 4), leaf('repisas', 4)]) }) },
   { name: 'Mueble de TV', v: { ancho: 1800, alto: 500, fondo: 400 }, make: () => ({ zoclo: 0, fondo: true, root: split('col', [leaf('puerta'), leaf('abierto'), leaf('cajones', 2)], [450, null, 450]) }) },
   { name: 'Cajonera', v: { ancho: 600, alto: 900, fondo: 500 }, make: () => ({ zoclo: 80, fondo: true, root: leaf('cajones', 4) }) },
+  { name: 'Closet de 3 torres con puertas', v: { ancho: 2400, alto: 2400, fondo: 600 }, make: () => ({ zoclo: 80, fondo: true, root: split('col', [split('row', [leaf('puertas'), leaf('cajones', 2)], [null, 450]), leaf('puertas'), split('row', [leaf('puertas'), leaf('cajones', 2)], [null, 450])]) }) },
+  { name: 'Cómoda de 6 cajones', v: { ancho: 1200, alto: 850, fondo: 450 }, make: () => ({ zoclo: 80, fondo: true, root: split('col', [leaf('cajones', 3), leaf('cajones', 3)]) }) },
+  { name: 'Buró', v: { ancho: 450, alto: 550, fondo: 400 }, make: () => ({ zoclo: 60, fondo: true, root: split('row', [leaf('abierto'), leaf('cajones', 2)], [140, null]) }) },
+  { name: 'Zapatera', v: { ancho: 800, alto: 1200, fondo: 350 }, make: () => ({ zoclo: 60, fondo: true, root: split('col', [leaf('repisas', 5), leaf('repisas', 5)]) }) },
+  { name: 'Despensero', v: { ancho: 800, alto: 2100, fondo: 500 }, make: () => ({ zoclo: 80, fondo: true, root: split('row', [leaf('puertas'), leaf('cajones', 2), leaf('puertas')], [null, 400, 700]) }) },
+  { name: 'Mueble de baño', v: { ancho: 900, alto: 750, fondo: 450 }, make: () => ({ zoclo: 100, fondo: true, root: split('col', [leaf('puertas'), leaf('cajones', 3)], [null, 350]) }) },
+  { name: 'Centro de entretenimiento', v: { ancho: 2400, alto: 1900, fondo: 400 }, make: () => ({ zoclo: 60, fondo: true, root: split('col', [split('row', [leaf('repisas', 3), leaf('puerta')], [null, 500]), split('row', [leaf('repisas', 1), leaf('abierto'), leaf('cajones', 2)], [350, null, 400]), split('row', [leaf('repisas', 3), leaf('puerta')], [null, 500])], [500, null, 500]) }) },
   { name: 'Caja vacía', v: { ancho: 1000, alto: 1000, fondo: 500 }, make: () => ({ zoclo: 0, fondo: true, root: leaf('abierto') }) },
 ]
 
@@ -56,6 +63,63 @@ export function setSize(d: Design, id: string, mm: number | null): Design {
   if (!p) return d
   const i = p.parts.findIndex((x) => x.id === id)
   return { ...d, root: mapNode(d.root, p.id, (x) => (x.kind === 'split' ? { ...x, sizes: x.sizes.map((s, k) => (k === i ? (mm && mm > 0 ? Math.round(mm) : null) : s)) } : x)) }
+}
+
+const reId = (n: DNode): DNode => (n.kind === 'leaf' ? { ...n, id: uid() } : { ...n, id: uid(), parts: n.parts.map(reId) })
+const firstLeaf = (n: DNode): Leaf => (n.kind === 'leaf' ? n : firstLeaf(n.parts[0]))
+
+/** Lo que se le puede poner a un espacio con un toque: lo sencillo y combinaciones ya armadas. */
+export const COMBOS: { name: string; make: () => DNode }[] = [
+  { name: 'Abierto', make: () => leaf('abierto') },
+  { name: 'Repisas', make: () => leaf('repisas', 3) },
+  { name: 'Tubo', make: () => leaf('tubo') },
+  { name: 'Doble tubo', make: () => leaf('tubo2') },
+  { name: 'Puerta', make: () => leaf('puerta') },
+  { name: '2 puertas', make: () => leaf('puertas') },
+  { name: 'Cajones', make: () => leaf('cajones', 3) },
+  { name: 'Repisa y tubo', make: () => split('row', [leaf('repisas', 1), leaf('tubo')], [350, null]) },
+  { name: 'Tubo y cajones', make: () => split('row', [leaf('tubo'), leaf('cajones', 3)], [null, 600]) },
+  { name: 'Repisas y cajones', make: () => split('row', [leaf('repisas', 3), leaf('cajones', 2)], [null, 400]) },
+  { name: 'Puertas y cajones', make: () => split('row', [leaf('puertas'), leaf('cajones', 2)], [null, 400]) },
+  { name: 'Nicho y puerta', make: () => split('row', [leaf('abierto'), leaf('puerta')], [300, null]) },
+]
+/** Pone en un espacio algo del catálogo; regresa también qué espacio queda elegido. */
+export function applyCombo(d: Design, id: string, make: () => DNode, room?: { w: number; h: number }): { design: Design; id: string } {
+  let made = make()
+  // Si la medida fija de la combinación no cabe bien en el espacio (más de 60 %), se reparte parejo.
+  if (made.kind === 'split' && room) {
+    const avail = made.dir === 'col' ? room.w : room.h
+    if (made.sizes.reduce<number>((a, s) => a + (s ?? 0), 0) > avail * 0.6) made = { ...made, sizes: made.parts.map(() => null) }
+  }
+  const node = made.kind === 'leaf' ? { ...made, id } : made
+  return { design: { ...d, root: mapNode(d.root, id, () => node) }, id: firstLeaf(node).id }
+}
+/** Otro espacio igual, pegado al elegido (en su mismo grupo; si es todo el mueble, se parte en dos columnas). */
+export function duplicatePart(d: Design, id: string): { design: Design; id: string } {
+  const n = findNode(d.root, id)
+  if (!n) return { design: d, id }
+  const copy = reId(n)
+  const p = parentOf(d.root, id)
+  if (!p) return { design: { ...d, root: split('col', [n, copy]) }, id: firstLeaf(copy).id }
+  const i = p.parts.findIndex((x) => x.id === id)
+  const sizes = p.sizes.length === p.parts.length ? p.sizes : p.parts.map(() => null)
+  return { design: { ...d, root: mapNode(d.root, p.id, (x) => (x.kind === 'split' ? { ...x, parts: [...p.parts.slice(0, i + 1), copy, ...p.parts.slice(i + 1)], sizes: [...sizes.slice(0, i + 1), sizes[i], ...sizes.slice(i + 1)] } : x)) }, id: firstLeaf(copy).id }
+}
+/** Quita un espacio de su grupo (los demás se reparten el lugar). Si quedaba uno solo, el grupo desaparece. */
+export function removePart(d: Design, id: string): Design {
+  const p = parentOf(d.root, id)
+  if (!p) return d
+  const i = p.parts.findIndex((x) => x.id === id)
+  const parts = p.parts.filter((_, k) => k !== i)
+  if (parts.length === 1) return { ...d, root: mapNode(d.root, p.id, () => parts[0]) }
+  return { ...d, root: mapNode(d.root, p.id, (x) => (x.kind === 'split' ? { ...x, parts, sizes: (p.sizes.length === p.parts.length ? p.sizes : p.parts.map(() => null)).filter((_, k) => k !== i).map((s, k, all) => (all.every((v) => v !== null) && k === all.length - 1 ? null : s)) } : x)) }
+}
+/** Agrega una torre (columna) al final del mueble. */
+export function addColumn(d: Design): { design: Design; id: string } {
+  const nl = leaf('repisas', 3)
+  const r = d.root
+  if (r.kind === 'split' && r.dir === 'col') return { design: { ...d, root: { ...r, parts: [...r.parts, nl], sizes: [...(r.sizes.length === r.parts.length ? r.sizes : r.parts.map(() => null)), null] } }, id: nl.id }
+  return { design: { ...d, root: split('col', [r, nl]) }, id: nl.id }
 }
 
 /**
@@ -106,9 +170,9 @@ export function layoutDesign(d: Design, W: number, H: number, D: number, esp: nu
   const iw = W - 2 * esp
   const piece = (n: string, l: number, a: number, e: string, q = 1, mdf = false) => { if (l > 0 && a > 0) pieces.push({ n, l: Math.round(l), a: Math.round(a), q, e, ...(mdf && { mdf: true }) }) }
   // Casco.
-  boxes.push({ name: 'Lateral', role: 'casco', x: 0, y: 0, z: 0, w: esp, h: H, d: D }, { name: 'Lateral', role: 'casco', x: W - esp, y: 0, z: 0, w: esp, h: H, d: D })
+  boxes.push({ name: 'Lateral', role: 'casco', x: 0, y: 0, z: 0, w: esp, h: H, d: D }, { name: 'Lateral', role: 'casco', x: W - esp, y: 0, z: 0, w: esp, h: H, d: D, grab: { id: 'W', axis: 'x', sign: 1 } })
   piece('Lateral', H, D, 'D---', 2)
-  boxes.push({ name: 'Base', role: 'casco', x: esp, y: z0, z: 0, w: iw, h: esp, d: D }, { name: 'Techo', role: 'casco', x: esp, y: H - esp, z: 0, w: iw, h: esp, d: D })
+  boxes.push({ name: 'Base', role: 'casco', x: esp, y: z0, z: 0, w: iw, h: esp, d: D }, { name: 'Techo', role: 'casco', x: esp, y: H - esp, z: 0, w: iw, h: esp, d: D, grab: { id: 'H', axis: 'y', sign: 1 } })
   piece('Base y techo', iw, D, 'D---', 2)
   if (z0 > 0) { boxes.push({ name: 'Zoclo', role: 'zoclo', x: esp, y: 0, z: D - 60 - esp, w: iw, h: z0, d: esp }); piece('Zoclo', iw, z0, 'D---') }
   if (d.fondo) { boxes.push({ name: 'Fondo', role: 'fondo', x: 0, y: 0, z: -3, w: W, h: H, d: 3 }); piece('Fondo', W, H, '----', 1, true) }
