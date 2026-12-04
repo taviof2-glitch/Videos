@@ -2,6 +2,7 @@
 // que más se parece y llena sus campos. El despiece, el acomodo y el precio los calcula la app con los costos del negocio.
 import Anthropic from '@anthropic-ai/sdk'
 import { allowed } from './_auth.js'
+import { renderHandler } from './_render.js'
 
 export const config = { maxDuration: 60 }
 
@@ -43,6 +44,8 @@ Conversaciones: a veces, en vez de una foto del mueble, te pegan el texto de un 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export async function POST(request: Request): Promise<Response> {
+  // Imagen de cómo quedaría (Gemini): comparte esta función (límite de 12 funciones en Vercel).
+  if (new URL(request.url).searchParams.has('render')) return renderHandler(request)
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
   if (!token) return json({ error: 'sin_sesion', message: 'Entra a tu cuenta en «Cuenta y nube» para usar el asistente.' }, 401)
   if (!process.env.ANTHROPIC_API_KEY) return json({ error: 'sin_llave', message: 'El asistente todavía no está activado: falta la llave de Anthropic en el servidor.' }, 503)
