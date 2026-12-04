@@ -63,13 +63,19 @@ test('las piezas se giran para caber en el retazo, salvo que se diga que no', ()
   expect(off(false)).toHaveLength(0)
 })
 
-test('el despiece de la obra sale tal cual para SketchCut', () => {
-  const pieces = [{ n: 'Lateral', l: 700, a: 400, q: 2, e: 'D---' }, { n: 'Fondo', l: 680, a: 380, q: 1, e: '----', mdf: true }]
-  const sct = workshop.jobSketchCut(undefined, business, { ...job, pieces } as QuoteJob, 'x')!
-  expect(sct.startsWith('<V3.0>')).toBe(true)
-  expect(sct).toContain('<Parts>1')
-  expect(sct).toContain('700X400X2')
-  expect(sct).not.toContain('680X380')
-  expect(workshop.jobSketchCut(undefined, business, { ...job, pieces } as QuoteJob, 'x', true)).toContain('680X380X1')
-  expect(workshop.jobSketchCut(undefined, business, { ...job, pieces: [pieces[0]] } as QuoteJob, 'x', true)).toBeNull()
+test('el despiece de la obra sale tal cual para SketchCut, con un archivo por retazo', () => {
+  const pieces = [{ n: 'Lateral', l: 700, a: 400, q: 2, e: 'D---' }, { n: 'Techo', l: 2000, a: 500, q: 1, e: 'D---' }, { n: 'Fondo', l: 680, a: 380, q: 1, e: '----', mdf: true }]
+  const [main] = workshop.jobSketchCut(undefined, business, { ...job, pieces } as QuoteJob, 'x')
+  expect(main.name).toBe('obra.sct')
+  expect(main.text.startsWith('<V3.0>')).toBe(true)
+  expect(main.text).toContain('700X400X2')
+  expect(main.text).not.toContain('680X380')
+  expect(workshop.jobSketchCut(undefined, business, { ...job, pieces } as QuoteJob, 'x', true)[0].text).toContain('680X380X1')
+  expect(workshop.jobSketchCut(undefined, business, { ...job, pieces: [pieces[0]] } as QuoteJob, 'x', true)).toEqual([])
+  const con = workshop.jobSketchCut(undefined, business, { ...job, pieces, useOffcuts: [{ l: 800, a: 850, kind: 'tablero' }] } as QuoteJob, 'x', false, 'buro')
+  expect(con.map((f) => f.name)).toEqual(['buro.sct', 'buro-retazo-1-85x80cm.sct'])
+  expect(con[1].text).toContain('850X800_1')
+  expect(con[1].text).toContain('700X400X2')
+  expect(con[0].text).toContain('2000X500X1')
+  expect(con[0].text).not.toContain('700X400')
 })

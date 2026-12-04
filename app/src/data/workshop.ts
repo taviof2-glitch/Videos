@@ -1,6 +1,6 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
-import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, packSheets, sheetOf, TEMPLATES, writeSct, type BaseState, type BPiece, type Hardware } from './bases'
+import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, sheetOf, TEMPLATES, writeSct, type BaseState, type BPiece, type Layout, type Hardware } from './bases'
 import { updateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, DEFAULT_SPECS } from './cutlist'
@@ -280,19 +280,38 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
   return { sheets, tooBig }
 }
 
+/** Las hojas ya acomodadas (de un solo tamaño) en un archivo .sct, con cada pieza donde la puso la app. */
+function sheetsToSct(list: CutSheet[], size: { l: number; a: number }, refile: number, veta: boolean, mdf: boolean): string {
+  const pieces: BPiece[] = []
+  const key = new Map<string, number>()
+  const lay: Layout = { tooBig: [], sheets: list.map((sh) => ({ usedPct: sh.usedPct, free: [], placed: sh.steps.map((st) => {
+    const name = st.name.replace(/ \(\d+ de \d+\)$/, '')
+    const k = `${name}|${st.l}|${st.a}`
+    let i = key.get(k)
+    if (i == null) { i = pieces.length; key.set(k, i); pieces.push({ n: name, l: st.l, a: st.a, q: 0, e: '----', ...(mdf && { mdf: true }) }) }
+    pieces[i].q++
+    return { i, x: st.x, y: st.y, w: st.w, h: st.h, rot: st.w !== st.l }
+  }) })) }
+  return writeSct(pieces, lay, pieces.map((_, i) => i), size, refile, veta)
+}
+
 /**
- * El despiece de la obra tal cual (con lo que se haya corregido a mano) en un archivo de SketchCut PRO (.sct), para
- * acomodarlo allá. `fondo`: solo los fondos de 3 mm. Regresa null si no hay piezas de ese material.
+ * El despiece de la obra tal cual (con lo corregido a mano) para SketchCut PRO: un archivo con las hojas enteras y uno
+ * por cada retazo escogido (el retazo va como «hoja» con las piezas que la app le puso), para mandarlos juntos.
+ * `fondo`: solo los fondos de 3 mm. Lista vacía si no hay piezas de ese material.
  */
-export function jobSketchCut(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string, fondo = false): string | null {
+export function jobSketchCut(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string, fondo = false, base = 'obra'): { name: string; text: string }[] {
   const j = job ?? q?.job
   const { cfg } = quoterSettings(business)
-  const pieces = shopData(q, business, j, title).pieces.filter((p) => !!p.mdf === fondo && p.q > 0)
-  if (!pieces.length) return null
   const veta = fondo ? false : j?.rotate != null ? !j.rotate : !!q?.quoter?.base?.opts.veta
-  const idx = pieces.map((_, i) => i)
-  const sheet = fondo ? { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 } : sheetOf(cfg)
-  return writeSct(pieces, packSheets(pieces, idx, sheet, veta), idx, sheet, sheet.refile, veta)
+  const kind: CutSheet['kind'] = fondo ? 'Fondo 3 mm' : 'Tablero'
+  const sheets = cutPlan(q, business, j, title).sheets.filter((s) => s.kind === kind && s.steps.length)
+  const whole = sheets.filter((s) => !s.offcut)
+  const out: { name: string; text: string }[] = []
+  const tag = fondo ? '-fondos' : ''
+  if (whole.length) out.push({ name: `${base}${tag}.sct`, text: sheetsToSct(whole, fondo ? MDF_SHEET : { l: cfg.hojaL, a: cfg.hojaA }, fondo ? 0 : cfg.refile, veta, fondo) })
+  sheets.filter((s) => s.offcut).forEach((s, n) => out.push({ name: `${base}${tag}-retazo-${n + 1}-${Math.round(s.l) / 10}x${Math.round(s.a) / 10}cm.sct`, text: sheetsToSct([s], { l: s.l, a: s.a }, 0, veta, fondo) }))
+  return out
 }
 
 // ── Plano de perforaciones ──────────────────────────────────────────────────────────────────────────────────────────

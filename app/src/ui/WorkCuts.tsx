@@ -90,28 +90,31 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
   })().catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
   const [sent, setSent] = useState('')
   // El archivo se arma antes, para que al tocar el botón el menú de compartir abra al instante (si tarda, el teléfono lo bloquea).
+  const base = (item.title || 'obra').normalize('NFD').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'obra'
   const sct = useMemo(() => ({
-    board: jobSketchCut(item.quote, business, item.job, item.hint ?? item.title, false),
-    fondo: jobSketchCut(item.quote, business, item.job, item.hint ?? item.title, true),
-  }), [item.quote, business, item.job, item.hint ?? item.title])
+    board: jobSketchCut(item.quote, business, item.job, item.hint ?? item.title, false, base),
+    fondo: jobSketchCut(item.quote, business, item.job, item.hint ?? item.title, true, base),
+  }), [item.quote, business, item.job, item.hint ?? item.title, base])
   const sendSct = async (fondo: boolean) => {
-    const text = fondo ? sct.fondo : sct.board
-    if (!text) return setSent('No hay piezas de ese material en el despiece.')
-    const name = `${(item.title || 'obra').normalize('NFD').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'obra'}${fondo ? '-fondos' : ''}.sct`
-    const file = new File([text], name, { type: 'application/octet-stream' })
+    const list = fondo ? sct.fondo : sct.board
+    if (!list.length) return setSent('No hay piezas de ese material en el despiece.')
+    const files = list.map((f) => new File([f.text], f.name, { type: 'application/octet-stream' }))
+    const many = files.length > 1 ? ` (${files.length} archivos: las hojas${files.length > 2 ? ` y ${files.length - 1} retazos` : ' y 1 retazo'})` : ''
     setSent('')
     let shared = false
     try {
-      if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare({ files: [file] }))) {
-        await navigator.share({ files: [file], title: name })
+      if (typeof navigator.share === 'function' && (typeof navigator.canShare !== 'function' || navigator.canShare({ files }))) {
+        await navigator.share({ files, title: files[0].name })
         shared = true
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return
     }
-    if (shared) return setSent('Listo: ábrelo con SketchCut PRO desde donde lo mandaste.')
+    if (shared) return setSent(`Listo${many}: ábrelos con SketchCut PRO desde donde los mandaste.`)
     try {
-      setSent((await downloadBlob(file, name)) ? `Se descargó ${name} (en Descargas del teléfono). Ábrelo con SketchCut PRO.` : 'No se descargó.')
+      let ok = true
+      for (const f of files) ok = (await downloadBlob(f, f.name)) && ok
+      setSent(ok ? `Se descargó${many || ` ${files[0].name}`} en Descargas del teléfono. Ábrelo con SketchCut PRO.` : 'No se descargó.')
     } catch (e) {
       setSent(e instanceof Error ? e.message : 'No se pudo descargar el archivo.')
     }
@@ -129,7 +132,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
       <div className="wm-sct">
         <button type="button" className="btn ghost small" onClick={() => void sendSct(false)}>Mandar a SketchCut (.sct)</button>
         {kinds['Fondo 3 mm'] > 0 && <button type="button" className="btn ghost small" onClick={() => void sendSct(true)}>Fondos a SketchCut (.sct)</button>}
-        <small className="muted">Va el despiece completo tal como está aquí (con tus correcciones), para acomodarlo en SketchCut PRO.{offs.length ? ' Los retazos se agregan allá.' : ''}</small>
+        <small className="muted">Va el despiece completo tal como está aquí (con tus correcciones), para acomodarlo en SketchCut PRO.{offs.length ? ' Cada retazo escogido va en su propio archivo, con sus piezas.' : ''}</small>
         {sent && <p className="wm-sct-msg" role="status">{sent}</p>}
       </div>
       <JobOffcuts item={item} business={business} sheets={plan.sheets} onError={onError} />
