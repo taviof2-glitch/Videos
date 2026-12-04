@@ -1,6 +1,56 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+
+/** Fondo de estudio: degradado suave de arriba hacia abajo. */
+function backdrop(): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 256
+  const g = c.getContext('2d')!
+  const grad = g.createLinearGradient(0, 0, 0, 256)
+  grad.addColorStop(0, '#f2f0eb'); grad.addColorStop(0.5, '#e4e1d9'); grad.addColorStop(1, '#bdb7ab')
+  g.fillStyle = grad; g.fillRect(0, 0, 4, 256)
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
+
+/** Piso que se desvanece hacia la orilla, para que el mueble no parezca flotar en un plato. */
+function fadeMap(): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = c.height = 256
+  const g = c.getContext('2d')!
+  const grad = g.createRadialGradient(128, 128, 20, 128, 128, 128)
+  grad.addColorStop(0, '#fff'); grad.addColorStop(0.55, '#fff'); grad.addColorStop(1, '#000')
+  g.fillStyle = grad; g.fillRect(0, 0, 256, 256)
+  return new THREE.CanvasTexture(c)
+}
+
+/**
+ * Veta de madera o textura fina de melamina pintada sobre el color: da vida a las caras sin cargar fotos.
+ * Los colores con poca saturación (blanco, gris, negro) llevan solo un grano muy leve.
+ */
+function grain(color: THREE.Color): THREE.Texture {
+  const c = document.createElement('canvas'); c.width = c.height = 512
+  const g = c.getContext('2d')!
+  const hsl = { h: 0, s: 0, l: 0 }; color.getHSL(hsl)
+  g.fillStyle = `#${color.getHexString()}`; g.fillRect(0, 0, 512, 512)
+  // Semilla fija: el dibujo no cambia entre una vista y otra.
+  let seed = 7
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+  const woody = hsl.s > 0.18
+  const lines = woody ? 150 : 60
+  for (let i = 0; i < lines; i++) {
+    const x = rnd() * 512, w = woody ? 0.6 + rnd() * 2.4 : 0.5 + rnd(), dark = rnd() > 0.45
+    g.strokeStyle = dark ? `rgba(0,0,0,${woody ? 0.03 + rnd() * 0.09 : 0.012 + rnd() * 0.02})` : `rgba(255,255,255,${woody ? 0.03 + rnd() * 0.07 : 0.02 + rnd() * 0.03})`
+    g.lineWidth = w
+    g.beginPath()
+    const amp = woody ? 2 + rnd() * 7 : 1, ph = rnd() * 6.28, f = 0.004 + rnd() * 0.012
+    for (let y = 0; y <= 512; y += 16) { const xx = x + Math.sin(y * f + ph) * amp; if (y === 0) g.moveTo(xx, y); else g.lineTo(xx, y) }
+    g.stroke()
+  }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4
+  return t
+}
 import type { Box } from '../data/design'
 
 type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ walk?: { x: number; z: number; dx: number; dz: number } }
@@ -11,7 +61,7 @@ type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; tex
  */
 export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
+  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
   // Escena, cámara y luces: una sola vez.
   useEffect(() => {
@@ -21,14 +71,44 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
     renderer.setSize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight), false)
     renderer.setClearColor(0xf3f2ee)
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 0.82
     el.appendChild(renderer.domElement)
-    onCanvas?.(renderer.domElement)
+    // Las imágenes que se mandan salen a 1600 px de ancho aunque la pantalla sea chica: se vuelve a dibujar en grande
+    // justo antes de tomar la foto y luego se regresa al tamaño de pantalla.
+    const dom = renderer.domElement
+    const rawBlob = dom.toBlob.bind(dom)
+    dom.toBlob = (cb, type, quality) => {
+      const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight), pr = renderer.getPixelRatio()
+      renderer.setPixelRatio(Math.max(pr, Math.min(4, 1600 / w)))
+      renderer.setSize(w, h, false)
+      renderer.render(scene, camera)
+      rawBlob(cb, type, quality)
+      renderer.setPixelRatio(pr)
+      renderer.setSize(w, h, false)
+    }
+    onCanvas?.(dom)
     const scene = new THREE.Scene()
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.6))
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6)
-    sun.position.set(1.5, 2.5, 3)
+    scene.background = backdrop()
+    // Luz de estudio: el entorno da reflejos suaves (metal, cubiertas) y el sol hace la sombra.
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    scene.environmentIntensity = 0.4
+    pmrem.dispose()
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 0.3))
+    const sun = new THREE.DirectionalLight(0xfff1dd, 2.6)
+    sun.position.set(2.2, 4, 3.2)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(2048, 2048)
+    sun.shadow.bias = -0.0004
+    sun.shadow.normalBias = 0.02
+    sun.shadow.radius = 5
     scene.add(sun)
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(4, 48), new THREE.MeshLambertMaterial({ color: 0xdedbd2 }))
+    scene.add(sun.target)
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 64), new THREE.MeshStandardMaterial({ color: 0xb9b3a6, roughness: 0.95, transparent: true, alphaMap: fadeMap() }))
+    floor.receiveShadow = true
     floor.rotation.x = -Math.PI / 2
     floor.position.y = -0.001
     scene.add(floor)
@@ -49,7 +129,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       renderer.render(scene, camera)
       s.raf = requestAnimationFrame(tick)
     }
-    const s = { renderer, scene, camera, controls, group, raf: 0, floor, walls: [] as { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] }
+    const s = { renderer, scene, camera, controls, group, raf: 0, floor, sun, walls: [] as { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] }
     st.current = s
     tick()
     // El lienzo sigue el tamaño de su caja (que tiene proporción fija en el CSS).
@@ -62,6 +142,13 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
   useEffect(() => {
     const s = st.current
     if (!s) return
+    // La sombra cubre justo el mueble o el cuarto: así sale nítida sin importar el tamaño.
+    const r = Math.max(W, D, H) / 1000 * 0.9 + 0.6
+    const cam = s.sun.shadow.camera
+    cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.1; cam.far = r * 8
+    cam.updateProjectionMatrix()
+    s.sun.position.set(r * 1.1, r * 2.2 + H / 1000, r * 1.7)
+    s.sun.target.position.set(0, H / 2000, 0)
     if (walk) {
       // Parado adentro a la altura de los ojos: el dedo voltea a ver alrededor.
       const ex = (walk.x - W / 2) / 1000, ez = (walk.z - D / 2) / 1000, len = Math.hypot(walk.dx, walk.dz) || 1
@@ -96,8 +183,12 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     s.group.clear()
     s.walls = []
     const base = new THREE.Color(color)
-    const mat = new THREE.MeshStandardMaterial({ color: base, roughness: 0.75 })
-    const front = new THREE.MeshStandardMaterial({ color: base.clone().offsetHSL(0, 0, 0.03), roughness: 0.6 })
+    const mat = new THREE.MeshStandardMaterial({ color: base, roughness: 0.72 })
+    const front = new THREE.MeshStandardMaterial({ color: base.clone().offsetHSL(0, 0, 0.03), roughness: 0.55 })
+    if (!texture) {
+      mat.map = grain(base); mat.color.set(0xffffff)
+      front.map = grain(base.clone().offsetHSL(0, 0, 0.03)); front.color.set(0xffffff)
+    }
     if (texture) {
       new THREE.TextureLoader().load(texture, (t) => {
         t.colorSpace = THREE.SRGBColorSpace
@@ -107,13 +198,13 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       })
     }
     const back = new THREE.MeshStandardMaterial({ color: 0xcfc9bd, roughness: 0.9 })
-    const metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.8, roughness: 0.3 })
-    const edge = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 })
-    const counter = new THREE.MeshStandardMaterial({ color: new THREE.Color(counterColor ?? '#d8d4cc'), roughness: 0.35 })
-    const steel = new THREE.MeshStandardMaterial({ color: 0xc9cdd1, metalness: 0.6, roughness: 0.35 })
+    const metal = new THREE.MeshStandardMaterial({ color: 0xc4c7ca, metalness: 1, roughness: 0.28 })
+    const edge = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2 })
+    const counter = new THREE.MeshStandardMaterial({ color: new THREE.Color(counterColor ?? '#d8d4cc'), roughness: 0.22 })
+    const steel = new THREE.MeshStandardMaterial({ color: 0xc9cdd1, metalness: 0.9, roughness: 0.32 })
     const cook = new THREE.MeshStandardMaterial({ color: 0x1d1d1d, roughness: 0.2 })
     const wall = new THREE.MeshStandardMaterial({ color: new THREE.Color(wallColor ?? '#ece9e2'), roughness: 1 })
-    const piso = new THREE.MeshStandardMaterial({ color: new THREE.Color(floorColor ?? '#dedbd2'), roughness: 0.8 })
+    const piso = new THREE.MeshStandardMaterial({ color: new THREE.Color(floorColor ?? '#c9c2b4'), roughness: 0.8 })
     const glass = new THREE.MeshStandardMaterial({ color: 0x9fc4dc, transparent: true, opacity: 0.35, roughness: 0.1 })
     const ref = new THREE.MeshStandardMaterial({ color: 0xbdb8ae, roughness: 0.9 })
     const white = new THREE.MeshStandardMaterial({ color: 0xf7f6f2, roughness: 0.7 })
@@ -131,6 +222,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         if (alongX) rod.rotation.z = Math.PI / 2
         else rod.rotation.x = Math.PI / 2
         rod.position.set(cx(b.x, b.w), m(b.y + 12), cz(b.z, b.d))
+        rod.castShadow = true
         s.group.add(rod)
         continue
       }
@@ -144,8 +236,22 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         const geo = new THREE.BoxGeometry(m(fw), m(b.h), m(th))
         const mesh = new THREE.Mesh(geo, front)
         mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
-        const pull = new THREE.Mesh(new THREE.BoxGeometry(b.drawer ? m(Math.min(160, fw * 0.4)) : m(12), b.drawer ? m(12) : m(Math.min(160, b.h * 0.3)), m(14)), metal)
-        pull.position.set(b.drawer ? 0 : (b.hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(30)), b.drawer ? m(b.h) / 2 - m(Math.min(40, b.h / 3)) : 0, m(th) / 2 + m(7))
+        mesh.castShadow = true; mesh.receiveShadow = true
+        // Jaladera de barra: tubo separado del frente con sus dos postes.
+        const len = b.drawer ? m(Math.min(192, fw * 0.45)) : m(Math.min(192, b.h * 0.32))
+        const pull = new THREE.Group()
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(m(5), m(5), len, 14), metal)
+        if (b.drawer) bar.rotation.z = Math.PI / 2
+        bar.position.z = m(26)
+        bar.castShadow = true
+        pull.add(bar)
+        for (const k of [-1, 1]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(m(4), m(4), m(26), 10), metal)
+          post.rotation.x = Math.PI / 2
+          post.position.set(b.drawer ? k * len * 0.36 : 0, b.drawer ? 0 : k * len * 0.36, m(13))
+          pull.add(post)
+        }
+        pull.position.set(b.drawer ? 0 : (b.hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
         mesh.add(pull)
         if (b.drawer) {
           mesh.position.z = open ? m(Math.min(450, D * 0.45)) : 0
@@ -172,6 +278,9 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         s.walls.push({ mat: wm, x: cx(b.x, b.w), z: cz(b.z, b.d), nx: b.face === '+x' ? 1 : b.face === '-x' ? -1 : 0, nz: b.face === '+z' ? 1 : b.face === '-z' ? -1 : 0 })
       }
       const mesh = new THREE.Mesh(geo, use)
+      // Paredes, piso y vidrio reciben sombra pero no la hacen (si no, el cuarto queda a oscuras).
+      mesh.receiveShadow = b.role !== 'vidrio'
+      mesh.castShadow = b.role !== 'pared' && b.role !== 'piso' && b.role !== 'vidrio'
       if (b.role !== 'pared' && b.role !== 'piso' && b.role !== 'vidrio') mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
       mesh.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
       s.group.add(mesh)

@@ -148,3 +148,9 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - **Antes y después en una imagen**: `ui/beforeAfter.ts` (canvas 1080×1350) desde los detalles de la obra.
 - **Modo taller**: cada pieza se toca para marcarla cortada / enchapada / armada (`setPieceState`).
 - Ya existían y no se tocaron: compras por proveedor con WhatsApp (`pages/MaterialNeeds.tsx`) y clientes que no vuelven (`pages/Campaigns.tsx`). A la ficha del cliente solo se le agregó «Última compra».
+
+## Vistas 3D y bocetos más reales (dic 2026)
+
+- `ui/Design3D.tsx` (three.js; mueble, cocina, plano y casa): luz de estudio (`RoomEnvironment` + PMREM), sombras suaves (sol con `castShadow`, cámara de sombra ajustada al tamaño), tono ACES, fondo degradado, piso que se desvanece, veta pintada en canvas (`grain()`) cuando no hay foto de muestra, y jaladeras de barra. Paredes, piso y vidrio no hacen sombra (si no, el cuarto queda oscuro).
+- La imagen que se manda sale en grande: `canvas.toBlob` está envuelto para redibujar a ~1600 px antes de la foto (sirve a todas las pantallas que exportan).
+- `ui/Furniture3D.tsx` (isométrica SVG de Bases y Presentar): degradados, sombra en el piso, veta y jaladeras metálicas.

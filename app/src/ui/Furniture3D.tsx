@@ -44,7 +44,9 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
     for (let i = 0; i < drawers; i++) parts.push({ x: x0 + pad, y: y0 + pad + (i * (h - pad)) / drawers, w: drawerW - pad * 2, h: (h - pad) / drawers - pad, kind: 'drawer' })
     const rest = w - drawerW
     for (let i = 0; i < doors; i++) parts.push({ x: x0 + drawerW + pad + (i * (rest - pad)) / doors, y: y0 + pad, w: (rest - pad) / doors - pad, h: h - pad * 2, kind: 'door' })
-    return { front, sidePts, topPts, parts, vw: w + dx + 40, vh: h + dy + 60, x0, y0, w, h }
+    // Sombra en el piso (hacia donde se ve el costado) y zoclo remetido.
+    const shadow = `${x0 - sx * 4},${y0 + h} ${x0 + w + sx * 4},${y0 + h} ${x0 + w + sx * dx * 1.5},${y0 + h + dy * 0.75} ${x0 + sx * dx * 1.5},${y0 + h + dy * 0.75}`
+    return { front, sidePts, topPts, parts, vw: w + dx + 40, vh: h + dy + 70, x0, y0, w, h, shadow }
   }, [width, height, depth, doors, drawers, flip])
 
   async function save() {
@@ -72,16 +74,28 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
   return (
     <section className="card form furniture-3d">
       <h2><Box className="i-inline" aria-hidden /> Vista 3D</h2>
-      <svg ref={svg} viewBox={`0 0 ${g.vw} ${g.vh}`} xmlns="http://www.w3.org/2000/svg" role="img" aria-label={`Vista 3D de ${title}`} style={{ background: '#fff', borderRadius: 12 }}>
+      <svg ref={svg} viewBox={`0 0 ${g.vw} ${g.vh}`} xmlns="http://www.w3.org/2000/svg" role="img" aria-label={`Vista 3D de ${title}`} style={{ background: '#fbfaf7', borderRadius: 12 }}>
+        <defs>
+          <linearGradient id="f3d-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fbfaf7" /><stop offset="1" stopColor="#e9e6de" /></linearGradient>
+          <linearGradient id="f3d-face" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".22" /><stop offset=".5" stopColor="#fff" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity=".1" /></linearGradient>
+          <linearGradient id="f3d-side" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#000" stopOpacity=".04" /><stop offset="1" stopColor="#000" stopOpacity=".22" /></linearGradient>
+          <filter id="f3d-blur" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="5" /></filter>
+          <pattern id="f3d-grain" width="7" height="60" patternUnits="userSpaceOnUse"><path d="M1.5 0q1.2 15 0 30t0 30M5 0q-1 20 0 40t0 20" fill="none" stroke={color === 'Blanco' || color === 'Gris' || color === 'Negro' ? 'rgba(0,0,0,.025)' : 'rgba(0,0,0,.09)'} strokeWidth=".6" /></pattern>
+        </defs>
+        <rect width={g.vw} height={g.vh} fill="url(#f3d-bg)" />
+        <polygon points={g.shadow} fill="#000" opacity=".22" filter="url(#f3d-blur)" />
         <polygon points={g.topPts} fill={top} stroke={line} strokeWidth="1" />
         <polygon points={g.sidePts} fill={side} stroke={line} strokeWidth="1" />
+        <polygon points={g.sidePts} fill="url(#f3d-side)" />
         <polygon points={g.front} fill={face} stroke={line} strokeWidth="1.2" />
         {g.parts.map((p, i) => (
           <g key={i}>
             <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill={face} stroke={line} strokeWidth="1" rx="1.5" />
+            <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="url(#f3d-grain)" rx="1.5" />
+            <rect x={p.x} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill="url(#f3d-face)" rx="1.5" />
             {p.kind === 'drawer'
-              ? <rect x={p.x + p.w / 2 - Math.min(16, p.w / 4)} y={p.y + Math.min(8, p.h / 3)} width={Math.min(32, p.w / 2)} height="2.5" rx="1.2" fill={line} />
-              : <rect x={i % 2 ? p.x + 5 : p.x + p.w - 7.5} y={p.y + p.h / 2 - Math.min(14, p.h / 6)} width="2.5" height={Math.min(28, p.h / 3)} rx="1.2" fill={line} />}
+              ? <><rect x={p.x + p.w / 2 - Math.min(18, p.w / 4)} y={p.y + Math.min(8, p.h / 3) + 1.2} width={Math.min(36, p.w / 2)} height="3" rx="1.5" fill="#000" opacity=".18" /><rect x={p.x + p.w / 2 - Math.min(18, p.w / 4)} y={p.y + Math.min(8, p.h / 3)} width={Math.min(36, p.w / 2)} height="3" rx="1.5" fill="#b9bdc2" stroke="#7d8287" strokeWidth=".5" /></>
+              : <><rect x={(i % 2 ? p.x + 5 : p.x + p.w - 8) + 1.2} y={p.y + p.h / 2 - Math.min(16, p.h / 6) + 1} width="3" height={Math.min(32, p.h / 3)} rx="1.5" fill="#000" opacity=".18" /><rect x={i % 2 ? p.x + 5 : p.x + p.w - 8} y={p.y + p.h / 2 - Math.min(16, p.h / 6)} width="3" height={Math.min(32, p.h / 3)} rx="1.5" fill="#b9bdc2" stroke="#7d8287" strokeWidth=".5" /></>}
           </g>
         ))}
         <text x={g.x0 + g.w / 2} y={g.y0 + g.h + 18} textAnchor="middle" fontSize="11" fill="#555" fontFamily="system-ui, sans-serif">{Math.round(width / 10)} × {Math.round(height / 10)} × {Math.round(depth / 10)} cm · {color}</text>
