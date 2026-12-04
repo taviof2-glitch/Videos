@@ -1592,6 +1592,7 @@ h1:has(.hint) { position: relative; }
 .wm-seccion { display: grid; gap: .45rem; }
 .wm-sct { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .wm-sct small { flex-basis: 100%; }
+.wm-sct-msg { flex-basis: 100%; margin: 0; padding: .5rem .7rem; border-radius: 12px; background: color-mix(in srgb, #2e7d4f 12%, var(--card, #fff)); font-weight: 600; }
 .wm-seccion h4 { margin: .3rem 0 0; font-size: .95rem; }
 .wm-sec { display: grid; gap: .25rem; padding: .5rem .6rem; border-radius: 12px; background: color-mix(in srgb, #1f4e8c 7%, var(--card, #fff)); }
 .wm-sec-tag { display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; border-radius: 8px; background: #1f4e8c; color: #fff; font-weight: 800; }
