@@ -38,7 +38,7 @@ import { simpleClosetSketch } from '../data/sketch'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
-import { edgeText, baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, SHEET_PRESETS, templateOf, TEMPLATES, type BaseState } from '../data/bases'
+import { fieldMm, fieldShown, edgeText, baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, SHEET_PRESETS, templateOf, TEMPLATES, type BaseState } from '../data/bases'
 import { DESIGN_KEY } from '../data/design'
 import { DEFAULT_KITCHEN } from '../data/kitchen'
 import ServicesPanel from '../ui/ServicesPanel'
@@ -408,9 +408,9 @@ export default function Quoter({ business }: { business: Business }) {
             {inlineT && baseSnap && (
               <>
                 <div className="two">
-                  {inlineT.fields.map((fd) => (
+                  {inlineT.fields.filter((fd) => fieldShown(fd, baseSnap.values)).map((fd) => (
                     <label key={fd.k}>
-                      <span>{fd.label}{!fd.choices && !/^(puertas|repisas|cajones|torres|secciones|niveles|columnas|porColumna|divisiones|tubos|cantidad)/.test(fd.k) && <small className="muted"> (mm)</small>}</span>
+                      <span>{fd.label}{fieldMm(fd) && <small className="muted"> (mm)</small>}</span>
                       {fd.choices ? (
                         <select value={baseSnap.values[fd.k] ?? fd.def} onChange={(e) => applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: Number(e.target.value) } })}>
                           {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}

@@ -77,7 +77,11 @@ export const APOYO_LABEL: Record<Apoyo, string> = { normal: 'Lo normal (nivelado
 export type CubiertaTipo = 'post' | 'piedra' | 'solido'
 export const CUBIERTA_LABEL: Record<CubiertaTipo, string> = { post: 'Postformado', piedra: 'Piedra (cuarzo, granito, mármol)', solido: 'Superficie sólida' }
 
-export type Field = { k: string; label: string; def: number; min?: number; max?: number; choices?: [number, string][] }
+export type Field = { k: string; label: string; def: number; min?: number; max?: number; choices?: [number, string][]; /** Solo se ve si este otro campo (un Sí/No) está en Sí. */ when?: string; /** Es un conteo, no una medida en mm. */ count?: true }
+/** El campo se ve en el formulario (los de una parte apagada se esconden). */
+export const fieldShown = (fd: Field, v: Record<string, number>) => !fd.when || v[fd.when] === 1
+/** Lleva «(mm)» junto al nombre. */
+export const fieldMm = (fd: Field) => !fd.choices && !/^(puertas|repisas|cajones|torres|secciones|niveles|columnas|porColumna|divisiones|tubos|cantidad)/.test(fd.k) && !fd.count
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
 export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2'; hours?: 'hLed' | 'hLambrin' }
 /** Una parte del frente para el dibujo (mm, desde la esquina de arriba a la izquierda). `open` = hueco abierto; `dim` = acotar su alto. */
@@ -449,7 +453,7 @@ export const TEMPLATES: Template[] = [
     key: 'librero', name: 'Librero / estante', group: 'Repisas y libreros', fondo: 'embutido', piso: true,
     fields: [f('ancho', 'Ancho', 800, 300, 1500), f('alto', 'Alto', 1800, 500, 2400), f('fondo', 'Fondo', 300, 200, 450), f('repisas', 'Repisas', 4, 0, 10), f('puertas', 'Puertas abajo (0 = sin)', 0, 0, 4), f('cajones', 'Cajones abajo', 0, 0, 4)],
     tips: ['Repisas de más de 80 cm se pandean con libros: pon una división o usa tablero de 18.', 'Las repisas van 22 mm menos de fondo para librar el fondo.'],
-    presets: [[1708, 750, 300, 4, 0, 0], [1800, 1450, 300, 4, 0, 0], [1840, 800, 300, 4, 0, 2], [1800, 750, 300, 3, 2, 0], [1370, 970, 300, 2, 0, 2], [1780, 1500, 282, 4, 0, 0], [1690, 400, 200, 4, 0, 0], [2260, 800, 300, 4, 2, 2]].map(([alto, ancho, fondo, repisas, puertas, cajones]) => ({ name: `${alto}×${ancho}×${fondo}${puertas ? ` · ${puertas} puertas` : ''}${cajones ? ` · ${cajones} cajones` : ''}`, v: { alto, ancho, fondo, repisas, puertas, cajones } })),
+    presets: [[1708, 750, 300, 4, 0, 0], [1800, 1450, 300, 4, 0, 0], [1840, 800, 300, 4, 0, 2], [1800, 750, 300, 3, 2, 0], [1370, 970, 300, 2, 0, 2], [1780, 1500, 282, 4, 0, 0], [1690, 400, 200, 4, 0, 0], [2260, 800, 300, 4, 2, 2], [2400, 600, 350, 6, 0, 0]].map(([alto, ancho, fondo, repisas, puertas, cajones]) => ({ name: `${alto}×${ancho}×${fondo}${puertas ? ` · ${puertas} puertas` : ''}${cajones ? ` · ${cajones} cajones` : ''}`, v: { alto, ancho, fondo, repisas, puertas, cajones } })),
     dims: WHD,
     build: (v, o) => {
       const e = o.esp
@@ -960,6 +964,107 @@ export const TEMPLATES: Template[] = [
       const out: BPiece[] = [{ n: 'Panel', l: v.ancho, a: v.alto, q: 1, e: 'DDDD' }]
       if (r) out.push({ n: 'Repisa flotante', l: fl(v.ancho / 2), a: v.fondoRepisa, q: r, e: 'DDDD' })
       return { pieces: out, hw: { ...noHw(), sop: 5 + 2 * r }, puertas: 0, cajones: 0, notes: [] }
+    },
+  },
+  {
+    key: 'tv_modular', name: 'Mueble de TV a elegir (cajonera, marco, lambrín, repisa y torre)', group: 'Muebles de TV', fondo: 'sobrepuesto',
+    fields: [
+      f('ancho', 'Ancho de la cajonera', 2000, 800, 3000), { k: 'cajonera', label: 'Cajonera flotante de abajo', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, { ...f('altoCaj', 'Alto de la cajonera', 250, 150, 500), when: 'cajonera' }, { ...f('fondo', 'Fondo de la cajonera', 400, 250, 550), when: 'cajonera' }, { ...f('cajones', 'Cajones (lado a lado; 0 = abierta)', 5, 0, 8), when: 'cajonera' },
+      { k: 'marco', label: 'Marco para la tele', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, { ...f('marcoAncho', 'Marco: ancho por fuera', 1400, 600, 2600), when: 'marco' }, { ...f('marcoAlto', 'Marco: alto por fuera', 1000, 400, 1800), when: 'marco' }, { ...f('marcoBorde', 'Marco: ancho del borde', 200, 80, 400), when: 'marco' }, { ...f('marcoFondo', 'Marco: grueso (separación del muro)', 100, 0, 250), when: 'marco' },
+      { k: 'repisa', label: 'Repisa puente sobre la cajonera', def: 0, choices: [[0, 'No'], [1, 'Sí']] }, { ...f('repisaLargo', 'Repisa: largo', 1200, 400, 2400), when: 'repisa' }, { ...f('repisaFondo', 'Repisa: fondo', 250, 150, 400), when: 'repisa' }, { ...f('repisaAlto', 'Repisa: alto de las patas', 100, 50, 300), when: 'repisa' },
+      { k: 'torre', label: 'Torre de repisas a un lado', def: 0, choices: [[0, 'No'], [1, 'Sí']] }, { ...f('torreAlto', 'Torre: alto', 1600, 600, 2400), when: 'torre' }, { ...f('torreAncho', 'Torre: ancho', 300, 200, 600), when: 'torre' }, { ...f('torreFondo', 'Torre: fondo', 300, 200, 450), when: 'torre' }, { ...f('torreRepisas', 'Torre: repisas', 4, 0, 10), when: 'torre', count: true },
+      { k: 'lambrin', label: 'Lambrín de fondo', def: 0, choices: [[0, 'No'], [1, 'Sí']] }, { ...f('lambrinAncho', 'Lambrín: ancho', 800, 200, 3000), when: 'lambrin' }, { ...f('lambrinAlto', 'Lambrín: alto', 2200, 500, 2800), when: 'lambrin' },
+    ],
+    tips: ['Cada parte se pone o se quita: cotiza solo la cajonera, solo el marco o todo junto.', 'Cajonera y marco van atornillados al muro con soportes ocultos y taquetes; deja el paso de cables detrás del marco antes de colgarlo.', 'El lambrín se cobra por m² con el precio de «Mis costos».'],
+    presets: [
+      { name: 'Solo cajonera y marco', v: { cajonera: 1, marco: 1, repisa: 0, torre: 0, lambrin: 0 } },
+      { name: 'Completo: cajonera, marco, repisa, torre y lambrín', v: { cajonera: 1, marco: 1, repisa: 1, torre: 1, lambrin: 1 } },
+      { name: 'Solo cajonera flotante', v: { cajonera: 1, marco: 0, repisa: 0, torre: 0, lambrin: 0 } },
+      { name: 'Solo marco para la tele', v: { cajonera: 0, marco: 1, repisa: 0, torre: 0, lambrin: 0 } },
+    ],
+    dims: (v) => [Math.max(v.cajonera === 1 ? v.ancho : 0, v.marco === 1 ? v.marcoAncho : 0, v.lambrin === 1 ? v.lambrinAncho : 0) || v.ancho, Math.max(v.cajonera === 1 ? v.altoCaj : 0, v.marco === 1 ? v.marcoAlto : 0, v.torre === 1 ? v.torreAlto : 0, v.lambrin === 1 ? v.lambrinAlto : 0) || v.altoCaj, v.fondo],
+    build: (v, o) => {
+      const e = o.esp
+      const out: BPiece[] = []
+      const hw = noHw()
+      const notes: string[] = []
+      const extras: Extra[] = []
+      let cajones = 0
+      if (v.cajonera === 1) {
+        const { ancho: W, altoCaj: H, fondo: D } = v
+        const n = int(v.cajones), bays = Math.max(1, n)
+        out.push({ n: 'Base y techo de la cajonera', l: W, a: D, q: 2, e: 'D-DD' }, { n: 'Lateral de la cajonera', l: D, a: H - 2 * e, q: 2, e: 'D---' })
+        if (bays > 1) out.push({ n: 'División de la cajonera', l: D - 22, a: H - 2 * e, q: bays - 1, e: 'D---' })
+        const bay = fl((W - 2 * e - (bays - 1) * e) / bays)
+        if (n) drawers(n, { wh: bay + 2 * e, dint: D - (o.fondo === 'ninguno' ? 0 : 22), tapaW: fl((W - 2 * e - 4 - 3 * (n - 1)) / n), tapaH: H - 2 * e - 4, e, holg: v.__holg, hw, out })
+        cajones = n
+        backPanel(out, H, W, o.fondo, 'Fondo de la cajonera')
+        hw.sop += Math.max(3, Math.ceil(W / 600))
+        if (n) notes.push(`Cajonera con ${n} cajones lado a lado de ${bay} mm de hueco cada uno.`)
+      }
+      if (v.marco === 1) {
+        const { marcoAncho: MW, marcoAlto: MH, marcoBorde: B, marcoFondo: MF } = v
+        out.push({ n: 'Panel del marco (arriba y abajo)', l: MW, a: B, q: 2, e: 'DDDD' }, { n: 'Panel del marco (lados)', l: MH - 2 * B, a: B, q: 2, e: 'DD--' })
+        if (MF > 0) {
+          out.push({ n: 'Costado del marco por fuera (arriba y abajo)', l: MW, a: MF, q: 2, e: 'D---' }, { n: 'Costado del marco por fuera (lados)', l: MH - 2 * e, a: MF, q: 2, e: 'D---' })
+          out.push({ n: 'Costado del marco por dentro (arriba y abajo)', l: MW - 2 * B, a: MF, q: 2, e: 'D---' }, { n: 'Costado del marco por dentro (lados)', l: MH - 2 * B - 2 * e, a: MF, q: 2, e: 'D---' })
+        }
+        hw.sop += 4
+        notes.push(`Hueco para la tele: ${MW - 2 * B} × ${MH - 2 * B} mm.`)
+      }
+      if (v.repisa === 1) {
+        out.push({ n: 'Repisa puente', l: v.repisaLargo, a: v.repisaFondo, q: 1, e: 'DDDD' }, { n: 'Pata de la repisa', l: v.repisaFondo, a: v.repisaAlto, q: 2, e: 'D---' })
+      }
+      if (v.torre === 1) {
+        const { torreAlto: TH, torreAncho: TW, torreFondo: TD } = v
+        out.push({ n: 'Lateral de la torre', l: TH, a: TD, q: 2, e: 'D---' }, { n: 'Base y techo de la torre', l: TW - 2 * e, a: TD, q: 2, e: 'D---' })
+        const r = int(v.torreRepisas)
+        if (r) out.push({ n: 'Repisa de la torre', l: TW - 2 * e, a: TD - 22, q: r, e: 'D---' })
+        backPanel(out, TH, TW, o.fondo, 'Fondo de la torre')
+        hw.sop += 2
+      }
+      if (v.lambrin === 1) extras.push({ name: 'Lambrín de fondo', qty: Math.ceil((v.lambrinAncho / 1000) * (v.lambrinAlto / 1000) * 10) / 10, unit: 'm²', price: 'lambrinM2', hours: 'hLambrin' })
+      if (!out.length && !extras.length) notes.push('Elige al menos una parte: cajonera, marco, repisa, torre o lambrín.')
+      return { pieces: out, hw, puertas: 0, cajones, notes, extras }
+    },
+  },
+  {
+    key: 'torre_castillo', name: 'Torre de castillo (con almenas y techo de pico)', group: 'Infantiles', fondo: 'sobrepuesto', piso: true,
+    fields: [
+      f('ancho', 'Ancho', 450, 250, 900), f('alto', 'Alto del cuerpo', 1500, 600, 2400), f('fondo', 'Fondo', 450, 250, 900), f('repisas', 'Repisas', 3, 0, 10), f('puertas', 'Puertas (0 = abierta)', 0, 0, 2),
+      { k: 'almenas', label: 'Almenas arriba', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, { ...f('almenaAlto', 'Alto de las almenas', 120, 60, 250), when: 'almenas' }, { ...f('vuelo', 'Vuelo de las almenas (lo que salen)', 25, 0, 80), when: 'almenas' },
+      { k: 'techo', label: 'Techo de pico (pirámide)', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, { ...f('techoAlto', 'Alto del pico', 500, 200, 1000), when: 'techo' },
+    ],
+    tips: ['Los dientes de las almenas se marcan cada 2 anchos de diente y se cortan con caladora o router antes de enchapar.', 'Los triángulos del techo salen de dos en dos, uno al derecho y otro al revés, del mismo rectángulo.', 'Para que no se vuelque va atornillada al muro con una escuadra.'],
+    presets: [{ name: 'Torre abierta con 3 repisas', v: { repisas: 3, puertas: 0 } }, { name: 'Torre con puerta', v: { repisas: 3, puertas: 1 } }, { name: 'Torre lisa sin repisas', v: { repisas: 0, puertas: 0 } }],
+    dims: (v) => [v.ancho + (v.almenas === 1 ? 2 * (v.vuelo + 15) : 0), v.alto + (v.almenas === 1 ? v.almenaAlto : 0) + (v.techo === 1 ? v.techoAlto : 0), v.fondo],
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const out: BPiece[] = [{ n: 'Lateral', l: H, a: D, q: 2, e: 'D---' }, { n: 'Base y techo', l: Wi, a: D, q: 2, e: 'D---' }]
+      const r = int(v.repisas)
+      if (r) out.push({ n: 'Repisa', l: Wi, a: D - 22, q: r, e: 'D---' })
+      const hw = noHw()
+      const n = int(v.puertas)
+      const puertas = doors(out, hw, n, H - 6, doorWidth(W, n))
+      backPanel(out, H, W, o.fondo)
+      const notes: string[] = []
+      // Las almenas son un cinturón alrededor de la boca, un poco más grande que el cuerpo (vuelo).
+      const bw = W + 2 * (v.vuelo + e), bd = D + 2 * (v.vuelo + e)
+      if (v.almenas === 1) {
+        out.push({ n: 'Almena frente y atrás', l: bw, a: v.almenaAlto, q: 2, e: 'DDDD' }, { n: 'Almena lados', l: bd - 2 * e, a: v.almenaAlto, q: 2, e: 'DDDD' })
+        const diente = clamp(rd(bw / 7), 40, 90)
+        notes.push(`Almenas: dientes de ${diente} mm de ancho y ${rd(v.almenaAlto / 2)} mm de hondo, uno sí y uno no.`)
+      }
+      if (v.techo === 1) {
+        // Pirámide de 4 triángulos; cada par sale de un rectángulo de 1.5 × la base por la altura inclinada.
+        const tw = v.almenas === 1 ? bw - 2 * e - 2 * v.vuelo : W, td = v.almenas === 1 ? bd - 2 * e - 2 * v.vuelo : D
+        const sf = rd(Math.hypot(v.techoAlto, td / 2)), ss = rd(Math.hypot(v.techoAlto, tw / 2))
+        out.push({ n: `Triángulos del techo frente y atrás (2 de ${tw} de base × ${sf} de alto)`, l: Math.max(rd(1.5 * tw), sf), a: Math.min(rd(1.5 * tw), sf), q: 1, e: '----' }, { n: `Triángulos del techo lados (2 de ${td} de base × ${ss} de alto)`, l: Math.max(rd(1.5 * td), ss), a: Math.min(rd(1.5 * td), ss), q: 1, e: '----' })
+        notes.push('Techo: corta los cantos de los triángulos a bisel para que cierren en el pico, o pégalos a tope y resana.')
+      }
+      return { pieces: out, hw, puertas, cajones: 0, notes }
     },
   },
   {

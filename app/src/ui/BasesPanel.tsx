@@ -6,7 +6,7 @@ import OffcutTools from './OffcutTools'
 import { usableRests } from '../data/offcuts'
 import { removeFavorite, saveFavorite } from '../data/favorites'
 import { labelsPdf } from '../data/labels'
-import { APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState, type Layout, type BPiece } from '../data/bases'
+import { fieldMm, fieldShown, APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState, type Layout, type BPiece } from '../data/bases'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modulesOf, STD, walls, type KitchenState, type KKind, type KModule, type Pared, type Spot } from '../data/kitchen'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, type QuoterConfig } from '../data/quoter'
@@ -161,9 +161,9 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         )}
         {state.key === 'cocina' ? <KitchenForm k={state.kitchen ?? DEFAULT_KITCHEN} onChange={(kitchen) => onChange({ ...state, kitchen })} /> : (
         <div className="two">
-            {t.fields.map((fd) => (
+            {t.fields.filter((fd) => fieldShown(fd, state.values)).map((fd) => (
               <label key={fd.k}>
-                <span>{fd.label}{!fd.choices && !/^(puertas|repisas|cajones|torres|secciones|niveles|columnas|porColumna|divisiones|tubos|cantidad)/.test(fd.k) && <small className="muted"> (mm)</small>}</span>
+                <span>{fd.label}{fieldMm(fd) && <small className="muted"> (mm)</small>}</span>
                 {fd.choices ? (
                   <select value={state.values[fd.k] ?? fd.def} onChange={(e) => setValue(fd.k, e.target.value)}>
                     {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
