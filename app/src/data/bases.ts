@@ -106,6 +106,8 @@ export type Template = {
   lista?: number
   /** Va sobre ruedas: abre con «Ruedas» en Apoyo. */
   ruedas?: boolean
+  /** Cómo se apoya de inicio (p. ej. patas de madera). */
+  apoyo?: Apoyo
   /** Precio amarrado: el mueble con estas medidas se vende en `pesos`; las demás medidas y cajones se cobran en proporción. */
   ref?: { v: Record<string, number>; pesos: number }
   tips: string[]
@@ -1118,6 +1120,43 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
+    key: 'ropero_infantil', name: 'Ropero infantil abierto (cajones, nicho y tubo, con patas)', group: 'Closets y roperos', fondo: 'sobrepuesto', piso: true, apoyo: 'madera',
+    fields: [
+      f('ancho', 'Ancho', 1200, 700, 1800), f('alto', 'Alto total (con patas)', 1450, 900, 2000), f('fondo', 'Fondo', 450, 350, 600),
+      f('colIzq', 'Ancho de la columna de cajones', 550, 350, 900), { ...f('cajones', 'Cajones', 3, 0, 6), count: true }, f('altoCajon', 'Alto de cada cajón', 230, 120, 350),
+      { k: 'tubo', label: 'Tubo para colgar', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, { ...f('repisasDer', 'Repisas del lado del tubo', 1, 0, 4), count: true }, { ...f('puertasDer', 'Puertas del lado del tubo (0 = abierto)', 0, 0, 2), count: true },
+      { k: 'tapa', label: 'Tapa de arriba que sobresale', def: 1, choices: [[1, 'Sí'], [0, 'No']] },
+    ],
+    tips: ['Lo de arriba de los cajones queda como nicho abierto para canastas.', 'El tubo va a 5 cm del techo; la repisa del lado del tubo se pone a unos 35 cm del piso del mueble.', 'Las patas de madera de 20 cm se cobran en «Apoyo»; cámbialo a lo normal si va al piso.'],
+    presets: [{ name: 'Como la foto: 120 × 145 × 45, 3 cajones', v: { ancho: 1200, alto: 1450, fondo: 450, cajones: 3, tubo: 1, repisasDer: 1, puertasDer: 0 } }, { name: 'Con puertas del lado del tubo', v: { puertasDer: 2 } }, { name: '4 cajones sin nicho', v: { cajones: 4, altoCajon: 280 } }],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const patas = (o.apoyo ?? 'normal') === 'madera' ? 200 : 0
+      const tapa = v.tapa === 1
+      const Hc = H - patas - (tapa ? e : 0)
+      const Wi = W - 2 * e
+      const Lc = Math.min(v.colIzq - e, Wi - 300), Rc = Wi - Lc - e
+      const out: BPiece[] = [{ n: 'Lateral', l: Hc, a: D, q: 2, e: 'D---' }, { n: 'Piso', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'División', l: Hc - 2 * e, a: D - 22, q: 1, e: 'D---' }]
+      out.push(tapa ? { n: 'Tapa de arriba', l: W + 20, a: D + 10, q: 1, e: 'GGGG' } : { n: 'Techo', l: Wi, a: D, q: 1, e: 'D---' })
+      const hw = noHw()
+      const notes: string[] = []
+      const nc = int(v.cajones)
+      const zona = nc * (v.altoCajon + 4)
+      const nicho = Hc - 2 * e - zona - e
+      if (nc && nicho > 150) { out.push({ n: 'Repisa sobre los cajones', l: Lc, a: D - 22, q: 1, e: 'D---' }); notes.push(`Nicho abierto arriba de los cajones: ${Lc} × ${nicho} mm.`) }
+      if (nc) drawers(nc, { wh: Lc, dint: D - (o.fondo === 'ninguno' ? 0 : 22), tapaW: Lc - 4, tapaH: v.altoCajon, e, holg: v.__holg, hw, out })
+      const r = int(v.repisasDer)
+      if (r) out.push({ n: 'Repisa del lado del tubo', l: Rc, a: D - 22, q: r, e: 'D---' })
+      if (v.tubo === 1) { hw.tubo += Rc / 1000; hw.sop += 2 }
+      const np = int(v.puertasDer)
+      const puertas = doors(out, hw, np, Hc - 2 * e - 4, fl((Rc - 4 - 3 * (np - 1)) / Math.max(1, np)))
+      backPanel(out, Hc, W, o.fondo)
+      return { pieces: out, hw, puertas, cajones: nc, notes }
+    },
+  },
+  {
     key: 'cama_baja', name: 'Cama baja con cajones', group: 'Infantiles', fondo: 'sobrepuesto', piso: true,
     fields: [{ k: 'colchon', label: 'Colchón', def: 1, choices: [[1, 'Individual 90 × 190'], [2, 'Individual chico 80 × 190'], [3, 'Matrimonial 135 × 190']] }, f('cajones', 'Cajones abajo', 3, 0, 6), { k: 'cabecera', label: 'Cabecera y piecera', def: 1, choices: [[1, 'Sí'], [0, 'No']] }],
     tips: ['Cajones con corredera de 45 por el lado libre de la cama.', 'Con 6 cajones van 3 por lado (cama individual con cajones del Tomo I).'],
@@ -1300,7 +1339,7 @@ export const defaultValues = (t: Template): Record<string, number> => Object.fro
 export type BaseState = { key: string; values: Record<string, number>; opts: BaseOpts; /** Solo con key = 'cocina'. */ kitchen?: KitchenState; /** Solo con key = 'disenador': el mueble armado en el diseñador. */ design?: import('./design').Design }
 
 export function defaultOpts(cfg: Pick<QuoterConfig, 'esp'>, t: Template): BaseOpts {
-  return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A', ...(t.ruedas && { apoyo: 'ruedas' as const }) }
+  return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A', ...(t.ruedas && { apoyo: 'ruedas' as const }), ...(t.apoyo && { apoyo: t.apoyo }) }
 }
 
 /** Toda la cocina: el despiece de cada módulo junto. Los paneles de ajuste van como piezas sueltas. */

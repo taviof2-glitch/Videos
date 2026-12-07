@@ -61,3 +61,15 @@ describe('barra / desayunador', () => {
     expect(names(run('barra', { repisero: 2 }))).toContain('Costado del repisero')
   })
 })
+
+describe('ropero infantil abierto', () => {
+  it('cajones con nicho, tubo y patas de madera', () => {
+    const r = run('ropero_infantil')
+    expect(r.built.cajones).toBe(3)
+    expect(names(r)).toEqual(expect.arrayContaining(['Repisa sobre los cajones', 'Repisa del lado del tubo', 'Tapa de arriba']))
+    expect(r.built.hw.tubo).toBeGreaterThan(0.5)
+    expect(r.apoyo).toMatchObject({ tipo: 'madera', n: 4 })
+    expect(r.built.pieces.find((p) => p.n === 'Lateral')?.l).toBe(1450 - 200 - 15)
+    expect(run('ropero_infantil', { puertasDer: 2 }).built.puertas).toBe(2)
+  })
+})
