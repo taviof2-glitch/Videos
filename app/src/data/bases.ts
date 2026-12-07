@@ -77,9 +77,9 @@ export const APOYO_LABEL: Record<Apoyo, string> = { normal: 'Lo normal (nivelado
 export type CubiertaTipo = 'post' | 'piedra' | 'solido'
 export const CUBIERTA_LABEL: Record<CubiertaTipo, string> = { post: 'Postformado', piedra: 'Piedra (cuarzo, granito, mármol)', solido: 'Superficie sólida' }
 
-export type Field = { k: string; label: string; def: number; min?: number; max?: number; choices?: [number, string][]; /** Solo se ve si este otro campo (un Sí/No) está en Sí. */ when?: string; /** Es un conteo, no una medida en mm. */ count?: true }
+export type Field = { k: string; label: string; def: number; min?: number; max?: number; choices?: [number, string][]; /** Solo se ve si este otro campo (un Sí/No) está en Sí. */ when?: string; /** Con `when`: se ve si ese campo vale esto (si no, si vale 1). */ is?: number; /** Con `when`: se ve si ese campo no es 0. */ any?: true; /** Es un conteo, no una medida en mm. */ count?: true }
 /** El campo se ve en el formulario (los de una parte apagada se esconden). */
-export const fieldShown = (fd: Field, v: Record<string, number>) => !fd.when || v[fd.when] === 1
+export const fieldShown = (fd: Field, v: Record<string, number>) => !fd.when || (fd.any ? !!v[fd.when] : v[fd.when] === (fd.is ?? 1))
 /** Lleva «(mm)» junto al nombre. */
 export const fieldMm = (fd: Field) => !fd.choices && !/^(puertas|repisas|cajones|torres|secciones|niveles|columnas|porColumna|divisiones|tubos|cantidad)/.test(fd.k) && !fd.count
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
@@ -546,21 +546,71 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
-    key: 'barra', name: 'Barra / desayunador', group: 'Barras e islas', fondo: 'sobrepuesto', cubierta: true,
-    fields: [f('ancho', 'Ancho', 1200, 600, 3000), f('alto', 'Alto', 1050, 750, 1200), f('fondo', 'Fondo', 450, 300, 800), f('repisas', 'Repisas', 1, 0, 3)],
-    tips: ['Con «Incluir cubierta» se cobra la cubierta comprada en lugar de la de melamina.', 'Tus barras arrancan en $1,800: compáralo con el precio sugerido.'],
+    key: 'barra', name: 'Barra / desayunador (cubierta, base y repisero)', group: 'Barras e islas', fondo: 'sobrepuesto', cubierta: true,
+    fields: [
+      f('ancho', 'Largo de la cubierta', 1500, 600, 3600), f('alto', 'Alto total', 1050, 750, 1200),
+      { k: 'base', label: 'Base que la sostiene', def: 1, choices: [[1, 'Mueble cerrado (repisas, puertas o cajones)'], [2, 'Marco hueco (solo para sostener)'], [0, 'Sin base (va al muro con ménsulas)']] },
+      { ...f('baseLargo', 'Largo de la base', 1300, 300, 3600), when: 'base', any: true }, { ...f('fondo', 'Fondo de la base', 400, 250, 600), when: 'base', any: true },
+      { ...f('repisas', 'Repisas de la base', 1, 0, 4), when: 'base', is: 1, count: true }, { ...f('puertas', 'Puertas de la base', 0, 0, 4), when: 'base', is: 1, count: true }, { ...f('cajones', 'Cajones (columna a un lado)', 0, 0, 5), when: 'base', is: 1, count: true },
+      { k: 'repisero', label: 'Repisero arriba del desayunador', def: 0, choices: [[0, 'No'], [1, 'Colgado del techo (con tubos)'], [2, 'Sobre la cubierta (con costados)']] },
+      { ...f('repLargo', 'Repisero: largo', 1200, 400, 3600), when: 'repisero', any: true }, { ...f('repFondo', 'Repisero: fondo', 250, 150, 400), when: 'repisero', any: true }, { ...f('repNiveles', 'Repisero: niveles', 2, 1, 5), when: 'repisero', any: true, count: true }, { ...f('repSep', 'Repisero: separación entre niveles', 300, 200, 500), when: 'repisero', any: true },
+    ],
+    tips: ['La cubierta siempre es de 60 cm de ancho; con «Incluir cubierta» se cobra la cubierta comprada en lugar de la de melamina.', 'La base va más angosta que la cubierta para que entren las piernas de un lado.', 'El repisero colgado lleva tubo con bridas al techo; el de cubierta va atornillado por debajo.', 'Tus barras arrancan en $1,800: compáralo con el precio sugerido.'],
     lista: 1800,
-    dims: WHD,
+    presets: [
+      { name: 'Con marco hueco, sin repisero', v: { base: 2, repisero: 0 } },
+      { name: 'Mueble con 2 puertas y repisero colgado', v: { base: 1, puertas: 2, repisas: 1, cajones: 0, repisero: 1 } },
+      { name: 'Mueble con cajones y puertas', v: { base: 1, puertas: 2, cajones: 3, repisas: 1 } },
+      { name: 'Volada al muro con repisero sobre la cubierta', v: { base: 0, repisero: 2 } },
+    ],
+    dims: (v) => [v.ancho, v.alto + (v.repisero === 2 ? v.repNiveles * v.repSep : 0), 600],
     build: (v, o) => {
       const e = o.esp
-      const { ancho: W, alto: H, fondo: D } = v
-      const Wi = W - 2 * e
+      const W = v.ancho, H = v.alto, CD = 600
       const out: BPiece[] = []
-      if (!o.cubierta) out.push({ n: 'Cubierta', l: W, a: D, q: 1, e: 'GGGG' })
-      out.push({ n: 'Frente', l: W, a: H - e, q: 1, e: 'D-DD' }, { n: 'Lateral', l: H - e, a: D - e, q: 2, e: 'D---' })
-      const r = int(v.repisas)
-      if (r) out.push({ n: 'Repisa', l: Wi, a: D - e - 22, q: r, e: 'D---' })
-      return { pieces: out, hw: { ...noHw(), pata: 4 }, puertas: 0, cajones: 0, notes: [] }
+      const hw = noHw()
+      const notes: string[] = []
+      if (!o.cubierta) out.push({ n: 'Cubierta', l: W, a: CD, q: 1, e: 'GGGG' })
+      const cubE = o.cubierta ? 30 : e
+      const Hb = H - cubE
+      const BL = Math.min(v.baseLargo, W), BD = Math.min(v.fondo, CD)
+      let puertas = 0, cajones = 0
+      if (v.base === 2) {
+        // Marco hueco: dos costados, piso y un travesaño atrás para que no se mueva.
+        out.push({ n: 'Costado de la base', l: Hb, a: BD, q: 2, e: 'D-DD' }, { n: 'Piso de la base', l: BL - 2 * e, a: BD, q: 1, e: 'D---' }, { n: 'Travesaño trasero', l: BL - 2 * e, a: 100, q: 1, e: '----' })
+        hw.pata += 4
+      } else if (v.base === 1) {
+        const Wi = BL - 2 * e
+        out.push({ n: 'Lateral de la base', l: Hb, a: BD, q: 2, e: 'D---' }, { n: 'Piso de la base', l: Wi, a: BD, q: 1, e: 'D---' }, { n: 'Amarre de arriba', l: Wi, a: 100, q: 2, e: '----' })
+        const nc = int(v.cajones), np = int(v.puertas)
+        // Los cajones van en una columna a un lado (45 cm) y las puertas cubren lo demás.
+        const colW = nc && np ? Math.min(450, fl(Wi / 2)) : Wi
+        if (nc && np) out.push({ n: 'División de la base', l: Hb - e, a: BD - 22, q: 1, e: 'D---' })
+        const doorsW = nc && np ? Wi - colW - e : Wi
+        const r = int(v.repisas)
+        if (r && (np || !nc)) out.push({ n: 'Repisa de la base', l: doorsW, a: BD - 22, q: r, e: 'D---' })
+        if (nc) drawers(nc, { wh: colW, dint: BD - (o.fondo === 'ninguno' ? 0 : 22), tapaW: (np ? colW : Wi) - 4, tapaH: fl((Hb - 4 * (nc + 1)) / nc), e, holg: v.__holg, hw, out })
+        cajones = nc
+        puertas = np ? doors(out, hw, np, Hb - 6, fl((doorsW - 4 - 3 * (np - 1)) / np)) : 0
+        backPanel(out, Hb, BL, o.fondo)
+        hw.pata += 4
+      } else {
+        hw.sop += Math.max(2, Math.ceil(W / 600))
+        notes.push(`Sin base: la cubierta va al muro con ${Math.max(2, Math.ceil(W / 600))} ménsulas o soportes ocultos.`)
+      }
+      if (v.repisero) {
+        const n = int(v.repNiveles), RL = v.repLargo, RD = v.repFondo
+        if (v.repisero === 2) {
+          out.push({ n: 'Costado del repisero', l: n * v.repSep, a: RD, q: 2, e: 'D-DD' }, { n: 'Repisa del repisero', l: RL - 2 * e, a: RD, q: n, e: 'D---' })
+          hw.sop += 2
+        } else {
+          out.push({ n: 'Repisa del repisero', l: RL, a: RD, q: n, e: 'DDDD' })
+          hw.tubo += Math.ceil(4 * (n * v.repSep + 300) / 100) / 10
+          hw.sop += 8
+          notes.push(`Repisero colgado: 4 tubos de ${n * v.repSep + 300} mm aprox. con bridas al techo (mide el alto real en obra).`)
+        }
+      }
+      return { pieces: out, hw, puertas, cajones, notes }
     },
   },
   {

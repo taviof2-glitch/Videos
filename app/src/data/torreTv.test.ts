@@ -39,3 +39,25 @@ describe('torre de castillo', () => {
     expect(run('torre_castillo', { puertas: 1 }).built.puertas).toBe(1)
   })
 })
+
+describe('barra / desayunador', () => {
+  it('cubierta siempre de 60 y base a elegir', () => {
+    const r = run('barra')
+    expect(r.built.pieces.find((p) => p.n === 'Cubierta')).toMatchObject({ l: 1500, a: 600 })
+    expect(names(r)).toContain('Lateral de la base')
+    const marco = run('barra', { base: 2 })
+    expect(names(marco)).toEqual(expect.arrayContaining(['Costado de la base', 'Travesaño trasero']))
+    expect(names(marco)).not.toContain('Repisa de la base')
+    const muro = run('barra', { base: 0 })
+    expect(names(muro)).toEqual(['Cubierta'])
+    const caj = run('barra', { base: 1, puertas: 2, cajones: 3 })
+    expect([caj.built.puertas, caj.built.cajones]).toEqual([2, 3])
+    expect(names(caj)).toContain('División de la base')
+  })
+  it('repisero colgado o sobre la cubierta', () => {
+    const col = run('barra', { repisero: 1, repNiveles: 2 })
+    expect(col.built.pieces.find((p) => p.n === 'Repisa del repisero')?.q).toBe(2)
+    expect(col.built.hw.tubo).toBeGreaterThan(0)
+    expect(names(run('barra', { repisero: 2 }))).toContain('Costado del repisero')
+  })
+})
