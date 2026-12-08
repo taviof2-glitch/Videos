@@ -75,7 +75,7 @@ export default function WeekPlan({ business }: { business: Business }) {
                   <small className="muted"> · {STAGE_LABEL[j.job.stage]} · faltan ~{Math.round(jobLeftHours(business, j))} h{hoursAssumed(business, j) ? ' (supuesto: pon sus horas en la obra)' : ''}{j.job.deliveryDate ? ` · entrega ${formatDay(j.job.deliveryDate)}` : ' · sin fecha'}{isLate(j.job, today) ? ' · ATRASADA' : ''}</small>
                 </span>
                 <div className="day-chips" role="group" aria-label={`Días para ${j.title}`}>
-                  {days.map((d) => {
+                  {(days.some((d) => d >= today) ? days.filter((d) => d >= today) : days).map((d) => {
                     const on = (j.job.planDays ?? []).includes(d)
                     return <button key={d} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} disabled={d < today} onClick={() => void togglePlanDay(j, d)}>{weekdayShort(d)} {formatDay(d).split(' ')[0]}</button>
                   })}

@@ -117,8 +117,8 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         </small>
       </section>
 
-      <section className="card form">
-        <h2>⭐ Favoritos</h2>
+      <details className="card form fold-card">
+        <summary><h2>⭐ Favoritos</h2></summary>
         {business.favorites?.length ? (
           <div className="fav-row">
             {business.favorites.map((f) => (
@@ -139,7 +139,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
             </div>
           )}
         {favMsg && <p className={favMsg.ok ? 'success' : 'error'} role="status">{favMsg.text}</p>}
-      </section>
+      </details>
 
       <section className="card form">
         <div>
@@ -233,8 +233,8 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
 
       {t.tips.length > 0 && <p className="note-box">{t.tips.join(' ')}</p>}
 
-      <section className="card">
-        <h2>Lo que lleva</h2>
+      <details className="card fold-card">
+        <summary><h2>Lo que lleva <small className="muted">· material y herrajes</small></h2></summary>
         <ul className="fixed-paid">
           <li>{r.board.sheets.length} hoja{r.board.sheets.length === 1 ? '' : 's'} de {cfg.hojaL}×{cfg.hojaA}{r.board.sheets.length ? ` · aprovechamiento ${Math.round(r.board.sheets.reduce((a, s) => a + s.usedPct, 0) / r.board.sheets.length)} %` : ''}</li>
           {r.mdf.sheets.length > 0 && <li>{r.mdf.sheets.length} hoja{r.mdf.sheets.length === 1 ? '' : 's'} de fondo de 3 mm</li>}
@@ -262,35 +262,35 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
             )}
           </>
         )}
-      </section>
+      </details>
 
-      <section className="card">
-        <h2>Despiece</h2>
+      <details className="card fold-card">
+        <summary><h2>Despiece <small className="muted">· {r.built.pieces.reduce((a, x) => a + x.q, 0)} piezas</small></h2></summary>
         <div className="scroll">
-          <table className="cut-table edge-last">
-            <thead><tr><th>#</th><th>Pieza</th><th>Largo</th><th>Ancho</th><th>Cant.</th><th>Cantos</th></tr></thead>
+          <table className="cut-table edge-last fit">
+            <thead><tr><th>Cant.</th><th>Pieza</th><th>Largo</th><th>Ancho</th><th>Cantos</th></tr></thead>
             <tbody>
               {r.built.pieces.map((p, i) => (
-                <tr key={i}><td>{i + 1}</td><td>{p.n}{p.mdf ? ' · MDF 3 mm' : ''}</td><td>{p.l}</td><td>{p.a}</td><td>{p.q}</td><td>{p.mdf ? '—' : edgeText(p.e)}{p.ranura ? ' · R' : ''}</td></tr>
+                <tr key={i}><td>{p.q}</td><td>{p.n}{p.mdf ? ' · MDF 3 mm' : ''}</td><td>{p.l}</td><td>{p.a}</td><td>{p.mdf ? '—' : edgeText(p.e)}{p.ranura ? ' · R' : ''}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
         {r.built.pieces.some((p) => p.ranura) && <small className="muted">R = ranura para el fondo del cajón (4 mm de ancho, 8 de profundo, a 18 mm del borde).</small>}
         {r.built.notes.map((n) => <p key={n} className="muted">{n}</p>)}
-      </section>
+      </details>
 
       {(() => {
         const [W, H, D] = t.dims({ ...defaultValues(t), ...state.values })
         return W > 0 && H > 0 ? <><Plan2D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /><Furniture3D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /></> : null
       })()}
 
-      <section className="card">
-        <h2>Acomodo en hojas</h2>
+      <details className="card fold-card" open>
+        <summary><h2>Acomodo en hojas</h2></summary>
         <small className="muted">Meta: más de 90 % de uso por hoja. {state.opts.veta ? 'Con veta: ninguna pieza se gira.' : ''}</small>
         <Sheets layout={r.board} pieces={r.built.pieces} l={cfg.hojaL} a={cfg.hojaA} label="Tablero" />
         <Sheets layout={r.mdf} pieces={r.built.pieces} l={2440} a={1220} label="Fondo 3 mm" />
-      </section>
+      </details>
 
       <OffcutTools business={business} esp={state.opts.esp} fixed={state.opts.veta} title={baseTitle(state)} sheetPrice={cfg.hoja} sheetArea={cfg.hojaL * cfg.hojaA}
         board={r.built.pieces.filter((p) => !p.mdf).map((p) => ({ n: p.n, l: p.l, a: p.a, q: p.q }))}

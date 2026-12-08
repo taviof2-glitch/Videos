@@ -1702,3 +1702,5 @@ small.cut-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3r
 .job-costs { display: grid; gap: .5rem; }
 .job-cost-add { display: grid; grid-template-columns: 1.6fr 1fr auto; gap: .4rem; align-items: end; }
 .row-gap { display: inline-flex; align-items: center; gap: .4rem; }
+/* Enlaces chicos: más área para el dedo sin mover el texto */
+button.link, a.link { padding-block: .6rem; }
