@@ -1,5 +1,6 @@
 import ToCutsButton from '../ui/ToCuts'
 import MyPrice from '../ui/MyPrice'
+import CutTeach from '../ui/CutTeach'
 import { cutHabits, forgetPrompt, learnKey, myAdjust, parseSuggestions, priceHabits, type Suggestion } from '../data/priceLearning'
 import { listJobs } from '../data/jobs'
 import { askAssistant } from '../sync/assistant'
@@ -367,7 +368,9 @@ export default function Quoter({ business }: { business: Business }) {
 
           <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} money={money}
             onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex } : undefined)}
-            ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)} />
+            ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
+            <CutTeach businessId={business.id} learnKey={myKey} calc={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} />
+          </MyPrice>
 
           {lines.length > 0 && (
             <section className="card">

@@ -1630,6 +1630,8 @@ h1:has(.hint) { position: relative; }
 .my-price-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .my-price-list .check { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .my-price-amt { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.cut-teach { display: grid; gap: 8px; }
+.cut-teach .row-wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .my-price-amt input { width: 84px; text-align: right; }
 .quoter-cut > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 6px; }
 .quoter-cut-list { list-style: none; padding: 0; margin: 4px 0 8px; max-height: 320px; overflow: auto; font-size: 0.9rem; }

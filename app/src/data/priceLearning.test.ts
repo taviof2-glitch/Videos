@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { basicChecks, forgetPrompt, learnKey, myAdjust, parseSuggestions, priceHabits } from './priceLearning'
+import { basicChecks, forgetPrompt, learnKey, lessonFrom, looksBinary, myAdjust, parsePiecesText, parseSuggestions, priceHabits } from './priceLearning'
 import { withMyPrice, type QuoterResult } from './quoter'
 import type { Quote, QuoterSnapshot } from './types'
 
@@ -49,5 +49,29 @@ describe('aprender cómo cotiza el dueño', () => {
     expect(withMyPrice(r, 2)).toBe(r)
     expect(withMyPrice(r, 2, 10000)).toBe(r)
     expect(withMyPrice(r, 2, 9000)).toMatchObject({ priceCents: 9000, perUnitCents: 4500, profitCents: 2000 })
+  })
+})
+
+describe('enseñarle mi despiece', () => {
+  it('lee un CSV con nombre, largo, ancho y cantidad', () => {
+    const ps = parsePiecesText('Lateral;485;400;2\nBase;420;400;1\n3, Techo, 450, 420, 1')
+    expect(ps.map((p) => [p.n, p.l, p.a, p.q])).toEqual([['Lateral', 485, 400, 2], ['Base', 420, 400, 1], ['Techo', 450, 420, 1]])
+  })
+  it('si venía en centímetros lo pasa a milímetros y pone el largo primero', () => {
+    expect(parsePiecesText('40 x 48.5 x 2')[0]).toMatchObject({ l: 485, a: 400, q: 2 })
+  })
+  it('un texto que no es lista de piezas no se adivina', () => {
+    expect(parsePiecesText('<xml>\n<a/>\n<b/>\n<p l="485" a="400"/>')).toEqual([])
+    expect(looksBinary('PK\u0003\u0004\u0000\u0000\u0001\u0002abc')).toBe(true)
+    expect(looksBinary('Lateral;485;400;2')).toBe(false)
+  })
+  it('compara por medida: lo que él trae de más y lo que no puso', () => {
+    const calc = [{ n: 'Lateral', l: 485, a: 400, q: 2 }, { n: 'Base', l: 420, a: 400, q: 1 }, { n: 'Fondo', l: 450, a: 450, q: 1, mdf: true }]
+    const mine = [{ n: 'Tabla 1', l: 486, a: 400, q: 2 }, { n: 'Tabla 2', l: 420, a: 100, q: 2 }]
+    const l = lessonFrom('base:buro', mine, calc, 'hoy')
+    expect(l.added).toEqual(['2 × 420×100'])
+    expect(l.removed).toEqual(['1 × Base 420×400', '1 × Fondo 450×450'])
+    expect(l.m2Ratio).toBeGreaterThan(0.8)
+    expect(l.m2Ratio).toBeLessThan(0.9)
   })
 })

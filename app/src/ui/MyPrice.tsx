@@ -1,6 +1,6 @@
 // «Mi precio»: el dueño pone lo que él cobraría; la app lo guarda junto al sugerido y va aprendiendo su ajuste por mueble.
 // También propone lo que se le puede estar olvidando (de su historial y del asistente), para elegirlo con una palomita.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { basicChecks, type CutHabit, type PriceHabit, type Suggestion } from '../data/priceLearning'
 
 type Props = {
@@ -13,11 +13,12 @@ type Props = {
   ask: () => Promise<Suggestion[]>
   onChange: (cents: number | undefined, extras: Suggestion[]) => void
   money: (cents: number) => string
+  children?: ReactNode
 }
 
 const round10 = (cents: number) => Math.round(cents / 1000) * 1000
 
-export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onChange, money }: Props) {
+export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onChange, money, children }: Props) {
   const [found, setFound] = useState<Suggestion[]>([])
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string>()
@@ -77,7 +78,7 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onCh
       )}
       {cut && (Math.abs(cut.m2Pct) >= 3 || cut.added.length > 0 || cut.removed.length > 0) && (
         <p className="note-box">
-          De tus despieces ({cut.n} {cut.n === 1 ? 'obra' : 'obras'} de este mueble):{Math.abs(cut.m2Pct) >= 3 ? ` usas ${Math.abs(cut.m2Pct)} % ${cut.m2Pct > 0 ? 'más' : 'menos'} tablero que el calculado.` : ''}{cut.added.length ? ` Tú agregas: ${cut.added.join(', ')}.` : ''}{cut.removed.length ? ` Tú quitas: ${cut.removed.join(', ')}.` : ''}
+          De tus despieces de este mueble ({cut.n}):{Math.abs(cut.m2Pct) >= 3 ? ` usas ${Math.abs(cut.m2Pct)} % ${cut.m2Pct > 0 ? 'más' : 'menos'} tablero que el calculado.` : ''}{cut.added.length ? ` Tú agregas: ${cut.added.join(', ')}.` : ''}{cut.removed.length ? ` Tú quitas: ${cut.removed.join(', ')}.` : ''}
         </p>
       )}
       {rows.length > 0 && (
@@ -93,6 +94,7 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onCh
           })}
         </ul>
       )}
+      {children}
       {note && <p className="note-box" role="status">{note}</p>}
       <button type="button" className="btn ghost" disabled={busy} onClick={() => void look()}>{busy ? 'Revisando…' : '¿Qué se me olvida?'}</button>
       <small className="muted">Palomea lo que sí quieras cobrar: se suma a tu precio. Puedes cambiar los pesos antes de palomear.</small>

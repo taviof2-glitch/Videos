@@ -1,5 +1,7 @@
 // La app aprende cómo cotiza el dueño: de las veces que puso «Mi precio» distinto al sugerido (por tipo de mueble)
 // y de los despieces que corrigió en sus obras. Nada se aplica solo: se le propone y él elige.
+import type { BPiece } from './bases'
+import { db } from './db'
 import type { JobItem } from './jobs'
 import { quoterSettings } from './quoter'
 import { templateOf } from './bases'
@@ -45,7 +47,7 @@ const baseName = (n: string) => n.replace(/\s*\(\d+ de \d+\)$/, '').trim()
 const m2 = (ps: { l: number; a: number; q: number; mdf?: boolean }[]) => ps.filter((p) => !p.mdf).reduce((a, p) => a + (p.l * p.a * p.q) / 1e6, 0)
 
 /** Por tipo de mueble: en qué cambia el despiece que él guardó en sus obras contra el que calcula la app. */
-export function cutHabits(business: Business, jobs: Pick<JobItem, 'job' | 'quote'>[]): CutHabit[] {
+export function cutHabits(business: Business, jobs: Pick<JobItem, 'job' | 'quote'>[], lessons: CutLesson[] = business.cutLearn ?? []): CutHabit[] {
   const acc = new Map<string, { n: number; ratios: number[]; added: Map<string, number>; removed: Map<string, number> }>()
   for (const j of jobs) {
     const s = j.quote?.quoter
@@ -63,8 +65,70 @@ export function cutHabits(business: Business, jobs: Pick<JobItem, 'job' | 'quote
     for (const n of cn) if (!mn.has(n)) cur.removed.set(n, (cur.removed.get(n) ?? 0) + 1)
     acc.set(k, cur)
   }
+  for (const l of lessons) {
+    const cur = acc.get(l.key) ?? { n: 0, ratios: [] as number[], added: new Map<string, number>(), removed: new Map<string, number>() }
+    cur.n++
+    if (l.m2Ratio > 0) cur.ratios.push(l.m2Ratio)
+    for (const n of l.added) cur.added.set(n, (cur.added.get(n) ?? 0) + 1)
+    for (const n of l.removed) cur.removed.set(n, (cur.removed.get(n) ?? 0) + 1)
+    acc.set(l.key, cur)
+  }
   const top = (m: Map<string, number>) => [...m].sort((x, y) => y[1] - x[1]).slice(0, 5).map(([n]) => n)
   return [...acc].map(([key, v]) => ({ key, n: v.n, m2Pct: v.ratios.length ? Math.round((median(v.ratios) - 1) * 100) : 0, added: top(v.added), removed: top(v.removed) }))
+}
+
+/** Un despiece que el dueño enseñó (captura o archivo), ya comparado con el calculado. */
+export type CutLesson = { key: string; at: string; /** Su tablero entre el calculado. */ m2Ratio: number; added: string[]; removed: string[] }
+
+/** El archivo no es texto (un proyecto binario del programa de cortes). */
+export const looksBinary = (text: string) => { const s = text.slice(0, 4000); let bad = 0; for (const c of s) if (c === '\uFFFD' || c.charCodeAt(0) < 9) bad++; return s.length > 0 && bad / s.length > 0.02 }
+
+/** Lee piezas de un texto o CSV: en cada renglón, las dos primeras medidas son largo y ancho, y el entero que sigue la cantidad. */
+export function parsePiecesText(text: string): BPiece[] {
+  const rows: { n: string; l: number; a: number; q: number }[] = []
+  let lines = 0
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) continue
+    lines++
+    const nums = [...line.matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => ({ v: parseFloat(m[0].replace(',', '.')), i: m.index }))
+    const d = nums.findIndex((x, k) => x.v >= 30 && (nums[k + 1]?.v ?? 0) >= 30)
+    if (d < 0) continue
+    const q = nums.slice(d + 2).find((x) => Number.isInteger(x.v) && x.v >= 1 && x.v <= 500)?.v ?? 1
+    const name = line.slice(0, nums[d].i).replace(/^[\s\d.,;:|#)-]+/, '').replace(/[\s,;:|"'\t]+$/, '').replace(/^["']/, '').trim()
+    rows.push({ n: name.slice(0, 40), l: nums[d].v, a: nums[d + 1].v, q })
+  }
+  // Solo se confía si casi todos los renglones eran piezas (si no, es otro formato y lo lee el asistente).
+  if (rows.length < 1 || rows.length < lines * 0.6) return []
+  // Medidas chicas en todo el archivo: venía en centímetros.
+  const k = rows.every((r) => r.l <= 300 && r.a <= 300) ? 10 : 1
+  return rows.slice(0, 200).map((r, i) => { const l = Math.round(r.l * k), a = Math.round(r.a * k); return { n: r.n || `Pieza ${i + 1}`, l: Math.max(l, a), a: Math.min(l, a), q: r.q, e: '----' as BPiece['e'] } })
+}
+
+/** Compara su despiece con el calculado, pieza por pieza y por medida (los nombres de una captura no sirven para comparar). */
+export function lessonFrom(key: string, mine: Pick<BPiece, 'n' | 'l' | 'a' | 'q' | 'mdf'>[], calc: Pick<BPiece, 'n' | 'l' | 'a' | 'q' | 'mdf'>[], at = new Date().toISOString()): CutLesson {
+  const left = calc.map((p) => ({ ...p }))
+  const added: string[] = []
+  for (const p of mine) {
+    let q = p.q
+    for (const c of left) {
+      if (q <= 0) break
+      if (c.q > 0 && Math.abs(c.l - p.l) <= 2 && Math.abs(c.a - p.a) <= 2) { const t = Math.min(q, c.q); q -= t; c.q -= t }
+    }
+    if (q > 0) added.push(`${q} × ${Math.round(p.l)}×${Math.round(p.a)}`)
+  }
+  const removed = left.filter((c) => c.q > 0).map((c) => `${c.q} × ${baseName(c.n)} ${Math.round(c.l)}×${Math.round(c.a)}`)
+  const a = m2(calc.filter((p) => !p.mdf)), b = m2(mine)
+  // Una captura no distingue el fondo de MDF: si su lista trae todo, se compara contra todo.
+  const all = calc.reduce((s, p) => s + (p.l * p.a * p.q) / 1e6, 0)
+  const ref = Math.abs(b - all) < Math.abs(b - a) ? all : a
+  return { key, at, m2Ratio: ref > 0 ? Math.round((b / ref) * 1000) / 1000 : 0, added: added.slice(0, 8), removed: removed.slice(0, 8) }
+}
+
+/** Guarda la lección en el negocio (las 60 más nuevas). */
+export async function saveCutLesson(businessId: string, lesson: CutLesson): Promise<void> {
+  const old = (await db.business.get(businessId))?.cutLearn ?? []
+  await db.business.update(businessId, { cutLearn: [...old, lesson].slice(-60), updatedAt: new Date().toISOString() })
 }
 
 export type Suggestion = { t: string; cents: number }
