@@ -93,13 +93,8 @@ export default function Jobs({ business }: { business: Business }) {
       })()}
       <AfterSaleCard business={business} today={today} />
 
-      {jobs.length > 0 && (
+      {jobs.length > 0 && upcoming.length > 0 && (
         <section className="card">
-          <div className="fixed-totals">
-            <div><small className="muted">En proceso</small><strong>{active.length}</strong></div>
-            <div><small className="muted">Esta semana</small><strong>{week.length}</strong></div>
-            <div><small className="muted">Atrasadas</small><strong className={late.length ? 'amount expense' : ''}>{late.length}</strong></div>
-          </div>
           {upcoming.length > 0 && (
             <>
               <h2>Próximas entregas</h2>

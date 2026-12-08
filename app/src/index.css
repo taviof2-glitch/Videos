@@ -1679,3 +1679,5 @@ small.cut-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3r
 .more-fold[open] > summary::after { transform: rotate(180deg); }
 .more-fold-body { display: grid; gap: 1rem; margin-top: 1rem; }
 .mm-eq { font-weight: 500; font-size: .8rem; }
+.biz-switch span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-id { min-width: 0; }

@@ -30,7 +30,7 @@ export default function Tools({ business }: { business: Business }) {
   return (
     <>
       <h1><Wrench className="i-inline" aria-hidden /> Herramientas</h1>
-      <div className="chips wrap" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <div className="chips" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'calc' && <><LaserButton /><Calc business={business} /></>}
       {tab === 'mas' && <MoreCalcs business={business} />}
       {tab === 'nivel' && <Level />}

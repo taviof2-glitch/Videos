@@ -47,7 +47,7 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
         </Link>
         <div className="topbar-id">
           <Link to="/negocios" className="biz-switch" tabIndex={-1} aria-hidden>
-            <span>{actor.id ? actor.name : 'Propietario'}</span> <ChevronDown size={16} strokeWidth={2.25} />
+            <span>{actor.id ? actor.name : businessName}</span> <ChevronDown size={16} strokeWidth={2.25} />
           </Link>
           {actor.id && <small>{actor.role === 'owner' ? 'Propietario' : 'Empleado'}</small>}
         </div>
