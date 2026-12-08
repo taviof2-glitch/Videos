@@ -412,8 +412,19 @@ export interface PayInfo {
 
 export type JobStage = 'anticipo' | 'material' | 'corte' | 'armado' | 'listo' | 'instalado' | 'liquidado'
 
+/** Fases que se cronometran en una obra. */
+export type TimerPhase = 'corte' | 'enchapado' | 'armado' | 'instalado'
+/** Cronómetro de la obra: milisegundos guardados por fase y, si va corriendo, en cuál y desde cuándo. */
+export interface JobTimer { ms: Partial<Record<TimerPhase, number>>; run?: { phase: TimerPhase; since: string }; last?: TimerPhase; noInstall?: boolean }
+/** Algo que se usó en la obra y lo que costó (centavos). */
+export interface JobCostLine { id: string; n: string; cents: number }
+
 /** El seguimiento de una obra. */
 export interface QuoteJob {
+  /** Cronómetro por fase (su total se copia a `realHours`). */
+  timer?: JobTimer
+  /** Lo que se usó, cosa por cosa (su suma se copia a `realMaterialCents`). */
+  costs?: JobCostLine[]
   stage: JobStage
   startedAt: string
   /** Fecha prometida de entrega o instalación, 'YYYY-MM-DD'. */

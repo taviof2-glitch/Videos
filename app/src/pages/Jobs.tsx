@@ -21,6 +21,7 @@ import { beforeAfterImage } from '../ui/beforeAfter'
 import { afterSaleMessage } from '../data/aftersale'
 import { notifyNewJob } from '../ui/jobNotify'
 import MaterialUseCard from '../ui/MaterialUseCard'
+import { JobCostList, JobTimerCard } from '../ui/JobTimer'
 import JobMaterial from '../ui/JobMaterial'
 import JobBoard from '../ui/JobBoard'
 import Hint from '../ui/Hint'
@@ -243,6 +244,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
       ) })()}
       <div className="job-steps" aria-hidden>{STAGES.map((st, k) => <span key={st} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
       <small className="steps-label">{STAGE_LABEL[job.stage]} · paso {i + 1} de {STAGES.length}</small>
+      {job.stage !== 'liquidado' && <JobTimerCard jobId={item.id} job={job} onError={setError} />}
       {short.length > 0 && <p className="note-box bad">⚠️ No alcanza para cortar: {short.map((x) => x.missing ? `${x.name} (no está en Material del taller)` : `${x.name}: faltan ${Math.round((x.need - x.have) * 10) / 10} ${x.unit}`).join('; ')}.</p>}
       {cutMsg && <p className="success" role="status">✓ {cutMsg}</p>}
       {i >= STAGES.indexOf('corte') && !isDelivered(job) && !job.materialUse && !!item.quote?.quoter?.cut && !open && (
@@ -338,9 +340,10 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
             )
           })()}
           {item.spentCents ? <p className="muted">Gastos y compras registrados para esta obra: <strong>{money(item.spentCents)}</strong> (ya se suman).</p> : <p className="muted">Al registrar un gasto o una compra, elige «Para la obra» y se suma aquí solo.</p>}
+          <JobCostList jobId={item.id} job={job} money={money} spentCents={item.spentCents} onError={onError} />
           <div className="two">
-            <label>{item.spentCents ? 'Otro material' : 'Material gastado'} <small className="muted">($, sin ticket)</small><input value={material} onChange={(e) => setMaterial(e.target.value)} onBlur={() => save({ realMaterialCents: material.trim() ? (parseMoney(material) ?? undefined) : undefined })} inputMode="decimal" placeholder="0.00" /></label>
-            <label>Horas trabajadas<input value={hours} onChange={(e) => setHours(e.target.value)} onBlur={() => save({ realHours: hours.trim() ? Math.max(0, parseFloat(hours) || 0) : undefined })} inputMode="decimal" placeholder="0" /></label>
+            {!job.costs?.length && <label>{item.spentCents ? 'Otro material' : 'Material gastado'} <small className="muted">($, sin ticket)</small><input value={material} onChange={(e) => setMaterial(e.target.value)} onBlur={() => save({ realMaterialCents: material.trim() ? (parseMoney(material) ?? undefined) : undefined })} inputMode="decimal" placeholder="0.00" /></label>}
+            {job.timer && Object.keys(job.timer.ms).length > 0 ? <p className="muted">Horas trabajadas: <strong>{job.realHours ?? 0} h</strong> (del cronómetro)</p> : <label>Horas trabajadas<input value={hours} onChange={(e) => setHours(e.target.value)} onBlur={() => save({ realHours: hours.trim() ? Math.max(0, parseFloat(hours) || 0) : undefined })} inputMode="decimal" placeholder="0" /></label>}
           </div>
           <dl className="cost-rows">
             <div><dt>Cobras <small className="muted">(sin IVA)</small></dt><dd>{money(profit.incomeCents)}</dd></div>
