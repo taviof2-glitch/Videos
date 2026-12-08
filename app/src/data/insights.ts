@@ -16,7 +16,7 @@ export function hoursLearning(business: Business, jobs: JobItem[]): HoursRow[] {
     const real = j.job.realHours
     const type = j.quote?.quoter?.type
     if (!real || real <= 0 || !type) continue
-    const quoted = jobHours(business, j)
+    const quoted = jobHours(business, j, true)
     if (!(quoted > 0)) continue
     const cur = acc.get(type) ?? { jobs: 0, quoted: 0, real: 0 }
     acc.set(type, { jobs: cur.jobs + 1, quoted: cur.quoted + quoted, real: cur.real + real })

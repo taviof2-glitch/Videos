@@ -15,3 +15,14 @@ describe('capacidad del taller', () => {
     expect(cap.nextDelivery).toBe('2026-12-04')
   })
 })
+
+import { jobHours } from './capacity'
+import { jobProfit } from './jobs'
+describe('horas que pone el dueño', () => {
+  it('mandan sobre lo calculado', () => {
+    expect(jobHours(biz, job('anticipo', { planHours: 6 }))).toBe(6)
+    expect(jobHours(biz, job('anticipo', { planHours: 6 }), true)).toBe(16)
+    expect(capacity(biz, [job('anticipo', { planHours: 6 })], '2026-11-28').backlogHours).toBe(6)
+    expect(jobProfit(biz, { ...job('anticipo', { planHours: 6 }), incomeCents: 100000 })).toMatchObject({ hours: 6, hoursFrom: 'plan' })
+  })
+})

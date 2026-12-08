@@ -10,7 +10,9 @@ export const LEFT: Record<JobStage, number> = { anticipo: 1, material: 1, corte:
 /** Si la obra no salió del cotizador, se supone esto (dos días). */
 export const DEFAULT_JOB_HOURS = 16
 
-export function jobHours(business: Business, item: JobItem): number {
+/** Horas que lleva la obra: las que puso el dueño o, si no, las que calcula el cotizador (`calc` = solo lo calculado). */
+export function jobHours(business: Business, item: JobItem, calc = false): number {
+  if (!calc && item.job.planHours && item.job.planHours > 0) return item.job.planHours
   const snap = item.quote?.quoter
   if (snap) {
     try {

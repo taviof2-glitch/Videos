@@ -422,6 +422,8 @@ export interface QuoteJob {
   /** Lo que de verdad se gastó en material (centavos) y las horas que de verdad llevó. */
   realMaterialCents?: number
   realHours?: number
+  /** Horas que lleva la obra según el dueño (cuando lo calculado se pasa o se queda corto). */
+  planHours?: number
   /** Día en que se entregó o instaló, 'YYYY-MM-DD' (se pone solo al llegar a «instalado»). */
   deliveredAt?: string
   /** Meses de garantía desde la entrega. */

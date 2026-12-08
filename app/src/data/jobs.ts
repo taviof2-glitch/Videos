@@ -57,7 +57,7 @@ export async function setJobStage(quoteId: string, stage: JobStage, today?: stri
   })
 }
 
-export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est'>>
+export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'planHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est'>>
 
 /** Código nuevo para el enlace de seguimiento (difícil de adivinar). */
 export function newTrackToken(): string {
@@ -283,7 +283,7 @@ export type JobProfit = {
   /** De dónde salió el material: tickets y lo anotado, lo descontado del taller, el cálculo del cotizador o no se sabe. */
   materialFrom: 'real' | 'taller' | 'cotizador' | 'margen'
   /** De dónde salieron las horas: las anotadas o el cálculo del cotizador (o las de siempre si no salió de él). */
-  hoursFrom: 'real' | 'cotizador' | 'margen'
+  hoursFrom: 'real' | 'plan' | 'cotizador' | 'margen'
   /** Todo o parte es calculado (no anotado): la ganancia es aproximada. */
   auto: boolean
 }
@@ -323,6 +323,7 @@ export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem
   else { materialFrom = 'margen'; materialCents = 0 }
   let hoursFrom: JobProfit['hoursFrom'], hours: number
   if (job.realHours !== undefined) { hoursFrom = 'real'; hours = job.realHours }
+  else if (job.planHours) { hoursFrom = 'plan'; hours = job.planHours }
   else if (est) { hoursFrom = 'cotizador'; hours = est.hours }
   else { hoursFrom = 'margen'; hours = 0 }
   let laborCents = Math.round(hours * hourly * 100)

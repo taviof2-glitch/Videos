@@ -16,7 +16,7 @@ import { useActor, useCan } from '../ui/actor'
 import { jobNotice, notifyTeam } from '../sync/push'
 import PushToggle from '../ui/PushToggle'
 import AfterSaleCard from '../ui/AfterSaleCard'
-import { capacity, deliveryLoad } from '../data/capacity'
+import { capacity, deliveryLoad, jobHours } from '../data/capacity'
 import { beforeAfterImage } from '../ui/beforeAfter'
 import { afterSaleMessage } from '../data/aftersale'
 import { notifyNewJob } from '../ui/jobNotify'
@@ -298,6 +298,8 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
   const { job, quote } = item
   const [material, setMaterial] = useState(job.realMaterialCents !== undefined ? (job.realMaterialCents / 100).toFixed(2) : '')
   const [hours, setHours] = useState(job.realHours !== undefined ? String(job.realHours) : '')
+  const [plan, setPlan] = useState(job.planHours ? String(job.planHours) : '')
+  const calcHours = Math.round(jobHours(business, item, true) * 10) / 10
   const [note, setNote] = useState(job.note ?? '')
   const [warranty, setWarranty] = useState(job.warrantyMonths ? String(job.warrantyMonths) : '')
   const [confirm, setConfirm] = useState(false)
@@ -317,6 +319,9 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
       </div>
       {load?.over && <p className="note-box bad">Ojo: para el {formatDay(job.deliveryDate!)} hay que sacar como {load.neededHours} h de trabajo{load.others > 0 ? ` (esta y ${load.others} ${load.others === 1 ? 'obra más' : 'obras más'})` : ''} y solo caben {load.availableHours} h. Mueve la fecha o avísale al cliente.</p>}
       {until && <p className="note-box">Entregada el {formatDay(job.deliveredAt!)}. La garantía cubre hasta el <strong>{formatDay(until)}</strong>.</p>}
+      <label>Horas que lleva <small className="muted">(calculado: {calcHours} h; si se pasa, pon las tuyas)</small>
+        <input value={plan} onChange={(e) => setPlan(e.target.value)} onBlur={() => { const n = parseFloat(plan.replace(',', '.')); save({ planHours: plan.trim() && n > 0 ? n : undefined }) }} inputMode="decimal" placeholder={`${calcHours}`} />
+      </label>
       <label>Notas de la obra<input value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => save({ note: note.trim() || undefined })} placeholder="Ej. color nogal, instalar por la tarde" /></label>
 
       {showCosts && (
@@ -345,7 +350,7 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
           <dl className="cost-rows">
             <div><dt>Cobras <small className="muted">(sin IVA)</small></dt><dd>{money(profit.incomeCents)}</dd></div>
             <div><dt>{profit.materialFrom === 'margen' ? 'Costo' : 'Material'} <small className="muted">· {MAT_FROM[profit.materialFrom]}</small></dt><dd>− {money(profit.materialCents)}</dd></div>
-            {profit.hoursFrom !== 'margen' && <div><dt>Mano de obra y taller <small className="muted">· {profit.hours} h {profit.hoursFrom === 'real' ? 'anotadas' : 'calculadas'}</small></dt><dd>− {money(profit.laborCents)}</dd></div>}
+            {profit.hoursFrom !== 'margen' && <div><dt>Mano de obra y taller <small className="muted">· {profit.hours} h {profit.hoursFrom === 'real' ? 'anotadas' : profit.hoursFrom === 'plan' ? 'que pusiste' : 'calculadas'}</small></dt><dd>− {money(profit.laborCents)}</dd></div>}
             <div className={`total ${profit.profitCents < 0 ? 'bad' : ''}`}><dt>{profit.profitCents >= 0 ? 'Te queda' : 'Pierdes'}{profit.auto ? ' (aprox.)' : ''}</dt><dd>{money(Math.abs(profit.profitCents))}</dd></div>
           </dl>
           <p className="muted">
