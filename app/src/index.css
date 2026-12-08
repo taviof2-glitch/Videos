@@ -1626,6 +1626,11 @@ h1:has(.hint) { position: relative; }
 .photo-quote-list .photo-quote-img { max-height: 140px; }
 .photo-quote-thumb > button { position: absolute; top: 4px; right: 4px; min-width: 32px; min-height: 32px; padding: 0; background: var(--surface, #fff); }
 .quoter-cut { text-align: left; }
+.my-price-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.my-price-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.my-price-list .check { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 400; }
+.my-price-amt { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+.my-price-amt input { width: 84px; text-align: right; }
 .quoter-cut > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 6px; }
 .quoter-cut-list { list-style: none; padding: 0; margin: 4px 0 8px; max-height: 320px; overflow: auto; font-size: 0.9rem; }
 .quoter-cut-list li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line, #0001); }

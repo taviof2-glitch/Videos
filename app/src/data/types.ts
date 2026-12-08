@@ -530,6 +530,8 @@ export interface Offcut {
 
 /** Lo que se capturó en el cotizador rápido (el costo es el mínimo para no perder; no se muestra al cliente). */
 export interface QuoterSnapshot {
+  /** El dueño puso su propio precio: el suyo y el que sugería la app (sin IVA), y lo que eligió agregar. Con esto la app aprende cómo cotiza. */
+  mine?: { cents: number; sugCents: number; extras?: { t: string; cents: number }[] }
   /** Mesa de picnic. */
   picnic?: import('./picnic').PicnicSpec
   /** Base con individual que se saca y cajones. */

@@ -708,7 +708,13 @@ export function quoteMessage(business: Pick<Business, 'name' | 'currency'>, cfg:
   ].join('\n')
 }
 
-export type SaveExtras = MessageExtras & { phone: string; quoteId?: string; /** Grosor y veta elegidos en el despiece. */ cutPrefs?: { grosor: number; girar: boolean; more?: CutSpec[] }; /** Incluir el boceto en la cotización del cliente. */ sketch?: boolean; /** false = los demás muebles del proyecto no se suman al precio. */ sumMore?: boolean }
+/** El resultado con el precio que puso el dueño (la ganancia se recalcula con ese precio). */
+export function withMyPrice(r: QuoterResult, q: number, mine?: number): QuoterResult {
+  if (!mine || !(mine > 0) || mine === r.priceCents) return r
+  return { ...r, priceCents: mine, perUnitCents: Math.round(mine / Math.max(1, q)), profitCents: r.profitCents + (mine - r.priceCents) }
+}
+
+export type SaveExtras = MessageExtras & { phone: string; quoteId?: string; /** Grosor y veta elegidos en el despiece. */ cutPrefs?: { grosor: number; girar: boolean; more?: CutSpec[] }; /** Incluir el boceto en la cotización del cliente. */ sketch?: boolean; /** Precio del dueño para el producto que se arma (sin IVA); reemplaza al sugerido. */ myPriceCents?: number; /** Lo que eligió agregar de las sugerencias. */ myExtras?: { t: string; cents: number }[]; /** false = los demás muebles del proyecto no se suman al precio. */ sumMore?: boolean }
 
 /** Las medidas para el despiece de lo que se cotiza (solo muebles cotizados por medidas). */
 export function cutSpecOf(types: Record<string, JobType>, f: QuoterForm, grosor = 15): CutSpec | undefined {
@@ -751,8 +757,9 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
   const name = x.customer.trim()
   if (!name) throw new Error('Escribe el nombre del cliente para guardar la cotización')
   if (!(f.q > 0)) throw new Error('La cantidad debe ser mayor que cero')
-  const r = calcQuote(cfg0, types, f, mats, over)
-  if (r.priceCents <= 0) throw new Error('El precio es cero: revisa los costos del trabajo')
+  const r0 = calcQuote(cfg0, types, f, mats, over)
+  if (r0.priceCents <= 0) throw new Error('El precio es cero: revisa los costos del trabajo')
+  const r = withMyPrice(r0, f.q, x.myPriceCents)
 
   const existing = (await listContacts(business.id, 'customer')).find((c) => c.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0)
   const contact = existing ?? (await createContact(business.id, 'customer', { name, phone: x.phone.trim() }))
@@ -763,7 +770,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const taxRate = x.iva ? x.ivaRate : 0
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
+  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
   const input = {
     title: lines.length ? `${lines[0].name} y ${lines.length + extras.length === 1 ? t.n.toLowerCase() : `${lines.length + extras.length} productos más`}` : extras.length ? `${t.n} y ${extras.length === 1 ? extras[0].name.toLowerCase() : `${extras.length} muebles más`}` : t.n,
     contactId: contact.id,

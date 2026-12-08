@@ -1,4 +1,8 @@
 import ToCutsButton from '../ui/ToCuts'
+import MyPrice from '../ui/MyPrice'
+import { cutHabits, forgetPrompt, learnKey, myAdjust, parseSuggestions, priceHabits, type Suggestion } from '../data/priceLearning'
+import { listJobs } from '../data/jobs'
+import { askAssistant } from '../sync/assistant'
 import { formPieces } from '../data/workshop'
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
 import TypeGlyph from '../ui/TypeGlyph'
@@ -27,7 +31,7 @@ import {
   costsFor, PER_JOB_KEYS, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, BOARD_COST_KEYS, TABLAS_KEY, DEFAULT_TABLAS, tablasCalc, type TablasSpec, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, saveQuoterSettings, unitName, lineOf, type QLine,
   type JobOverrides, type JobType, type QuoterConfig, type QuoterForm,
 } from '../data/quoter'
-import { suggestAdvance } from '../data/quoter'
+import { suggestAdvance, withMyPrice } from '../data/quoter'
 import { getQuote, listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
@@ -111,6 +115,8 @@ export default function Quoter({ business }: { business: Business }) {
   const [partsSnap, setPartsSnap] = useState<Part[]>()
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
+  // «Mi precio»: lo que el dueño cobraría por el mueble que arma (vale mientras no cambie de mueble).
+  const [mine, setMine] = useState<{ key: string; cents: number; extras: Suggestion[] }>()
   // «Mis muebles de siempre»: plantillas guardadas en el negocio.
   const templates = listTemplates(business)
   const [tplName, setTplName] = useState<string>()
@@ -151,7 +157,13 @@ export default function Quoter({ business }: { business: Business }) {
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   // Se recalcula con cualquier cambio del trabajo (todo lo que va en `form`), así ninguna opción nueva se queda sin mover el precio.
   const formKey = JSON.stringify(form)
-  const r = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, formKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const r0 = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, formKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const myKey = learnKey(form)
+  const my = mine?.key === myKey ? mine : undefined
+  const r = withMyPrice(r0, form.q, my?.cents)
+  const habit = useMemo(() => myAdjust(priceHabits(saved.filter((q) => q.id !== quoteId)), myKey), [saved, quoteId, myKey])
+  const jobsAll = useLiveQuery(() => listJobs(business.id), [business.id])
+  const cutHabit = useMemo(() => cutHabits(business, jobsAll ?? []).find((c) => c.key === myKey), [business, jobsAll, myKey])
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
   const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
   const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, sinFondo ? moreSpecs.map((s) => ({ ...s, sinFondo: true })) : moreSpecs, mats, over) : []), [cfg, types, mats, over, formKey, sumMore, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -174,6 +186,7 @@ export default function Quoter({ business }: { business: Business }) {
       const s = q.quoter
       setF({ type: s.type, q: String(s.q), km: String(s.km), suave: s.suave, pint: s.pint, cub: s.cub, xmat: String(s.xmat), xhrs: String(s.xhrs) })
       setSinFondo(!!s.sinFondo)
+      setMine(s.mine ? { key: learnKey(s), cents: s.mine.cents, extras: s.mine.extras ?? [] } : undefined)
       setWithSketch(!!s.sketch)
       setMat(s.mat ?? '')
       setSumMore(s.sumMore !== false)
@@ -211,6 +224,7 @@ export default function Quoter({ business }: { business: Business }) {
   function newQuote() {
     setF({ type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' })
     setSinFondo(false)
+    setMine(undefined)
     setCutPrefs(undefined)
     setWithSketch(false)
     setMat('')
@@ -235,7 +249,7 @@ export default function Quoter({ business }: { business: Business }) {
     setBusy(true)
     setMsg(undefined)
     try {
-      const q = await saveQuoterQuote(business, form, { ...extras, phone, quoteId, cutPrefs, sketch: withSketch, sumMore })
+      const q = await saveQuoterQuote(business, form, { ...extras, phone, quoteId, cutPrefs, sketch: withSketch, sumMore, myPriceCents: my?.cents, myExtras: my?.extras })
       setQuoteId(q.id)
       setMsg({ ok: true, text: `${quoteId ? 'Cotización actualizada.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
     } catch (err) {
@@ -331,7 +345,7 @@ export default function Quoter({ business }: { business: Business }) {
       {tab === 'cotizar' && (
         <>
           <section className="card quoter-price" aria-live="polite">
-            <small className="muted">{quoteId ? 'Cotización guardada · precio sugerido' : 'Precio sugerido'}</small>
+            <small className="muted">{my ? (quoteId ? 'Cotización guardada · tu precio' : 'Tu precio') : quoteId ? 'Cotización guardada · precio sugerido' : 'Precio sugerido'}</small>
             <strong className="quoter-big">{money(total)}</strong>
             <small className="muted">
               {iva ? `${money(price)} + IVA ${IVA_RATE} % · ` : ''}
@@ -350,6 +364,10 @@ export default function Quoter({ business }: { business: Business }) {
               <ToCutsButton pieces={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn ghost small" />
             </section>
           )}
+
+          <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} money={money}
+            onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex } : undefined)}
+            ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)} />
 
           {lines.length > 0 && (
             <section className="card">
