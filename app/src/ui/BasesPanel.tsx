@@ -267,7 +267,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
       <section className="card">
         <h2>Despiece</h2>
         <div className="scroll">
-          <table className="cut-table">
+          <table className="cut-table edge-last">
             <thead><tr><th>#</th><th>Pieza</th><th>Largo</th><th>Ancho</th><th>Cant.</th><th>Cantos</th></tr></thead>
             <tbody>
               {r.built.pieces.map((p, i) => (

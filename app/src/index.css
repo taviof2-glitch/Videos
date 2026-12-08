@@ -1681,3 +1681,8 @@ small.cut-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3r
 .mm-eq { font-weight: 500; font-size: .8rem; }
 .biz-switch span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-id { min-width: 0; }
+/* Tablas de piezas: la columna de cantos se acomoda en dos renglones en vez de salirse */
+.cut-table.edge-last th:last-child, .cut-table.edge-last td:last-child { white-space: normal; text-align: left; font-size: .78rem; line-height: 1.2; min-width: 4.2rem; }
+@media (max-width: 520px) { .cut-table.edge-last.fit { display: table; } }
+/* Cinco pestañas que caben en un celular chico */
+.tabs-5 .tab-btn { font-size: .8rem; padding: .4rem .15rem; min-width: 0; line-height: 1.15; }
