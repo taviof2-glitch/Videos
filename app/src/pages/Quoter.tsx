@@ -415,6 +415,7 @@ export default function Quoter({ business }: { business: Business }) {
                       ) : (
                         <input value={inlineRaw[fd.k] ?? String(baseSnap.values[fd.k] ?? fd.def)} inputMode="numeric" onChange={(e) => { setInlineRaw({ ...inlineRaw, [fd.k]: e.target.value }); const n = parseFloat(e.target.value.replace(',', '.')); applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: Number.isFinite(n) ? n : 0 } }) }} />
                       )}
+                      {!fd.choices && fieldMm(fd) && (baseSnap.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(baseSnap.values[fd.k] ?? fd.def) / 10} cm</small>}
                     </label>
                   ))}
                   <label>

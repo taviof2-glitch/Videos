@@ -15,7 +15,7 @@ export default function PurchaseOrder({ business }: { business: Business }) {
   const suppliers = useLiveQuery(() => listContacts(business.id, 'supplier'), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
 
-  if (!open) return <button type="button" className="btn ghost" onClick={() => setOpen(true)}><ShoppingCart aria-hidden /> Pedido de material para las obras</button>
+  if (!open) return <button type="button" className="btn ghost" onClick={() => setOpen(true)}><ShoppingCart aria-hidden /> 2 · Armar el pedido para el proveedor</button>
   return (
     <section className="card">
       <div className="row-between">

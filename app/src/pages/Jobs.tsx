@@ -16,7 +16,7 @@ import { useActor, useCan } from '../ui/actor'
 import { jobNotice, notifyTeam } from '../sync/push'
 import PushToggle from '../ui/PushToggle'
 import AfterSaleCard from '../ui/AfterSaleCard'
-import { capacity, deliveryLoad, jobHours } from '../data/capacity'
+import { capacity, deliveryLoad, hoursAssumed, jobHours } from '../data/capacity'
 import { beforeAfterImage } from '../ui/beforeAfter'
 import { afterSaleMessage } from '../data/aftersale'
 import { notifyNewJob } from '../ui/jobNotify'
@@ -319,7 +319,7 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
       </div>
       {load?.over && <p className="note-box bad">Ojo: para el {formatDay(job.deliveryDate!)} hay que sacar como {load.neededHours} h de trabajo{load.others > 0 ? ` (esta y ${load.others} ${load.others === 1 ? 'obra más' : 'obras más'})` : ''} y solo caben {load.availableHours} h. Mueve la fecha o avísale al cliente.</p>}
       {until && <p className="note-box">Entregada el {formatDay(job.deliveredAt!)}. La garantía cubre hasta el <strong>{formatDay(until)}</strong>.</p>}
-      <label>Horas que lleva <small className="muted">(calculado: {calcHours} h; si se pasa, pon las tuyas)</small>
+      <label>Horas que lleva <small className="muted">({hoursAssumed(business, item) ? `supuesto: ${calcHours} h porque no viene del cotizador; pon las tuyas` : `calculado: ${calcHours} h; si se pasa, pon las tuyas`})</small>
         <input value={plan} onChange={(e) => setPlan(e.target.value)} onBlur={() => { const n = parseFloat(plan.replace(',', '.')); save({ planHours: plan.trim() && n > 0 ? n : undefined }) }} inputMode="decimal" placeholder={`${calcHours}`} />
       </label>
       <label>Notas de la obra<input value={note} onChange={(e) => setNote(e.target.value)} onBlur={() => save({ note: note.trim() || undefined })} placeholder="Ej. color nogal, instalar por la tarde" /></label>

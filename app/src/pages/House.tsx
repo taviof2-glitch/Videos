@@ -27,6 +27,9 @@ const key = (b: Business) => `houselite-casa-${b.id}`
 const load = (b: Business): Draft | undefined => { try { const d = JSON.parse(localStorage.getItem(key(b)) ?? 'null') as Draft | null; return d && Array.isArray(d.lines) ? d : undefined } catch { return undefined } }
 
 /** Cotizar una casa: se va apuntando en la visita lo que lleva (puertas, cocina, closets…) y sale una sola cotización. */
+/** La lista típica, pero sin nada marcado: el total empieza en cero y se palomea lo que sí va. */
+const blankHouse = () => houseTemplate().map((l) => ({ ...l, on: false }))
+
 export default function House({ business }: { business: Business }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -35,7 +38,7 @@ export default function House({ business }: { business: Business }) {
   const saved = quoteId ? undefined : load(business)
   const [customer, setCustomer] = useState(saved?.customer ?? '')
   const [phone, setPhone] = useState(saved?.phone ?? '')
-  const [lines, setLines] = useState<HouseLine[]>(saved?.lines ?? houseTemplate())
+  const [lines, setLines] = useState<HouseLine[]>(saved?.lines ?? blankHouse())
   const [iva, setIva] = useState(saved?.iva ?? false)
   const [km, setKm] = useState(saved?.km ?? '0')
   const [m2, setM2] = useState(saved?.m2 ?? '')
@@ -135,6 +138,7 @@ export default function House({ business }: { business: Business }) {
         <LaserButton />
         <Link to="/plano-casa" className="link">Plano de toda la casa (cuartos juntos en 3D)</Link>
       </section>
+      <p className="tab-help">Palomea lo que sí va en esta casa y corrige sus medidas. Lo que no palomees no se cobra.</p>
 
       <section className="card form">
         <label>Empezar con<select value="" onChange={(e) => applyTemplate(e.target.value)}><option value="">Elige una lista…</option><optgroup label="De fábrica">{BUILTIN_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>{own.length > 0 && <optgroup label="Mis plantillas">{own.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}</select></label>
@@ -174,7 +178,7 @@ export default function House({ business }: { business: Business }) {
           <section key={l.id} className={`card form house-line ${l.on ? '' : 'off'}`}>
             <div className="row-between">
               <label className="check house-head"><input type="checkbox" checked={l.on} aria-label={`Se pone: ${l.name}`} onChange={(e) => set(l.id, { on: e.target.checked })} /><span>{l.name || 'Mueble'}</span></label>
-              <strong className="house-price">{l.on ? money(p.cents) : 'No va'}</strong>
+              <strong className="house-price">{l.on ? (p.cents > 0 ? money(p.cents) : 'Falta precio') : 'No va'}</strong>
               <button type="button" className="btn ghost small" aria-label={`Quitar ${l.name}`} onClick={() => setLines(lines.filter((x) => x.id !== l.id))}><X size={16} aria-hidden /></button>
             </div>
             {editing !== l.id && l.on && <button type="button" className="house-sum" onClick={() => setEditing(l.id)}>{l.ancho > 0 ? `${l.ancho}${l.alto > 0 ? ` × ${l.alto}` : ''} m` : 'Sin medida'}{l.qty > 1 ? ` · ${l.qty} piezas` : ''}{l.note.trim() ? ` · ${l.note.trim()}` : ''} <span className="link">Editar</span></button>}
@@ -270,7 +274,7 @@ export default function House({ business }: { business: Business }) {
         <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar como cotización'}</button>
         <div className="quick">
           <a className="btn ghost" href={whatsappLink(houseText(business, customer, lines, money))} target="_blank" rel="noopener noreferrer">Mandarme la lista</a>
-          {!quoteId && <button type="button" className="btn ghost" onClick={() => { setLines(houseTemplate()); setCustomer(''); setPhone(''); setKm('0'); setM2(''); setCasas('1'); setDesc(''); setMsg('Lista nueva con lo de una casa típica.') }}>Empezar de nuevo</button>}
+          {!quoteId && <button type="button" className="btn ghost" onClick={() => { setLines(blankHouse()); setCustomer(''); setPhone(''); setKm('0'); setM2(''); setCasas('1'); setDesc(''); setMsg('Lista nueva con lo de una casa típica.') }}>Empezar de nuevo</button>}
         </div>
         {err && <p className="error" role="alert">{err}</p>}
         {msg && <p className="success" role="status">{msg}</p>}

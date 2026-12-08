@@ -167,6 +167,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
                 ) : (
                   <input value={raw[fd.k] ?? String(fd.def)} onChange={(e) => setValue(fd.k, e.target.value)} inputMode="numeric" />
                 )}
+                {!fd.choices && fieldMm(fd) && (state.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(state.values[fd.k] ?? fd.def) / 10} cm</small>}
               </label>
             ))}
           </div>

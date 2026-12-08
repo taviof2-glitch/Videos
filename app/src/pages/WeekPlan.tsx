@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Wand2 } from 'lucide-react'
-import { jobLeftHours } from '../data/capacity'
+import { hoursAssumed, jobLeftHours } from '../data/capacity'
 import { listContacts } from '../data/contacts'
 import { addDays, dayKey, formatDay, weekdayShort, weekStart } from '../data/dates'
 import { isLate, listJobs, STAGE_LABEL } from '../data/jobs'
@@ -72,7 +72,7 @@ export default function WeekPlan({ business }: { business: Business }) {
               <li key={j.id} style={{ display: 'grid', gap: 6 }}>
                 <span>
                   <strong>{name(j)}</strong>
-                  <small className="muted"> · {STAGE_LABEL[j.job.stage]} · faltan ~{Math.round(jobLeftHours(business, j))} h{j.job.deliveryDate ? ` · entrega ${formatDay(j.job.deliveryDate)}` : ' · sin fecha'}{isLate(j.job, today) ? ' · ATRASADA' : ''}</small>
+                  <small className="muted"> · {STAGE_LABEL[j.job.stage]} · faltan ~{Math.round(jobLeftHours(business, j))} h{hoursAssumed(business, j) ? ' (supuesto: pon sus horas en la obra)' : ''}{j.job.deliveryDate ? ` · entrega ${formatDay(j.job.deliveryDate)}` : ' · sin fecha'}{isLate(j.job, today) ? ' · ATRASADA' : ''}</small>
                 </span>
                 <div className="day-chips" role="group" aria-label={`Días para ${j.title}`}>
                   {days.map((d) => {

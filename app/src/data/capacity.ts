@@ -24,6 +24,17 @@ export function jobHours(business: Business, item: JobItem, calc = false): numbe
   return DEFAULT_JOB_HOURS
 }
 
+/** Las horas de esta obra son un supuesto: nadie las puso y no viene del cotizador. */
+export function hoursAssumed(business: Business, item: JobItem): boolean {
+  if (item.job.planHours && item.job.planHours > 0) return false
+  if (!item.quote?.quoter) return true
+  try {
+    const { cfg, types, mats, over } = quoterSettings(business)
+    const h = calcQuote(cfg, types, item.quote.quoter as unknown as QuoterForm, mats, over).hours
+    return !(h > 0 && Number.isFinite(h))
+  } catch { return true }
+}
+
 /** Horas que le faltan a una obra (según su etapa y las horas reales ya anotadas). */
 export function jobLeftHours(business: Business, j: JobItem): number {
   const total = jobHours(business, j)

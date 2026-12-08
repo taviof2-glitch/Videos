@@ -130,6 +130,9 @@ export default function QuoteDetail({ business }: { business: Business }) {
         {quote.notes && <p className="muted notes">{quote.notes}</p>}
       </section>
 
+      <QuoteCheckCard business={business} quote={quote} items={items} contact={contact} today={today} />
+      <DeliveryHint business={business} quote={quote} today={today} />
+      <h2 className="step-h out"><b>1</b>Mándala al cliente</h2>
       <DocPreview render={() => quoteImage(doc, business.logo)} label="Vista previa de la cotización" deps={[doc, business.logo]} />
       <WhatsAppImage title={heading(doc)} text={text} waLink={whatsappLink(text, contact?.phone ?? '', business.country)} image={async () => ({ blob: await quoteImage(doc, business.logo), filename: quoteImageName(doc) })} />
       {contact && !contact.phone && <p className="muted">{contact.name} no tiene teléfono: en WhatsApp elegirás a quién enviarla.</p>}
@@ -141,14 +144,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       />
       <Link to={`/presentar/${quote.id}`} className="btn ghost">Enseñar al cliente (sin costos)</Link>
       {quote.house && open && <Link to={`/casa?id=${quote.id}`} className="btn ghost">Seguir editando la casa</Link>}
-      <QuoteCheckCard business={business} quote={quote} items={items} contact={contact} today={today} />
-      <DeliveryHint business={business} quote={quote} today={today} />
-      <QuoteColor business={business} quote={quote} />
-      <RenderCard quote={quote} />
-      <ContractCard business={business} quote={quote} items={items} contact={contact} today={today} />
-      <QuoteExtras business={business} quote={quote} contact={contact} />
-      <Quote3D business={business} quote={quote} contact={contact} />
-
+      <h2 className="step-h out"><b>2</b>¿Qué sigue?</h2>
       {quote.status === 'converted' && quote.transactionId && <Link to={`/venta/${quote.transactionId}`} className="btn primary">Ver la venta</Link>}
 
       {open && (
@@ -195,6 +191,18 @@ export default function QuoteDetail({ business }: { business: Business }) {
       ) : quote.status !== 'rejected' ? (
         <button type="button" className="btn ghost" onClick={() => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate('/obras') })}>Pasar a obra (seguimiento en el taller)</button>
       ) : null}
+      {quote.status !== 'converted' && <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">Editar la cotización</Link>}
+
+      <details className="more-fold">
+        <summary>Más: color, imagen con IA, contrato, opciones y 3D</summary>
+        <div className="more-fold-body">
+          <QuoteColor business={business} quote={quote} />
+          <RenderCard quote={quote} />
+          <ContractCard business={business} quote={quote} items={items} contact={contact} today={today} />
+          <QuoteExtras business={business} quote={quote} contact={contact} />
+          <Quote3D business={business} quote={quote} contact={contact} />
+        </div>
+      </details>
 
       {quote.quoter?.cut && (
         <details className="card cut-saved">
@@ -209,7 +217,6 @@ export default function QuoteDetail({ business }: { business: Business }) {
 
       {quote.status !== 'converted' && (
         <>
-          <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">Editar</Link>
           {confirmDelete ? (
             <section className="card confirm">
               <p>¿Borrar la cotización {docNumber(quote)}?</p>

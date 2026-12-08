@@ -1671,3 +1671,11 @@ small.cut-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3r
 .quoter-cut-list { list-style: none; padding: 0; margin: 4px 0 8px; max-height: 320px; overflow: auto; font-size: 0.9rem; }
 .quoter-cut-list li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line, #0001); }
 .quoter-cut-list .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Detalle de cotización: lo secundario va plegado */
+.more-fold > summary { list-style: none; cursor: pointer; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .7rem 1rem; border-radius: 14px; background: var(--fill); font-weight: 650; }
+.more-fold > summary::-webkit-details-marker { display: none; }
+.more-fold > summary::after { content: '▾'; color: var(--muted); transition: transform 180ms ease; }
+.more-fold[open] > summary::after { transform: rotate(180deg); }
+.more-fold-body { display: grid; gap: 1rem; margin-top: 1rem; }
+.mm-eq { font-weight: 500; font-size: .8rem; }

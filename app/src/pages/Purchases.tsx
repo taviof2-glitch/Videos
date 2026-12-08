@@ -19,6 +19,7 @@ export default function Purchases({ business }: { business: Business }) {
         <h1>Compras</h1>
         <Link to="/compras/nueva" className="btn primary small">+ Compra</Link>
       </section>
+      <p className="tab-help">Aquí anotas lo que <strong>ya compraste</strong>. Para ver qué falta comprar, entra a <Link to="/material-necesario" className="link">Qué comprar</Link>.</p>
       {!rows ? (
         <p className="loading">Cargando…</p>
       ) : rows.length === 0 ? (
