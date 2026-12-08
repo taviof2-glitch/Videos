@@ -1634,6 +1634,7 @@ small.cut-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3r
 .fold-card[open] > summary { margin-bottom: .4rem; }
 .cost-find { width: 100%; font-size: 16px; margin: .2rem 0 .6rem; }
 .cost-box { display: grid; gap: var(--gap, .9rem); }
+.tab-help { margin: .1rem .25rem .3rem; font-size: .84rem; color: var(--muted); }
 .step-h { display: flex; align-items: center; gap: .55rem; margin: .2rem 0 .1rem; font-size: 1.02rem; }
 .step-h b { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; background: #1c1c1e; color: #f3cd72; font-size: .9rem; }
 .step-h.out { margin: 1rem .25rem .1rem; }
