@@ -40,6 +40,8 @@ export async function startJob(id: string, input: { deliveryDate?: string } = {}
     if (q.job) throw new Error('Eso ya es una obra')
     return { stage: 'anticipo', startedAt: new Date().toISOString(), ...(input.deliveryDate && { deliveryDate: input.deliveryDate }) }
   })
+  // Pasarla a obra es aceptarla: que no siga como «Pendiente» en Cotizaciones.
+  if (q?.status === 'pending') { const now = new Date().toISOString(); await db.quote.update(id, { status: 'accepted', acceptedAt: now, updatedAt: now }) }
 }
 
 const need = (q: Holder): QuoteJob => {
@@ -250,8 +252,8 @@ export function warrantyUntil(job: QuoteJob): string | undefined {
 
 /** Ya se instaló pero falta liquidarla. */
 export const awaitingPayment = (job: QuoteJob) => job.stage === 'instalado'
-/** Lo que falta cobrar de una obra, según la cotización (total menos anticipo). */
-export const balanceDue = (quote: Quote) => Math.max(0, quote.totalCents - (quote.advanceCents ?? 0))
+/** Lo que falta cobrar de una cotización que aún no es venta: todo (el anticipo acordado todavía no se recibe). */
+export const balanceDue = (quote: Quote) => Math.max(0, quote.totalCents)
 
 /** El mensaje para recordarle al cliente el saldo de su obra. */
 export function balanceReminder(o: { customer: string; businessName: string; title: string; balanceCents: number; currency: string }): string {

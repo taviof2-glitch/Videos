@@ -107,7 +107,7 @@ export async function recordIncomingPayment(businessId: string, item: Pick<Incom
   }
   const q = await db.quote.get(item.id)
   if (!q || q.deletedAt) throw new Error('No se encontró la cotización')
-  const advance = Math.min(q.totalCents, (q.advanceCents ?? 0) + cents)
+  const advance = Math.min(q.totalCents, cents)
   if (advance >= q.totalCents) await convertQuote(item.id, { method })
   else await convertQuote(item.id, { method, credit: true, advanceCents: advance })
   return { settled: false }

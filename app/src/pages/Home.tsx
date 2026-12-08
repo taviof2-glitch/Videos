@@ -175,7 +175,7 @@ export default function Home({ business }: { business: Business }) {
         <h2>Tu negocio hoy</h2>
         <div className="hero-main">
           <strong className="hero-big">{day ? <CountUp cents={day.incomeCents} format={money} /> : '…'}</strong>
-          <small>{day ? `Vendido hoy · ${day.salesCount === 1 ? '1 venta' : `${day.salesCount} ventas`}` : 'Vendido hoy'}</small>
+          <small>{day ? `Cobrado hoy · ${day.salesCount === 1 ? '1 venta anotada' : `${day.salesCount} ventas anotadas`}` : 'Cobrado hoy'}</small>
         </div>
         <div className="hero-row">
           {change ? (

@@ -10,7 +10,7 @@ import { prepareLogo } from '../ui/logo'
 import { documentLogoSrc } from '../ui/documents'
 import { ChevronLeft } from 'lucide-react'
 
-const CATEGORIES = ['Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Carpintería y muebles', 'Servicios', 'Otro']
+const CATEGORIES = ['Carpintería y muebles', 'Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Servicios', 'Otro']
 
 /** Datos del negocio (`/negocio`): nombre, giro, teléfono de WhatsApp, dirección y horario. */
 export default function BusinessProfile({ business }: { business: Business }) {

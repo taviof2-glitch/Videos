@@ -13,7 +13,7 @@ import { reminderMessage, whatsappLink } from '../data/reminder'
 
 const KINDS: Record<DebtKind, { tab: string; total: string; empty: string; hint: string; cta: string; to: string }> = {
   receivable: {
-    tab: 'Por cobrar', total: 'Te deben', empty: 'Nadie te debe por ahora',
+    tab: 'Por cobrar', total: 'De ventas fiadas te deben', empty: 'Nadie te debe por ahora',
     hint: 'Cuando vendas fiado, aquí verás quién te debe y cuánto.', cta: 'Registrar una venta fiada', to: '/venta/nueva',
   },
   payable: {

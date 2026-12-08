@@ -40,7 +40,7 @@ export default function MaterialNeeds({ business }: { business: Business }) {
         {n.unknown.length > 0 && <small className="muted">{n.unknown.length} cosas no están dadas de alta en Material del taller; se cuentan como que no hay.</small>}
       </section>
 
-      {n.jobs.some((j) => j.items.length === 0) && <p className="note-box">{n.jobs.filter((j) => j.items.length === 0).length} obra(s) sin material calculado. Agrégalo en cada obra (pestaña «Por obra»).</p>}
+      {n.jobs.some((j) => j.items.length === 0) && <p className="note-box">{n.jobs.filter((j) => j.items.length === 0).length === 1 ? '1 obra' : `${n.jobs.filter((j) => j.items.length === 0).length} obras`} sin material calculado. Agrégalo en cada obra (pestaña «Por obra»).</p>}
       {n.jobs.length === 0 ? <p className="muted">No hay obras por cortar. Las obras en anticipo, material o corte aparecen aquí.</p> : (
         <>
           <div className="tabs" role="tablist">

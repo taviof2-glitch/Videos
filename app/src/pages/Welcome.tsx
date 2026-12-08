@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { createBusiness } from '../data/business'
 import appIcon from '../assets/app-icon.svg'
 
-const CATEGORIES = ['Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Carpintería y muebles', 'Servicios', 'Otro']
+const CATEGORIES = ['Carpintería y muebles', 'Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Servicios', 'Otro']
 
 export default function Welcome() {
   const [name, setName] = useState('')

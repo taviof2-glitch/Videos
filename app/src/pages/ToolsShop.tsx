@@ -251,7 +251,7 @@ export function Insights({ business }: { business: Business }) {
         </div>
         {wi && wi.quotes > 0 ? (
           <>
-            <p className="note-box">En tus últimas {wi.quotes} cotizaciones cobrarías <strong>{money(wi.newCents)}</strong> en vez de {money(wi.nowCents)} ({pct(wi.nowCents, wi.newCents) >= 0 ? '+' : ''}{pct(wi.nowCents, wi.newCents)} %).</p>
+            <p className="note-box">{wi.quotes === 1 ? 'En tu última cotización' : `En tus últimas ${wi.quotes} cotizaciones`} cobrarías <strong>{money(wi.newCents)}</strong> en vez de {money(wi.nowCents)} ({pct(wi.nowCents, wi.newCents) >= 0 ? '+' : ''}{pct(wi.nowCents, wi.newCents)} %).</p>
             <ul className="moves">
               <li><span>Te quedaría (sueldo + ganancia)</span><strong>{money(wi.profitNewCents)}</strong></li>
               <li><span>Hoy te queda</span><span>{money(wi.profitNowCents)}</span></li>
@@ -325,8 +325,8 @@ export function TruckFit({ business }: { business: Business }) {
       {jobs && jobs.some((j) => j.quote?.quoter?.base && j.job.stage !== 'liquidado') && (
         <label>Agregar una obra<select value="" onChange={(e) => fromJob(e.target.value)}><option value="">Elige…</option>{jobs.filter((j) => j.quote?.quoter?.base && j.job.stage !== 'liquidado').map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</select></label>
       )}
-      <div className="edge-row" style={{ gridTemplateColumns: '2fr repeat(4, 1fr) auto' }}>
-        <label><small>Mueble</small><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
+      <div className="edge-row" style={{ gridTemplateColumns: 'repeat(4, 1fr) auto' }}>
+        <label style={{ gridColumn: '1 / -1' }}><small>Mueble</small><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label><small>Largo</small><input value={f.l} onChange={(e) => setF({ ...f, l: e.target.value })} inputMode="numeric" /></label>
         <label><small>Fondo</small><input value={f.a} onChange={(e) => setF({ ...f, a: e.target.value })} inputMode="numeric" /></label>
         <label><small>Alto</small><input value={f.h} onChange={(e) => setF({ ...f, h: e.target.value })} inputMode="numeric" /></label>

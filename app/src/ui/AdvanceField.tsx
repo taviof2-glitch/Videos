@@ -71,7 +71,7 @@ export function QuickPayment(props: { business: Business; contactId: string; tra
       <>
         {done && <p className="success" role="status">{done}</p>}
         <button type="button" className="btn sale" onClick={() => { setOpen(true); setDone(''); setValue(toInput(halfOf(props.totalCents, props.remainingCents))) }}>
-          {first ? 'Se recibió el anticipo' : 'Agregar abono'}
+          {first ? 'Registrar anticipo o pago' : 'Agregar abono'}
         </button>
       </>
     )

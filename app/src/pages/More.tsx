@@ -10,7 +10,7 @@ import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
 import { downloadBlob } from '../ui/share'
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, type LucideIcon } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, type LucideIcon } from 'lucide-react'
 
 type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
@@ -25,7 +25,7 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
     { to: '/catalogo', label: 'Catálogo en línea', icon: ShoppingBag, need: 'owner' },
   ] },
   { title: 'Cotizar y diseñar', color: '#ff9500', items: [
-    { to: '/cotizador', label: 'Cotizador rápido', hint: 'un mueble', icon: Zap },
+    { to: '/cotizador', label: 'Cotizador', hint: 'un mueble', icon: Zap },
     { to: '/casa', label: 'Cotizar una casa', hint: 'toda la visita', icon: HomeIcon },
     { to: '/plano', label: 'Plano del cuarto', icon: LayoutDashboard },
     { to: '/disenar', label: 'Diseñar mueble 3D', icon: Box },
@@ -35,7 +35,7 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
   { title: 'Obras y taller', color: '#5856d6', items: [
     { to: '/obras', label: 'Obras', icon: Hammer },
     { to: '/agenda', label: 'Agenda', icon: CalendarDays },
-    { to: '/modo-taller', label: 'Modo taller', icon: Hammer },
+    { to: '/modo-taller', label: 'Modo taller', hint: 'pantalla grande', icon: HardHat },
     { to: '/plan', label: 'Plan de la semana', icon: CalendarRange },
     { to: '/herramientas', label: 'Herramientas', hint: 'calculadoras y nivel', icon: Wrench },
   ] },
@@ -44,7 +44,7 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
     { to: '/material-necesario', label: 'Qué comprar', hint: 'para las obras', icon: PackageSearch, need: 'inventory' },
     { to: '/compras', label: 'Compras', icon: ShoppingCart, need: 'expenses' },
     { to: '/proveedores', label: 'Proveedores', icon: Truck, need: 'expenses' },
-    { to: '/inventario', label: 'Productos que vendes', hint: 'inventario', icon: Package },
+    { to: '/inventario', label: 'Inventario', hint: 'productos que vendes', icon: Package },
   ] },
   { title: 'Dinero', color: '#34c759', items: [
     { to: '/mi-dinero', label: 'Mi dinero', hint: 'tu sueldo y tus gastos', icon: PiggyBank, need: 'owner' },
@@ -54,6 +54,7 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
   ] },
   { title: 'Ajustes', color: '#8e8e93', items: [
     { to: '/negocio', label: 'Datos del negocio', hint: 'y precios del cotizador', icon: Tag, need: 'owner' },
+    { to: '/empleados', label: 'Empleados', hint: 'quién entra y qué ve', icon: UserCog, need: 'owner' },
     { to: '/negocios', label: 'Mis negocios', icon: Store },
   ] },
 ]

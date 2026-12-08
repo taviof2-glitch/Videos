@@ -5,7 +5,7 @@ import { createBusiness, listBusinesses, switchBusiness } from '../data/business
 import type { Business } from '../data/types'
 import { useActor } from '../ui/actor'
 
-const BUSINESS_TYPES = ['Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Carpintería y muebles', 'Servicios', 'Otro']
+const BUSINESS_TYPES = ['Carpintería y muebles', 'Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Servicios', 'Otro']
 
 /** T14: los negocios de este aparato; elegir cuál abrir y agregar otro. */
 export default function Businesses({ business }: { business: Business }) {

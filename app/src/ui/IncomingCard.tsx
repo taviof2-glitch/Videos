@@ -77,7 +77,7 @@ export default function IncomingCard({ business, today }: { business: Business; 
         {groups.map((g) => (
           <li key={g.key} className={g.key === 'tarde' ? 'late' : ''}>
             <button type="button" className="incoming-week" aria-expanded={open === g.key} onClick={() => setOpen(open === g.key ? undefined : g.key)}>
-              <span>{label(g)} <small className="muted">· {g.items.length} {g.items.length === 1 ? 'cliente' : 'clientes'}</small></span>
+              <span>{label(g)} <small className="muted">· {g.items.length} {g.items.length === 1 ? 'cobro' : 'cobros'}</small></span>
               <strong className={g.key === 'tarde' ? 'neg' : 'pos'}>{money(g.cents)}</strong>
             </button>
             {open === g.key && (

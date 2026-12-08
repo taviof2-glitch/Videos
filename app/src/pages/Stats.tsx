@@ -306,11 +306,11 @@ function JobsProfit({ business }: { business: Business }) {
         <p className="muted">Cuando tengas obras, aquí verás cuánto deja cada una. Se calcula solo; con tus compras «para la obra» se vuelve exacto.</p>
       ) : (
         <>
-          <p className="muted">{rows.length === 1 ? '1 obra' : `${rows.length} obras`}: cobraste {money(total.income)}, costaron {money(total.cost)} → ganancia <strong>{money(total.income - total.cost)}</strong> ({pct(total.income - total.cost, total.income)}).</p>
+          <p className="muted">{rows.length === 1 ? '1 obra' : `${rows.length} obras`}: valen {money(total.income)}, costaron {money(total.cost)} → ganancia <strong>{money(total.income - total.cost)}</strong> ({pct(total.income - total.cost, total.income)}).</p>
           <ul className="moves">
             {rows.map(({ j, p, who }) => (
               <li key={j.id}>
-                <span>{[who, j.title].filter(Boolean).join(' · ')}<small className="muted"> · cobro {money(p.incomeCents)} · costó {money(p.realCostCents)}{p.auto ? ' (calculado)' : ''}{!p.auto && p.estimatedCostCents !== undefined ? ` (cotizado ${money(p.estimatedCostCents)})` : ''}</small></span>
+                <span>{[who, j.title].filter(Boolean).join(' · ')}<small className="muted"> · precio {money(p.incomeCents)} · costó {money(p.realCostCents)}{p.auto ? ' (calculado)' : ''}{!p.auto && p.estimatedCostCents !== undefined ? ` (cotizado ${money(p.estimatedCostCents)})` : ''}</small></span>
                 <strong className={p.profitCents < 0 ? 'neg' : 'pos'}>{p.auto ? '≈ ' : ''}{money(p.profitCents)} <small>({pct(p.profitCents, p.incomeCents)})</small></strong>
               </li>
             ))}

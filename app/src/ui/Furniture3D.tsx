@@ -84,7 +84,7 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
 
   return (
     <section className="card form furniture-3d">
-      <h2><Box className="i-inline" aria-hidden /> Vista 3D</h2>
+      <h2><Box className="i-inline" size={20} aria-hidden /> Vista 3D</h2>
       <svg ref={svg} viewBox={`0 0 ${g.vw} ${g.vh}`} xmlns="http://www.w3.org/2000/svg" role="img" aria-label={`Vista 3D de ${title}`} style={{ background: '#fbfaf7', borderRadius: 12 }}>
         <defs>
           <linearGradient id="f3d-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fbfaf7" /><stop offset="1" stopColor="#e9e6de" /></linearGradient>

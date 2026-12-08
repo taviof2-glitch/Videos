@@ -109,7 +109,7 @@ describe('saldo y fotos de la obra', () => {
     const quote = (await getQuote(q.id))!
     expect(awaitingPayment(quote.job!)).toBe(true)
     expect((await jobSummary(biz, '2026-11-25')).unpaid).toBe(1)
-    expect(balanceDue(quote)).toBe(quote.totalCents - quote.advanceCents)
+    expect(balanceDue(quote)).toBe(quote.totalCents)
     const msg = balanceReminder({ customer: 'Ana López', businessName: 'Taller', title: quote.title, balanceCents: balanceDue(quote), currency: 'MXN' })
     expect(msg).toContain('Hola Ana,')
     expect(msg).toContain('mueble de tv')

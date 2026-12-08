@@ -246,7 +246,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
           <strong>{p.auto ? '≈ ' : ''}{money(Math.abs(p.profitCents))} <small>({Math.round((p.profitCents / Math.max(1, p.incomeCents)) * 100)} %)</small></strong>
         </button>
       ) })()}
-      <div className="steps" aria-hidden>{STAGES.map((st, k) => <span key={st} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
+      <div className="job-steps" aria-hidden>{STAGES.map((st, k) => <span key={st} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
       <small className="steps-label">{STAGE_LABEL[job.stage]} · paso {i + 1} de {STAGES.length}</small>
       {short.length > 0 && <p className="note-box bad">⚠️ No alcanza para cortar: {short.map((x) => x.missing ? `${x.name} (no está en Material del taller)` : `${x.name}: faltan ${Math.round((x.need - x.have) * 10) / 10} ${x.unit}`).join('; ')}.</p>}
       {cutMsg && <p className="success" role="status">✓ {cutMsg}</p>}
@@ -379,7 +379,7 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
           <figcaption>Antes{job.before && <> · <button type="button" className="link" onClick={() => void updateJob(item.id, { before: undefined })}>quitar</button></>}</figcaption>
         </figure>
         <figure>
-          {job.photos?.length ? <img src={job.photos[job.photos.length - 1]} alt="Después" /> : <div className="swatch-empty" style={{ aspectRatio: '4/3', borderRadius: 10 }}>Agrega fotos abajo</div>}
+          {job.photos?.length ? <img src={job.photos[job.photos.length - 1]} alt="Después" /> : <div className="swatch-empty" style={{ aspectRatio: '4/3', borderRadius: 10, height: 'auto', width: '100%' }}>Agrega fotos abajo</div>}
           <figcaption>Después</figcaption>
         </figure>
       </div>
