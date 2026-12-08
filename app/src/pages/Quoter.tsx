@@ -23,7 +23,7 @@ import type { PhotoIntent } from '../data/photoCatalog'
 import { listProducts } from '../data/products'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { saveOptions } from '../data/quoteOptions'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
 import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
@@ -797,14 +797,27 @@ export default function Quoter({ business }: { business: Business }) {
       {tab === 'despiece' && (
         <>
           {quoteId && cutSpecNow && <p className="muted">Este despiece se guarda con la cotización de {customer || 'este cliente'}. Si cambias el grosor, la veta o alguna medida aquí, toca «Guardar despiece en la cotización».</p>}
-          <CutListPanel
+          {!cutSpecNow && shop.pieces.length > 0 ? (
+            <section className="card">
+              <h2><Scissors className="i-inline" aria-hidden /> Despiece de {form.base ? templateOf(form.base.key).name : type.n}</h2>
+              <p className="muted">{shop.pieces.reduce((a, x) => a + x.q, 0)} piezas, en milímetros. Es el mueble que tienes puesto en «Cotizar».</p>
+              <table className="cut-table"><thead><tr><th>Cant.</th><th>Pieza</th><th>Largo</th><th>Ancho</th><th>Canto</th></tr></thead><tbody>
+                {shop.pieces.map((x, i) => <tr key={i}><td>{x.q}</td><td>{x.n}{x.mdf ? ' · MDF 3 mm' : ''}</td><td>{Math.round(x.l)}</td><td>{Math.round(x.a)}</td><td>{x.e && /[^-]/.test(x.e) ? edgeText(x.e) : '—'}</td></tr>)}
+              </tbody></table>
+              <div className="quoter-actions">
+                <ToCutsButton pieces={shop.pieces} title={`${form.base ? templateOf(form.base.key).name : type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn primary" />
+                {form.base && <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver acomodo en hojas, plano y 3D</button>}
+              </div>
+              <small className="muted">«Pasar al despiece» abre la Lista de cortes con estas piezas: ahí acomodas las hojas, cambias cantos y sacas el archivo para SketchCut o tu proveedor.</small>
+            </section>
+          ) : <CutListPanel
             business={business}
             initial={cutSpecNow ? { ...cutSpecNow, ...(cutPrefs && { grosor: cutPrefs.grosor }) } : undefined}
             initialMore={cutPrefs?.more}
             initialGirar={cutPrefs?.girar}
             onSpecs={(specs, girar) => { const next = { grosor: specs[0].grosor, girar, more: specs.slice(1) }; if (JSON.stringify(next) !== JSON.stringify(cutPrefs ?? { grosor: 15, girar: true, more: [] })) setCutPrefs(next) }}
             onSave={quoteId ? async (specs, girar) => { await saveQuoteCut(quoteId, specs, girar); setCutPrefs({ grosor: specs[0].grosor, girar, more: specs.slice(1) }) } : undefined}
-          />
+          />}
         </>
       )}
 
@@ -847,6 +860,23 @@ function Costs({ business }: { business: Business }) {
   const [matList, setMatList] = useState<{ n: string; hoja: string }[]>(() => initial.mats.map((m) => ({ n: m.n, hoja: String(m.hoja) })))
   const [cfg, setCfg] = useState<Record<keyof QuoterConfig, string>>(() => Object.fromEntries(Object.entries(initial.cfg).map(([k, v]) => [k, String(v)])) as Record<keyof QuoterConfig, string>)
   const [types, setTypes] = useState<Record<string, JobType>>(() => structuredClone(initial.types))
+  // Buscador de costos: deja a la vista solo los campos que coinciden y abre sus grupos.
+  const [find, setFind] = useState('')
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const nrm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    const q = nrm(find.trim())
+    el.querySelectorAll<HTMLDetailsElement>('details.fold-card').forEach((d) => {
+      let any = false
+      d.querySelectorAll<HTMLElement>('label').forEach((lb) => { const hit = !q || nrm(lb.textContent ?? '').includes(q); lb.hidden = !hit; if (hit) any = true })
+      const title = nrm(d.querySelector('summary')?.textContent ?? '').includes(q)
+      if (q && title) d.querySelectorAll<HTMLElement>('label').forEach((lb) => { lb.hidden = false })
+      d.hidden = !!q && !any && !title
+      if (q && (any || title)) d.open = true
+    })
+  })
   const [newName, setNewName] = useState('')
   const [newUnit, setNewUnit] = useState(UNITS[0])
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
@@ -884,9 +914,11 @@ function Costs({ business }: { business: Business }) {
 
   return (
     <>
-      <p className="muted">Los valores iniciales son aproximados. Cámbialos por los precios de tu proveedor y lo que de verdad quieres ganar; se guardan con tu negocio y se comparten entre tus aparatos.</p>
-      <section className="card form">
-        <h2>Tus costos</h2>
+      <p className="muted">Aquí está todo lo que mueve tus precios. Toca un grupo para abrirlo, o busca el costo por su nombre. Se guardan con tu negocio y se comparten entre tus aparatos.</p>
+      <input type="search" className="cost-find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Busca un costo: hoja, bisagra, sueldo, canto…" aria-label="Buscar un costo" />
+      <div ref={box} className="cost-box">
+      <details className="card form fold-card" open>
+        <summary><h2>Tus costos</h2></summary>
         <div className="two">
           {(Object.keys(CONFIG_LABELS) as (keyof QuoterConfig)[]).filter((k) => !([...DESK_COST_KEYS, ...MEASURED_COST_KEYS, ...BASE_COST_KEYS, ...BOARD_COST_KEYS] as readonly string[]).includes(k)).map((k) => (
             <label key={k}>
@@ -895,10 +927,10 @@ function Costs({ business }: { business: Business }) {
             </label>
           ))}
         </div>
-      </section>
+      </details>
       <JobCosts types={types} cfg={liveCfg} own={own} setOwn={setOwn} job={ownJob} setJob={setOwnJob} currency={business.currency} />
-      <section className="card form">
-        <h2>Muebles por medidas</h2>
+      <details className="card form fold-card">
+        <summary><h2>Muebles por medidas</h2></summary>
         <p className="muted">Cocina, closet y mueble de TV cotizados por medidas: el material sale del despiece y las horas de estos valores (los cajones usan las «horas por cada cajón» de abajo). La cocina se arma en módulos de 1 m como máximo: cada módulo suma sus horas y su material extra.</p>
         <div className="two">
           {MEASURED_COST_KEYS.map((k) => (
@@ -914,9 +946,9 @@ function Costs({ business }: { business: Business }) {
         <p className="note-box" aria-live="polite">
           Con estos valores, un mueble de TV de {medSummary(DEFAULT_SPECS.tv)} se cobra en <strong>{formatMoney(tvPreview.priceCents, business.currency)}</strong> (no bajes de {formatMoney(tvPreview.costCents, business.currency)}; {Math.round(tvPreview.hours * 10) / 10} h de trabajo).
         </p>
-      </section>
-      <section className="card form">
-        <h2>Bases (despiece en milímetros)</h2>
+      </details>
+      <details className="card form fold-card">
+        <summary><h2>Bases (despiece en milímetros)</h2></summary>
         <p className="muted">Lo que usa la pestaña Bases. Son valores aproximados: cámbialos por tus precios reales. La hoja de melamina y el fondo, las bisagras, correderas, jaladeras, tubo, riel y cubierta salen de tus costos de arriba.</p>
         <label>
           Medida de la hoja
@@ -933,9 +965,9 @@ function Costs({ business }: { business: Business }) {
             </label>
           ))}
         </div>
-      </section>
-      <section className="card form">
-        <h2>Tablas de picar</h2>
+      </details>
+      <details className="card form fold-card">
+        <summary><h2>Tablas de picar</h2></summary>
         <p className="muted">Precio directo: ancho × largo en cm² (con el mango si lleva) por el precio de la madera. Las redondas suman el %. Por mayoreo se descuenta el % del escalón más alto que alcance la cantidad.</p>
         <div className="two">
           {BOARD_COST_KEYS.map((k) => (
@@ -945,9 +977,9 @@ function Costs({ business }: { business: Business }) {
             </label>
           ))}
         </div>
-      </section>
-      <section className="card form">
-        <h2>Escritorio a la medida</h2>
+      </details>
+      <details className="card form fold-card">
+        <summary><h2>Escritorio a la medida</h2></summary>
         <p className="muted">El escritorio usa tus costos de arriba (melamina, correderas, jaladeras, sueldo y taller). Aquí ajustas lo que es propio del escritorio; baja las horas o el material si te salen muy altos.</p>
         <div className="two">
           {DESK_COST_KEYS.map((k) => (
@@ -960,9 +992,9 @@ function Costs({ business }: { business: Business }) {
         <p className="note-box" aria-live="polite">
           Con estos valores, un escritorio de {DEFAULT_DESK.largo} × {DEFAULT_DESK.fondo} × {DEFAULT_DESK.alto} cm con {DEFAULT_DESK.cajones} cajones se cobra en <strong>{formatMoney(deskPreview.priceCents, business.currency)}</strong> (no bajes de {formatMoney(deskPreview.costCents, business.currency)}; {Math.round(deskPreview.hours * 10) / 10} h de trabajo).
         </p>
-      </section>
-      <section className="card form">
-        <h2>Servicios</h2>
+      </details>
+      <details className="card form fold-card">
+        <summary><h2>Servicios</h2></summary>
         <p className="muted">Enciende los trabajos de obra que sí haces; salen en la pestaña Servicios. Los precios vienen <strong>estimados: cámbialos por tu precio</strong>.</p>
         {SERVICES.map((s) => {
           const on = isOn(s.key, servConf)
@@ -986,9 +1018,9 @@ function Costs({ business }: { business: Business }) {
             </div>
           )
         })}
-      </section>
-      <section className="card form">
-        <h2>Materiales</h2>
+      </details>
+      <details className="card form fold-card">
+        <summary><h2>Materiales</h2></summary>
         <p className="muted">Si trabajas con otros tableros (melamina de color, MDF, triplay…), agrégalos con su precio por hoja. Al cotizar eliges el material y el precio se ajusta. El de siempre es la «hoja de melamina» de tus costos.</p>
         {matList.map((m, i) => (
           <div className="mat-row" key={i}>
@@ -998,9 +1030,9 @@ function Costs({ business }: { business: Business }) {
           </div>
         ))}
         <button type="button" className="btn ghost" onClick={() => setMatList([...matList, { n: '', hoja: '' }])}>Agregar material</button>
-      </section>
-      <section className="card">
-        <h2>Lo que lleva cada trabajo</h2>
+      </details>
+      <details className="card fold-card">
+        <summary><h2>Lo que lleva cada trabajo</h2></summary>
         <p className="muted">Por cada metro lineal, pieza o m². Ajusta según tus trabajos reales.</p>
         <ul className="quoter-types">
           {Object.entries(types).map(([k, t]) => (
@@ -1029,8 +1061,9 @@ function Costs({ business }: { business: Business }) {
           </div>
           <button type="button" className="btn ghost" onClick={add}>Agregar</button>
         </div>
-      </section>
-      <div className="quoter-actions">
+      </details>
+      </div>
+      <div className="quoter-actions cost-save">
         <button type="button" className="btn primary" onClick={() => void save()}>Guardar costos</button>
         <button type="button" className="btn ghost" onClick={reset}>Volver a valores iniciales</button>
       </div>
@@ -1089,8 +1122,8 @@ function JobCosts({ types, cfg, own, setOwn, job, setJob, currency }: { types: R
   const changed = Object.keys(over[job] ?? {}).length
   const money = (c: number) => formatMoney(c, currency)
   return (
-    <section className="card form">
-      <h2>Costos por trabajo</h2>
+    <details className="card form fold-card">
+      <summary><h2>Costos por trabajo</h2></summary>
       <p className="muted">Si un mueble te sale caro o barato, cambia aquí sus costos sin mover los de los demás. Lo que dejes vacío usa tus costos generales (el número gris).</p>
       <label>
         Trabajo
@@ -1110,6 +1143,6 @@ function JobCosts({ types, cfg, own, setOwn, job, setJob, currency }: { types: R
         Ejemplo ({sample.desk ? deskSummary(sample.desk) : sample.simple ? simpleSummary(sample.simple) : sample.med ? medSummary(sample.med) : `1 ${unitName(types[job]?.u ?? 'pieza')}`}): con tus costos generales sale en {money(general.priceCents)}{changed ? <>; con los de este trabajo, <strong>{money(mine.priceCents)}</strong>.</> : '.'}
       </p>
       {changed > 0 && <button type="button" className="btn ghost" onClick={() => setOwn({ ...own, [job]: {} })}>Quitar los costos propios de este trabajo</button>}
-    </section>
+    </details>
   )
 }

@@ -2,6 +2,7 @@ import ToCutsButton from './ToCuts'
 import { useMemo, useState } from 'react'
 import Furniture3D from './Furniture3D'
 import Plan2D from './Plan2D'
+import FurniturePicker from './FurniturePicker'
 import OffcutTools from './OffcutTools'
 import { usableRests } from '../data/offcuts'
 import { removeFavorite, saveFavorite } from '../data/favorites'
@@ -141,15 +142,10 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
       </section>
 
       <section className="card form">
-        <label>
-          Mueble
-          <select value={state.key} onChange={(e) => pick(e.target.value)}>
-            {GROUPS.map((g) => {
-              const list = TEMPLATES.filter((x) => x.group === g && x.key !== 'disenador')
-              return list.length ? <optgroup key={g} label={g}>{list.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</optgroup> : null
-            })}
-          </select>
-        </label>
+        <div>
+          <strong>Mueble</strong>
+          <FurniturePicker value={`base:${state.key}`} onPick={(v) => pick(v.slice(5))} items={GROUPS.flatMap((g) => TEMPLATES.filter((x) => x.group === g && x.key !== 'disenador').map((x) => ({ v: `base:${x.key}`, n: x.name, g: g as string, tag: 'Con despiece exacto' })))} />
+        </div>
         {t.presets && (
           <label>
             <span>Modelo de referencia <small className="muted">(rellena las medidas; luego puedes cambiarlas)</small></span>
