@@ -1626,6 +1626,31 @@ h1:has(.hint) { position: relative; }
 .photo-quote-list .photo-quote-img { max-height: 140px; }
 .photo-quote-thumb > button { position: absolute; top: 4px; right: 4px; min-width: 32px; min-height: 32px; padding: 0; background: var(--surface, #fff); }
 .quoter-cut { text-align: left; }
+.step-h { display: flex; align-items: center; gap: .55rem; margin: .2rem 0 .1rem; font-size: 1.02rem; }
+.step-h b { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; background: #1c1c1e; color: #f3cd72; font-size: .9rem; }
+.step-h.out { margin: 1rem .25rem .1rem; }
+.pick-open { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 72px; padding: .6rem .8rem; border: 2px solid var(--line, #0002); border-radius: 18px; background: var(--inset); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pick-open .glyph { flex: none; width: 52px; height: 52px; }
+.pick-open-txt { flex: 1; min-width: 0; display: grid; gap: .1rem; }
+.pick-open-txt strong { font-size: 1rem; line-height: 1.2; }
+.pick-open-txt small { color: var(--muted, #6b7280); font-size: .78rem; }
+.pick-open-go { flex: none; font-weight: 650; font-size: .85rem; padding: .45rem .7rem; border-radius: 999px; background: #1c1c1e; color: #f3cd72; }
+.pick-sheet { position: fixed; inset: 0; z-index: 2000; display: flex; flex-direction: column; background: var(--bg, #f4f5f2); padding: max(.75rem, env(safe-area-inset-top)) 1rem 0; }
+.pick-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; font-size: 1.15rem; }
+.pick-search { width: 100%; font-size: 16px; }
+.pick-groups { display: flex; gap: .4rem; overflow-x: auto; margin: .6rem -1rem 0; padding: 0 1rem .4rem; scrollbar-width: none; }
+.pick-groups::-webkit-scrollbar { display: none; }
+.pick-groups .chip { flex: none; }
+.pick-body { flex: 1; overflow-y: auto; margin: .3rem -1rem 0; padding: 0 1rem calc(1.5rem + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.pick-h { margin: .9rem 0 .4rem; font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #6b7280); }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: .5rem; }
+.pick-card { display: grid; justify-items: center; align-content: start; gap: .25rem; min-height: 118px; padding: .6rem .35rem .5rem; border: 0; border-radius: 16px; background: var(--card, #fff); color: var(--ink); font: inherit; font-size: .78rem; font-weight: 650; line-height: 1.15; text-align: center; cursor: pointer; }
+.pick-card .glyph { width: 52px; height: 52px; }
+.pick-card span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pick-card small { font-weight: 400; font-size: .66rem; color: var(--muted, #6b7280); }
+.pick-card:active { transform: scale(.96); }
+.pick-card.on { background: #1c1c1e; color: #f3cd72; }
+.pick-card.on small { color: #d8d2bf; }
 .my-price-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .my-price-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .my-price-list .check { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 400; }

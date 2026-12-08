@@ -1,12 +1,13 @@
 import ToCutsButton from '../ui/ToCuts'
 import MyPrice from '../ui/MyPrice'
+import Plan2D from '../ui/Plan2D'
+import FurniturePicker, { type PickItem } from '../ui/FurniturePicker'
 import CutTeach from '../ui/CutTeach'
 import { cutHabits, forgetPrompt, learnKey, myAdjust, parseSuggestions, priceHabits, type Suggestion } from '../data/priceLearning'
 import { listJobs } from '../data/jobs'
 import { askAssistant } from '../sync/assistant'
 import { formPieces } from '../data/workshop'
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
-import TypeGlyph from '../ui/TypeGlyph'
 import PhotoQuote from '../ui/PhotoQuote'
 import PicnicFields from '../ui/PicnicPanel'
 import NidoFields from '../ui/NidoFields'
@@ -57,6 +58,16 @@ type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardada
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
 /** Muebles de Bases que NO se cotizan directo en Cotizar: llevan su propia pantalla (asistente de cocina, diseño libre). */
 const NOT_INLINE = ['cocina', DESIGN_KEY]
+/** Otras palabras con las que la gente busca cada mueble. */
+const PICK_ALIAS: Record<string, string> = {
+  closet: 'ropero armario vestidor guardarropa', ropero: 'armario closet guardarropa', buro: 'mesita de noche cajonera chica', comoda: 'cajonera gavetero', tocador: 'peinador', zapatera: 'zapatos',
+  librero: 'estante repisero', multiusos8: 'organizador cubos estante', repisa: 'flotante entrepaño', cubo: 'nicho', tv: 'tele television centro de entretenimiento', centro_tv: 'tele television', panel_tv: 'tele television lambrin',
+  tv_modular: 'tele television centro de entretenimiento', barra: 'desayunador isla', mostrador: 'tienda negocio caja', cocina: 'integral gabinetes', coc_bajo: 'gabinete', alacena: 'gabinete alto', coc_caj: 'gavetas',
+  torre: 'despensa alacena alta', portamicro: 'microondas', columna_horno: 'horno empotrado', lavabo: 'baño ovalin', cama: 'recamara', cama_baja: 'recamara niño', cama_sofa: 'daybed sofa cama', litera: 'camas dobles niños',
+  cama_alta: 'litera niños', torre_castillo: 'juego niños casita', mesa_centro: 'sala', consola: 'recibidor entrada', carrito: 'auxiliar ruedas', planchador: 'burro planchar', puerta_mueble: 'frentes', caja_libre: 'cualquier mueble personalizado',
+  escritorio: 'oficina estudio', cocinero: 'cocineta', ropero_infantil: 'closet niños', cabecera_buros: 'recamara respaldo', esquinero_repisas: 'esquina', esquinero_alto: 'esquina alacena',
+  cocina_inf: 'gabinete integral', cocina_sup: 'gabinete alto', otro: 'cualquier cosa especial',
+}
 /** Ya salen arriba en el selector con su cotizador propio. */
 const BASE_DUPES = ['recepcion', 'closet_sencillo', DESIGN_KEY]
 
@@ -301,6 +312,28 @@ export default function Quoter({ business }: { business: Business }) {
   // El mueble de Bases que se cotiza aquí mismo (sin salir de Cotizar): sus medidas salen bajo el selector.
   const inlineInfo = (() => { if (!(f.type === 'otro' && baseSnap) || NOT_INLINE.includes(baseSnap.key)) return ''; try { const br = calcBase(baseSnap, cfg); const n = br.board.sheets.length; return `${Math.round(br.m2 * 100) / 100} m² de tablero en piezas · ${n} hoja${n === 1 ? '' : 's'}${br.precio != null && !templateOf(baseSnap.key).lista && !templateOf(baseSnap.key).ref ? ` · a $${cfg.m2Precio.toLocaleString('es-MX')} el m², más herrajes y trabajo que pasen del ${cfg.m2Herr} %` : br.precio != null ? ' · precio amarrado a tu precio de lista' : ''}` } catch { return '' } })()
   const inlineT = f.type === 'otro' && baseSnap && !NOT_INLINE.includes(baseSnap.key) ? TEMPLATES.find((x) => x.key === baseSnap.key) : undefined
+  // Todo lo que se puede cotizar, por familias y con su dibujo (lo rápido y lo de despiece exacto juntos, para encontrarlo a la primera).
+  const famOf = (k: string, n: string) => { const x = `${k} ${n}`; return /cocina|alacena/i.test(x) ? 'Cocinas' : /closet|ropero|vestidor/i.test(x) ? 'Closets y roperos' : /tv/i.test(x) ? 'Muebles de TV' : /barra|isla|mostrador/i.test(x) ? 'Barras e islas' : /puerta/i.test(x) ? 'Puertas' : /escritorio/i.test(x) ? 'Escritorios' : /librero|repisa/i.test(x) ? 'Repisas y libreros' : /cama|bur[oó]/i.test(x) ? 'Recámaras y burós' : /ba[ñn]o/i.test(x) ? 'Baños' : 'Otros trabajos' }
+  const pickAll: PickItem[] = [
+    ...Object.entries(types).map(([k, t]) => ({ v: k, n: t.n, g: famOf(k, t.n), tag: k in MEASURED_KIND ? 'Rápido: por medidas o por metro' : `Rápido: por ${unitName(t.u)}`, alias: PICK_ALIAS[k] })),
+    ...(hasDesk ? [{ v: DESK_KEY, n: 'Escritorio a la medida', g: 'Escritorios', tag: 'Rápido: por medidas' }] : []),
+    ...Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, n]) => ({ v: k, n, g: famOf(k, n), tag: 'Rápido: por medidas' })),
+    ...(hasSimple ? [{ v: SIMPLE_KEY, n: 'Closet sencillo abierto (con tubos)', g: 'Closets y roperos', tag: 'Rápido: por medidas', alias: 'ropero armario' }] : []),
+    ...(hasRecep ? [{ v: RECEPTION_KEY, n: 'Barra de recepción (recta o en L)', g: 'Mostradores', tag: 'Con LED y lambrín a elegir', alias: 'mostrador recibidor negocio' }] : []),
+    ...(!(NIDO_KEY in types) ? [{ v: NIDO_KEY, n: 'Base de cama (sencilla, con cajones o cama extra)', g: 'Recámaras y burós', tag: 'Por tamaño de colchón', alias: 'nido canguro' }] : []),
+    ...(!(TABLAS_KEY in types) ? [{ v: TABLAS_KEY, n: 'Tablas de melamina a la medida', g: 'Cortes y tablas', tag: 'Por m², con canto', alias: 'despiece lista cortes repisas piezas sueltas' }] : []),
+    ...(hasBoard ? [{ v: BOARD_KEY, n: 'Tabla de picar', g: 'Madera y tapizados', tag: 'Madera maciza, por cm²', alias: 'quesos servir parota' }] : []),
+    ...(!(PICNIC_KEY in types) ? [{ v: PICNIC_KEY, n: 'Mesa de picnic de madera', g: 'Madera y tapizados', tag: 'Por personas', alias: 'jardin banca' }] : []),
+    ...(!(TARIMA_KEY in types) ? [{ v: TARIMA_KEY, n: 'Muebles de tarima (bancas, mesas, jardineras)', g: 'Madera y tapizados', tag: 'Por pieza', alias: 'pallet palet' }] : []),
+    ...(!(TAPIZ_KEY in types) ? [{ v: TAPIZ_KEY, n: 'Sillas, bancas, sillones y cabeceras tapizadas', g: 'Madera y tapizados', tag: 'Madera sólida y tela', alias: 'sofa sala comedor' }] : []),
+    ...TEMPLATES.filter((x) => !BASE_DUPES.includes(x.key)).map((x) => ({ v: `base:${x.key}`, n: x.name, g: x.group as string, tag: 'Con despiece exacto', alias: PICK_ALIAS[x.key] })),
+  ]
+  const pickOrder = ['Lo que más cotizas', ...GROUPS, 'Baños', 'Cortes y tablas', 'Madera y tapizados', 'Otros trabajos'] as string[]
+  // Arriba, lo que más ha cotizado (de sus cotizaciones guardadas).
+  const usedCount = new Map<string, number>()
+  for (const q of saved) if (q.quoter) { const k = learnKey(q.quoter); usedCount.set(k, (usedCount.get(k) ?? 0) + 1) }
+  const mostUsed = [...usedCount].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => pickAll.find((i) => i.v === k)).filter((i): i is PickItem => !!i).map((i) => ({ ...i, g: 'Lo que más cotizas' }))
+  const pickItems = [...mostUsed, ...pickAll].sort((a, b) => pickOrder.indexOf(a.g) - pickOrder.indexOf(b.g))
   // El mismo mueble en cada material, para compararlos y mandarlos como opciones.
   const compareOpts = (isNido
                     ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
@@ -354,52 +387,9 @@ export default function Quoter({ business }: { business: Business }) {
             </small>
           </section>
 
-          {shop.pieces.length > 0 && (
-            <section className="card quoter-cut-card">
-              <details className="quoter-cut">
-                <summary><Scissors className="i-inline" aria-hidden /> Despiece: {shop.pieces.reduce((a, p) => a + p.q, 0)} piezas{shop.source === 'propuesto' ? ` (sale de «${shop.from}», revísalo)` : ''}</summary>
-                <ul className="quoter-cut-list">
-                  {shop.pieces.map((p, i) => <li key={i}><span>{p.q} × {p.n}</span><span className="num">{Math.round(p.l)} × {Math.round(p.a)} mm{p.e && /[^-]/.test(p.e) ? ` · ${edgeText(p.e)}` : ''}</span></li>)}
-                </ul>
-              </details>
-              <ToCutsButton pieces={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn ghost small" />
-            </section>
-          )}
-
-          <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} money={money}
-            onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex } : undefined)}
-            ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
-            <CutTeach businessId={business.id} learnKey={myKey} calc={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} />
-          </MyPrice>
-
-          {lines.length > 0 && (
-            <section className="card">
-              <h2>Productos de esta cotización</h2>
-              <ol className="moves quoter-lines">
-                {lines.map((l, i) => <li key={i}><span>{i + 1}. {l.name} · {l.q} {l.q === 1 ? unitName(l.u) : l.u}{l.detail ? <><br /><small className="muted">{l.detail}</small></> : null}</span><span className="row-end"><strong>{money(l.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setLines(lines.filter((_, j) => j !== i)); setMsg({ ok: true, text: `Quitaste ${l.name.toLowerCase()} de la cotización.` }) }} aria-label={`Quitar ${l.name}`}>Quitar</button></span></li>)}
-                <li><span><strong>{lines.length + 1}. El que estás armando abajo:</strong> {type.n} · {form.q} {form.q === 1 ? unitName(type.u) : type.u}</span><strong>{money(r.priceCents)}</strong></li>
-              </ol>
-              <small className="muted">El precio de arriba ya es la suma de todos. El mensaje y la cotización guardada llevan cada producto con su precio.</small>
-            </section>
-          )}
-
           <section className="card form">
-            <div className="two">
-              <label>
-                Cliente
-                <input list="quoter-customers" value={customer} onChange={(e) => { setCustomer(e.target.value); const c = customers.find((x) => x.name.localeCompare(e.target.value.trim(), 'es', { sensitivity: 'base' }) === 0); if (c) setPhone(c.phone) }} placeholder="Nombre" autoComplete="off" />
-                <datalist id="quoter-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
-              </label>
-              <label>
-                WhatsApp <small className="muted">(opcional)</small>
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="378 123 4567" />
-              </label>
-            </div>
-            <div className="type-tiles" role="group" aria-label="Elegir rápido qué se va a hacer">
-              {[...Object.entries(types).map(([k, t]) => [k, t.n] as const), ...(hasDesk ? [[DESK_KEY, 'Escritorio'] as const] : []), ...(hasBoard ? [[BOARD_KEY, 'Tabla de picar'] as const] : []), ...(!(TABLAS_KEY in types) ? [[TABLAS_KEY, 'Tablas de melamina'] as const] : []), ...(hasRecep ? [[RECEPTION_KEY, 'Recepción'] as const] : []), ...(!(PICNIC_KEY in types) ? [[PICNIC_KEY, 'Mesa de picnic'] as const] : []), ...(!(NIDO_KEY in types) ? [[NIDO_KEY, 'Base de cama'] as const] : []), ...(!(TAPIZ_KEY in types) ? [[TAPIZ_KEY, 'Tapizados'] as const] : []), ...(!(TARIMA_KEY in types) ? [[TARIMA_KEY, 'De tarima'] as const] : []), ...(hasSimple ? [[SIMPLE_KEY, 'Closet sencillo'] as const] : [])].map(([k, n]) => (
-                <button key={k} type="button" className={`type-tile ${form.type === k ? 'on' : ''}`} aria-pressed={form.type === k} onClick={() => pickType(k)}><TypeGlyph kind={`${k} ${n.toLowerCase()}`} /><span>{n.replace(/^Cocina – /, '').replace(/ \/ .*/, '').replace(/^./, (c) => c.toUpperCase())}</span></button>
-              ))}
-            </div>
+            <h2 className="step-h"><b>1</b>¿Qué vas a cotizar?</h2>
+            <FurniturePicker value={inlineT ? `base:${inlineT.key}` : form.type} items={pickItems} onPick={(v) => (v.startsWith('base:') ? openBase(v.slice(5)) : pickType(v))} />
             {(templates.length > 0 || tplEdit) && (
               <div className="tpl">
                 <div className="row-between"><strong>Mis muebles de siempre</strong>{templates.length > 0 && <button type="button" className="link" onClick={() => setTplEdit(!tplEdit)}>{tplEdit ? 'Listo' : 'Quitar'}</button>}</div>
@@ -410,23 +400,7 @@ export default function Quoter({ business }: { business: Business }) {
                 </div>
               </div>
             )}
-            <label>
-              ¿Qué se va a hacer?
-              <select value={inlineT ? `base:${inlineT.key}` : form.type} onChange={(e) => (e.target.value.startsWith('base:') ? openBase(e.target.value.slice(5)) : pickType(e.target.value))}>
-                {Object.entries(types).map(([k, t]) => <option key={k} value={k}>{t.n}</option>)}
-                {hasDesk && <option value={DESK_KEY}>Escritorio a la medida</option>}
-                {hasBoard && <option value={BOARD_KEY}>Tabla de picar</option>}
-                {!(TABLAS_KEY in types) && <option value={TABLAS_KEY}>Tablas de melamina a la medida (por m², sin ser mueble)</option>}
-                {hasRecep && <option value={RECEPTION_KEY}>Barra de recepción (recta o en L)</option>}
-                {!(PICNIC_KEY in types) && <option value={PICNIC_KEY}>Mesa de picnic de madera (por personas)</option>}
-                {!(NIDO_KEY in types) && <option value={NIDO_KEY}>Base de cama (sencilla, con cajones o con cama extra)</option>}
-                {!(TARIMA_KEY in types) && <option value={TARIMA_KEY}>Muebles de madera de tarima (bancas, mesas, jardineras)</option>}
-                {!(TAPIZ_KEY in types) && <option value={TAPIZ_KEY}>Sillas, bancas, sillones y cabeceras tapizadas (madera sólida)</option>}
-                {hasSimple && <option value={SIMPLE_KEY}>Closet sencillo abierto (con tubos)</option>}
-                {Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                {GROUPS.map((g) => <optgroup key={g} label={`Con despiece exacto · ${g}`}>{TEMPLATES.filter((x) => x.group === g && !BASE_DUPES.includes(x.key)).map((x) => <option key={x.key} value={`base:${x.key}`}>{x.name}</option>)}</optgroup>)}
-              </select>
-            </label>
+            <h2 className="step-h"><b>2</b>Medidas y opciones</h2>
             {inlineT && baseSnap && (
               <>
                 <div className="two">
@@ -453,6 +427,7 @@ export default function Quoter({ business }: { business: Business }) {
                   </div>
                 )}
                 {inlineInfo && <small className="muted">{inlineInfo}</small>}
+                {(() => { try { const [W, H, D] = inlineT.dims({ ...defaultValues(inlineT), ...baseSnap.values }); const bt = calcBase(baseSnap, cfg).built; return W > 0 && H > 0 ? <details className="mini-fold" open><summary>Dibujo con medidas</summary><Plan2D width={W} height={H} depth={D || 400} doors={bt.puertas} drawers={bt.cajones} front={bt.front} title={baseTitle(baseSnap)} business={business.name} customer={customer} /></details> : null } catch { return null } })()}
                 <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver plano, 3D, despiece y más opciones</button>
               </>
             )}
@@ -652,18 +627,37 @@ export default function Quoter({ business }: { business: Business }) {
               </label>
             </div></details>}
             <button type="button" className="btn" disabled={!(form.q > 0) || r.priceCents <= 0} onClick={() => { setLines([...lines, lineOf(cfg, types, form, mats, over)]); setMsg({ ok: true, text: `${type.n} quedó en la cotización (${money(r.priceCents)}). Ahora elige arriba el siguiente producto.` }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>＋ Agregar otro producto a esta cotización</button>
-            <div className="two">
-              <label>
-                Entrega aprox.
-                <input value={delivery} onChange={(e) => setDelivery(e.target.value)} />
-              </label>
-              <label>
-                Descripción para el cliente
-                <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Ej. color nogal, 6 puertas" />
-              </label>
-            </div>
-            <label className="check"><input type="checkbox" checked={iva} onChange={(e) => setIva(e.target.checked)} /><span>Sumar IVA ({IVA_RATE} %) al precio</span></label>
           </section>
+
+          {lines.length > 0 && (
+            <section className="card">
+              <h2>Productos de esta cotización</h2>
+              <ol className="moves quoter-lines">
+                {lines.map((l, i) => <li key={i}><span>{i + 1}. {l.name} · {l.q} {l.q === 1 ? unitName(l.u) : l.u}{l.detail ? <><br /><small className="muted">{l.detail}</small></> : null}</span><span className="row-end"><strong>{money(l.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setLines(lines.filter((_, j) => j !== i)); setMsg({ ok: true, text: `Quitaste ${l.name.toLowerCase()} de la cotización.` }) }} aria-label={`Quitar ${l.name}`}>Quitar</button></span></li>)}
+                <li><span><strong>{lines.length + 1}. El que estás armando abajo:</strong> {type.n} · {form.q} {form.q === 1 ? unitName(type.u) : type.u}</span><strong>{money(r.priceCents)}</strong></li>
+              </ol>
+              <small className="muted">El precio de arriba ya es la suma de todos. El mensaje y la cotización guardada llevan cada producto con su precio.</small>
+            </section>
+          )}
+
+          {shop.pieces.length > 0 && (
+            <section className="card quoter-cut-card">
+              <details className="quoter-cut">
+                <summary><Scissors className="i-inline" aria-hidden /> Despiece: {shop.pieces.reduce((a, p) => a + p.q, 0)} piezas{shop.source === 'propuesto' ? ` (sale de «${shop.from}», revísalo)` : ''}</summary>
+                <ul className="quoter-cut-list">
+                  {shop.pieces.map((p, i) => <li key={i}><span>{p.q} × {p.n}</span><span className="num">{Math.round(p.l)} × {Math.round(p.a)} mm{p.e && /[^-]/.test(p.e) ? ` · ${edgeText(p.e)}` : ''}</span></li>)}
+                </ul>
+              </details>
+              <ToCutsButton pieces={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn ghost small" />
+            </section>
+          )}
+
+          <h2 className="step-h out"><b>3</b>Revisa el precio</h2>
+          <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} money={money}
+            onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex } : undefined)}
+            ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
+            <CutTeach businessId={business.id} learnKey={myKey} calc={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} />
+          </MyPrice>
 
           <section className="card">
             <div className="kv"><span>Anticipo para iniciar ({adv.coversMaterial ? 'cubre el material' : `${cfg.anticipo} %`})</span><strong>{money(advance)}</strong></div>
@@ -702,6 +696,32 @@ export default function Quoter({ business }: { business: Business }) {
                 )}
               </>
             )}
+          </section>
+
+          <section className="card form">
+            <h2 className="step-h"><b>4</b>Cliente y entrega</h2>
+            <div className="two">
+              <label>
+                Cliente
+                <input list="quoter-customers" value={customer} onChange={(e) => { setCustomer(e.target.value); const c = customers.find((x) => x.name.localeCompare(e.target.value.trim(), 'es', { sensitivity: 'base' }) === 0); if (c) setPhone(c.phone) }} placeholder="Nombre" autoComplete="off" />
+                <datalist id="quoter-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+              </label>
+              <label>
+                WhatsApp <small className="muted">(opcional)</small>
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="378 123 4567" />
+              </label>
+            </div>
+            <div className="two">
+              <label>
+                Entrega aprox.
+                <input value={delivery} onChange={(e) => setDelivery(e.target.value)} />
+              </label>
+              <label>
+                Descripción para el cliente
+                <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Ej. color nogal, 6 puertas" />
+              </label>
+            </div>
+            <label className="check"><input type="checkbox" checked={iva} onChange={(e) => setIva(e.target.checked)} /><span>Sumar IVA ({IVA_RATE} %) al precio</span></label>
           </section>
 
           <div className="quoter-actions">

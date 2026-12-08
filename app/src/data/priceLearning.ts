@@ -78,7 +78,7 @@ export function cutHabits(business: Business, jobs: Pick<JobItem, 'job' | 'quote
 }
 
 /** Un despiece que el dueño enseñó (captura o archivo), ya comparado con el calculado. */
-export type CutLesson = { key: string; at: string; /** Su tablero entre el calculado. */ m2Ratio: number; added: string[]; removed: string[] }
+export type CutLesson = { key: string; at: string; /** Su tablero entre el calculado. */ m2Ratio: number; added: string[]; removed: string[]; /** De su archivo de SketchCut: hojas que usó y si deja girar las piezas. */ sheets?: number; rotates?: boolean }
 
 /** El archivo no es texto (un proyecto binario del programa de cortes). */
 export const looksBinary = (text: string) => { const s = text.slice(0, 4000); let bad = 0; for (const c of s) if (c === '\uFFFD' || c.charCodeAt(0) < 9) bad++; return s.length > 0 && bad / s.length > 0.02 }
@@ -103,6 +103,36 @@ export function parsePiecesText(text: string): BPiece[] {
   // Medidas chicas en todo el archivo: venía en centímetros.
   const k = rows.every((r) => r.l <= 300 && r.a <= 300) ? 10 : 1
   return rows.slice(0, 200).map((r, i) => { const l = Math.round(r.l * k), a = Math.round(r.a * k); return { n: r.n || `Pieza ${i + 1}`, l: Math.max(l, a), a: Math.min(l, a), q: r.q, e: '----' as BPiece['e'] } })
+}
+
+/** Lo que trae un proyecto de SketchCut PRO (.sct): piezas, hoja y cómo quedaron acomodadas. */
+export type SctRead = { pieces: BPiece[]; sheet?: { l: number; a: number }; sheets: number; /** Copias que el programa giró. */ rotated: number; /** Piezas marcadas con veta (no se giran). */ fixed: number }
+
+/** Lee un .sct: tras `<Parts>`, cada pieza es `largoXanchoXcantidad`, sus cantos, su bandera de giro (`00` = con veta) y una línea por copia acomodada (`1{girada}{hoja}_…`). */
+export function readSct(text: string): SctRead | undefined {
+  const lines = text.split(/\r?\n/).map((x) => x.trim())
+  const at = lines.findIndex((x) => /^<Parts>/i.test(x))
+  if (at < 0) return undefined
+  const sh = lines.slice(0, at).map((x) => x.match(/^(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)_(\d+)$/)).find(Boolean)
+  const out: SctRead = { pieces: [], sheets: 0, rotated: 0, fixed: 0, ...(sh && { sheet: { l: Number(sh[1]), a: Number(sh[2]) } }) }
+  const used = new Set<string>()
+  let cur: BPiece | undefined
+  for (const line of lines.slice(at + 1)) {
+    if (/^<(USnips|NSnips)/i.test(line)) break
+    const part = line.match(/^(\d+(?:\.\d+)?)X(\d+(?:\.\d+)?)X(\d+)$/)
+    if (part) {
+      const l = Math.round(Number(part[1])), a = Math.round(Number(part[2])), q = Number(part[3])
+      cur = l > 0 && a > 0 && q > 0 ? { n: `Pieza ${out.pieces.length + 1}`, l: Math.max(l, a), a: Math.min(l, a), q, e: '----' as BPiece['e'] } : undefined
+      if (cur) out.pieces.push(cur)
+      continue
+    }
+    if (!cur) continue
+    if (line === '00') out.fixed += cur.q
+    const pos = line.match(/^1([01])(\d+)_/)
+    if (pos) { if (pos[1] === '1') out.rotated++; used.add(pos[2]) }
+  }
+  out.sheets = used.size || (sh ? Number(sh[3]) : 0)
+  return out.pieces.length ? out : undefined
 }
 
 /** Compara su despiece con el calculado, pieza por pieza y por medida (los nombres de una captura no sirven para comparar). */

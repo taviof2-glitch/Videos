@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { BPiece } from '../data/bases'
 import { TABLAS_ITEM, tablasFromGuess } from '../data/photoCatalog'
-import { lessonFrom, looksBinary, parsePiecesText, saveCutLesson, type CutLesson } from '../data/priceLearning'
+import { lessonFrom, looksBinary, parsePiecesText, readSct, saveCutLesson, type CutLesson, type SctRead } from '../data/priceLearning'
 import { tablasPieces } from '../data/quoter'
 import { analyzeFurniture } from '../sync/assistant'
 import { shrinkPhoto } from './photoShrink'
@@ -15,7 +15,7 @@ const ASK = 'Es mi despiece (lista de cortes de mi programa). Lee TODAS las piez
 export default function CutTeach({ businessId, learnKey, calc, title }: { businessId: string; learnKey: string; calc: BPiece[]; title: string }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
-  const [read, setRead] = useState<{ pieces: BPiece[]; lesson?: CutLesson }>()
+  const [read, setRead] = useState<{ pieces: BPiece[]; lesson?: CutLesson; sct?: SctRead }>()
 
   async function take(files: File[]) {
     setBusy(true)
@@ -24,21 +24,24 @@ export default function CutTeach({ businessId, learnKey, calc, title }: { busine
     try {
       const imgs = files.filter((f) => f.type.startsWith('image/'))
       let pieces: BPiece[] = []
+      let sct: SctRead | undefined
       if (imgs.length) {
         const photos = await Promise.all(imgs.slice(0, MAX_FILES).map((f) => shrinkPhoto(f, 1600)))
         const g = await analyzeFurniture({ images: photos.map((p) => p.data), mediaType: 'image/jpeg', text: ASK, catalog: [TABLAS_ITEM] })
         pieces = tablasPieces(tablasFromGuess(g.values))
       } else {
         const text = await files[0].text()
-        if (looksBinary(text)) throw new Error('Ese archivo no se puede leer directo. Mejor manda una captura de la lista de piezas, o expórtala como CSV o texto.')
-        pieces = parsePiecesText(text)
+        sct = readSct(text)
+        if (sct) pieces = sct.pieces
+        else if (looksBinary(text)) throw new Error('Ese archivo no se puede leer directo. Mejor manda una captura de la lista de piezas, o expórtala como CSV o texto.')
+        if (!sct) pieces = parsePiecesText(text)
         if (!pieces.length) {
           const g = await analyzeFurniture({ text: `${ASK}\n\n${text.slice(0, 5500)}`, catalog: [TABLAS_ITEM] })
           pieces = tablasPieces(tablasFromGuess(g.values))
         }
       }
       if (!pieces.length) throw new Error('No encontré piezas con medidas. Prueba con una captura más clara de la lista.')
-      setRead({ pieces, ...(calc.length > 0 && { lesson: lessonFrom(learnKey, pieces, calc) }) })
+      setRead({ pieces, ...(sct && { sct }), ...(calc.length > 0 && { lesson: { ...lessonFrom(learnKey, pieces, calc), ...(sct && { sheets: sct.sheets, rotates: sct.fixed === 0 }) } }) })
     } catch (e) {
       setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo leer.' })
     }
@@ -50,8 +53,8 @@ export default function CutTeach({ businessId, learnKey, calc, title }: { busine
   return (
     <div className="cut-teach">
       <label className={`btn ghost ${busy ? 'disabled' : ''}`}>
-        {busy ? 'Leyendo tu despiece…' : 'Enséñale tu despiece (captura o archivo)'}
-        <input type="file" accept="image/*,.csv,.txt,.tsv,.xml,.json,text/*" multiple hidden disabled={busy} onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void take(fs) }} />
+        {busy ? 'Leyendo tu despiece…' : 'Enséñale tu despiece (captura o archivo de SketchCut)'}
+        <input type="file" accept="image/*,.sct,.csv,.txt,.tsv,.xml,.json,text/*" multiple hidden disabled={busy} onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void take(fs) }} />
       </label>
       {msg && <p className={`note-box ${msg.ok ? '' : 'bad'}`} role="status">{msg.text}</p>}
       {read && (
@@ -65,6 +68,7 @@ export default function CutTeach({ businessId, learnKey, calc, title }: { busine
               {!l.added.length && !l.removed.length && <><br />Las piezas coinciden.</>}
             </>
           ) : ' Este trabajo no tiene despiece calculado para comparar, pero lo puedes pasar a Cortes.'}
+          {read.sct && <><br />Tu archivo de SketchCut: {read.sct.sheets} {read.sct.sheets === 1 ? 'hoja' : 'hojas'}{read.sct.sheet ? ` de ${read.sct.sheet.l} × ${read.sct.sheet.a} mm` : ''}; {read.sct.fixed ? `${read.sct.fixed} piezas con veta (sin girar)` : `deja girar las piezas (${read.sct.rotated} giradas)`}.</>}
           <ul className="quoter-cut-list">
             {read.pieces.map((p, i) => <li key={i}><span>{p.q} × {p.n}</span><span className="num">{Math.round(p.l)} × {Math.round(p.a)} mm</span></li>)}
           </ul>

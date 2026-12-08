@@ -3,10 +3,53 @@ const W = '#e6d2ac', WD = '#b98f5e', K = '#2c2c2e', F = '#c3ceca', S = '#8f969d'
 const r = (x: number, y: number, w: number, h: number, fill = W, rx = 1.5) => <rect x={x} y={y} width={w} height={h} rx={rx} fill={fill} stroke="#8b7654" strokeWidth={0.8} />
 const l = (d: string, stroke = K, w = 1.6) => <path d={d} fill="none" stroke={stroke} strokeWidth={w} strokeLinecap="round" />
 
+const thin = '#8b7654'
+const c = (cx: number, cy: number, rad: number, fill = K) => <circle cx={cx} cy={cy} r={rad} fill={fill} />
+/** Dibujos de los muebles de Bases, por su clave. */
+const BY_KEY: Record<string, () => React.ReactNode> = {
+  buro: () => <>{r(9, 9, 22, 23)}{l('M9 20.5h22', thin, 0.8)}{l('M17 15h6M17 26h6')}{l('M11.5 32v4M28.5 32v4', WD, 2.2)}</>,
+  comoda: () => <>{r(5, 8, 30, 26)}{l('M5 16.7h30M5 25.3h30', thin, 0.8)}{l('M17 12.4h6M17 21h6M17 29.6h6')}</>,
+  coc_caj: () => <>{r(3, 6, 34, 3, WD, 1)}{r(8, 9, 24, 26)}{l('M8 17.7h24M8 26.3h24', thin, 0.8)}{l('M17 13.4h6M17 22h6M17 30.6h6')}</>,
+  zapatera: () => <>{r(7, 5, 26, 30, '#f5f1e8')}{l('M9 14.5l22-3M9 23.5l22-3M9 32.5l22-3', WD, 1.8)}</>,
+  librero: () => <>{r(8, 4, 24, 32, '#f5f1e8')}{l('M8 12h24M8 20h24M8 28h24', WD, 1.6)}{r(11, 6, 3, 6, '#aebfd0', 0.5)}{r(15, 7, 3, 5, '#d9b7a6', 0.5)}{r(23, 14, 3, 6, '#b9c9b4', 0.5)}{r(12, 22, 3, 6, '#d9b7a6', 0.5)}</>,
+  multiusos8: () => <>{r(5, 5, 30, 30, '#f5f1e8')}{l('M5 20h30M12.5 5v30M20 5v30M27.5 5v30', WD, 1.5)}</>,
+  repisa: () => <>{l('M5 15h30', WD, 3.6)}{l('M9 28h22', WD, 3.6)}{r(10, 7, 3, 6, '#aebfd0', 0.5)}{r(14, 8, 3, 5, '#d9b7a6', 0.5)}{c(25, 23.5, 2.6, '#b9c9b4')}</>,
+  cubo: () => <>{r(5, 5, 14, 14, '#f5f1e8')}{r(21, 5, 14, 14, '#f5f1e8')}{r(5, 21, 14, 14, '#f5f1e8')}{r(21, 21, 14, 14, '#f5f1e8')}</>,
+  esquinero_repisas: () => <>{l('M8 4v32', WD, 2.6)}{l('M8 12h9M8 20h15M8 28h21M8 36h26', WD, 2.2)}</>,
+  tocador: () => <><rect x={13} y={3} width={14} height={15} rx={7} fill={F} stroke={thin} strokeWidth={0.8} />{r(4, 20, 32, 4, WD, 1)}{r(6, 24, 10, 9)}{l('M9 28.5h4')}{l('M33 24v12M7 33v3', WD, 2.2)}</>,
+  cabecera_buros: () => <>{r(3, 6, 34, 15, WD, 2)}{r(11, 20, 18, 9, '#f5f1e8', 2.5)}{r(3, 22, 7, 11)}{r(30, 22, 7, 11)}{l('M5 27h3M32 27h3', K, 1.3)}</>,
+  litera: () => <>{l('M6 4v32M34 4v32', WD, 2.6)}{r(6, 10, 28, 5, '#f5f1e8', 2)}{r(6, 26, 28, 5, '#f5f1e8', 2)}{l('M25 15v11M30 15v11M25 19h5M25 22.5h5', K, 1.1)}</>,
+  cama_alta: () => <>{l('M6 4v32M22 9v27', WD, 2.6)}{r(6, 8, 28, 5, '#f5f1e8', 2)}{r(23, 29, 12, 7)}{r(27, 22, 8, 7)}{r(31, 15, 4, 7)}</>,
+  torre_castillo: () => <>{r(11, 15, 18, 21)}{r(11, 11, 4, 4)}{r(18, 11, 4, 4)}{r(25, 11, 4, 4)}<path d="M13 11 20 3l7 8z" fill="#d9b7a6" stroke={thin} strokeWidth={0.8} />{r(17, 27, 6, 9, WD, 3)}</>,
+  mesa_centro: () => <>{r(4, 14, 32, 4, WD, 1)}{l('M8 18v14M32 18v14', thin, 2.2)}{l('M8 27h24', WD, 1.8)}</>,
+  consola: () => <>{r(4, 9, 32, 4, WD, 1)}{r(6, 13, 28, 6)}{l('M13 16h4M23 16h4', K, 1.3)}{l('M8 19v17M32 19v17', thin, 2.2)}</>,
+  carrito: () => <>{r(9, 7, 22, 23)}{l('M9 18.5h22', thin, 0.8)}{l('M17 13h6M17 24h6')}{c(13, 33.5, 2.4)}{c(27, 33.5, 2.4)}</>,
+  planchador: () => <>{r(4, 10, 32, 4, F, 2)}{l('M12 14l16 21M28 14 12 35', S, 1.8)}</>,
+  portamicro: () => <>{r(9, 3, 22, 34)}{r(12, 8, 16, 9, K, 1.5)}{l('M9 21h22', thin, 0.8)}{l('M18 25v5M22 25v5')}</>,
+  columna_horno: () => <>{r(9, 3, 22, 34)}{r(12, 13, 16, 11, K, 1.5)}{l('M14 15.5h12', S, 1.2)}{l('M17 7h6M17 30h6')}</>,
+  lavabo: () => <>{l('M20 11V6h5', S, 1.8)}{r(9, 11, 22, 5, '#f5f1e8', 2.5)}{r(6, 16, 28, 18)}{l('M20 16v18', thin, 0.8)}{l('M17 23v5M23 23v5')}</>,
+  coc_fregadero: () => <>{l('M20 9V4h5', S, 1.8)}{r(3, 9, 34, 4, WD, 1)}{r(11, 9, 18, 4, F, 1.5)}{r(5, 13, 30, 21)}{l('M20 13v21', thin, 0.8)}{l('M17 21v5M23 21v5')}</>,
+  torre: () => <>{r(11, 3, 18, 34)}{l('M11 21h18', thin, 0.8)}{l('M25.5 10v6M25.5 26v6')}</>,
+  cocinero: () => <>{r(6, 3, 28, 11)}{l('M20 3v11', thin, 0.8)}{l('M17 7v4M23 7v4')}{r(4, 20, 32, 3, WD, 1)}{r(6, 23, 28, 13)}{l('M20 23v13', thin, 0.8)}{l('M17 27v4M23 27v4')}</>,
+  esquinero_alto: () => <><path d="M5 6h30v14H19v0H5z" fill={W} stroke={thin} strokeWidth={0.8} />{l('M20 6v14', thin, 0.8)}{l('M16 11v4M24 11v4')}{l('M5 32h30', S, 1.2)}</>,
+  ropero: () => <>{r(5, 3, 30, 26)}{l('M20 3v26', thin, 0.8)}{r(5, 29, 30, 7)}{l('M17 14v5M23 14v5M17 32.5h6')}</>,
+  ropero_infantil: () => <>{r(6, 4, 28, 28, '#f5f1e8')}{l('M20 4v28', WD, 1.5)}{l('M8 9h10', S, 1.6)}{r(10, 10, 3, 9, '#aebfd0', 1)}{r(14, 10, 3, 7, '#d9b7a6', 1)}{r(21, 18, 12, 6)}{r(21, 25, 12, 6)}{l('M25 21h4M25 28h4', K, 1.2)}{l('M9 32v4M31 32v4', WD, 2.2)}</>,
+  panel_tv: () => <>{r(6, 4, 28, 25, WD, 1.5)}{r(11, 9, 18, 11, K, 1.5)}{l('M8 34h24', WD, 3.2)}</>,
+  centro_tv: () => <>{r(4, 4, 32, 20, WD, 1.5)}{r(11, 8, 18, 11, K, 1.5)}{r(4, 26, 32, 9)}{l('M13 30.5h4M23 30.5h4', K, 1.4)}</>,
+  tv_modular: () => <>{r(9, 5, 22, 15, '#f5f1e8', 1)}{r(12, 8, 16, 9, K, 1.5)}{r(3, 25, 34, 9)}{l('M12 29.5h4M24 29.5h4', K, 1.4)}{r(33, 5, 4, 20)}</>,
+  cama_baja: () => <>{r(4, 9, 5, 22, WD)}{r(9, 15, 27, 7, '#f5f1e8', 3)}{r(9, 22, 27, 9)}{l('M22.5 22v9', thin, 0.8)}{l('M14 26.5h4M27 26.5h4', K, 1.4)}</>,
+  cama_sofa: () => <>{r(4, 8, 32, 10, WD, 2)}{r(4, 14, 5, 16, WD)}{r(31, 14, 5, 16, WD)}{r(9, 18, 22, 7, '#f5f1e8', 3)}{r(9, 25, 22, 6)}</>,
+  puerta_mueble: () => <>{r(5, 6, 13, 28)}{r(22, 6, 13, 28)}{l('M15 18v5M25 18v5')}</>,
+  caja_libre: () => <>{r(6, 8, 28, 26, '#f5f1e8')}{l('M6 8l28 26M34 8 6 34', thin, 0.7)}{l('M3 5h6M3 5v6M37 35h-6M37 35v-6', K, 1.4)}</>,
+  bano: () => <>{l('M20 11V6h5', S, 1.8)}{r(9, 11, 22, 5, '#f5f1e8', 2.5)}{r(6, 16, 28, 18)}{l('M20 16v18', thin, 0.8)}{l('M17 23v5M23 23v5')}</>,
+}
+
 export default function TypeGlyph({ kind }: { kind: string }) {
   const k = kind.replace(/^_+/, '')
+  const own = BY_KEY[k.split(' ')[0].replace(/^base:/, '')]
   let body
-  if (/cocina_sup|alacena/.test(k)) body = <>{r(4, 6, 15, 16)}{r(21, 6, 15, 16)}{l('M16 14v4M24 14v4')}{l('M4 32h32', S, 1.2)}</>
+  if (own) body = own()
+  else if (/cocina_sup|alacena/.test(k)) body = <>{r(4, 6, 15, 16)}{r(21, 6, 15, 16)}{l('M16 14v4M24 14v4')}{l('M4 32h32', S, 1.2)}</>
   else if (/cocina|isla/.test(k)) body = <>{r(3, 9, 34, 3, WD, 1)}{r(4, 13, 11, 6)}{r(4, 20, 11, 6)}{r(4, 27, 11, 6)}{r(16, 13, 10, 20)}{r(27, 13, 9, 20)}{l('M8 16h3M8 23h3M8 30h3M24 21v4M29 21v4')}</>
   else if (/simple|sencillo/.test(k)) body = <>{r(5, 4, 30, 32, '#f5f1e8')}{l('M7 10h26', S, 1.8)}{r(11, 11, 4, 14, '#aebfd0', 1.5)}{r(18, 11, 4, 17, '#d9b7a6', 1.5)}{r(25, 11, 4, 12, '#b9c9b4', 1.5)}{l('M6 31h28', WD, 1.4)}</>
   else if (/closet|vestidor/.test(k)) body = <>{r(5, 4, 15, 32)}{r(20, 4, 15, 32)}{l('M17 18v5M23 18v5')}</>

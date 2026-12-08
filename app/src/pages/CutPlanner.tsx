@@ -6,6 +6,7 @@ import { cutList, DEFAULT_SPECS, KIND_LABEL, type FurnitureKind } from '../data/
 import { fromCutPieces } from '../data/labels'
 import { listQuotes } from '../data/quotes'
 import { takeCutInbox } from '../ui/ToCuts'
+import { readSct } from '../data/priceLearning'
 import { cutSize, fmtLen, planDxf, planLightburn, toMm, UNIT_LABEL, type StockSheet, type Unit } from '../data/cutProject'
 import { listOffcuts, saveOffcuts } from '../data/offcuts'
 import { cortecloudJson, fromBases, newMaterial, newPiece, newProject, orderText, parsePieces, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, type CutPiece, type CutPrices, type CutProject, type Edge } from '../data/cutProject'
@@ -147,6 +148,7 @@ export default function CutPlanner({ business }: { business: Business }) {
       <p className="muted">Arma la lista de piezas con sus cantos, perforaciones y ranura; la app acomoda las hojas, te dice cuánto cuesta el corte y te da el archivo para subirlo a la plataforma de tu proveedor.</p>
 
       <section className="card form">
+        <h2 className="step-h"><b>1</b>Trae las piezas</h2>
         <div className="two">
           <label>Proyecto<input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Ej. Closet recámara Ana" /></label>
           <label>Cliente<input value={p.customer} onChange={(e) => setP({ ...p, customer: e.target.value })} /></label>
@@ -158,6 +160,7 @@ export default function CutPlanner({ business }: { business: Business }) {
           {openQuotes.length > 0 && <optgroup label="Cotizaciones">{openQuotes.map((q) => <option key={q.id} value={q.id}>#{q.number} · {q.title || 'Sin título'}</option>)}</optgroup>}
         </select></label>}
         <label>Traer un producto con su despiece y cantos<select value="" onChange={(e) => fromProduct(e.target.value)}><option value="">Elige un mueble (medida estándar)…</option>{products.map(([g, list]) => <optgroup key={g} label={g}>{list.map((x) => <option key={x.k} value={x.k}>{x.n}</option>)}</optgroup>)}</select></label>
+        <label className="btn ghost" style={{ cursor: 'pointer' }}>Abrir archivo de SketchCut (.sct)<input type="file" accept=".sct,text/plain,*/*" hidden onChange={(e) => { const fl = e.target.files?.[0]; e.target.value = ''; if (fl) void fl.text().then((t) => { const r = readSct(t); if (r) addPieces(r.pieces, fl.name.replace(/\.sct$/i, ''), undefined, true); else setMsg('Ese archivo no es un proyecto de SketchCut (.sct).') }) }} /></label>
         <details>
           <summary>Pegar piezas de Excel</summary>
           <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Largo, ancho, cantidad, nombre (una pieza por renglón)\n720\t560\t2\tLateral\n868\t560\t2\tBase y techo'} />
@@ -169,7 +172,7 @@ export default function CutPlanner({ business }: { business: Business }) {
       </section>
 
       <section className="card form">
-        <h2>Materiales</h2>
+        <h2 className="step-h"><b>2</b>Materiales</h2>
         {p.materials.map((m) => (
           <div key={m.id} className="cut-mat">
             <input aria-label="Material" value={m.name} onChange={(e) => setMat(m.id, { name: e.target.value })} />
@@ -208,7 +211,7 @@ export default function CutPlanner({ business }: { business: Business }) {
       </section>
 
       <section className="card form">
-        <h2>Piezas <small className="muted">· {quote.pieceCount} en total</small></h2>
+        <h2 className="step-h"><b>3</b>Piezas <small className="muted">· {quote.pieceCount} en total</small></h2>
         <small className="muted">Cantos: toca L1, L2 (lados largos) o A1, A2 (lados cortos) para poner canto delgado (D) o grueso (G).</small>
         {p.pieces.map((x) => (
           <div key={x.id} id={`pz-${x.id}`} className={`cut-piece ${sel === x.id ? 'sel' : ''}`} onFocus={() => { if (open !== x.id && !(x.l > 0 && x.a > 0)) setOpen(x.id) }}>
@@ -263,7 +266,7 @@ export default function CutPlanner({ business }: { business: Business }) {
       </section>
 
       <section className="card form">
-        <h2>Acomodo en hojas</h2>
+        <h2 className="step-h"><b>4</b>Acomodo en hojas</h2>
         {quote.plans.length === 0 ? <p className="muted">Pon largo y ancho a las piezas para ver el acomodo.</p> : <>
           <div className="cut-stats">
             <div><strong>{totalSheets}</strong><small>{totalStock ? `hojas + ${totalStock} ${totalStock === 1 ? 'retazo' : 'retazos'}` : 'hojas'}</small></div>
@@ -313,7 +316,7 @@ export default function CutPlanner({ business }: { business: Business }) {
       </section>
 
       <section className="card form">
-        <h2>Cuánto cuesta</h2>
+        <h2 className="step-h"><b>5</b>Cuánto cuesta</h2>
         <ul className="moves">
           <li><span>Tableros ({totalSheets} hojas{totalStock ? `; ${totalStock} ${totalStock === 1 ? 'retazo tuyo' : 'retazos tuyos'} sin costo` : ''})</span><span>{money(quote.boardsCents)}</span></li>
           {(quote.edgeD > 0 || quote.edgeG > 0) && <li><span>Cubrecanto ({quote.edgeD ? `${quote.edgeD} m delgado` : ''}{quote.edgeD && quote.edgeG ? ', ' : ''}{quote.edgeG ? `${quote.edgeG} m grueso` : ''}, +10 %)</span><span>{money(quote.edgeCents)}</span></li>}
@@ -333,7 +336,7 @@ export default function CutPlanner({ business }: { business: Business }) {
       </section>
 
       <section className="card form">
-        <h2>Mandar al proveedor</h2>
+        <h2 className="step-h"><b>6</b>Mandar al proveedor</h2>
         <div className="quick">
           <button type="button" className="btn primary" disabled={!quote.pieceCount} onClick={() => void file(cortecloudJson(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.json`, 'application/json')}>Archivo para Cortecloud</button>
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(projectCsv(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.csv`, 'text/csv')}>Lista en Excel (CSV)</button>
