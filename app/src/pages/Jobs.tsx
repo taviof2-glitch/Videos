@@ -370,6 +370,9 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
       <h3>Material de la obra</h3>
       <MaterialUseCard business={business} item={item} />
 
+      <details className="more-fold">
+        <summary>Fotos: antes, después y avance <small className="muted">({(job.photos?.length ?? 0) + (job.before ? 1 : 0)})</small></summary>
+        <div className="more-fold-body">
       <h3>Antes y después</h3>
       <div className="before-after">
         <figure>
@@ -408,13 +411,21 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
         </label>
       )}
 
+        </div>
+      </details>
+
       <h3>Lo que lleva la obra</h3>
       <JobMaterial business={business} item={item} customer={customer} />
       {item.quote?.quoter && <Link to={`/taller/${item.id}`} className="btn primary">Taller: corte, piezas, perforaciones y armado</Link>}
 
-      <h3>Cambios que pidió el cliente</h3>
-      <JobChanges business={business} item={item} />
-      <JobNotes business={business} item={item} />
+      <details className="more-fold" open={!!(job.changes?.length || job.log?.length)}>
+        <summary>Cambios del cliente y bitácora</summary>
+        <div className="more-fold-body">
+          <h3>Cambios que pidió el cliente</h3>
+          <JobChanges business={business} item={item} />
+          <JobNotes business={business} item={item} />
+        </div>
+      </details>
       {msg && <p className="success" role="status">{msg}</p>}
       <div className="quick">
         <Link to="/agenda" state={{ cita: { kind: 'instalar', contactId: item.contactId, title: item.title, linkId: item.id, date: job.deliveryDate } }} className="btn ghost">Agendar instalación</Link>

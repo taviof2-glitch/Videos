@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Truck, Users } from 'lucide-react'
 import { listContacts } from '../data/contacts'
 import type { Business, ContactType } from '../data/types'
 import { KINDS } from './contactKinds'
@@ -23,7 +24,7 @@ export default function Contacts({ business, type }: { business: Business; type:
 
       {all.length === 0 ? (
         <section className="card empty-state">
-          <span aria-hidden>{kind.icon}</span>
+          {type === 'supplier' ? <Truck aria-hidden strokeWidth={1.75} /> : <Users aria-hidden strokeWidth={1.75} />}
           <h2>Aún no tienes {kind.title.toLowerCase()}</h2>
           <p className="muted">{kind.empty}</p>
           <Link to={`${kind.base}/nuevo`} className="btn primary">Agregar mi primer {kind.one}</Link>

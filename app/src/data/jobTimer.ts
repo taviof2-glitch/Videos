@@ -101,3 +101,19 @@ export const removeCost = (lines: JobCostLine[] | undefined, id: string) => (lin
 export function costsPatch(lines: JobCostLine[]): { costs?: JobCostLine[]; realMaterialCents?: number } {
   return lines.length ? { costs: lines, realMaterialCents: costsTotal(lines) } : { costs: undefined, realMaterialCents: undefined }
 }
+
+export type PhaseShare = { phase: TimerPhase; label: string; ms: number; pct: number }
+
+/** De todas las obras cronometradas: cuánto tiempo se va en cada fase y qué parte del total es. */
+export function phaseShares(timers: (JobTimer | undefined)[], now: number): { jobs: number; totalMs: number; rows: PhaseShare[] } {
+  const used = timers.filter((t) => totalMs(t, now) > 0)
+  const total = used.reduce((s, t) => s + totalMs(t, now), 0)
+  const rows = PHASES.map((phase) => {
+    const ms = used.reduce((s, t) => s + phaseMs(t, phase, now), 0)
+    return { phase, label: PHASE_LABEL[phase], ms, pct: total ? Math.round((ms / total) * 100) : 0 }
+  }).filter((r) => r.ms > 0)
+  // Que los porcentajes sumen 100: el redondeo que sobra o falta se lo lleva la fase más grande.
+  const big = rows.reduce<PhaseShare | undefined>((m, r) => (!m || r.ms > m.ms ? r : m), undefined)
+  if (big) big.pct += 100 - rows.reduce((s, r) => s + r.pct, 0)
+  return { jobs: used.length, totalMs: total, rows }
+}

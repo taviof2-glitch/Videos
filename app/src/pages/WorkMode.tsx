@@ -12,6 +12,7 @@ import { celebrate } from '../ui/celebrate'
 import { useWakeLock } from '../ui/useTilt'
 import WorkCuts from '../ui/WorkCuts'
 import PiecesEditor, { PiecesSource } from '../ui/PiecesEditor'
+import { JobTimerCard } from '../ui/JobTimer'
 
 /** Modo taller: pantalla grande y sencilla con la obra que toca, sus piezas y un botón gigante para pasarla de etapa. */
 export default function WorkMode({ business }: { business: Business }) {
@@ -69,6 +70,7 @@ export default function WorkMode({ business }: { business: Business }) {
         </div>
         {job.note && <p className="note-box">{job.note}</p>}
       </section>
+      <JobTimerCard key={item.id} jobId={item.id} job={job} onError={setError} />
       {editing === item.id ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing('')} /></section> : !prog && <section className="card"><PiecesSource data={data} onEdit={() => setEditing(item.id)} /></section>}
       {prog && editing !== item.id && (
         <section className="card" ref={cutsRef}>

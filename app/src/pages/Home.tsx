@@ -243,7 +243,7 @@ export default function Home({ business }: { business: Business }) {
             {months && months.filter((v) => v > 0).length > 1 && <div className="mini-bars" aria-hidden>{months.map((v, i) => <span key={i} className={i === months.length - 1 ? 'on' : ''} style={{ height: `${Math.max(8, (v / Math.max(...months, 1)) * 100)}%` }} />)}</div>}
           </div>
           <div className="month-grid">
-            <div><small className="muted">Vendiste</small><strong className="pos">{money(month.incomeCents)}</strong></div>
+            <div><small className="muted">Cobraste</small><strong className="pos">{money(month.incomeCents)}</strong></div>
             <div><small className="muted">Gastaste</small><strong className="neg">{money(month.expenseCents)}</strong></div>
             <div><small className="muted">Te quedó</small><strong className={month.profitCents < 0 ? 'neg' : 'pos'}>{money(month.profitCents)}</strong></div>
           </div>
@@ -274,7 +274,7 @@ export default function Home({ business }: { business: Business }) {
           </Link>
           <Link to="/deudas?t=pagar" className="card stat plain">
             <small>Debes</small>
-            <strong className="neg">{formatMoney(payable?.totalCents ?? 0, business.currency)}</strong>
+            <strong className={payable?.totalCents ? 'neg' : ''}>{formatMoney(payable?.totalCents ?? 0, business.currency)}</strong>
           </Link>
         </section>
       )}

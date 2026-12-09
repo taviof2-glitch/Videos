@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { hourProfitByType } from '../data/hourProfit'
+import { formatDuration, phaseShares } from '../data/jobTimer'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { dayKey, formatDay } from '../data/dates'
@@ -271,6 +272,7 @@ export default function Stats({ business }: { business: Business }) {
 
           <JobsProfit business={business} />
           <HourProfit business={business} />
+          <PhaseTime business={business} />
 
           <section className="card">
             <h2>Descargar reporte</h2>
@@ -317,6 +319,27 @@ function JobsProfit({ business }: { business: Business }) {
           </ul>
         </>
       )}
+    </section>
+  )
+}
+
+/** En qué fase del trabajo se va el tiempo (de las obras que cronometraste). */
+function PhaseTime({ business }: { business: Business }) {
+  const data = useLiveQuery(async () => phaseShares((await listJobs(business.id)).map((j) => j.job.timer), Date.now()), [business.id])
+  if (!data || !data.rows.length) return null
+  return (
+    <section className="card">
+      <h2>En qué se te va el tiempo</h2>
+      <p className="muted">De {data.jobs} {data.jobs === 1 ? 'obra cronometrada' : 'obras cronometradas'}: {formatDuration(data.totalMs)} de trabajo en total.</p>
+      <ul className="moves">
+        {data.rows.map((r) => (
+          <li key={r.phase} style={{ display: 'grid', gap: 4 }}>
+            <div className="row-between"><span>{r.label}<small className="muted"> · {formatDuration(r.ms)}</small></span><strong>{r.pct}%</strong></div>
+            <div className="goal-bar" aria-hidden><span style={{ width: `${Math.max(2, r.pct)}%` }} /></div>
+          </li>
+        ))}
+      </ul>
+      <small className="muted">Sale del cronómetro de cada obra. Entre más obras cronometres, más exacto.</small>
     </section>
   )
 }

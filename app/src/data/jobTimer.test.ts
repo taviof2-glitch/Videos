@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addCost, costsPatch, costsTotal, currentPhase, formatClock, formatDuration, looksForgotten, msToHours, nextPhaseOf, pauseTimer, phaseMs, phasesOf, removeCost, setNoInstall, setPhaseMinutes, startPhase, timerPatch, totalMs } from './jobTimer'
+import { addCost, costsPatch, costsTotal, currentPhase, formatClock, formatDuration, looksForgotten, msToHours, nextPhaseOf, pauseTimer, phaseMs, phaseShares, phasesOf, removeCost, setNoInstall, setPhaseMinutes, startPhase, timerPatch, totalMs } from './jobTimer'
 
 const T0 = Date.parse('2026-12-08T15:00:00Z')
 const MIN = 60_000
@@ -67,5 +67,15 @@ describe('lo que usé en la obra', () => {
   it('no acepta renglones sin nombre o sin costo', () => {
     expect(() => addCost([], '', 100)).toThrow()
     expect(() => addCost([], 'Canto', 0)).toThrow()
+  })
+})
+
+describe('en qué se va el tiempo', () => {
+  it('reparte el tiempo de todas las obras por fase', () => {
+    const a = pauseTimer(startPhase(undefined, 'corte', T0), T0 + 60 * MIN)
+    const b = pauseTimer(startPhase(undefined, 'armado', T0), T0 + 180 * MIN)
+    const r = phaseShares([a, b, undefined, { ms: {} }], T0 + 300 * MIN)
+    expect(r.jobs).toBe(2)
+    expect(r.rows.map((x) => [x.phase, x.pct])).toEqual([['corte', 25], ['armado', 75]])
   })
 })
