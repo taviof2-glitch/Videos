@@ -31,7 +31,6 @@ export default function Materials({ business }: { business: Business }) {
     <>
       <section className="row-between">
         <h1>Material del taller</h1>
-        <Link to="/mas" className="btn ghost small">Más</Link>
       </section>
       <p className="muted">Hojas, herrajes y retazos que tienes en el taller, y a cuánto los vende cada proveedor. No son los productos que vendes.</p>
       {ticketMsg && <p className="success" role="status">{ticketMsg} {ticketExpense && <Link to={`/gasto/${ticketExpense}`}>Ver el gasto</Link>}</p>}

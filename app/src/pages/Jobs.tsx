@@ -66,11 +66,13 @@ export default function Jobs({ business }: { business: Business }) {
     <>
       <section className="row-between">
         <h1>Obras <Hint title="Obras">Cada trabajo aceptado avanza por etapas hasta entregarlo y cobrarlo. En «Tablero» las ves por columnas y las pasas de etapa arrastrando. La franja verde de cada obra te dice cuánto te deja.</Hint></h1>
-        <Link to="/modo-taller" className="btn ghost small">Modo taller</Link>
-        <Link to="/plan" className="btn ghost small">Plan de la semana</Link>
-        <Link to="/material-necesario" className="btn ghost small">Qué comprar</Link>
-        <Link to="/mas" className="btn ghost small">Más</Link>
       </section>
+      <nav className="link-row" aria-label="Atajos de obras">
+        <Link to="/modo-taller" className="chip">Modo taller</Link>
+        <Link to="/plan" className="chip">Plan de la semana</Link>
+        <Link to="/material-necesario" className="chip">Qué comprar</Link>
+        <Link to="/agenda" className="chip">Agenda</Link>
+      </nav>
       {active.length > 0 && (
         <section className="hero hero-jobs" aria-label="Resumen de obras">
           <h2>Obras en proceso</h2>

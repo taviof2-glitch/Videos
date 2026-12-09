@@ -1,6 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { createEmployee, listEmployees, PERMISSIONS, PIN_HELP, removeEmployee, setOwnerPin, updateEmployee, type Permission } from '../data/team'
 import type { Business, Employee } from '../data/types'
 import { ChevronDown, ChevronRight } from 'lucide-react'
@@ -54,7 +53,6 @@ export default function Team({ business }: { business: Business }) {
     <>
       <section className="row-between">
         <h1>Empleados</h1>
-        <Link to="/mas" className="btn ghost small">Más</Link>
       </section>
       <p className="muted">Cada persona entra con su PIN y ve solo lo que le permitas. Cada venta y gasto queda con el nombre de quien lo registró.</p>
 

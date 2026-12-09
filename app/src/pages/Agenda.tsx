@@ -78,7 +78,7 @@ export default function Agenda({ business }: { business: Business }) {
       {list === undefined ? <p className="loading">Cargando…</p> : (
         days.map((d) => {
           const here = list.filter((a) => a.date === d)
-          if (!here.length && d !== today) return null
+          if (!here.length && (d !== today || list.length === 0)) return null
           const route = dayRoute(here)
           return (
             <section key={d} className={`agenda-day ${d === today ? 'today' : ''}`}>

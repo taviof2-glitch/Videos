@@ -178,6 +178,7 @@ select {
   background-repeat: no-repeat; background-position: right .7rem center;
 }
 input[type='checkbox'], input[type='radio'] { min-height: 0; padding: 0; }
+input[type='checkbox'] { width: 1.35rem; height: 1.35rem; flex: none; accent-color: var(--brand); }
 input[type='date'], input[type='datetime-local'] { -webkit-appearance: none; appearance: none; }
 .error { color: var(--expense); margin: 0; font-weight: 600; font-size: .92rem; }
 
@@ -839,7 +840,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .present h1 { margin: 0; font-size: 1.5rem; }
 .present h2 { margin: .2rem auto; font-size: 1.7rem; }
 .present-close { position: fixed; top: .7rem; right: .7rem; width: 44px !important; height: 44px; display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / .08); color: inherit; z-index: 201; margin: 0 !important; }
-.present-total { display: flex; justify-content: space-between; font-size: 1.6rem; font-weight: 800; margin: .6rem 0 .2rem; }
+.present-total { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; font-size: 1.6rem; font-weight: 800; margin: .6rem 0 .2rem; }
 .present-photo { border-radius: 12px; }
 .present .furniture-3d .quick, .present .furniture-3d small { display: none; }
 /* Cotizar una casa */
@@ -947,7 +948,8 @@ textarea { resize: vertical; line-height: 1.45; }
 .inline-links { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; font-size: .9rem; }
 .mini-fold > summary { cursor: pointer; color: var(--brand); font-weight: 600; min-height: 40px; display: flex; align-items: center; }
 .mini-fold[open] > summary { margin-bottom: .5rem; }
-.repeat-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.repeat-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; min-width: 0; max-width: 100%; overflow: hidden; }
+.repeat-row .chip { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
 .todo { display: grid; gap: .5rem; }
 .todo-more { display: grid; gap: .5rem; }
 .todo-more > summary { cursor: pointer; color: var(--brand); font-weight: 600; min-height: 40px; display: flex; align-items: center; padding: 0 .3rem; }
@@ -1706,3 +1708,12 @@ small.cut-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3r
 .row-gap { display: inline-flex; align-items: center; gap: .4rem; }
 /* Enlaces chicos: más área para el dedo sin mover el texto */
 button.link, a.link { padding-block: .6rem; }
+
+/* «¿Dónde estoy?»: grupo del menú Más arriba de la pantalla, y atajos en una sola fila. */
+.crumb { display: inline-flex; align-items: center; gap: .3rem; min-height: 36px; margin: -.4rem 0 -.5rem -.3rem; padding: .2rem .5rem .2rem .2rem; border-radius: 10px; color: var(--muted); font-size: .85rem; font-weight: 600; text-decoration: none; justify-self: start; }
+.crumb:active { background: var(--fill); }
+.link-row { display: flex; gap: .45rem; overflow-x: auto; scrollbar-width: none; margin: -.3rem -1rem 0; padding: 0 1rem .1rem; }
+.link-row::-webkit-scrollbar { display: none; }
+.link-row .chip { flex: none; text-decoration: none; }
+.present-total > span { font-size: 1.05rem; font-weight: 700; }
+.job-phase { font-size: .74rem; letter-spacing: -.01em; }

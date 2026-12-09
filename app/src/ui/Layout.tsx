@@ -4,7 +4,8 @@ import { lock } from '../data/team'
 import { PHASE_TEXT, useSyncStatus } from '../sync/runner'
 import { useActor, useCan } from './actor'
 import defaultLogo from '../assets/houselite-logo.webp'
-import { ChevronDown, Lock, Search, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Lock, Search, Sparkles } from 'lucide-react'
+import { groupOf } from './where'
 import TabIcon, { type TabIconName } from './TabIcon'
 import Fab from './Fab'
 
@@ -24,15 +25,17 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
   // El asistente va en medio de la barra, resaltado (si se puede usar en esta app y con estos permisos).
   const assistant = can('balance') && import.meta.env.VITE_SYNC !== 'off'
   const half = Math.ceil(tabs.length / 2)
+  const { pathname } = useLocation()
+  // Pantallas que viven dentro de «Más»: arriba se dice en qué grupo estás y un toque te regresa al menú.
+  const group = groupOf(pathname)
   const tab = (t: (typeof TABS)[number]) => (
-    <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
+    <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive || (t.to === '/mas' && !!group) ? 'tab active' : 'tab')}>
       <TabIcon name={t.icon} />
       <span>{t.label}</span>
     </NavLink>
   )
   const text = sync.link ? PHASE_TEXT[sync.phase] : undefined
   // Hacia dónde entra la pantalla nueva: una pestaña sube suave; entrar a un detalle llega por la derecha; regresar, por la izquierda.
-  const { pathname } = useLocation()
   const navType = useNavigationType()
   const last = useRef({ path: pathname, dir: 'tab' })
   if (last.current.path !== pathname) {
@@ -66,6 +69,7 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
         )}
       </header>
       <main className={`content enter-${last.current.dir}`}>
+        {group && <Link to="/mas" className="crumb"><ChevronLeft aria-hidden size={16} strokeWidth={2.5} />Más <span aria-hidden>·</span> {group}</Link>}
         <Suspense fallback={<p className="loading" role="status">Cargando…</p>}>
           <Outlet />
         </Suspense>
