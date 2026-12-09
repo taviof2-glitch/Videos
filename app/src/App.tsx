@@ -104,10 +104,15 @@ export default function App() {
   if (actor === undefined) return <p className="loading">Cargando…</p>
   if (actor === null) return <UserGate business={business} />
 
+  // Cotizador y Asistente no se desmontan al cambiar de pestaña: al regresar siguen como los dejaste.
+  const keep = {
+    '/cotizador': <Quoter business={business} />,
+    '/asistente': <Need perm="balance"><Assistant business={business} /></Need>,
+  }
   return (
     <ActorContext.Provider value={actor}>
     <ErrorBoundary path={pathname}><Suspense fallback={<p className="loading">Cargando…</p>}><Routes>
-      <Route element={<Layout businessName={business.name} businessId={business.id} logo={business.logo} />}>
+      <Route element={<Layout businessName={business.name} businessId={business.id} logo={business.logo} keep={keep} />}>
         <Route index element={<Home business={business} />} />
         <Route path="balance" element={<Need perm="balance"><Movements business={business} /></Need>} />
         <Route path="cuenta" element={<Need perm="owner"><Account business={business} /></Need>} />
@@ -136,7 +141,7 @@ export default function App() {
         <Route path="cotizaciones/:id/editar" element={<QuoteForm business={business} />} />
         <Route path="negocio" element={<Need perm="owner"><BusinessProfile business={business} /></Need>} />
         <Route path="negocios" element={<Businesses business={business} />} />
-        <Route path="cotizador" element={<Quoter business={business} />} />
+        <Route path="cotizador" element={null} />
         <Route path="material" element={<Need perm="inventory"><Materials business={business} /></Need>} />
         <Route path="obras" element={<Jobs business={business} />} />
         <Route path="agenda" element={<Agenda business={business} />} />
@@ -157,7 +162,7 @@ export default function App() {
         <Route path="material-necesario" element={<MaterialNeeds business={business} />} />
         <Route path="galeria" element={<Gallery business={business} />} />
         <Route path="corte" element={<Need perm="balance"><CashCut business={business} /></Need>} />
-        <Route path="asistente" element={<Need perm="balance"><Assistant business={business} /></Need>} />
+        <Route path="asistente" element={null} />
         <Route path="pagos" element={<Need perm="expenses"><FixedPayments business={business} /></Need>} />
         <Route path="compras" element={<Need perm="expenses"><Purchases business={business} /></Need>} />
         <Route path="compras/nueva" element={<Need perm="expenses"><PurchaseForm business={business} /></Need>} />

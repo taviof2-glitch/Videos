@@ -1717,3 +1717,7 @@ button.link, a.link { padding-block: .6rem; }
 .link-row .chip { flex: none; text-decoration: none; }
 .present-total > span { font-size: 1.05rem; font-weight: 700; }
 .job-phase { font-size: .74rem; letter-spacing: -.01em; }
+
+/* Pantallas que se quedan abiertas: visibles no estorban al acomodo; escondidas no ocupan lugar. */
+.keep { display: contents; }
+.keep[hidden] { display: none; }

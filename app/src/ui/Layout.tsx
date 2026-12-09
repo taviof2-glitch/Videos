@@ -1,4 +1,4 @@
-import { Suspense, useRef } from 'react'
+import { Suspense, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { lock } from '../data/team'
 import { PHASE_TEXT, useSyncStatus } from '../sync/runner'
@@ -17,7 +17,12 @@ const TABS: { to: string; label: string; icon: TabIconName }[] = [
   { to: '/mas', label: 'Más', icon: 'mas' },
 ]
 
-export default function Layout({ businessName, businessId, logo }: { businessName: string; businessId: string; logo?: string }) {
+/**
+ * `keep`: pantallas que no se desmontan al salir (ruta → pantalla). Se esconden y, al regresar, siguen como las dejaste.
+ * Su `<Route>` debe quedar vacío; aquí se dibujan.
+ */
+export default function Layout({ businessName, businessId, logo, keep = {} }: { businessName: string; businessId: string; logo?: string; keep?: Record<string, ReactNode> }) {
+  const [seen, setSeen] = useState<string[]>([])
   const sync = useSyncStatus()
   const actor = useActor()
   const can = useCan()
@@ -28,6 +33,7 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
   const { pathname } = useLocation()
   // Pantallas que viven dentro de «Más»: arriba se dice en qué grupo estás y un toque te regresa al menú.
   const group = groupOf(pathname)
+  if (pathname in keep && !seen.includes(pathname)) setSeen([...seen, pathname])
   const tab = (t: (typeof TABS)[number]) => (
     <NavLink key={t.to} to={t.to} end={t.to === '/'} className={({ isActive }) => (isActive || (t.to === '/mas' && !!group) ? 'tab active' : 'tab')}>
       <TabIcon name={t.icon} />
@@ -73,6 +79,11 @@ export default function Layout({ businessName, businessId, logo }: { businessNam
         <Suspense fallback={<p className="loading" role="status">Cargando…</p>}>
           <Outlet />
         </Suspense>
+        {seen.map((p) => (
+          <div key={p} className="keep" hidden={p !== pathname}>
+            <Suspense fallback={<p className="loading" role="status">Cargando…</p>}>{keep[p]}</Suspense>
+          </div>
+        ))}
       </main>
       <Fab />
       <nav className="tabbar" aria-label="Navegación principal" style={{ gridTemplateColumns: `repeat(${tabs.length + (assistant ? 1 : 0)}, 1fr)` }}>

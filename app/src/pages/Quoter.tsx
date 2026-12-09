@@ -24,7 +24,7 @@ import { listProducts } from '../data/products'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { saveOptions } from '../data/quoteOptions'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
 import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
 import { dayKey } from '../data/dates'
@@ -41,6 +41,7 @@ import { useCan } from '../ui/actor'
 import CutListPanel from '../ui/CutListPanel'
 import Sketch from '../ui/Sketch'
 import { simpleClosetSketch } from '../data/sketch'
+import { loadQuoterDraft, pick, saveQuoterDraft } from '../ui/quoterDraft'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
@@ -78,35 +79,43 @@ export default function Quoter({ business }: { business: Business }) {
   const navigate = useNavigate()
   const { cfg, types, mats, serv: servConf, over } = useMemo(() => quoterSettings(business), [business])
   const money = (c: number) => formatMoney(c, business.currency)
-  const [tab, setTab] = useState<Tab>(() => (params.get('costos') ? 'costos' : 'cotizar'))
+  // Lo que llevabas la última vez (se guarda solo en este teléfono): así no se borra al cambiar de pestaña o cerrar la app.
+  // Una cotización ya guardada y sin cambios no se vuelve a abrir sola: así no le encimas otra sin querer.
+  const [d0] = useState(() => { const d = params.get('q') ? {} : loadQuoterDraft(business.id); return d.quoteId && d.clean ? {} : d })
+  const savedSig = useRef<string>(undefined)
+  // Sube cada vez que se guarda o se abre una cotización: en ese momento lo que hay en pantalla es «lo guardado».
+  const [cleanTick, setCleanTick] = useState(0)
+  const seenTick = useRef(0)
+  const clean = useRef(false)
+  const [tab, setTab] = useState<Tab>(() => (params.get('costos') ? 'costos' : (['cotizar', 'bases', 'servicios', 'despiece', 'guardadas'] as Tab[]).find((t) => t === d0.tab) ?? 'cotizar'))
 
-  const [f, setF] = useState({ type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' })
-  const [simple, setSimple] = useState(() => Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
-  const [desk, setDesk] = useState({ largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones) })
+  const [f, setF] = useState(() => pick(d0, 'f', { type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' }))
+  const [simple, setSimple] = useState(() => pick(d0, 'simple', Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>))
+  const [desk, setDesk] = useState(() => pick(d0, 'desk', { largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones) }))
   // Cocina, closet y mueble de TV se cotizan por medidas (o por metro lineal, como antes).
-  const [byMed, setByMed] = useState(true)
-  const [med, setMed] = useState<MedForm>(() => medForm(DEFAULT_SPECS[MEASURED_KIND[DEFAULT_FORM.type] ?? 'bajo']))
+  const [byMed, setByMed] = useState(() => pick(d0, 'byMed', true))
+  const [med, setMed] = useState<MedForm>(() => pick(d0, 'med', medForm(DEFAULT_SPECS[MEASURED_KIND[DEFAULT_FORM.type] ?? 'bajo'])))
   // Grosor y veta del despiece guardado con la cotización.
-  const [cutPrefs, setCutPrefs] = useState<{ grosor: number; girar: boolean; more?: CutSpec[] }>()
-  const [withSketch, setWithSketch] = useState(false)
+  const [cutPrefs, setCutPrefs] = useState<{ grosor: number; girar: boolean; more?: CutSpec[] } | undefined>(() => pick(d0, 'cutPrefs', undefined))
+  const [withSketch, setWithSketch] = useState(() => pick(d0, 'withSketch', false))
   // Material elegido ('' = el de siempre) y si los demás muebles del proyecto se suman al precio.
-  const [mat, setMat] = useState('')
-  const [sumMore, setSumMore] = useState(true)
+  const [mat, setMat] = useState(() => pick(d0, 'mat', ''))
+  const [sumMore, setSumMore] = useState(() => pick(d0, 'sumMore', true))
   // Otros productos ya armados en esta misma cotización (el que se está armando es uno más).
-  const [lines, setLines] = useState<QLine[]>([])
-  const [customer, setCustomer] = useState('')
-  const [phone, setPhone] = useState('')
-  const [desc, setDesc] = useState('')
-  const [delivery, setDelivery] = useState('2 a 3 semanas')
-  const [iva, setIva] = useState(false)
-  const [quoteId, setQuoteId] = useState<string>()
+  const [lines, setLines] = useState<QLine[]>(() => pick(d0, 'lines', []))
+  const [customer, setCustomer] = useState(() => pick(d0, 'customer', ''))
+  const [phone, setPhone] = useState(() => pick(d0, 'phone', ''))
+  const [desc, setDesc] = useState(() => pick(d0, 'desc', ''))
+  const [delivery, setDelivery] = useState(() => pick(d0, 'delivery', '2 a 3 semanas'))
+  const [iva, setIva] = useState(() => pick(d0, 'iva', false))
+  const [quoteId, setQuoteId] = useState<string | undefined>(() => pick(d0, 'quoteId', undefined))
   // Pestaña Bases: el mueble que se está armando y el que se pasó al cotizador (se guarda con la cotización).
-  const [board, setBoard] = useState<BoardSpec>(DEFAULT_BOARD)
-  const [tablasS, setTablas] = useState<TablasSpec>(DEFAULT_TABLAS)
-  const [recep, setRecep] = useState<ReceptionSpec>(DEFAULT_RECEPTION)
+  const [board, setBoard] = useState<BoardSpec>(() => pick(d0, 'board', DEFAULT_BOARD))
+  const [tablasS, setTablas] = useState<TablasSpec>(() => pick(d0, 'tablas', DEFAULT_TABLAS))
+  const [recep, setRecep] = useState<ReceptionSpec>(() => pick(d0, 'recep', DEFAULT_RECEPTION))
   // Los precios de la madera de la mesa de picnic se recuerdan en este teléfono.
   const [pic, setPicRaw] = useState<PicnicSpec>(() => { try { return { ...DEFAULT_PICNIC, ...JSON.parse(localStorage.getItem('houselite-picnic') ?? '{}') } } catch { return DEFAULT_PICNIC } })
-  const [nidoS, setNido] = useState<NidoSpec>(DEFAULT_BASE)
+  const [nidoS, setNido] = useState<NidoSpec>(() => pick(d0, 'nido', DEFAULT_BASE))
   // Los precios de tela, espuma y madera de los tapizados se recuerdan en este teléfono (las medidas no).
   const [tapizS, setTapizRaw] = useState<TapizSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tapiz2') ?? '{}') as Partial<TapizSpec>; return { ...DEFAULT_TAPIZ, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TAPIZ_PRICES)) } } catch { return DEFAULT_TAPIZ } })
   const setTapiz = (t: TapizSpec) => { setTapizRaw(t); try { localStorage.setItem('houselite-tapiz2', JSON.stringify(Object.fromEntries(Object.keys(TAPIZ_PRICES).map((k) => [k, t[k as keyof TapizSpec]])))) } catch { /* sin espacio */ } }
@@ -116,19 +125,22 @@ export default function Quoter({ business }: { business: Business }) {
   const setPic = (p: PicnicSpec) => { setPicRaw(p); try { localStorage.setItem('houselite-picnic', JSON.stringify(p)) } catch { /* sin espacio */ } }
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
-  const [inlineRaw, setInlineRaw] = useState<Record<string, string>>({})
+  const [inlineRaw, setInlineRaw] = useState<Record<string, string>>(() => pick(d0, 'inlineRaw', {}))
   const [photoMsg, setPhotoMsg] = useState<string>()
-  const [base, setBase] = useState<BaseState>(() => initialBase(cfg))
-  const [baseSnap, setBaseSnap] = useState<BaseState>()
+  const [base, setBase] = useState<BaseState>(() => pick<BaseState | undefined>(d0, 'base', undefined) ?? initialBase(cfg))
+  const [baseSnap, setBaseSnap] = useState<BaseState | undefined>(() => pick(d0, 'baseSnap', undefined))
   // Pestaña Servicios: el servicio que se está calculando, el que se pasó al cotizador y las partidas juntas.
-  const [serv, setServ] = useState<ServState>(() => { const s = SERVICES.find((x) => isOn(x.key, servConf)) ?? SERVICES[0]; return { key: s.key, values: serviceDefaults(s) } })
-  const [servSnap, setServSnap] = useState<ServState>()
-  const [parts, setParts] = useState<Part[]>([])
-  const [partsSnap, setPartsSnap] = useState<Part[]>()
+  const [serv, setServ] = useState<ServState>(() => { const sv = pick<ServState | undefined>(d0, 'serv', undefined); if (sv && SERVICES.some((x) => x.key === sv.key)) return sv; const s = SERVICES.find((x) => isOn(x.key, servConf)) ?? SERVICES[0]; return { key: s.key, values: serviceDefaults(s) } })
+  const [servSnap, setServSnap] = useState<ServState | undefined>(() => pick(d0, 'servSnap', undefined))
+  const [parts, setParts] = useState<Part[]>(() => pick(d0, 'parts', []))
+  const [partsSnap, setPartsSnap] = useState<Part[] | undefined>(() => pick(d0, 'partsSnap', undefined))
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
+  // «Mis costos» se queda abierta (escondida) después de la primera vez, para no perder lo que ibas cambiando.
+  const [costsOpen, setCostsOpen] = useState(false)
+  if (tab === 'costos' && !costsOpen) setCostsOpen(true)
   // «Mi precio»: lo que el dueño cobraría por el mueble que arma (vale mientras no cambie de mueble).
-  const [mine, setMine] = useState<{ key: string; cents: number; extras: Suggestion[] }>()
+  const [mine, setMine] = useState<{ key: string; cents: number; extras: Suggestion[] } | undefined>(() => pick(d0, 'mine', undefined))
   // «Mis muebles de siempre»: plantillas guardadas en el negocio.
   const templates = listTemplates(business)
   const [tplName, setTplName] = useState<string>()
@@ -162,7 +174,7 @@ export default function Quoter({ business }: { business: Business }) {
   const builtin = f.type in BUILTIN_MEASURED && !(f.type in types)
   const medKind = f.type in types || builtin ? MEASURED_KIND[f.type] : undefined
   const isMed = !!medKind && (byMed || builtin)
-  const [sinFondo, setSinFondo] = useState(false)
+  const [sinFondo, setSinFondo] = useState(() => pick(d0, 'sinFondo', false))
   const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
   const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isTablas && { tablas: tablasS }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz0 && { tapiz: tapizS }), ...(isTarima && { tarima: tarimaS }), type: f.type in types || isDesk || isSimple || isBoard || isTablas || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
   const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
@@ -188,8 +200,35 @@ export default function Quoter({ business }: { business: Business }) {
   const adv = suggestAdvance(total, cfg.anticipo, r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0))
   const advance = adv.cents
 
+  // Guarda el borrador cada vez que cambia algo.
+  useEffect(() => {
+    const draft = { f, simple, desk, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablas: tablasS, recep, nido: nidoS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo }
+    const sig = JSON.stringify(draft)
+    if (cleanTick !== seenTick.current) { seenTick.current = cleanTick; savedSig.current = sig }
+    clean.current = !!quoteId && sig === savedSig.current
+    saveQuoterDraft(business.id, { ...draft, tab: tab === 'costos' ? 'cotizar' : tab, clean: clean.current })
+  }, [business.id, tab, f, simple, desk, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablasS, recep, nidoS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, cleanTick])
+
   // Abrir una cotización guardada (?q=id) para verla o cambiarla.
-  const openId = params.get('q')
+  // El cotizador se queda abierto aunque estés en otra pestaña: solo lee la dirección cuando de verdad estás aquí.
+  const here = useLocation().pathname === '/cotizador'
+  const openId = here ? params.get('q') : null
+  const wantCosts = here && !!params.get('costos')
+  // Al regresar al cotizador: si lo último fue una cotización guardada que no tocaste, empieza una nueva.
+  const wasHere = useRef(here)
+  useEffect(() => {
+    if (here && !wasHere.current && clean.current && !params.get('q')) newQuote()
+    wasHere.current = here
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [here])
+  useEffect(() => { if (wantCosts && canSeeCosts) setTab('costos') }, [wantCosts, canSeeCosts])
+  // Si el borrador apuntaba a una cotización que ya se borró, se vuelve una nueva (no se pierde lo escrito).
+  useEffect(() => {
+    if (!quoteId) return
+    let alive = true
+    void getQuote(quoteId).then((q) => { if (alive && !q) setQuoteId(undefined) })
+    return () => { alive = false }
+  }, [quoteId])
   useEffect(() => {
     if (!openId) return
     void (async () => {
@@ -222,6 +261,7 @@ export default function Quoter({ business }: { business: Business }) {
       setDelivery(s.delivery)
       setIva(s.iva)
       setQuoteId(q.id)
+      setCleanTick((n) => n + 1)
       setMsg(undefined)
       setBaseSnap(s.base)
       if (s.base) setBase(s.base)
@@ -254,6 +294,18 @@ export default function Quoter({ business }: { business: Business }) {
     setServSnap(undefined)
     setPartsSnap(undefined)
     setParts([])
+    // Con el borrador guardado ya nada se limpia solo al salir: «Nueva cotización» deja todo como recién abierto.
+    setSimple(Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
+    setDesk({ largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones) })
+    setDelivery('2 a 3 semanas')
+    setBoard(DEFAULT_BOARD)
+    setTablas(DEFAULT_TABLAS)
+    setRecep(DEFAULT_RECEPTION)
+    setNido(DEFAULT_BASE)
+    setInlineRaw({})
+    setBase(initialBase(cfg))
+    setBasesKey((n) => n + 1)
+    setTab('cotizar')
     if (openId) setParams({}, { replace: true })
   }
 
@@ -263,6 +315,7 @@ export default function Quoter({ business }: { business: Business }) {
     try {
       const q = await saveQuoterQuote(business, form, { ...extras, phone, quoteId, cutPrefs, sketch: withSketch, sumMore, myPriceCents: my?.cents, myExtras: my?.extras })
       setQuoteId(q.id)
+      setCleanTick((n) => n + 1)
       setMsg({ ok: true, text: `${quoteId ? 'Cotización actualizada.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : 'No se pudo guardar' })
@@ -824,7 +877,7 @@ export default function Quoter({ business }: { business: Business }) {
         </>
       )}
 
-      {tab === 'costos' && canSeeCosts && <Costs business={business} />}
+      {canSeeCosts && (tab === 'costos' || costsOpen) && <div className="keep" hidden={tab !== 'costos'}><Costs business={business} /></div>}
 
       {tab === 'guardadas' && (
         <section className="card">
