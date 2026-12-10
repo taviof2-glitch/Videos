@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { celebrate } from '../ui/celebrate'
 import DateInput from '../ui/DateInput'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { clearFormDraft, loadFormDraft, pick, saveFormDraft } from '../ui/formDraft'
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
 import { ensureCategory, listCategories } from '../data/categories'
 import { recentRepeats } from '../data/quick'
@@ -51,21 +52,33 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
   const navigate = useNavigate()
   const categories = useLiveQuery(() => listCategories(business.id, 'expense'), [business.id]) ?? []
   const repeats = useLiveQuery(() => recentRepeats(business.id, 'expense'), [business.id]) ?? []
-  const [amount, setAmount] = useState(expense ? (expense.amountCents / 100).toFixed(2) : '')
-  const [concept, setConcept] = useState(expense?.concept ?? '')
-  const [categoryId, setCategoryId] = useState(expense?.categoryId ?? '')
-  const [newCategory, setNewCategory] = useState('')
-  const [method, setMethod] = useState<PaymentMethod>(expense?.paymentMethod ?? 'cash')
-  const [contactId, setContactId] = useState(expense?.contactId ?? '')
-  const [newContact, setNewContact] = useState('')
-  const [credit, setCredit] = useState(expense?.status === 'credit')
-  const [due, setDue] = useState(expense?.dueDate ?? '')
+  // Gasto nuevo a medias: si saliste sin guardar, sigue lo que llevabas.
+  const [d0] = useState(() => (expense ? {} : loadFormDraft('gasto', business.id)))
+  const [restored, setRestored] = useState(() => !expense && (pick(d0, 'amount', '') !== '' || pick(d0, 'concept', '') !== ''))
+  const [amount, setAmount] = useState(expense ? (expense.amountCents / 100).toFixed(2) : pick(d0, 'amount', ''))
+  const [concept, setConcept] = useState(expense?.concept ?? pick(d0, 'concept', ''))
+  const [categoryId, setCategoryId] = useState(expense?.categoryId ?? pick(d0, 'categoryId', ''))
+  const [newCategory, setNewCategory] = useState(pick(d0, 'newCategory', ''))
+  const [method, setMethod] = useState<PaymentMethod>(expense?.paymentMethod ?? pick<PaymentMethod>(d0, 'method', 'cash'))
+  const [contactId, setContactId] = useState(expense?.contactId ?? pick(d0, 'contactId', ''))
+  const [newContact, setNewContact] = useState(pick(d0, 'newContact', ''))
+  const [credit, setCredit] = useState(expense ? expense.status === 'credit' : pick(d0, 'credit', false))
+  const [due, setDue] = useState(expense?.dueDate ?? pick(d0, 'due', ''))
   // Desde Obras («Registrar gasto para esta obra») llega con la obra elegida.
   const fromJob = (useLocation().state as { obra?: string } | null)?.obra
-  const [jobId, setJobId] = useState(expense?.jobId ?? fromJob ?? '')
+  const [jobId, setJobId] = useState(expense?.jobId ?? fromJob ?? pick(d0, 'jobId', ''))
   const [date, setDate] = useState(() => toLocalInput(expense?.date ?? new Date().toISOString()))
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (expense || saving) return
+    if (!amount.trim() && !concept.trim()) clearFormDraft('gasto', business.id)
+    else saveFormDraft('gasto', business.id, { amount, concept, categoryId, newCategory, method, contactId, newContact, credit, due, jobId })
+  }, [expense, saving, business.id, amount, concept, categoryId, newCategory, method, contactId, newContact, credit, due, jobId])
+  function startOver() {
+    clearFormDraft('gasto', business.id)
+    setAmount(''); setConcept(''); setCategoryId(''); setNewCategory(''); setMethod('cash'); setContactId(''); setNewContact(''); setCredit(false); setDue(''); setJobId(fromJob ?? ''); setRestored(false); setError('')
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -82,6 +95,7 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
       const input = { amountCents: cents, concept, categoryId: catId, paymentMethod: method, date: when, contactId: supplier, credit, dueDate: credit ? due : undefined, jobId }
       const saved = expense ? await updateExpense(expense.id, input) : await createExpense(business.id, input)
       celebrate('Gasto registrado')
+      if (!expense) clearFormDraft('gasto', business.id)
       navigate(`/gasto/${saved.id}`, { replace: true })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')
@@ -95,6 +109,7 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
         <Link to={expense ? `/gasto/${expense.id}` : '/balance'} className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
         <h1 className="grow">{expense ? 'Editar gasto' : 'Nuevo gasto'}</h1>
       </section>
+      {restored && <p className="draft-note" role="status">Sigues donde te quedaste. <button type="button" className="link" onClick={startOver}>Empezar de cero</button></p>}
       <form onSubmit={submit} className="card form" noValidate>
         {!expense && repeats.length > 0 && (
           <div className="repeat-row" role="group" aria-label="Repetir un gasto de siempre">

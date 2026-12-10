@@ -4,7 +4,8 @@ import { recentRepeats } from '../data/quick'
 import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
 import { notifyNewJob, notifySale } from '../ui/jobNotify'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { clearFormDraft, loadFormDraft, pick, saveFormDraft } from '../ui/formDraft'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { formatMoney, parseMoney } from '../data/money'
 import { findByCode, listProducts } from '../data/products'
@@ -60,13 +61,16 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
   const navigate = useNavigate()
   const actor = useActor()
   const repeats = useLiveQuery(() => recentRepeats(business.id, 'sale'), [business.id]) ?? []
-  const [mode, setMode] = useState<'quick' | 'cart' | 'voice'>(oldItems.length > 0 ? 'cart' : 'quick')
-  const [amount, setAmount] = useState(sale && oldItems.length === 0 ? centsToInput(sale.amountCents) : '')
+  // Venta nueva a medias: si saliste sin guardar, sigue lo que llevabas.
+  const [d0] = useState(() => (sale ? {} : loadFormDraft('venta', business.id)))
+  const [restored, setRestored] = useState(() => !sale && (pick(d0, 'amount', '') !== '' || pick(d0, 'concept', '') !== '' || pick<Line[]>(d0, 'lines', []).length > 0))
+  const [mode, setMode] = useState<'quick' | 'cart' | 'voice'>(oldItems.length > 0 ? 'cart' : pick<string>(d0, 'mode', 'quick') === 'cart' ? 'cart' : 'quick')
+  const [amount, setAmount] = useState(sale && oldItems.length === 0 ? centsToInput(sale.amountCents) : pick(d0, 'amount', ''))
   // En ventas con productos solo se rellena si el concepto lo escribió el usuario (no el automático),
   // para que el automático siga a los productos al editar.
-  const [concept, setConcept] = useState(sale && sale.concept !== autoConcept(oldItems) ? sale.concept : '')
+  const [concept, setConcept] = useState(sale && sale.concept !== autoConcept(oldItems) ? sale.concept : pick(d0, 'concept', ''))
   const [lines, setLines] = useState<Line[]>(
-    oldItems.map((i) => ({
+    !sale ? pick<Line[]>(d0, 'lines', []).filter((l) => l && typeof l.key === 'string' && typeof l.name === 'string' && typeof l.qty === 'string' && typeof l.price === 'string') : oldItems.map((i) => ({
       key: i.id,
       productId: i.productId,
       variantId: i.variantId,
@@ -78,13 +82,13 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
     })),
   )
   const [search, setSearch] = useState('')
-  const [method, setMethod] = useState<PaymentMethod>(sale?.paymentMethod ?? 'cash')
-  const [contactId, setContactId] = useState(sale?.contactId ?? '')
-  const [newContact, setNewContact] = useState('')
-  const [credit, setCredit] = useState(sale?.status === 'credit')
-  const [due, setDue] = useState(sale?.dueDate ?? '')
+  const [method, setMethod] = useState<PaymentMethod>(sale?.paymentMethod ?? pick<PaymentMethod>(d0, 'method', 'cash'))
+  const [contactId, setContactId] = useState(sale?.contactId ?? pick(d0, 'contactId', ''))
+  const [newContact, setNewContact] = useState(pick(d0, 'newContact', ''))
+  const [credit, setCredit] = useState(sale ? sale.status === 'credit' : pick(d0, 'credit', false))
+  const [due, setDue] = useState(sale?.dueDate ?? pick(d0, 'due', ''))
   // Anticipo al registrar un fiado nuevo (se guarda como abono de esta venta).
-  const [advance, setAdvance] = useState('')
+  const [advance, setAdvance] = useState(pick(d0, 'advance', ''))
   const debt = useLiveQuery(async () => (sale?.status === 'credit' && sale.contactId ? ((await contactDebts(sale.contactId)).find((i) => i.txn.id === sale.id) ?? null) : null), [sale?.id, sale?.status, sale?.contactId])
   // Casi todo lo fiado es un encargo que aún no se entrega: por defecto se sigue en Obras.
   // Fiado: por defecto sí; de contado (ya pagado pero sin entregar), solo si se marca.
@@ -93,6 +97,15 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
   const [date, setDate] = useState(() => toLocalInput(sale?.date ?? new Date().toISOString()))
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (sale || saving) return
+    if (!amount.trim() && !concept.trim() && lines.length === 0) clearFormDraft('venta', business.id)
+    else saveFormDraft('venta', business.id, { mode, amount, concept, lines, method, contactId, newContact, credit, due, advance })
+  }, [sale, saving, business.id, mode, amount, concept, lines, method, contactId, newContact, credit, due, advance])
+  function startOver() {
+    clearFormDraft('venta', business.id)
+    setMode('quick'); setAmount(''); setConcept(''); setLines([]); setMethod('cash'); setContactId(''); setNewContact(''); setCredit(false); setDue(''); setAdvance(''); setRestored(false); setError('')
+  }
 
   const products = useLiveQuery(() => listProducts(business.id), [business.id]) ?? []
   const matches = useLiveQuery(() => listProducts(business.id, { search }), [business.id, search]) ?? []
@@ -168,6 +181,7 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
       const full = { ...input, paymentMethod: method, date: when, contactId: customer, credit, dueDate: credit ? due : undefined }
       const saved = sale ? await updateSale(sale.id, full) : await createSale(business.id, full)
       if (!sale && credit && advanceCents > 0 && customer) await addPayment(customer, advanceCents, { method, transactionId: saved.id })
+      if (!sale) clearFormDraft('venta', business.id)
       if (!sale) void notifySale(business, saved.id, actor)
       if (!sale && asJob) {
         await startJob(saved.id)
@@ -203,6 +217,7 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
         )}
       </div>
 
+      {restored && mode !== 'voice' && <p className="draft-note" role="status">Sigues donde te quedaste. <button type="button" className="link" onClick={startOver}>Empezar de cero</button></p>}
       {mode === 'voice' ? <VoiceSale business={business} /> : (
       <form onSubmit={submit} className="card form" noValidate>
         {mode === 'quick' ? (

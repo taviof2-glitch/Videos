@@ -210,3 +210,5 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - `app/src/data/bases.ts`: 5 grupos nuevos en `GROUPS` (Comedor y sala, Baños, Oficina, Lavandería y entrada, Negocio y exhibición) y 28 plantillas nuevas (botiquin, columna_bano, sobre_wc, escritorio_L, archivero, credenza, mesa_juntas, estacion, locker, mesa_comedor, trinchador, vitrina, cantina, banca_baul, lavanderia, recibidor, cabecera, cajonera_alta, closet_corredizo, isla, exhibidor, caja_cobro, juguetero, escritorio_librero, puertas_closet, casa_mascota).
 - Para cotizar lo que NO está en la lista (grupo Personalizados): `pared` (pared a pared, se parte solo en módulos ≤ 90 cm), `por_hojas` (dices hojas, puertas y cajones; sin despiece) y `mesa_libre` (cubierta + patas de panel).
 - Palabras de búsqueda de cada uno en `PICK_ALIAS` (`Quoter.tsx`).
+- Venta y gasto nuevos no se pierden si sales a media captura: `app/src/ui/formDraft.ts` (borrador por negocio en el teléfono, caduca a las 12 h, se borra al guardar; aviso «Sigues donde te quedaste · Empezar de cero»). Al editar no aplica.
+- Pestañas del Cotizador (`.tabs-5`): ya no se enciman en 360 px, se deslizan de lado.
