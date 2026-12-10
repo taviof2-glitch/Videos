@@ -2151,10 +2151,14 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   const patas = apoyo === 'normal' ? hw.pata : 0
   // El tablero se cobra por lo que se gasta (m² de piezas + desperdicio), no por hojas enteras: el retazo se queda en el taller.
   const waste = 1 + cfg.desp / 100
-  const m2 = built.pieces.reduce((a, p) => a + (p.mdf ? 0 : (p.l * p.a * p.q) / 1e6), 0)
+  // «Por hojas»: se cobran hojas enteras con la medida real de la hoja del taller, sin sumar desperdicio.
+  const whole = s.key === 'por_hojas'
+  const sheetM2 = (cfg.hojaL * cfg.hojaA) / 1e6
+  const count = (mdf: boolean) => built.pieces.reduce((a, p) => a + (!!p.mdf === mdf ? p.q : 0), 0)
+  const m2 = whole ? count(false) * sheetM2 : built.pieces.reduce((a, p) => a + (p.mdf ? 0 : (p.l * p.a * p.q) / 1e6), 0)
   const m2Mdf = built.pieces.reduce((a, p) => a + (p.mdf ? (p.l * p.a * p.q) / 1e6 : 0), 0)
-  const sheetsUsed = (m2 / ((cfg.hojaL * cfg.hojaA) / 1e6)) * waste
-  const mdfUsed = (m2Mdf / ((MDF_SHEET.l * MDF_SHEET.a) / 1e6)) * waste
+  const sheetsUsed = whole ? count(false) : (m2 / sheetM2) * waste
+  const mdfUsed = whole ? count(true) : (m2Mdf / ((MDF_SHEET.l * MDF_SHEET.a) / 1e6)) * waste
   const parts: [string, number][] = [
     [tablero === 'mdf' ? 'Hojas de MDF' : tablero === 'madera' ? 'Tableros de madera' : 'Hojas de tablero', sheetsUsed * sheetPrice],
     [tablero === 'mdf' ? 'Pintura o laca y sellador' : 'Barniz o tinta', tablero === 'mdf' ? finishM2 * cfg.pintM2 : tablero === 'madera' ? finishM2 * cfg.barnizM2 : 0],

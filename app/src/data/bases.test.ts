@@ -240,3 +240,14 @@ describe('closet sencillo abierto', () => {
     expect(b.puertas).toBe(0)
   })
 })
+
+describe('por hojas', () => {
+  it('cobra hojas enteras con la medida real de la hoja', async () => {
+    const { calcBase, defaultOpts, defaultValues, templateOf } = await import('./bases')
+    const { DEFAULT_CONFIG } = await import('./quoter')
+    const t = templateOf('por_hojas')
+    const r = calcBase({ key: 'por_hojas', values: { ...defaultValues(t), hojas: 3 }, opts: defaultOpts(DEFAULT_CONFIG, t) }, DEFAULT_CONFIG)
+    expect(r.m2).toBeCloseTo((3 * DEFAULT_CONFIG.hojaL * DEFAULT_CONFIG.hojaA) / 1e6, 5)
+    expect(r.board.sheets.length).toBe(3)
+  })
+})

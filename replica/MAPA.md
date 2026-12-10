@@ -212,3 +212,5 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - Palabras de búsqueda de cada uno en `PICK_ALIAS` (`Quoter.tsx`).
 - Venta y gasto nuevos no se pierden si sales a media captura: `app/src/ui/formDraft.ts` (borrador por negocio en el teléfono, caduca a las 12 h, se borra al guardar; aviso «Sigues donde te quedaste · Empezar de cero»). Al editar no aplica.
 - Pestañas del Cotizador (`.tabs-5`): ya no se enciman en 360 px, se deslizan de lado.
+- «Por hojas» cobra hojas enteras con la medida real de la hoja (`hojaL × hojaA` de Mis costos), sin desperdicio (`calcBaseRaw`, `whole`).
+- El chat del Asistente se guarda en el teléfono (`app/src/ui/chatKeep.ts`): últimos 40 mensajes, 3 días; «Nueva conversación» lo borra.

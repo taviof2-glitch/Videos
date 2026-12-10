@@ -1,3 +1,4 @@
+import { loadChat, saveChat } from '../ui/chatKeep'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Mic, Send, Sparkles, Square, Volume2, VolumeX } from 'lucide-react'
@@ -19,13 +20,13 @@ import { useActor } from '../ui/actor'
 
 const IDEAS = ['Agrega una venta de ', '¿Qué tengo en la agenda esta semana?', '¿Cómo va la meta del mes?', '¿A quién le cobro primero?', '¿Qué mueble me deja más por hora?', 'Agenda una instalación ', '¿Para cuándo puedo entregar una obra nueva?']
 
-// La conversación se queda mientras la app está abierta, aunque se cambie de pantalla.
+// La conversación se queda aunque se cambie de pantalla o se cierre la app (se guarda en el teléfono).
 const kept = new Map<string, ChatMessage[]>()
 
 /** Asistente: preguntas sobre el negocio contestadas con los datos de la app. */
 export default function Assistant({ business }: { business: Business }) {
   const st = useSyncStatus()
-  const [messages, setMessages] = useState<ChatMessage[]>(() => kept.get(business.id) ?? [])
+  const [messages, setMessages] = useState<ChatMessage[]>(() => kept.get(business.id) ?? loadChat(business.id))
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -52,6 +53,7 @@ export default function Assistant({ business }: { business: Business }) {
   useEffect(() => () => stopSpeaking(), [])
   useEffect(() => {
     kept.set(business.id, messages)
+    saveChat(business.id, messages)
     end.current?.scrollIntoView({ block: 'end' })
   }, [messages, busy, business.id])
 
