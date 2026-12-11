@@ -41,6 +41,52 @@ export function myAdjust(habits: PriceHabit[], key: string): PriceHabit | undefi
   return h && h.n >= 2 && Math.abs(h.pct) >= 2 ? h : undefined
 }
 
+/** Lo aprendido de un mueble: el ajuste, con cuántas cotizaciones y qué tan seguro está. */
+export type Learned = PriceHabit & { /** 0 a 1: sube con cada cotización, más con las que el cliente aceptó. */ conf: number; won: number; lost: number }
+
+const HALF_LIFE_DAYS = 180
+/** Lo que pesa una cotización: la que el cliente aceptó vale el doble; la que rechazó, la mitad; la que sigue abierta solo cuenta si él puso su precio. */
+const outcomeWeight = (status: string | undefined, mine: boolean) => (status === 'accepted' || status === 'converted' ? 2 : status === 'rejected' ? 0.5 : mine ? 1 : 0.25)
+
+/**
+ * El algoritmo que aprende a cotizar. Cada cotización guardada es una muestra de «precio final ÷ sugerido»:
+ * - pesa más la reciente (a los 6 meses vale la mitad) y la que el cliente aceptó; una rechazada jala 5 % hacia abajo;
+ * - con pocas muestras de un mueble se apoya en cómo cobra en general (todos sus muebles) y, sin nada, en el sugerido;
+ * - cada cotización nueva mueve el ajuste un poco y sube la confianza. Nada se aplica solo: se propone y él elige.
+ */
+export function learnPrices(quotes: Pick<Quote, 'quoter' | 'status' | 'createdAt'>[], now = Date.now()): Learned[] {
+  const acc = new Map<string, { w: number; wr: number; n: number; won: number; lost: number }>()
+  let W = 0, WR = 0
+  for (const q of quotes) {
+    const s = q.quoter
+    if (!s) continue
+    const mine = !!s.mine && s.mine.sugCents > 0 && s.mine.cents > 0
+    let r = mine ? s.mine!.cents / s.mine!.sugCents : 1
+    if (!(r > 0.3 && r < 3)) continue
+    if (q.status === 'rejected') r *= 0.95
+    const age = Math.max(0, (now - (Date.parse(q.createdAt ?? '') || now)) / 86400000)
+    const w = outcomeWeight(q.status, mine) * 0.5 ** (age / HALF_LIFE_DAYS)
+    const k = learnKey(s)
+    const cur = acc.get(k) ?? { w: 0, wr: 0, n: 0, won: 0, lost: 0 }
+    acc.set(k, { w: cur.w + w, wr: cur.wr + w * r, n: cur.n + 1, won: cur.won + (q.status === 'accepted' || q.status === 'converted' ? 1 : 0), lost: cur.lost + (q.status === 'rejected' ? 1 : 0) })
+    W += w; WR += w * r
+  }
+  // Cómo cobra en general, jalado hacia el sugerido mientras hay poco.
+  const general = (WR + 3) / (W + 3)
+  const habits = priceHabits(quotes)
+  return [...acc].map(([key, v]) => {
+    const f = (v.wr + 2 * general) / (v.w + 2)
+    return { key, n: v.n, pct: Math.round((f - 1) * 100), extras: habits.find((h) => h.key === key)?.extras ?? [], conf: Math.round((v.w / (v.w + 2)) * 100) / 100, won: v.won, lost: v.lost }
+  }).sort((a, b) => b.conf - a.conf)
+}
+
+/** Lo aprendido para este mueble, si ya hay con qué proponer (algo de confianza y al menos 2 % de diferencia). */
+export function learnedFor(learned: Learned[], key: string): Learned | undefined {
+  const l = learned.find((x) => x.key === key)
+  return l && l.conf >= 0.3 && Math.abs(l.pct) >= 2 ? l : undefined
+}
+export const confWord = (conf: number) => (conf >= 0.7 ? 'alta' : conf >= 0.45 ? 'media' : 'baja')
+
 export type CutHabit = { key: string; n: number; /** Tablero de su despiece contra el calculado: 8 = 8 % más. */ m2Pct: number; added: string[]; removed: string[] }
 
 const baseName = (n: string) => n.replace(/\s*\(\d+ de \d+\)$/, '').trim()

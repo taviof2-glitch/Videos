@@ -5,7 +5,7 @@ import MyPrice from '../ui/MyPrice'
 import Plan2D from '../ui/Plan2D'
 import FurniturePicker, { type PickItem } from '../ui/FurniturePicker'
 import CutTeach from '../ui/CutTeach'
-import { cutHabits, forgetPrompt, learnKey, myAdjust, parseSuggestions, priceHabits, type Suggestion } from '../data/priceLearning'
+import { cutHabits, forgetPrompt, learnKey, learnedFor, learnPrices, parseSuggestions, type Suggestion } from '../data/priceLearning'
 import { listJobs } from '../data/jobs'
 import { askAssistant } from '../sync/assistant'
 import { formPieces } from '../data/workshop'
@@ -192,7 +192,7 @@ export default function Quoter({ business }: { business: Business }) {
   const myKey = learnKey(form)
   const my = mine?.key === myKey ? mine : undefined
   const r = withMyPrice(r0, form.q, my?.cents)
-  const habit = useMemo(() => myAdjust(priceHabits(saved.filter((q) => q.id !== quoteId)), myKey), [saved, quoteId, myKey])
+  const habit = useMemo(() => learnedFor(learnPrices(saved.filter((q) => q.id !== quoteId)), myKey), [saved, quoteId, myKey])
   const jobsAll = useLiveQuery(() => listJobs(business.id), [business.id])
   const cutHabit = useMemo(() => cutHabits(business, jobsAll ?? []).find((c) => c.key === myKey), [business, jobsAll, myKey])
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.

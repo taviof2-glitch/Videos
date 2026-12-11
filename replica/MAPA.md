@@ -225,3 +225,11 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - **Obras**: video corto del avance con las fotos (`ui/progressVideo.ts`, MediaRecorder; MP4 o WebM según el teléfono).
 - **Comodidad**: letra grande (`ui/theme.ts`), buscador y «más usadas» en Más, atajos del ícono (manifest `shortcuts`), copia de seguridad por el menú de compartir (`sendCopy` en `pages/More.tsx`, va como .txt).
 - **Pantallas más cortas** (dic 2026): las ayudas largas van en `<details className="mini-fold tip">` («¿Cómo funciona?»); el 3D del Plano se abre al tocarlo y no se carga antes (`show3d`); en Casa solo abre el primer cuarto; «Mi precio» y el catálogo de Cocina 3D van cerrados; `.two` sigue en dos columnas a 360 px. «Mis costos» vive aparte en `pages/QuoterCosts.tsx`.
+
+## Precios parejos y algoritmo que aprende (dic 2026)
+
+- **Mismo mueble, mismo precio por cualquier camino** (`data/quoter.ts`, pruebas en `data/priceAgree.test.ts`):
+  - Cocina y clóset (tienen lista por metro): mandan los números del Cotizador Houselite original (costo + ganancia; 3 m de cocina = $16,500). Por medidas quedan amarrados a eso con `anchoredJob`: el mueble de fábrica (`DEFAULT_SPECS`) vale igual que por metro y otras medidas/opciones se mueven en proporción a su costo.
+  - TV y barra por metro (sin lista): `perMetre` los pone al estándar de $1,000/m² (lo mismo que por medidas). Antes salían al doble que el precio de lista del dueño.
+  - Bases amarradas que quedan abajo de su costo con «Mis costos» de fábrica: barra $1,800 y carrito $1,299 (decisión del dueño, no se tocaron).
+- **Algoritmo que aprende a cotizar** (`learnPrices`, `learnedFor` en `data/priceLearning.ts`): cada cotización guardada es una muestra de precio final ÷ sugerido; pesa más la reciente (mitad a los 6 meses) y la aceptada (×2; rechazada ×0.5 y jala 5 % abajo); con pocas muestras se apoya en cómo cobra en general. Da ajuste, confianza (0 a 1) y aceptadas/rechazadas. Se ve en «Mi precio» del Cotizador (`ui/MyPrice.tsx`); nunca se aplica solo.

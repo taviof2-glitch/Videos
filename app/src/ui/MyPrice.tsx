@@ -1,13 +1,13 @@
 // «Mi precio»: el dueño pone lo que él cobraría; la app lo guarda junto al sugerido y va aprendiendo su ajuste por mueble.
 // También propone lo que se le puede estar olvidando (de su historial y del asistente), para elegirlo con una palomita.
 import { useState, type ReactNode } from 'react'
-import { basicChecks, type CutHabit, type PriceHabit, type Suggestion } from '../data/priceLearning'
+import { basicChecks, confWord, type CutHabit, type Learned, type Suggestion } from '../data/priceLearning'
 
 type Props = {
   sugCents: number
   cents?: number
   extras: Suggestion[]
-  habit?: PriceHabit
+  habit?: Learned
   cut?: CutHabit
   /** Pregunta al asistente; si falla (sin internet o sin sesión) se usan las revisiones básicas. */
   ask: () => Promise<Suggestion[]>
@@ -59,7 +59,7 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onCh
 
   return (
     <details className="card form fold-card my-price">
-      <summary><h2>Mi precio <small className="muted">· si lo darías en otra cantidad</small></h2></summary>
+      <summary><h2>Mi precio <small className="muted">· {habit && habitCents > 0 && habitCents !== cents ? `la app aprendió: ${money(habitCents)}` : 'si lo darías en otra cantidad'}</small></h2></summary>
       <label>
         ¿En cuánto lo darías tú? <small className="muted">(sin IVA · sugerido {money(sugCents)})</small>
         <input inputMode="numeric" value={cents ? String(Math.round(cents / 100)) : ''} placeholder={String(Math.round(sugCents / 100))} onChange={(e) => { const v = Math.round((parseFloat(e.target.value.replace(/[^\d.]/g, '')) || 0) * 100); onChange(v > 0 ? v : undefined, v > 0 ? extras : []) }} aria-label="Mi precio" />
@@ -72,7 +72,7 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onCh
       ) : null}
       {habit && habitCents > 0 && habitCents !== cents && (
         <p className="note-box" role="status">
-          En tus últimas {habit.n} de este mueble cobraste {Math.abs(habit.pct)} % {habit.pct > 0 ? 'más' : 'menos'} que lo sugerido: serían <strong>{money(habitCents)}</strong>.{' '}
+          La app aprendió de {habit.n === 1 ? 'tu cotización' : `tus ${habit.n} cotizaciones`} de este mueble{habit.won ? ` (${habit.won} ${habit.won === 1 ? 'aceptada' : 'aceptadas'}${habit.lost ? `, ${habit.lost} ${habit.lost === 1 ? 'rechazada' : 'rechazadas'}` : ''})` : ''}: lo das {Math.abs(habit.pct)} % {habit.pct > 0 ? 'arriba' : 'abajo'} del sugerido. Serían <strong>{money(habitCents)}</strong> <small className="muted">(confianza {confWord(habit.conf)}; sube con cada cotización que guardas)</small>.{' '}
           <button type="button" className="btn small" onClick={() => onChange(habitCents, [])}>Usar</button>
         </p>
       )}

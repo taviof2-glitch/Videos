@@ -5,7 +5,7 @@ import { DEFAULT_NIDO, nido, nidoSummary } from './nido'
 import { DEFAULT_TAPIZ, tapiz, tapizName, tapizSummary } from './tapiz'
 import { DEFAULT_TARIMA, tarima, tarimaName, tarimaSummary } from './tarima'
 import { createContact, listContacts } from './contacts'
-import { closetLayout, cutList, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, type FurnitureKind } from './cutlist'
+import { closetLayout, cutList, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
 import { calcBase, defaultOpts, defaultValues, templateOf } from './bases'
 import { addDays, dayKey } from './dates'
 import { db } from './db'
@@ -438,8 +438,26 @@ export function measuredJob(spec: CutSpec, cfg: QuoterConfig = DEFAULT_CONFIG, b
   }
 }
 
+/** Lo que cuesta por unidad lo que lleva un trabajo (melamina de siempre, herrajes y horas), sin pintura, cubierta ni extras. */
+const unitCost = (t: JobType, cfg: QuoterConfig, o: { suave?: boolean; sinFondo?: boolean }) =>
+  t.h * cfg.hoja * (1 + cfg.desp / 100) + (o.sinFondo ? 0 : t.f * cfg.fondo) + t.b * (o.suave ? cfg.bisS : cfg.bisN) + t.c * cfg.corr + t.j * cfg.jal + t.m + t.hr * hourCost(cfg)
+
+/**
+ * Por medidas de un trabajo con precio por metro (cocina, clóset): queda amarrado al precio por metro de la lista.
+ * El mueble de fábrica sale igual por medidas que por metro, y otras medidas u opciones se mueven en proporción a su costo.
+ */
+export function anchoredJob(spec: CutSpec, cfg: QuoterConfig, base: JobType | undefined, o: { suave?: boolean; sinFondo?: boolean } = {}): JobType {
+  const t = measuredJob(spec, cfg, base)
+  if (t.precio != null || !base?.lista || base.u !== 'metros lineales') return t
+  const std = DEFAULT_SPECS[spec.kind]
+  const ref = unitCost(measuredJob(std, cfg, base), cfg, o)
+  if (!(ref > 0)) return t
+  const k = (unitCost(base, cfg, o) * std.largo) / 100 / ref
+  return { ...t, precio: unitCost(t, cfg, o) * k * (1 + cfg.margen / 100) }
+}
+
 /** El trabajo que se cotiza: uno de la lista (por metro o por medidas) o el escritorio a la medida. */
-export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple' | 'tapiz' | 'tarima'>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
+export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple' | 'tapiz' | 'tarima'> & Partial<Pick<QuoterForm, 'suave' | 'sinFondo'>>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
   if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) return { n: 'Barra de recepción', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === TAPIZ_KEY && !types[TAPIZ_KEY]) return { n: tapizName(f.tapiz ?? DEFAULT_TAPIZ), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === TARIMA_KEY && !types[TARIMA_KEY]) return { n: tarimaName(f.tarima ?? DEFAULT_TARIMA), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
@@ -449,8 +467,24 @@ export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type'
   if (f.type === BOARD_KEY && !types[BOARD_KEY]) return { n: 'Tabla de picar', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === DESK_KEY && !types[DESK_KEY]) return deskJob(f.desk ?? DEFAULT_DESK, cfg)
   if (f.type === SIMPLE_KEY && !types[SIMPLE_KEY]) return simpleJob(f.simple ?? DEFAULT_SIMPLE, cfg)
-  if (isMeasured(types, f)) return measuredJob(f.med!, cfg, types[f.type])
-  return types[f.type]
+  if (isMeasured(types, f)) return anchoredJob(f.med!, cfg, types[f.type], f)
+  return perMetre(types, f.type, cfg) ?? types[f.type]
+}
+
+/**
+ * Por metro (rápido) de un mueble sin precio de lista que también se cotiza por medidas (TV, barra): vale lo mismo que su
+ * mueble de fábrica por medidas (estándar por m²), repartido por metro, para que los dos caminos den el mismo precio.
+ * Los que tienen lista (cocina, closet) siguen a costo + ganancia, como el Cotizador Houselite original.
+ */
+function perMetre(types: Record<string, JobType>, key: string, cfg: QuoterConfig): JobType | undefined {
+  const t = types[key]
+  const kind = MEASURED_KIND[key]
+  if (!t || !kind || t.lista || t.u !== 'metros lineales' || !(cfg.m2Precio > 0)) return undefined
+  const spec = DEFAULT_SPECS[kind]
+  const full = measuredJob(spec, cfg, t)
+  const metros = spec.largo / 100
+  if (full.precio == null || !(metros > 0)) return undefined
+  return { ...t, precio: full.precio / metros }
 }
 
 /** Si ese trabajo se está cotizando por medidas. */
@@ -654,7 +688,7 @@ export function projectExtras(cfg0: QuoterConfig, types: Record<string, JobType>
     const desk = spec.kind === 'escritorio'
     const cfg = costsFor(cfg0, over, desk ? DESK_KEY : (KIND_TYPE[spec.kind] ?? spec.kind))
     const deskSpec = { largo: spec.largo, fondo: spec.fondo, alto: spec.alto, cajones: spec.cajones }
-    const t = desk ? deskJob(deskSpec, cfg) : measuredJob(spec, cfg, types[KIND_TYPE[spec.kind]])
+    const t = desk ? deskJob(deskSpec, cfg) : anchoredJob(spec, cfg, types[KIND_TYPE[spec.kind]], f)
     const result = calcJob(cfg, t, { type: '', q: 1, km: 0, suave: f.suave, pint: f.pint, cub: f.cub, xmat: 0, xhrs: 0, mat: f.mat }, mats)
     return { spec, name: t.n, summary: desk ? deskSummary(deskSpec) : medSummary(spec), result }
   })
