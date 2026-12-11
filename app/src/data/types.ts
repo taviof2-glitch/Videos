@@ -596,7 +596,7 @@ export interface QuoterSnapshot {
   iva: boolean
   costCents: number
   /** Escritorio a la medida: medidas en cm y cajones. */
-  desk?: { largo: number; fondo: number; alto: number; cajones: number }
+  desk?: { largo: number; fondo: number; alto: number; cajones: number; retorno?: number }
   /** Closet sencillo abierto (cm). */
   simple?: import('./quoter').SimpleCloset
   /** Mueble cotizado por medidas (cocina, closet, TV): lo mismo que usa el despiece. */

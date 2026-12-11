@@ -5,7 +5,7 @@ import { DEFAULT_NIDO, nido, nidoSummary } from './nido'
 import { DEFAULT_TAPIZ, tapiz, tapizName, tapizSummary } from './tapiz'
 import { DEFAULT_TARIMA, tarima, tarimaName, tarimaSummary } from './tarima'
 import { createContact, listContacts } from './contacts'
-import { closetLayout, cutList, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
+import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
 import { calcBase, defaultOpts, defaultValues, templateOf } from './bases'
 import { addDays, dayKey } from './dates'
 import { db } from './db'
@@ -250,7 +250,7 @@ export function simpleJob(s: SimpleCloset, cfg: QuoterConfig = DEFAULT_CONFIG): 
 }
 
 /** Escritorio a la medida (medidas en cm). */
-export type DeskSpec = { largo: number; fondo: number; alto: number; cajones: number }
+export type DeskSpec = { largo: number; fondo: number; alto: number; cajones: number; /** En L: largo del retorno (cm) desde la esquina; 0 o vacío = recto. */ retorno?: number }
 export const DESK_KEY = 'escritorio'
 
 /** Barra de recepción en Cotizar: mismas opciones y mismo cálculo que el mueble «recepcion» de Bases (medidas en cm). */
@@ -346,18 +346,20 @@ export function deskJob(d: DeskSpec, cfg: QuoterConfig = DEFAULT_CONFIG): JobTyp
   const f = Math.max(0, d.fondo) / 100
   const a = Math.max(0, d.alto) / 100
   const n = Math.max(0, Math.round(d.cajones))
-  const body = l * f + 2 * f * a + l * (Math.max(0, cfg.deskFaldon) / 100)
+  // En L: otra cubierta, un costado más y su faldón; se lleva la mitad más de las horas base.
+  const r = deskReturn(d) / 100
+  const body = l * f + 2 * f * a + l * (Math.max(0, cfg.deskFaldon) / 100) + (r > 0 ? r * f + f * a + r * (Math.max(0, cfg.deskFaldon) / 100) : 0)
   const drawers = n * Math.max(0, cfg.deskCajonM2)
   const precio = cfg.deskLista > 0 ? undefined : m2Standard(cfg, body + drawers, n * (cfg.corr + cfg.jal) + Math.max(0, cfg.deskExtra) + n * Math.max(0, cfg.deskHCajon) * hourCost(cfg))
   return {
     ...(precio != null && { precio }),
-    n: 'Escritorio', u: 'piezas',
+    n: r > 0 ? 'Escritorio en L' : 'Escritorio', u: 'piezas',
     h: (body + drawers) / SHEET_M2, f: (n * 0.4 * f) / SHEET_M2, b: 0, c: n, j: n, m: Math.max(0, cfg.deskExtra),
-    hr: Math.max(0, cfg.deskHBase) + Math.max(0, cfg.deskHCajon) * n, fr: l * f + 2 * f * a + n * 0.08, cub: 0, lista: Math.max(0, cfg.deskLista),
+    hr: Math.max(0, cfg.deskHBase) * (r > 0 ? 1.5 : 1) + Math.max(0, cfg.deskHCajon) * n, fr: l * f + 2 * f * a + n * 0.08 + (r > 0 ? r * f + f * a : 0), cub: 0, lista: Math.max(0, cfg.deskLista),
   }
 }
 
-export const deskSummary = (d: DeskSpec) => `${d.largo} × ${d.fondo} × ${d.alto} cm, ${d.cajones === 0 ? 'sin cajones' : d.cajones === 1 ? '1 cajón' : `${d.cajones} cajones`}`
+export const deskSummary = (d: DeskSpec) => `${d.largo} × ${d.fondo} × ${d.alto} cm, ${deskReturn(d) > 0 ? `en L con retorno de ${d.retorno} cm, ` : ''}${d.cajones === 0 ? 'sin cajones' : d.cajones === 1 ? '1 cajón' : `${d.cajones} cajones`}`
 
 /** Los trabajos de la lista que también se pueden cotizar por medidas, y qué mueble del despiece les toca. */
 export const MEASURED_KIND: Record<string, FurnitureKind> = { cocina_inf: 'bajo', cocina_sup: 'alacena', closet: 'closet', tv: 'tv', barra: 'barra', librero: 'librero', bano: 'bano' }
@@ -687,7 +689,7 @@ export function projectExtras(cfg0: QuoterConfig, types: Record<string, JobType>
   return more.map((spec) => {
     const desk = spec.kind === 'escritorio'
     const cfg = costsFor(cfg0, over, desk ? DESK_KEY : (KIND_TYPE[spec.kind] ?? spec.kind))
-    const deskSpec = { largo: spec.largo, fondo: spec.fondo, alto: spec.alto, cajones: spec.cajones }
+    const deskSpec = { largo: spec.largo, fondo: spec.fondo, alto: spec.alto, cajones: spec.cajones, ...(spec.retorno && { retorno: spec.retorno }) }
     const t = desk ? deskJob(deskSpec, cfg) : anchoredJob(spec, cfg, types[KIND_TYPE[spec.kind]], f)
     const result = calcJob(cfg, t, { type: '', q: 1, km: 0, suave: f.suave, pint: f.pint, cub: f.cub, xmat: 0, xhrs: 0, mat: f.mat }, mats)
     return { spec, name: t.n, summary: desk ? deskSummary(deskSpec) : medSummary(spec), result }
@@ -756,7 +758,7 @@ export type SaveExtras = MessageExtras & { phone: string; quoteId?: string; /** 
 
 /** Las medidas para el despiece de lo que se cotiza (solo muebles cotizados por medidas). */
 export function cutSpecOf(types: Record<string, JobType>, f: QuoterForm, grosor = 15): CutSpec | undefined {
-  if (f.type === DESK_KEY && !types[DESK_KEY] && f.desk) return { kind: 'escritorio', largo: f.desk.largo, alto: f.desk.alto, fondo: f.desk.fondo, cajones: f.desk.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor }
+  if (f.type === DESK_KEY && !types[DESK_KEY] && f.desk) return { kind: 'escritorio', largo: f.desk.largo, alto: f.desk.alto, fondo: f.desk.fondo, cajones: f.desk.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor, ...(f.desk.retorno && { retorno: f.desk.retorno }) }
   if (isMeasured(types, f)) return { ...f.med!, grosor }
   return undefined
 }

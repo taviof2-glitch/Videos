@@ -56,3 +56,23 @@ describe('el algoritmo que aprende a cotizar', () => {
     expect(learnedFor(learnPrices([], now), 'closet')).toBeUndefined()
   })
 })
+
+describe('escritorio en L', () => {
+  it('con retorno lleva más piezas, más tablero y cuesta más; un retorno más largo, más', async () => {
+    const { cutList } = await import('./cutlist')
+    const { deskJob, deskSummary, DESK_KEY } = await import('./quoter')
+    const { cfg, types, mats } = quoterSettings({})
+    const recto = { largo: 150, fondo: 60, alto: 75, cajones: 2 }
+    const price = (desk: typeof recto & { retorno?: number }) => calcQuote(cfg, types, { ...DEFAULT_FORM, type: DESK_KEY, q: 1, km: 0, desk }, mats).priceCents
+    expect(price({ ...recto, retorno: 120 })).toBeGreaterThan(price(recto))
+    expect(price({ ...recto, retorno: 160 })).toBeGreaterThan(price({ ...recto, retorno: 120 }))
+    // Un retorno que no pasa del fondo no cuenta: queda recto.
+    expect(price({ ...recto, retorno: 70 })).toBe(price(recto))
+    expect(deskJob({ ...recto, retorno: 120 }).n).toBe('Escritorio en L')
+    expect(deskSummary({ ...recto, retorno: 120 })).toContain('en L con retorno de 120 cm')
+    const names = cutList({ kind: 'escritorio', ...recto, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, retorno: 120 }).map((p) => p.name)
+    expect(names).toEqual(expect.arrayContaining(['Cubierta del retorno', 'Costado del retorno', 'Faldón del retorno']))
+    const ret = cutList({ kind: 'escritorio', ...recto, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, retorno: 120 }).find((p) => p.name === 'Cubierta del retorno')!
+    expect([ret.largo, ret.ancho]).toEqual([60, 60])
+  })
+})

@@ -379,7 +379,7 @@ export function shoppingList(quote: Quote, cfg: QuoterConfig): ShoppingItem[] {
   add('Hoja de fondo de 3 mm (2.44 × 1.22 m)', pack(cut.pieces, 'fondo', cut.girar).sheets.length, 'hojas')
   let bisagras = 0, correderas = 0, jaladeras = 0, riel = 0
   for (const s of specs) {
-    const t = s.kind === 'escritorio' ? deskJob({ largo: s.largo, fondo: s.fondo, alto: s.alto, cajones: s.cajones }, cfg) : measuredJob(s, cfg)
+    const t = s.kind === 'escritorio' ? deskJob({ largo: s.largo, fondo: s.fondo, alto: s.alto, cajones: s.cajones, retorno: s.retorno }, cfg) : measuredJob(s, cfg)
     bisagras += t.b
     correderas += t.c
     jaladeras += t.j

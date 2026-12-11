@@ -28,6 +28,8 @@ export type CutSpec = {
   divisiones: number
   /** Grosor de la melamina en mm. */
   grosor: number
+  /** Escritorio en L: largo del retorno (cm), medido desde la esquina. 0 o vacío = recto. */
+  retorno?: number
   /** Cocina: cómo se reparte el largo en módulos de 1 m como máximo. */
   reparto?: Reparto
   /** Cocina: cuántos módulos son de cajones (los demás son de puertas). Si hay cajones y no se indica, uno. */
@@ -57,6 +59,9 @@ export const DEFAULT_SPECS: Record<FurnitureKind, CutSpec> = {
   bano: { kind: 'bano', largo: 80, alto: 60, fondo: 45, puertas: 2, cajones: 0, entrepanos: 1, divisiones: 0, grosor: 15 },
   barra: { kind: 'barra', largo: 150, alto: 105, fondo: 45, puertas: 0, cajones: 0, entrepanos: 1, divisiones: 1, grosor: 15 },
 }
+
+/** Lo que mide la cubierta del retorno de un escritorio en L (lo que sobresale del fondo del principal); 0 si es recto. */
+export const deskReturn = (s: { retorno?: number; fondo: number }) => { const r = Math.max(0, s.retorno ?? 0) - Math.max(0, s.fondo); return r >= 30 ? r : 0 }
 
 /** «tubo» no es de hoja: se corta a lo largo (su ancho es 0) y no entra en el acomodo. */
 export type Material = 'melamina' | 'fondo' | 'tubo'
@@ -168,6 +173,13 @@ export function cutList(s: CutSpec): Piece[] {
     add('Cubierta', 1, L, F)
     add('Costado', 2, H - t, F)
     add('Faldón trasero', 1, L - 2 * t, 35)
+    // En L: el retorno es otra cubierta que sale de la esquina, con su costado y su faldón.
+    const R = deskReturn(s)
+    if (R > 0) {
+      add('Cubierta del retorno', 1, R, F)
+      add('Costado del retorno', 1, H - t, F)
+      add('Faldón del retorno', 1, R - t, 35)
+    }
     if (cajones) {
       add('División de cajonera', 1, H - t, F - 2)
       add('Piso de cajonera', 1, CAJONERA, F - 2)

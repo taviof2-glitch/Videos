@@ -100,7 +100,7 @@ export default function Quoter({ business }: { business: Business }) {
 
   const [f, setF] = useState(() => pick(d0, 'f', { type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' }))
   const [simple, setSimple] = useState(() => pick(d0, 'simple', Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>))
-  const [desk, setDesk] = useState(() => pick(d0, 'desk', { largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones) }))
+  const [desk, setDesk] = useState(() => pick(d0, 'desk', { largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones), enL: false, retorno: '120' }))
   // Cocina, closet y mueble de TV se cotizan por medidas (o por metro lineal, como antes).
   const [byMed, setByMed] = useState(() => pick(d0, 'byMed', true))
   const [med, setMed] = useState<MedForm>(() => pick(d0, 'med', medForm(DEFAULT_SPECS[MEASURED_KIND[DEFAULT_FORM.type] ?? 'bajo'])))
@@ -178,7 +178,7 @@ export default function Quoter({ business }: { business: Business }) {
   const hasSimple = !(SIMPLE_KEY in types)
   const isSimple = hasSimple && f.type === SIMPLE_KEY
   const simpleSpec = { ancho: num(simple.ancho), alto: num(simple.alto), fondo: num(simple.fondo), tubos: Math.round(num(simple.tubos)), repisas: Math.round(num(simple.repisas)) }
-  const deskSpec = { largo: num(desk.largo), fondo: num(desk.fondo), alto: num(desk.alto), cajones: Math.round(num(desk.cajones)) }
+  const deskSpec = { largo: num(desk.largo), fondo: num(desk.fondo), alto: num(desk.alto), cajones: Math.round(num(desk.cajones)), ...(desk.enL && num(desk.retorno) > 0 && { retorno: num(desk.retorno) }) }
   // Librero y mueble de baño siempre están (por medidas); los demás, si el negocio tiene ese trabajo.
   const builtin = f.type in BUILTIN_MEASURED && !(f.type in types)
   const medKind = f.type in types || builtin ? MEASURED_KIND[f.type] : undefined
@@ -186,7 +186,7 @@ export default function Quoter({ business }: { business: Business }) {
   const [sinFondo, setSinFondo] = useState(() => pick(d0, 'sinFondo', false))
   const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
   const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isTablas && { tablas: tablasS }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz0 && { tapiz: tapizS }), ...(isTarima && { tarima: tarimaS }), type: f.type in types || isDesk || isSimple || isBoard || isTablas || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
-  const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
+  const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(deskSpec.retorno && { retorno: deskSpec.retorno }), ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   // Se recalcula con cualquier cambio del trabajo (todo lo que va en `form`), así ninguna opción nueva se queda sin mover el precio.
   const formKey = JSON.stringify(form)
@@ -265,7 +265,7 @@ export default function Quoter({ business }: { business: Business }) {
       if (s.nido) setNido(s.nido)
       if (s.tapiz) setTapizRaw(s.tapiz)
       if (s.tarima) setTarimaRaw(s.tarima)
-      if (s.desk) setDesk({ largo: String(s.desk.largo), fondo: String(s.desk.fondo), alto: String(s.desk.alto), cajones: String(s.desk.cajones) })
+      if (s.desk) setDesk({ largo: String(s.desk.largo), fondo: String(s.desk.fondo), alto: String(s.desk.alto), cajones: String(s.desk.cajones), enL: !!s.desk.retorno, retorno: String(s.desk.retorno || 120) })
       const c = await getContact(q.contactId)
       setCustomer(c?.name ?? '')
       setPhone(c?.phone ?? '')
@@ -308,7 +308,7 @@ export default function Quoter({ business }: { business: Business }) {
     setParts([])
     // Con el borrador guardado ya nada se limpia solo al salir: «Nueva cotización» deja todo como recién abierto.
     setSimple(Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
-    setDesk({ largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones) })
+    setDesk({ largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones), enL: false, retorno: '120' })
     setDelivery('2 a 3 semanas')
     setBoard(DEFAULT_BOARD)
     setTablas(DEFAULT_TABLAS)
@@ -362,7 +362,7 @@ export default function Quoter({ business }: { business: Business }) {
     if (m.nido) setNido(m.nido)
     if (m.tapiz) setTapizRaw(m.tapiz)
     if (m.tarima) setTarimaRaw(m.tarima)
-    if (m.desk) setDesk({ largo: String(m.desk.largo), fondo: String(m.desk.fondo), alto: String(m.desk.alto), cajones: String(m.desk.cajones) })
+    if (m.desk) setDesk({ largo: String(m.desk.largo), fondo: String(m.desk.fondo), alto: String(m.desk.alto), cajones: String(m.desk.cajones), enL: !!m.desk.retorno, retorno: String(m.desk.retorno || 120) })
     setDesc(s.desc ?? '')
     if (s.delivery) setDelivery(s.delivery)
     setQuoteId(undefined)
@@ -435,7 +435,7 @@ export default function Quoter({ business }: { business: Business }) {
           else if (i.kind === 'cotizar') {
             setF({ ...f, type: i.type, q: String(i.q) })
             if (i.med) { setMed(medForm(i.med)); setByMed(true) }
-            if (i.desk) setDesk({ largo: String(i.desk.largo), fondo: String(i.desk.fondo), alto: String(i.desk.alto), cajones: String(i.desk.cajones) })
+            if (i.desk) setDesk({ largo: String(i.desk.largo), fondo: String(i.desk.fondo), alto: String(i.desk.alto), cajones: String(i.desk.cajones), enL: !!i.desk.retorno, retorno: String(i.desk.retorno || 120) })
             if (i.simple) setSimple(Object.fromEntries(Object.entries(i.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
             setTab('cotizar')
           } else if (i.kind === 'serv') { setServ(i.serv); setBasesKey((k) => k + 1); setTab('servicios') }
@@ -627,7 +627,14 @@ export default function Quoter({ business }: { business: Business }) {
                     <button type="button" className="btn ghost" aria-label="Agregar un cajón" onClick={() => setDesk({ ...desk, cajones: String(deskSpec.cajones + 1) })}>+</button>
                   </div>
                 </label>
-                <small className="muted">Calcula la melamina de cubierta, costados y faldón; cada cajón suma su caja, correderas y jaladera.</small>
+                <label className="check"><input type="checkbox" checked={!!desk.enL} onChange={(e) => setDesk({ ...desk, enL: e.target.checked })} /><span>En L (con retorno)</span></label>
+                {desk.enL && (
+                  <label>Largo del retorno <small className="muted">(desde la esquina)</small>
+                    <input value={desk.retorno ?? ''} onChange={(e) => setDesk({ ...desk, retorno: e.target.value })} inputMode="decimal" aria-label="Largo del retorno" />
+                  </label>
+                )}
+                {desk.enL && num(desk.retorno) > 0 && num(desk.retorno) < num(desk.fondo) + 30 && <small className="muted" role="status">El retorno debe medir al menos {num(desk.fondo) + 30} cm (el fondo más 30) para que cuente.</small>}
+                <small className="muted">Calcula la melamina de cubierta, costados y faldón; cada cajón suma su caja, correderas y jaladera.{desk.enL ? ' En L suma la cubierta del retorno, su costado y su faldón.' : ''}</small>
               </fieldset>
             )}
             {cutSpecNow && (
