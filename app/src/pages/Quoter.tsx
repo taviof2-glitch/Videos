@@ -5,6 +5,8 @@ import MyPrice from '../ui/MyPrice'
 import Plan2D from '../ui/Plan2D'
 import FurniturePicker, { type PickItem } from '../ui/FurniturePicker'
 import CutTeach from '../ui/CutTeach'
+import QuoteCoach from '../ui/QuoteCoach'
+import { realExtraCents, realLearning, winLearning } from '../data/quoteCoach'
 import { cutHabits, forgetPrompt, learnKey, learnedFor, learnPrices, parseSuggestions, type Suggestion } from '../data/priceLearning'
 import { listJobs } from '../data/jobs'
 import { askAssistant } from '../sync/assistant'
@@ -55,7 +57,7 @@ const IVA_RATE = 16
 /** Cantos para las tablas sueltas (largo 1, largo 2, ancho 1, ancho 2). */
 const TABLA_EDGES: [string, string][] = [['----', 'Sin canto'], ['D---', '1 largo'], ['DD--', '2 largos'], ['D-D-', '1 largo y 1 ancho'], ['DDD-', '2 largos y 1 ancho'], ['DDDD', '4 lados'], ['G---', '1 largo grueso'], ['GG--', '2 largos grueso'], ['GGGG', '4 lados grueso']]
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
-type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas'
+type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas' | 'aprendido'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
 /** Muebles de Bases que NO se cotizan directo en Cotizar: llevan su propia pantalla (asistente de cocina, diseño libre). */
@@ -194,6 +196,9 @@ export default function Quoter({ business }: { business: Business }) {
   const r = withMyPrice(r0, form.q, my?.cents)
   const habit = useMemo(() => learnedFor(learnPrices(saved.filter((q) => q.id !== quoteId)), myKey), [saved, quoteId, myKey])
   const jobsAll = useLiveQuery(() => listJobs(business.id), [business.id])
+  const realRow = useMemo(() => realLearning(business, jobsAll ?? []).find((x) => x.key === myKey), [business, jobsAll, myKey])
+  const realExtra = realExtraCents(realRow, r0, cfg.margen)
+  const winRow = useMemo(() => winLearning(saved).find((x) => x.key === myKey), [saved, myKey])
   const cutHabit = useMemo(() => cutHabits(business, jobsAll ?? []).find((c) => c.key === myKey), [business, jobsAll, myKey])
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
   const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
@@ -412,9 +417,10 @@ export default function Quoter({ business }: { business: Business }) {
         <button type="button" role="tab" aria-selected={tab === 'servicios'} className={`tab-btn ${tab === 'servicios' ? 'on' : ''}`} onClick={() => setTab('servicios')}>Servicios{parts.length ? ` (${parts.length})` : ''}</button>
         <button type="button" role="tab" aria-selected={tab === 'despiece'} className={`tab-btn ${tab === 'despiece' ? 'on' : ''}`} onClick={() => setTab('despiece')}>Despiece</button>
         {canSeeCosts && <button type="button" role="tab" aria-selected={tab === 'costos'} className={`tab-btn ${tab === 'costos' ? 'on' : ''}`} onClick={() => setTab('costos')}>Mis costos</button>}
+        {canSeeCosts && <button type="button" role="tab" aria-selected={tab === 'aprendido'} className={`tab-btn ${tab === 'aprendido' ? 'on' : ''}`} onClick={() => setTab('aprendido')}>Aprendido</button>}
         <button type="button" role="tab" aria-selected={tab === 'guardadas'} className={`tab-btn ${tab === 'guardadas' ? 'on' : ''}`} onClick={() => setTab('guardadas')}>Guardadas ({saved.length})</button>
       </div>
-      <p className="tab-help">{{ cotizar: 'Lo de todos los días: eliges el mueble, pones medidas y sale el precio.', bases: 'El mismo mueble a detalle: plano, vista 3D, acomodo en hojas y lista de herrajes.', servicios: 'Trabajos que no son mueble (instalar, reparar, barnizar) y cotizaciones con varias partidas.', despiece: 'Las piezas a cortar del mueble que tienes puesto, con sus medidas y cantos.', costos: 'Tus precios de material, herrajes, sueldo y ganancia. De aquí sale todo lo demás.', guardadas: 'Las cotizaciones que hiciste aquí; toca una para abrirla y cambiarla.' }[tab as string] ?? ''}</p>
+      <p className="tab-help">{{ cotizar: 'Lo de todos los días: eliges el mueble, pones medidas y sale el precio.', bases: 'El mismo mueble a detalle: plano, vista 3D, acomodo en hojas y lista de herrajes.', servicios: 'Trabajos que no son mueble (instalar, reparar, barnizar) y cotizaciones con varias partidas.', despiece: 'Las piezas a cortar del mueble que tienes puesto, con sus medidas y cantos.', costos: 'Tus precios de material, herrajes, sueldo y ganancia. De aquí sale todo lo demás.', guardadas: 'Las cotizaciones que hiciste aquí; toca una para abrirla y cambiarla.', aprendido: 'Lo que la app ha aprendido de tus cotizaciones y obras para atinarle mejor al precio.' }[tab as string] ?? ''}</p>
 
       {(tab === 'cotizar' || tab === 'bases' || tab === 'servicios') && (
         <PhotoQuote business={business} products={products} baseOpts={base.opts} onIntent={(i: PhotoIntent) => {
@@ -722,7 +728,7 @@ export default function Quoter({ business }: { business: Business }) {
           )}
 
           <h2 className="step-h out"><b>3</b>Revisa el precio</h2>
-          <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} money={money}
+          <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} real={realRow} realExtra={realExtra} winTip={winRow?.tip} money={money}
             onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex } : undefined)}
             ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
             <CutTeach businessId={business.id} learnKey={myKey} calc={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} />
@@ -892,6 +898,7 @@ export default function Quoter({ business }: { business: Business }) {
 
       {canSeeCosts && (tab === 'costos' || costsOpen) && <div className="keep" hidden={tab !== 'costos'}><Costs business={business} /></div>}
 
+      {tab === 'aprendido' && canSeeCosts && <QuoteCoach business={business} quotes={saved} jobs={jobsAll ?? []} />}
       {tab === 'guardadas' && (
         <section className="card">
           <h2>Cotizaciones del cotizador</h2>

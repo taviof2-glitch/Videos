@@ -1,6 +1,7 @@
 // «Mi precio»: el dueño pone lo que él cobraría; la app lo guarda junto al sugerido y va aprendiendo su ajuste por mueble.
 // También propone lo que se le puede estar olvidando (de su historial y del asistente), para elegirlo con una palomita.
 import { useState, type ReactNode } from 'react'
+import type { RealRow } from '../data/quoteCoach'
 import { basicChecks, confWord, type CutHabit, type Learned, type Suggestion } from '../data/priceLearning'
 
 type Props = {
@@ -8,6 +9,11 @@ type Props = {
   cents?: number
   extras: Suggestion[]
   habit?: Learned
+  /** De sus obras: cuánto se pasan horas y material, y lo que habría que sumar para cubrirlo. */
+  real?: RealRow
+  realExtra?: number
+  /** Consejo según cuántas le aceptan de este mueble. */
+  winTip?: string
   cut?: CutHabit
   /** Pregunta al asistente; si falla (sin internet o sin sesión) se usan las revisiones básicas. */
   ask: () => Promise<Suggestion[]>
@@ -18,7 +24,7 @@ type Props = {
 
 const round10 = (cents: number) => Math.round(cents / 1000) * 1000
 
-export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onChange, money, children }: Props) {
+export default function MyPrice({ sugCents, cents, extras, habit, cut, real, realExtra = 0, winTip, ask, onChange, money, children }: Props) {
   const [found, setFound] = useState<Suggestion[]>([])
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string>()
@@ -76,6 +82,13 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onCh
           <button type="button" className="btn small" onClick={() => onChange(habitCents, [])}>Usar</button>
         </p>
       )}
+      {real && realExtra > 0 && (
+        <p className="note-box" role="status">
+          En tus obras de este mueble ({real.jobs}) {[(real.hoursPct ?? 0) > 0 && `te tardas ${real.hoursPct} % más`, (real.matPct ?? 0) > 0 && `gastas ${real.matPct} % más material`].filter(Boolean).join(' y ')} de lo cotizado. Para cubrirlo serían <strong>{money(cur + realExtra)}</strong>.{' '}
+          <button type="button" className="btn small" onClick={() => onChange(cur + realExtra, extras)}>Sumar {money(realExtra)}</button>
+        </p>
+      )}
+      {winTip && <p className="note-box">{winTip}</p>}
       {cut && (Math.abs(cut.m2Pct) >= 3 || cut.added.length > 0 || cut.removed.length > 0) && (
         <p className="note-box">
           De tus despieces de este mueble ({cut.n}):{Math.abs(cut.m2Pct) >= 3 ? ` usas ${Math.abs(cut.m2Pct)} % ${cut.m2Pct > 0 ? 'más' : 'menos'} tablero que el calculado.` : ''}{cut.added.length ? ` Tú agregas: ${cut.added.join(', ')}.` : ''}{cut.removed.length ? ` Tú quitas: ${cut.removed.join(', ')}.` : ''}
