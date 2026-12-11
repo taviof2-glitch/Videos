@@ -1,3 +1,4 @@
+import QuoteCompare from '../ui/QuoteCompare'
 import { LOST_REASONS, setLostReason } from '../data/crm'
 import RenderCard from '../ui/RenderCard'
 import ContractCard from '../ui/ContractCard'
@@ -133,6 +134,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
 
       <QuoteCheckCard business={business} quote={quote} items={items} contact={contact} today={today} />
       <DeliveryHint business={business} quote={quote} today={today} />
+      <QuoteCompare business={business} quote={quote} items={items} />
       <h2 className="step-h out"><b>1</b>Mándala al cliente</h2>
       <DocPreview render={() => quoteImage(doc, business.logo)} label="Vista previa de la cotización" deps={[doc, business.logo]} />
       <WhatsAppImage title={heading(doc)} text={text} waLink={whatsappLink(text, contact?.phone ?? '', business.country)} image={async () => ({ blob: await quoteImage(doc, business.logo), filename: quoteImageName(doc) })} />

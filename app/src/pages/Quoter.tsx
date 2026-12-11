@@ -1,3 +1,4 @@
+import ZoneChips from '../ui/ZoneChips'
 import ToCutsButton from '../ui/ToCuts'
 import MyPrice from '../ui/MyPrice'
 import Plan2D from '../ui/Plan2D'
@@ -639,6 +640,7 @@ export default function Quoter({ business }: { business: Business }) {
                 <input value={f.km} onChange={(e) => setF({ ...f, km: e.target.value })} inputMode="decimal" />
               </label>}
             </div>
+            {!isBoard && <ZoneChips business={business} km={f.km} onPick={(km) => setF({ ...f, km: String(km) })} />}
             {!isBoard && !isTablas && !isPicnic && !isTapiz && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
             {!isBoard && !isTablas && !isRecep && !isPicnic && !isNido && !isTapiz && f.type !== 'otro' && <label className="check"><input type="checkbox" checked={!sinFondo} onChange={(e) => setSinFondo(!e.target.checked)} /><span>Lleva fondo trasero</span></label>}
             {mats.length > 0 && !isBoard && !isRecep && !isPicnic && !isNido && !isTapiz && (

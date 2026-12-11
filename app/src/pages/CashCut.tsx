@@ -10,6 +10,7 @@ import type { Business } from '../data/types'
 import { downloadBlob } from '../ui/share'
 import ForecastCard from '../ui/ForecastCard'
 import TaxCard from '../ui/TaxCard'
+import AsideCard from '../ui/AsideCard'
 
 /** Corte de caja del día o de la semana, meta de ventas del mes y reporte del mes pasado para el contador. */
 export default function CashCut({ business }: { business: Business }) {
@@ -69,6 +70,8 @@ export default function CashCut({ business }: { business: Business }) {
           <small className="muted">Cuenta ventas de contado, abonos, gastos pagados y pagos a proveedores. Lo fiado cuenta cuando te lo pagan. {cut.salesCount} {cut.salesCount === 1 ? 'venta de contado' : 'ventas de contado'}.</small>
         </section>
       )}
+
+      <AsideCard business={business} today={today} />
 
       <section className="card form">
         <h2>Meta de ventas del mes</h2>

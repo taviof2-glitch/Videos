@@ -8,16 +8,19 @@ import { formatMoney } from '../data/money'
 import type { Business, Contact } from '../data/types'
 import { formatDateTime } from './forms'
 import { formatDay } from '../data/dates'
+import { statementRows } from '../data/statement'
+import StatementButtons from './StatementButtons'
 
 /** Ficha del cliente: todo lo que ha comprado, lo que debe, sus cotizaciones, obras y fotos. */
 export default function ClientHistory({ business, contact }: { business: Business; contact: Contact }) {
   const data = useLiveQuery(async () => {
-    const [sales, quotes, balance] = await Promise.all([
+    const [sales, quotes, balance, payments] = await Promise.all([
       db.txn.where('[businessId+type]').equals([business.id, 'sale']).filter((t) => !t.deletedAt && t.contactId === contact.id).toArray(),
       db.quote.where('contactId').equals(contact.id).filter((q) => !q.deletedAt).toArray(),
       contactBalance(contact.id),
+      db.payment.where('contactId').equals(contact.id).toArray(),
     ])
-    return { sales: sales.sort((a, b) => b.date.localeCompare(a.date)), quotes: quotes.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), balance }
+    return { sales: sales.sort((a, b) => b.date.localeCompare(a.date)), quotes: quotes.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), balance, rows: statementRows(sales, payments) }
   }, [business.id, contact.id])
   if (!data) return null
   const money = (c: number) => formatMoney(c, business.currency)
@@ -36,6 +39,7 @@ export default function ClientHistory({ business, contact }: { business: Busines
         <div><small className="muted">Debe</small><strong className={data.balance > 0 ? 'amount expense' : ''}>{money(data.balance)}</strong></div>
       </div>
       {data.balance > 0 && <Link to={`/deudas/${contact.id}`} className="btn ghost small">Ver su deuda</Link>}
+      <StatementButtons business={business} contact={contact} rows={data.rows} money={money} />
       {jobs.length > 0 && (
         <>
           <h3>Obras</h3>
