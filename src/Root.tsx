@@ -1,15 +1,15 @@
 import { Composition } from "remotion";
 import { MyComposition } from "./Composition";
-import { TABLAS_DURATION, TablasReel } from "./TablasReel";
+import { CINE_DURATION, TablasCine } from "./TablasCine";
 
 export const RemotionRoot: React.FC = () => {
   return (
     <>
       <MyComposition />
       <Composition
-        id="TablasManolos"
-        component={TablasReel}
-        durationInFrames={TABLAS_DURATION}
+        id="TablasCine"
+        component={TablasCine}
+        durationInFrames={CINE_DURATION}
         fps={30}
         width={1080}
         height={1920}
