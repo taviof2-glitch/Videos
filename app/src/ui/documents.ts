@@ -246,7 +246,13 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
   const notes = d.notes ? wrap(measure, d.notes, 260, 9.5) : []
   const totalsH = totals.length * 20 + 64 + after.length * 20
   const leftH = 30 + terms.length * 15 + 12 + (notes.length ? 26 + notes.length * 13 : 0)
-  const closingH = Math.max(totalsH, leftH) + 24
+  // Opciones para el cliente (básica, media, premium): tarjetas a lo ancho, debajo de totales y condiciones.
+  const OG = 10
+  const optW = d.options.length ? (PAGE.w - 2 * M - OG * (d.options.length - 1)) / d.options.length : 0
+  const opts = d.options.map((o) => ({ ...o, lines: o.desc ? wrap(measure, o.desc, optW - 24, 9).slice(0, 6) : [] }))
+  const optCardH = opts.length ? 62 + Math.max(...opts.map((o) => o.lines.length)) * 12 + 12 : 0
+  const optH = opts.length ? 30 + 18 + optCardH : 0
+  const closingH = Math.max(totalsH, leftH) + 24 + optH
 
   // Reparte las filas en páginas.
   type Page = { rows: QuoteRow[]; closing: boolean }
@@ -335,6 +341,22 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
         end = Math.max(end, ny + 16 + notes.length * 13)
       }
       end = Math.max(end, ty, y + boxH)
+      if (opts.length) {
+        const oy = end + 30
+        text(ctx, W.optionsHead, M, oy, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
+        if (d.chosenOption === undefined) text(ctx, W.optionsNote, PAGE.w - M, oy, { size: 8.5, color: C.muted, align: 'right' })
+        opts.forEach((o, k) => {
+          const x = M + k * (optW + OG)
+          const cy = oy + 12
+          const on = d.chosenOption === k
+          roundRect(ctx, x, cy, optW, optCardH, 10, on ? C.night : C.goldSoft)
+          text(ctx, wrap(ctx, o.name, optW - (on ? 84 : 24), 11, 700)[0] ?? '', x + 12, cy + 22, { size: 11, weight: 700, color: on ? C.gold : C.goldInk })
+          if (on) text(ctx, `✓ ${W.chosen}`, x + optW - 12, cy + 21, { size: 7.5, weight: 700, color: C.gold, align: 'right', track: 1 })
+          text(ctx, money(o.priceCents), x + 12, cy + 46, { size: 17, weight: 800, color: on ? '#ffffff' : C.ink })
+          o.lines.forEach((t, j) => text(ctx, t, x + 12, cy + 66 + j * 12, { size: 9, color: on ? C.onNight : C.goldInk }))
+        })
+        end = oy + 12 + optCardH
+      }
     }
     end = Math.max(end, y)
     footer(ctx, d, i, total, h)

@@ -24,6 +24,8 @@ export type QuoteDoc = {
   /** Datos para pagar (CLABE…) y opciones para el cliente. */
   pay: string[]
   options: { name: string; priceCents: number; desc: string }[]
+  /** La opción que eligió el cliente (posición en `options`). */
+  chosenOption?: number
   businessPhone: string
   businessAddress: string
   number: number
@@ -69,14 +71,14 @@ const ES = {
   thanks: 'Gracias por tu preferencia.', page: 'Página', of: 'de', gross: 'Importe', discounts: 'Descuentos', subtotal: 'Subtotal', tax: 'IVA', total: 'Total', advance: 'Anticipo para iniciar', balance: 'Saldo',
   validity: 'Vigencia: hasta el', payBy: 'Fecha estimada de pago', terms: 'CONDICIONES', notes: 'NOTAS', to: 'PARA', from: 'DE', customer: 'Cliente', discount: 'Descuento', tel: 'Tel.',
   sketch: 'BOCETO DE MUESTRA', sketches: 'BOCETOS DE MUESTRA', sketchNote: 'Dibujo ilustrativo, visto de frente. Las medidas finales se confirman en obra.',
-  space: 'TU ESPACIO CON MEDIDAS', spaceNote: 'Fotos tomadas en la visita. Las medidas finales se confirman en obra.', options: 'Opciones', valid: 'Esta cotización es válida hasta el', each: 'c/', forWho: 'Para', adv: 'Anticipo', validText: 'Vigencia hasta el',
+  space: 'TU ESPACIO CON MEDIDAS', spaceNote: 'Fotos tomadas en la visita. Las medidas finales se confirman en obra.', options: 'Opciones', optionsHead: 'ELIGE TU OPCIÓN', optionsNote: 'Dinos cuál prefieres y la dejamos en esta cotización.', chosen: 'ELEGIDA', valid: 'Esta cotización es válida hasta el', each: 'c/', forWho: 'Para', adv: 'Anticipo', validText: 'Vigencia hasta el',
 }
 const EN: typeof ES = {
   quote: 'Quote', date: 'Date', validUntil: 'Valid until', cont: '(continued)', desc: 'DESCRIPTION', qty: 'QUANTITY', price: 'PRICE', amount: 'AMOUNT',
   thanks: 'Thank you for your business.', page: 'Page', of: 'of', gross: 'Amount', discounts: 'Discounts', subtotal: 'Subtotal', tax: 'VAT', total: 'Total', advance: 'Deposit to start', balance: 'Balance',
   validity: 'Valid until', payBy: 'Estimated payment date', terms: 'TERMS', notes: 'NOTES', to: 'TO', from: 'FROM', customer: 'Customer', discount: 'Discount', tel: 'Phone',
   sketch: 'SAMPLE SKETCH', sketches: 'SAMPLE SKETCHES', sketchNote: 'Illustrative drawing, front view. Final measurements are confirmed on site.',
-  space: 'YOUR SPACE WITH MEASUREMENTS', spaceNote: 'Photos taken during the visit. Final measurements are confirmed on site.', options: 'Options', valid: 'This quote is valid until', each: 'per ', forWho: 'For', adv: 'Deposit', validText: 'Valid until',
+  space: 'YOUR SPACE WITH MEASUREMENTS', spaceNote: 'Photos taken during the visit. Final measurements are confirmed on site.', options: 'Options', optionsHead: 'CHOOSE YOUR OPTION', optionsNote: 'Tell us which one you prefer and we will set it on this quote.', chosen: 'CHOSEN', valid: 'This quote is valid until', each: 'per ', forWho: 'For', adv: 'Deposit', validText: 'Valid until',
 }
 /** Los letreros del documento, en español o en inglés. Lo que escribió el dueño (muebles, notas) sale tal cual. */
 export const quoteWords = (d: Pick<QuoteDoc, 'lang'>) => (d.lang === 'en' ? EN : ES)
@@ -107,6 +109,7 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
     businessName: business.name,
     pay: payLines(business),
     options: quote.options ?? [],
+    ...(quote.chosenOption !== undefined && quote.options?.[quote.chosenOption] && { chosenOption: quote.chosenOption }),
     businessPhone: business.phone,
     businessAddress: business.address,
     number: quote.number,
