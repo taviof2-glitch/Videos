@@ -18,6 +18,10 @@ if (import.meta.env.VITE_SYNC !== 'off') {
   // Diagnóstico: qué versión corre este aparato y cómo va la sincronización a los 25 s de abrir.
   void import('./sync/diag').then(({ diag }) => {
     diag('arranque')
+    // Errores que no tumban la pantalla (un botón que no responde, una promesa que falla): también se reportan solos.
+    const where = () => location.pathname.replace(/[0-9a-f-]{20,}/g, ':id')
+    window.addEventListener('error', (e) => diag('error', { problem: String(e.error?.stack ?? e.message).slice(0, 400), at: where() }))
+    window.addEventListener('unhandledrejection', (e) => diag('error', { problem: String((e.reason as Error)?.stack ?? e.reason).slice(0, 400), at: where() }))
     const loaded = Promise.all([import('./sync/supabase'), import('./sync/runner')])
     loaded.then(([s, r]) => r.initSync(s.supabaseBackend)).catch((e) => diag('no-inicia', { problem: String(e).slice(0, 200) }))
     setTimeout(() => {

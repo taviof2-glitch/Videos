@@ -10,7 +10,7 @@ import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
 import { downloadBlob } from '../ui/share'
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, type LucideIcon } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, type LucideIcon, Trash2 } from 'lucide-react'
 
 type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
@@ -57,6 +57,7 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
     { to: '/negocio', label: 'Datos del negocio', hint: 'y precios del cotizador', icon: Tag, need: 'owner' },
     { to: '/empleados', label: 'Empleados', hint: 'quién entra y qué ve', icon: UserCog, need: 'owner' },
     { to: '/negocios', label: 'Mis negocios', icon: Store },
+    { to: '/papelera', label: 'Papelera', hint: 'recuperar lo borrado', icon: Trash2 },
   ] },
 ]
 

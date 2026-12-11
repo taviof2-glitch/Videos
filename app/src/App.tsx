@@ -44,6 +44,7 @@ const HousePlanner = lazy(() => import('./pages/HousePlanner'))
 const MyMoney = lazy(() => import('./pages/MyMoney'))
 const MaterialNeeds = lazy(() => import('./pages/MaterialNeeds'))
 const Gallery = lazy(() => import('./pages/Gallery'))
+const Trash = lazy(() => import('./pages/Trash'))
 const CashCut = lazy(() => import('./pages/CashCut'))
 const Assistant = lazy(() => import('./pages/Assistant'))
 const Materials = lazy(() => import('./pages/Materials'))
@@ -161,6 +162,7 @@ export default function App() {
         <Route path="plan" element={<WeekPlan business={business} />} />
         <Route path="material-necesario" element={<MaterialNeeds business={business} />} />
         <Route path="galeria" element={<Gallery business={business} />} />
+        <Route path="papelera" element={<Trash business={business} />} />
         <Route path="corte" element={<Need perm="balance"><CashCut business={business} /></Need>} />
         <Route path="asistente" element={null} />
         <Route path="pagos" element={<Need perm="expenses"><FixedPayments business={business} /></Need>} />

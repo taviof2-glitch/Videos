@@ -1,5 +1,6 @@
 // Motor de sincronización: sube lo que hay en `outbox`, descarga lo nuevo del servidor y recalcula el stock.
 // No sabe nada de Supabase: habla con un `SyncTransport` (ver replica/sync-design.md).
+import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
 import type { AppDB } from '../data/db'
 import { roundQty } from '../data/quantity'
@@ -51,6 +52,20 @@ function toServer(tbl: string, row: Data): Data {
 }
 
 /** Arma los cambios de unas filas (cada documento con todas sus líneas actuales). Las filas que ya no existen se omiten. */
+/** Lo último que este teléfono subió de cada fila: así, cuando regresa en la descarga, no se confunde con el cambio de otra persona. */
+const sent = new Map<string, string>()
+const CLASH_NAME: Record<string, string> = { quote: 'una cotización', contact: 'un contacto', product: 'un producto', appointment: 'una cita', txn: 'una venta o gasto', order: 'un pedido', doc: 'un plano o diseño' }
+function noteClash(tbl: string, id: string, local: Data) {
+  const what = CLASH_NAME[tbl]
+  if (!what || typeof localStorage === 'undefined') return
+  try {
+    const list = (JSON.parse(localStorage.getItem(CLASH_KEY) ?? '[]') as (Clash & { id?: string })[]).filter((c) => c.id !== id).slice(-4)
+    const name = typeof local.name === 'string' ? local.name : typeof local.title === 'string' ? local.title : typeof local.number === 'number' ? `#${local.number}` : ''
+    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now() }]))
+    globalThis.dispatchEvent?.(new Event(CLASH_KEY))
+  } catch { /* sin espacio: no se avisa */ }
+}
+
 async function buildChanges(db: AppDB, businessId: string, keys: { tbl: string; rowId: string }[]): Promise<Change[]> {
   const changes: Change[] = []
   const seen = new Set<string>()
@@ -108,6 +123,7 @@ export async function push(db: AppDB, transport: SyncTransport, businessId: stri
       return { changes: await buildChanges(db, businessId, mine), doneSeqs: done }
     })
     onStep?.(`push:enviar-${changes.length}`)
+    for (const c of changes) if ('row' in c && typeof c.row.updatedAt === 'string') sent.set(`${c.tbl}:${String(c.row.id)}`, c.row.updatedAt)
     const assigned = changes.length ? await transport.push(businessId, changes) : []
     onStep?.('push:aplicar')
     await applyAssigned(db, assigned, doneSeqs)
@@ -149,7 +165,13 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         else await table.put(r.data)
         continue
       }
-      if (pending.has(`${r.tbl}:${r.id}`)) continue
+      if (pending.has(`${r.tbl}:${r.id}`)) {
+        // Otra persona cambió esto mismo mientras aquí había un cambio sin subir: gana el de este teléfono, pero se avisa.
+        const local = (await table.get(r.id)) as Data | undefined
+        const remoteAt = r.data?.updatedAt as string | undefined
+        if (local && remoteAt && remoteAt !== local.updatedAt && remoteAt !== sent.get(`${r.tbl}:${r.id}`)) noteClash(r.tbl, r.id, local)
+        continue
+      }
       let data = r.data
       const local = LOCAL_FIELDS[r.tbl]
       if (local) {

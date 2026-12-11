@@ -1,3 +1,4 @@
+import ClashNote from './ClashNote'
 import { Suspense, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { lock } from '../data/team'
@@ -76,6 +77,7 @@ export default function Layout({ businessName, businessId, logo, keep = {} }: { 
       </header>
       <main className={`content enter-${last.current.dir}`}>
         {group && <Link to="/mas" className="crumb"><ChevronLeft aria-hidden size={16} strokeWidth={2.5} />Más <span aria-hidden>·</span> {group}</Link>}
+        <ClashNote />
         <Suspense fallback={<p className="loading" role="status">Cargando…</p>}>
           <Outlet />
         </Suspense>

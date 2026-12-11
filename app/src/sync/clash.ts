@@ -1,0 +1,3 @@
+// Aviso de «dos teléfonos cambiaron lo mismo»: aparte del motor para que la pantalla no cargue toda la sincronización.
+export const CLASH_KEY = 'houselite-choques'
+export type Clash = { what: string; name: string; at: number }
