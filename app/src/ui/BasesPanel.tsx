@@ -1,3 +1,4 @@
+import { toeOf } from '../data/front'
 import ToCutsButton from './ToCuts'
 import { useMemo, useState } from 'react'
 import Furniture3D from './Furniture3D'
@@ -282,7 +283,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
 
       {(() => {
         const [W, H, D] = t.dims({ ...defaultValues(t), ...state.values })
-        return W > 0 && H > 0 ? <><Plan2D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /><Furniture3D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /></> : null
+        return W > 0 && H > 0 ? <><Plan2D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /><Furniture3D width={W} height={H} depth={D || state.opts.esp || 15} toe={toeOf(r.built.pieces)} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={baseTitle(state)} business={business.name} /></> : null
       })()}
 
       <details className="card fold-card" open>

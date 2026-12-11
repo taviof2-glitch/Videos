@@ -12,10 +12,12 @@ import { saveDoc } from '../data/docs'
 import { useDocs } from '../ui/useDocs'
 import type { Business } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
+import { threeViews } from '../ui/threeViews'
+import type { Api3D } from '../ui/Design3D'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
-const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Nogal: '#8a5a36', Roble: '#c49a6c', Negro: '#2e2e2e', Gris: '#9a9c9e', Tzalam: '#a9825d' }
+const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Arena: '#d9c9ae', Encino: '#b98f5f', Roble: '#c49a6c', Tzalam: '#a9825d', Nogal: '#8a5a36', Chocolate: '#4a3226', Gris: '#9a9c9e', Grafito: '#55585c', Negro: '#2e2e2e' }
 const DRAFT = (b: Business) => `houselite-diseno-${b.id}`
 const HANDLES: ['barra' | 'boton' | 'ninguna', string][] = [['barra', 'Barra'], ['boton', 'Botón'], ['ninguna', 'Sin jaladera (push)']]
 
@@ -72,6 +74,10 @@ export default function Designer({ business }: { business: Business }) {
   const [err, setErr] = useState('')
   const [showCut, setShowCut] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const api = useRef<Api3D | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [dims, setDims] = useState(false)
+  const [dress, setDress] = useState(true)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
   const saved = useDocs<Saved>(business.id, 'design')
   const design = state.design ?? DEFAULT_DESIGN
@@ -140,6 +146,18 @@ export default function Designer({ business }: { business: Business }) {
     const f = new File([b], 'mueble-3d.png', { type: 'image/png' })
     if (canShareFiles()) await shareFile(f, 'Tu mueble', `${baseTitle(state)} · ${business.name}`).catch(() => downloadBlob(b, f.name))
     else await downloadBlob(b, f.name)
+  }
+  async function views() {
+    const c = canvas.current
+    if (!c || !api.current || busy) return
+    setBusy(true)
+    try {
+      const b = await threeViews({ canvas: c, api: api.current, setOpen, wasOpen: open, title: baseTitle(state), business: business.name, logo: business.logo })
+      if (!b) return
+      const f = new File([b], 'mueble-3-vistas.jpg', { type: 'image/jpeg' })
+      if (canShareFiles()) await shareFile(f, 'Tu mueble', `${baseTitle(state)} · ${business.name}`).catch(() => downloadBlob(b, f.name))
+      else await downloadBlob(b, f.name)
+    } finally { setBusy(false) }
   }
   async function toQuote() {
     setErr('')
@@ -245,7 +263,7 @@ export default function Designer({ business }: { business: Business }) {
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
         <small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; las bolitas doradas hacen el mueble más ancho o más alto.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
+          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
         </Suspense>
         {selNode && selRegion && (
           <div className="design-tools">
@@ -265,10 +283,15 @@ export default function Designer({ business }: { business: Business }) {
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
         <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <div className="chips wrap">
+          <button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas y persona</button>
+          <button type="button" className={`chip ${dress ? 'on' : ''}`} aria-pressed={dress} onClick={() => setDress(!dress)}>Ropa de ejemplo</button>
+        </div>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>
         </div>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => void views()}>{busy ? 'Armando las 3 vistas…' : 'Mandar 3 vistas juntas (con tu logo)'}</button>
         {swatches.length === 0 && <small className="muted">Para verlo con la madera real, agrega fotos de tus colores en Material del taller → Muestrario.</small>}
       </section>
 

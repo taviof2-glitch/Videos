@@ -71,7 +71,7 @@ Plano de toda la casa `houseplan.ts` + `pages/HousePlanner.tsx` (/plano-casa): `
 
 Medidor láser `ui/laser.ts` + `ui/LaserButton.tsx` (en /plano, /casa y Herramientas → Medidas): Web Bluetooth (solo Chrome Android), Bosch GLM (servicio `00005301-…-534f46540000`, paquete C0 55 10, float en byte 7) y Leica DISTO (`3ab10100-…`, float en m). La medida cae en el último campo numérico tocado (`data-unit="m"|"cm"`, si no mm) y brinca al siguiente. Sin probar con un medidor real.
 Barra de abajo: Inicio, Balance, asistente, Deudas, Cotizador, Más (el dueño pidió Cotizador en vez de Inventario).
-Vista 3D: `ui/Furniture3D.tsx` (en Bases). Ficha del cliente: `ui/ClientHistory.tsx`. Historial de precios: `WorkMaterial.history` + `priceRises`.
+Vista 3D: `ui/Furniture3D.tsx` (en Bases). Su dibujo sale de `Built.front`; si la plantilla no lo da, `data/front.ts` (`autoFront`, `toeOf`) lo arma solo (puertas, cajones, huecos con repisas, zoclo). Lleva 10 colores con veta, pared y piso, cotas en cm, persona de 1.70 y «Mandar las 2 vistas juntas». 3D real (`Design3D`): piso de duela, props `dims` (cotas + persona), `dress` (ropa en tubos y repisas) y `onApi` (`look('tres'|'frente'|'lado')`); cocina con cámara del lado abierto (suma de `face` de las paredes), llave, quemadores, campana (`kitchen3d.ts`) y refri con puertas. `ui/threeViews.ts` arma una imagen con 3 vistas + logo («Mandar 3 vistas juntas» en /disenar y /cocina-3d). Ficha del cliente: `ui/ClientHistory.tsx`. Historial de precios: `WorkMaterial.history` + `priceRises`.
 
 ## Pantallas (`app/src/pages/`) y piezas (`app/src/ui/`)
 Inicio `Home.tsx` (avisos) · Obras `Jobs.tsx` · Agenda · Galería · Corte (`CashCut.tsx`) · Material (`Materials.tsx`:

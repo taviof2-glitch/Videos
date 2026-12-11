@@ -54,7 +54,7 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
     if (!f) continue
     const len = k.paredes[pared] || 0
     // Pared de atrás, para dar contexto.
-    boxes.push(boxAt(f, 0, len, 0, 2400, -40, 40, { name: 'Pared', role: 'pared' }))
+    boxes.push(boxAt(f, 0, len, 0, 2400, -40, 40, { name: 'Pared', role: 'pared', face: face(f) }))
     const fc = face(f)
     let at = f.start
     const lower = mods.filter((m) => m.pared === pared && !isUpper(m))
@@ -79,7 +79,7 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       }
       switch (m.kind) {
         case 'refri':
-          boxes.push(boxAt(f, pos + 25, w - 50, 0, REFRI_H, 0, REFRI_D, { name: 'Refri', role: 'aparato' }))
+          boxes.push(boxAt(f, pos + 25, w - 50, 0, REFRI_H, 0, REFRI_D, { name: 'Refri', role: 'aparato', face: fc }))
           break
         case 'torre':
           boxes.push(boxAt(f, pos, w, 0, modHeight(m), 0, TORRE_D, { name: 'Torre', role: 'casco' }))
@@ -92,8 +92,8 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
           else if (modDoors(m)) front(modDoors(m), 'door', ZOCLO, CAJA, FONDO)
           else if (m.kind === 'bajo') for (let i = 1; i <= 2; i++) boxes.push(boxAt(f, pos + esp, w - 2 * esp, ZOCLO + (CAJA * i) / 3, esp, FONDO - 20, 20, { name: 'Repisa', role: 'repisa' }))
           if (m.kind === 'bajo' || m.kind === 'cajonera' || m.kind === 'fregadero') slots.push(pos)
-          if (m.kind === 'fregadero') boxes.push(boxAt(f, pos + w / 2 - Math.min(380, w / 2 - 60), Math.min(760, w - 120), ZOCLO + CAJA + CUB - 2, 4, 90, 420, { name: 'Tarja', role: 'tarja' }))
-          if (m.kind === 'estufa') boxes.push(boxAt(f, pos + 30, w - 60, ZOCLO + CAJA + CUB - 1, 8, 60, 480, { name: 'Parrilla', role: 'parrilla' }))
+          if (m.kind === 'fregadero') boxes.push(boxAt(f, pos + w / 2 - Math.min(380, w / 2 - 60), Math.min(760, w - 120), ZOCLO + CAJA + CUB - 2, 4, 90, 420, { name: 'Tarja', role: 'tarja', face: fc }))
+          if (m.kind === 'estufa') boxes.push(boxAt(f, pos + 30, w - 60, ZOCLO + CAJA + CUB - 1, 8, 60, 480, { name: 'Parrilla', role: 'parrilla', face: fc }))
         }
       }
       for (let i = from; i < boxes.length; i++) boxes[i].grab = grabOf(m)
@@ -122,6 +122,14 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + 3 + j * (each + 3), each, ay + 3, ah - 6, ALA_D, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
       for (let q = from; q < boxes.length; q++) boxes[q].grab = grabOf(m)
     })
+    // Campana sobre cada estufa: va debajo de la alacena si hay una encima; si no, lleva su ducto hasta arriba.
+    for (const { m, pos } of placed.filter((x) => x.m.pared === pared && x.m.kind === 'estufa')) {
+      const over = placed.some((x) => x.m.pared === pared && isUpper(x.m) && x.pos < pos + m.ancho - 1 && x.pos + x.m.ancho > pos + 1)
+      const from = boxes.length
+      boxes.push(boxAt(f, pos + 20, m.ancho - 40, ALA_Y - (over ? 70 : 0), 70, 0, 480, { name: 'Campana', role: 'aparato', face: fc }))
+      if (!over) boxes.push(boxAt(f, pos + m.ancho / 2 - 130, 260, ALA_Y + 70, ALA_H - 70, 0, 280, { name: 'Ducto de campana', role: 'aparato' }))
+      for (let q = from; q < boxes.length; q++) boxes[q].grab = grabOf(m)
+    }
   }
   const solid = boxes.filter((b) => b.role !== 'pared')
   const W = Math.max(1000, ...solid.map((b) => b.x + b.w)) - Math.min(0, ...solid.map((b) => b.x))

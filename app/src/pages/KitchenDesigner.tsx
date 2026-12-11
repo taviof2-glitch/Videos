@@ -11,10 +11,12 @@ import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
 import type { Business } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
+import { threeViews } from '../ui/threeViews'
+import type { Api3D } from '../ui/Design3D'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
-const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Nogal: '#8a5a36', Roble: '#c49a6c', Negro: '#2e2e2e', Gris: '#9a9c9e', Tzalam: '#a9825d' }
+const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Arena: '#d9c9ae', Encino: '#b98f5f', Roble: '#c49a6c', Tzalam: '#a9825d', Nogal: '#8a5a36', Chocolate: '#4a3226', Gris: '#9a9c9e', Grafito: '#55585c', Negro: '#2e2e2e' }
 const COUNTER: Record<CubiertaTipo, string> = { post: '#d8d4cc', piedra: '#3a3836', solido: '#f2f0ea' }
 const FORMAS: [Forma, string][] = [['lineal', 'Recta'], ['L', 'En L'], ['U', 'En U'], ['paralela', 'Paralela']]
 const KINDS: KKind[] = ['bajo', 'cajonera', 'fregadero', 'estufa', 'refri', 'torre', 'alacena', 'ajuste']
@@ -60,6 +62,8 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const [showCut, setShowCut] = useState(false)
   const [wall, setWall] = useState<Pared>('A')
   const canvas = useRef<HTMLCanvasElement>(null)
+  const api = useRef<Api3D | null>(null)
+  const [busy, setBusy] = useState(false)
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
   const r = useMemo(() => calcBase(state, cfg), [state, cfg])
@@ -108,6 +112,18 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     if (canShareFiles()) await shareFile(f, 'Tu cocina', `${kitchenTitle(k)} · ${business.name}`).catch(() => downloadBlob(b, f.name))
     else await downloadBlob(b, f.name)
   }
+  async function views() {
+    const c = canvas.current
+    if (!c || !api.current || busy) return
+    setBusy(true)
+    try {
+      const b = await threeViews({ canvas: c, api: api.current, setOpen, wasOpen: open, title: kitchenTitle(k), business: business.name, logo: business.logo })
+      if (!b) return
+      const f = new File([b], 'cocina-3-vistas.jpg', { type: 'image/jpeg' })
+      if (canShareFiles()) await shareFile(f, 'Tu cocina', `${kitchenTitle(k)} · ${business.name}`).catch(() => downloadBlob(b, f.name))
+      else await downloadBlob(b, f.name)
+    } finally { setBusy(false) }
+  }
   async function toQuote() {
     setErr('')
     try {
@@ -150,7 +166,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <h2>En 3D <small className="muted">· gírala con el dedo</small></h2>
         <small className="muted">Agarra un mueble y arrástralo sobre su pared para cambiarlo de lugar.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onGrab={onGrab} highlight={open ? undefined : selBox} />
+          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} onGrab={onGrab} highlight={open ? undefined : selBox} />
         </Suspense>
         <div className="chips wrap">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
@@ -161,6 +177,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>
         </div>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => void views()}>{busy ? 'Armando las 3 vistas…' : 'Mandar 3 vistas juntas (con tu logo)'}</button>
       </section>
 
       <section className="card form">
