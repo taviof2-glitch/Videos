@@ -35,6 +35,13 @@ export default defineConfig({
               // «Compartir → Houselite» desde WhatsApp u otra app (Android/Chrome): abre /compartir con el texto.
               share_target: { action: '/compartir', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } },
               start_url: '/',
+              // Mantener apretado el ícono: entra directo a lo de todos los días.
+              shortcuts: [
+                { name: 'Nueva venta', url: '/venta/nueva', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+                { name: 'Nuevo gasto', url: '/gasto/nuevo', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+                { name: 'Cotizar', url: '/cotizador', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+                { name: 'Obras', url: '/obras', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+              ],
               scope: '/',
               // Chrome en Android exige PNG de 192 y 512 px para ofrecer la instalación; el «maskable» es sin esquinas.
               icons: [

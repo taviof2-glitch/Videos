@@ -8,6 +8,8 @@ export type ContactInput = {
   documentId?: string
   notes?: string
   address?: string
+  referredBy?: string
+  birthday?: string
 }
 
 /** Un teléfono, si se escribe, debe tener al menos 7 dígitos (acepta espacios, guiones, paréntesis y +). */
@@ -22,7 +24,9 @@ function clean(input: ContactInput) {
   const phone = (input.phone ?? '').trim()
   checkPhone(phone)
   const address = (input.address ?? '').trim()
-  return { name, phone, documentId: (input.documentId ?? '').trim(), notes: (input.notes ?? '').trim(), ...(address && { address }) }
+  const referredBy = (input.referredBy ?? '').trim()
+  const birthday = /^\d{2}-\d{2}$/.test(input.birthday ?? '') ? input.birthday : undefined
+  return { name, phone, documentId: (input.documentId ?? '').trim(), notes: (input.notes ?? '').trim(), ...(address && { address }), ...(referredBy && { referredBy }), ...(birthday && { birthday }) }
 }
 
 export async function createContact(businessId: string, type: ContactType, input: ContactInput): Promise<Contact> {
@@ -36,7 +40,7 @@ export async function updateContact(id: string, input: ContactInput): Promise<Co
   return db.transaction('rw', db.contact, async () => {
     const current = await db.contact.get(id)
     if (!current || current.deletedAt) throw new Error('El contacto no existe')
-    const { address: _old, ...rest } = current
+    const { address: _old, referredBy: _r, birthday: _b, ...rest } = current
     const next: Contact = { ...rest, ...clean(input), updatedAt: new Date().toISOString() }
     await db.contact.put(next)
     return next

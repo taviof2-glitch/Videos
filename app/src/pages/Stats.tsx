@@ -1,3 +1,5 @@
+import { lostSummary, referrals, surveySummary } from '../data/crm'
+import { listQuotes } from '../data/quotes'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { hourProfitByType } from '../data/hourProfit'
 import { formatDuration, phaseShares } from '../data/jobTimer'
@@ -38,6 +40,9 @@ export default function Stats({ business }: { business: Business }) {
   const d = params.get('d')
   const anchor = isDayKey(d) && d <= today ? d : today
   const stats = useLiveQuery(() => computeStats(business.id, period, anchor, business.timezone), [business.id, period, anchor, business.timezone])
+  // Mismo mes (o año) del año pasado, para saber si vas mejor o peor.
+  const yearAgo = `${Number(anchor.slice(0, 4)) - 1}${anchor.slice(4)}`
+  const before = useLiveQuery(async () => (period === 'month' || period === 'year' ? computeStats(business.id, period, yearAgo, business.timezone, 1) : null), [business.id, period, yearAgo, business.timezone])
   const money = (c: number) => formatMoney(c, business.currency)
   const next = shiftStatsAnchor(period, anchor, 1)
   const canGoForward = statsBuckets(period, next)[0].start <= today
@@ -143,6 +148,11 @@ export default function Stats({ business }: { business: Business }) {
             <div className="card kpi net"><small>Utilidad</small><strong className={stats.cash.profitCents < 0 ? 'neg' : ''}>{money(stats.cash.profitCents)}</strong></div>
             <div className="card kpi gain"><small>Ganancia de productos</small><strong>{money(stats.productProfitCents)}</strong></div>
           </section>
+          {before && (before.salesCents > 0 || before.cash.incomeCents > 0) && (() => {
+            const pct = (now: number, then: number) => (then > 0 ? Math.round(((now - then) / then) * 100) : undefined)
+            const tag = (p: number | undefined) => (p === undefined ? '' : p >= 0 ? ` (▲ ${p} %)` : ` (▼ ${-p} %)`)
+            return <p className="note-box" role="note">{period === 'month' ? 'El mismo mes del año pasado' : 'El año pasado'}: vendiste {money(before.salesCents)}{tag(pct(stats.salesCents, before.salesCents))} y cobraste {money(before.cash.incomeCents)}{tag(pct(stats.cash.incomeCents, before.cash.incomeCents))}.</p>
+          })()}
           <p className="muted note">«Ventas registradas» incluye lo vendido fiado; «Cobrado» y «Pagado» son el dinero que entró y salió, como en el Balance.</p>
 
           <div className="seg" role="tablist" aria-label="Qué ver">
@@ -271,6 +281,7 @@ export default function Stats({ business }: { business: Business }) {
           )}
 
           <JobsProfit business={business} />
+          <ClientInsights business={business} />
           <HourProfit business={business} />
           <PhaseTime business={business} />
 
@@ -366,6 +377,24 @@ function HourProfit({ business }: { business: Business }) {
         ))}
       </ul>
       <small className="muted">Donde no anotaste gastos ni horas se usa lo que calcula el cotizador. Anótalos en Obras para que sea más exacto.</small>
+    </section>
+  )
+}
+
+/** Por qué se pierden cotizaciones, qué dicen al entregar y quién recomienda más. */
+function ClientInsights({ business }: { business: Business }) {
+  const d = useLiveQuery(async () => {
+    const [quotes, jobs, contacts] = await Promise.all([listQuotes(business.id), listJobs(business.id), listContacts(business.id, 'customer')])
+    return { lost: lostSummary(quotes), survey: surveySummary(jobs), refs: referrals(contacts).slice(0, 5) }
+  }, [business.id])
+  if (!d || (!d.lost.length && !d.survey && !d.refs.length)) return null
+  const money = (c: number) => formatMoney(c, business.currency)
+  return (
+    <section className="card">
+      <h2>Tus clientes</h2>
+      {d.lost.length > 0 && <><h3>Por qué no se hicieron</h3><ul className="moves">{d.lost.map((r) => <li key={r.reason} className="row-between"><span>{r.reason}</span><span className="muted">{r.count} · {money(r.cents)} · {Math.round(r.share * 100)} %</span></li>)}</ul></>}
+      {d.survey && <p className="note-box">Al entregar te califican con <strong>{d.survey.avg} de 5</strong> ({d.survey.count} {d.survey.count === 1 ? 'respuesta' : 'respuestas'}); {d.survey.recommend} te recomendarían.</p>}
+      {d.refs.length > 0 && <><h3>Quién te manda clientes</h3><ul className="moves">{d.refs.map((r) => <li key={r.name} className="row-between"><span>{r.name}</span><span className="muted">{r.sent.length} · {r.sent.slice(0, 3).join(', ')}</span></li>)}</ul></>}
     </section>
   )
 }

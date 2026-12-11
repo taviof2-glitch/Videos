@@ -61,6 +61,10 @@ export interface Business {
   leadPrices?: Record<string, number>
   /** Muebles favoritos de Bases para cotizar con un toque. */
   favorites?: { name: string; state: unknown }[]
+  /** Lista de espera: gente que quiere un trabajo cuando el taller se desocupe. */
+  waitlist?: WaitItem[]
+  /** Zonas de entrega con sus km de ida, para poner el flete de un toque. */
+  zones?: { name: string; km: number }[]
   /** «Mis muebles de siempre»: cotizaciones del Cotizador guardadas como plantilla (ver quoteTemplates.ts). */
   quoteTemplates?: { name: string; state: unknown }[]
   /** Para estimar impuestos del mes (aproximado; no sustituye al contador). */
@@ -68,6 +72,8 @@ export interface Business {
   createdAt: string
   updatedAt: string
 }
+
+export interface WaitItem { id: string; name: string; phone: string; what: string; at: string }
 
 export interface InvoicingSettings {
   enabled: boolean
@@ -221,6 +227,10 @@ export interface Contact extends Row {
   notes: string
   /** Dirección (para ir a medir, instalar o entregar); falta en contactos viejos. */
   address?: string
+  /** Quién lo recomendó (nombre). */
+  referredBy?: string
+  /** Cumpleaños, MM-DD (sin año). */
+  birthday?: string
   /** Datos fiscales para facturarle (solo si se ha facturado). */
   fiscal?: FiscalData
 }
@@ -392,6 +402,8 @@ export interface Quote extends Row {
   shareToken?: string
   /** Cuándo la aceptó el cliente desde el enlace. */
   acceptedOnline?: string
+  /** Por qué no se concretó (al rechazarla). */
+  lostReason?: string
 }
 
 export interface View3D { token?: string; title: string; boxes: number[][]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina'; /** Jaladeras del 3D (barra si falta). */ handle?: 'barra' | 'boton' | 'ninguna' }
@@ -421,6 +433,15 @@ export interface JobCostLine { id: string; n: string; cents: number }
 
 /** El seguimiento de una obra. */
 export interface QuoteJob {
+  /** Día en que entró a la etapa actual (AAAA-MM-DD). */
+  stageAt?: string
+  /** Puntos de calidad ya revisados antes de entregar. */
+  qc?: string[]
+  /** Firma del cliente al recibir (PNG chico) y cuándo. */
+  signature?: string
+  signedAt?: string
+  /** Encuesta al entregar: calificación 1-5 y si lo recomendaría. */
+  survey?: { score: number; recommend?: boolean; note?: string }
   /** Cronómetro por fase (su total se copia a `realHours`). */
   timer?: JobTimer
   /** Lo que se usó, cosa por cosa (su suma se copia a `realMaterialCents`). */

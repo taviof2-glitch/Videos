@@ -1,3 +1,4 @@
+import { LOST_REASONS, setLostReason } from '../data/crm'
 import RenderCard from '../ui/RenderCard'
 import ContractCard from '../ui/ContractCard'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -178,7 +179,10 @@ export default function QuoteDetail({ business }: { business: Business }) {
         </>
       )}
       {quote.status === 'rejected' && (
-        <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'pending'))}>Reabrir como pendiente</button>
+        <>
+          <div className="chips wrap" role="group" aria-label="Por qué no se concretó"><small className="muted">¿Por qué no se hizo?</small>{LOST_REASONS.map((r) => <button key={r} type="button" className={`chip ${quote.lostReason === r ? 'on' : ''}`} aria-pressed={quote.lostReason === r} onClick={() => void run(() => setLostReason(quote.id, r))}>{r}</button>)}</div>
+          <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'pending'))}>Reabrir como pendiente</button>
+        </>
       )}
 
       {error && <p className="error" role="alert">{error}</p>}

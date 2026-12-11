@@ -1,3 +1,4 @@
+import JobClose from '../ui/JobClose'
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { QuickPayment } from '../ui/AdvanceField'
@@ -286,14 +287,14 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
           <button type="button" className="btn ghost small" onClick={() => setAskMat(undefined)}>Luego</button>
         </form>
       )}
-      {open && <JobDetails business={business} item={item} customer={customer} money={money} showCosts={can('balance')} onError={setError} />}
+      {open && <JobDetails business={business} item={item} customer={customer} phone={phone} money={money} showCosts={can('balance')} onError={setError} />}
     </li>
   )
 }
 
 const MAT_FROM = { real: 'tickets y lo anotado', taller: 'lo descontado del taller', cotizador: 'calculado por el cotizador', margen: 'supuesto' } as const
 
-function JobDetails({ business, item, customer, money, showCosts, onError }: { business: Business; item: JobItem; customer: string; money: (c: number) => string; showCosts: boolean; onError: (m: string) => void }) {
+function JobDetails({ business, item, customer, phone, money, showCosts, onError }: { business: Business; item: JobItem; customer: string; phone: string; money: (c: number) => string; showCosts: boolean; onError: (m: string) => void }) {
   const { job, quote } = item
   const [material, setMaterial] = useState(job.realMaterialCents !== undefined ? (job.realMaterialCents / 100).toFixed(2) : '')
   const [hours, setHours] = useState(job.realHours !== undefined ? String(job.realHours) : '')
@@ -427,6 +428,10 @@ function JobDetails({ business, item, customer, money, showCosts, onError }: { b
           <JobChanges business={business} item={item} />
           <JobNotes business={business} item={item} />
         </div>
+      </details>
+      <details className="more-fold" open={!!(job.signature || job.qc?.length)}>
+        <summary>Entrega: calidad, firma y encuesta</summary>
+        <div className="more-fold-body"><JobClose business={business} item={item} customer={customer} phone={phone} /></div>
       </details>
       {msg && <p className="success" role="status">{msg}</p>}
       <div className="quick">

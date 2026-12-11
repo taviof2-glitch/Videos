@@ -7,6 +7,8 @@ import { listContacts } from '../data/contacts'
 import { addDays, dayKey, formatDay, weekdayShort, weekStart } from '../data/dates'
 import { isLate, listJobs, STAGE_LABEL } from '../data/jobs'
 import type { Business } from '../data/types'
+import { addWait, listWait, removeWait } from '../data/crm'
+import { whatsappLink } from '../data/reminder'
 import { autoPlan, hoursPerDay, isPlannable, planByDay, planWeekDays, savePlan, togglePlanDay } from '../data/weekPlan'
 
 /** Plan de la semana en el taller: qué obra se trabaja cada día, con aviso si un día queda sobrecargado. */
@@ -64,6 +66,8 @@ export default function WeekPlan({ business }: { business: Business }) {
         </section>
       ))}
 
+      <WaitList business={business} />
+
       <section className="card">
         <h2>Obras en el taller</h2>
         {jobs.length === 0 ? <p className="muted">No hay obras activas. Pasa una cotización a obra para planearla.</p> : (
@@ -88,5 +92,40 @@ export default function WeekPlan({ business }: { business: Business }) {
         <Link to="/obras" className="btn ghost small">Ver obras</Link>
       </section>
     </>
+  )
+}
+
+/** Lista de espera: quién quiere un trabajo cuando haya lugar. Tú decides cuándo escribirle. */
+function WaitList({ business }: { business: Business }) {
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [what, setWhat] = useState('')
+  const [err, setErr] = useState('')
+  const list = listWait(business)
+  return (
+    <details className="card form fold-card" open={list.length > 0}>
+      <summary><h2>Lista de espera{list.length ? ` (${list.length})` : ''}</h2></summary>
+      <small className="muted">Cuando el taller esté lleno, anota aquí a quien quiere un trabajo y avísale cuando se desocupe.</small>
+      {list.length > 0 && (
+        <ul className="moves">
+          {list.map((w) => (
+            <li key={w.id} className="row-between">
+              <span><strong>{w.name}</strong>{w.what && <small className="muted"> · {w.what}</small>}<br /><small className="muted">desde el {formatDay(w.at.slice(0, 10))}</small></span>
+              <span className="row-gap">
+                {w.phone && <a className="link" href={whatsappLink(`Hola ${w.name.split(' ')[0]}, ya tenemos lugar en el taller para ${w.what || 'tu trabajo'}. ¿Seguimos?`, w.phone, business.country)} target="_blank" rel="noreferrer">Avisar</a>}
+                <button type="button" className="link danger-link" onClick={() => void removeWait(business, w.id)}>Quitar</button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="two">
+        <label>Nombre<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
+      </div>
+      <label>¿Qué quiere?<input value={what} onChange={(e) => setWhat(e.target.value)} placeholder="Ej. closet de 2 m" /></label>
+      {err && <p className="error" role="alert">{err}</p>}
+      <button type="button" className="btn ghost" onClick={() => void addWait(business, { name, phone, what }).then(() => { setName(''); setPhone(''); setWhat(''); setErr('') }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo anotar'))}>Anotar en la lista</button>
+    </details>
   )
 }

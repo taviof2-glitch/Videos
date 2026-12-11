@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { getThemePref, setThemePref } from '../ui/theme'
+import { getBigText, getThemePref, setBigText, setThemePref } from '../ui/theme'
 import { Link } from 'react-router-dom'
 import { backupFileName, exportBackup, importBackup, lastBackupAt, markBackupDone } from '../data/backup'
 import type { Business } from '../data/types'
@@ -71,6 +71,7 @@ export default function More({ business }: { business: Business }) {
   const [find, setFind] = useState('')
   const [used] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem(USED_KEY) ?? '{}') as Record<string, number> } catch { return {} } })
   const [theme, setTheme] = useState(getThemePref)
+  const [big, setBig] = useState(getBigText)
   const sync = useSyncStatus()
   const isOwner = useActor().role === 'owner'
   const can = useCan()
@@ -146,6 +147,7 @@ export default function More({ business }: { business: Business }) {
           {([['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Oscura']] as const).map(([v, label]) => <button key={v} type="button" role="tab" aria-selected={theme === v} onClick={() => { setThemePref(v); setTheme(v) }}>{label}</button>)}
         </div>
         <small className="muted">Automática: se pone oscura cuando tu teléfono está en modo noche.</small>
+        <label className="check"><input type="checkbox" checked={big} onChange={(e) => { setBigText(e.target.checked); setBig(e.target.checked) }} /><span>Letra grande (para el taller)</span></label>
       </section>
 
       <InstallCard />

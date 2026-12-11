@@ -1741,3 +1741,5 @@ button.link, a.link { padding-block: .6rem; }
 /* Las pestañas que no caben se asoman con un desvanecido, para que se note que hay más a la derecha. */
 .tabs-5 { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 22px; }
 .note-box.warn { border-left: 4px solid var(--gold-ink); }
+.sign-pad { width: 100%; height: auto; aspect-ratio: 600 / 220; background: #fff; border: 1.5px dashed var(--line, #c9c9c9); border-radius: 12px; touch-action: none; }
+.sign-img { max-width: 100%; background: #fff; border-radius: 12px; border: 1px solid var(--line, #ddd); }

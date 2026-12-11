@@ -25,5 +25,15 @@ export function setThemePref(pref: ThemePref): void {
 /** Aplica la apariencia al abrir y la cambia sola si el teléfono pasa a modo noche. */
 export function initTheme(): void {
   applyTheme()
+  applyBigText()
   if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme())
+}
+
+// Letra grande: para usar la app en el taller sin acercarse. Sube toda la letra (la app mide casi todo en rem).
+const BIG = 'houselite-letra-grande'
+export const getBigText = (): boolean => { try { return localStorage.getItem(BIG) === '1' } catch { return false } }
+export function applyBigText(on: boolean = getBigText()): void { document.documentElement.style.fontSize = on ? '18.5px' : '' }
+export function setBigText(on: boolean): void {
+  try { if (on) localStorage.setItem(BIG, '1'); else localStorage.removeItem(BIG) } catch { /* solo esta vez */ }
+  applyBigText(on)
 }

@@ -1,3 +1,4 @@
+import { stuckJobs, upcomingDates } from '../data/crm'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -124,10 +125,16 @@ export default function Home({ business }: { business: Business }) {
   const backup = useLiveQuery(() => backupStatus(), [])
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
+  const crm = useLiveQuery(async () => {
+    const [contacts, quotes, js] = await Promise.all([listContacts(business.id, 'customer'), listQuotes(business.id), listJobs(business.id)])
+    return { dates: upcomingDates(contacts, quotes, today), stuck: stuckJobs(js, today) }
+  }, [business.id, today])
   // Pendientes del día en orden de importancia: primero lo de hoy y lo que es dinero.
   const TONE = new Map<LucideIcon, string>([[CalendarDays, '#ff3b30'], [Hammer, '#ff9500'], [HardDriveDownload, '#0a84ff'], [FileText, '#5856d6'], [CalendarClock, '#af52de'], [Inbox, '#30b0c7'], [TriangleAlert, '#ffb300'], [ChartLine, '#34c759'], [Wrench, '#8e8e93']])
   const I = (C: LucideIcon) => <i className="al-ic" style={{ background: TONE.get(C) ?? '#8e8e93' }}><C aria-hidden strokeWidth={2.1} /></i>
   const alerts: { pri: number; to: string; icon: ReactNode; text: string; act: string }[] = []
+  if (crm?.dates.length) alerts.push({ pri: 3, to: `/clientes/${crm.dates[0].contactId}`, icon: I(CalendarClock), act: 'Ver', text: crm.dates.length === 1 ? `${crm.dates[0].text} (${crm.dates[0].day === today ? 'hoy' : formatDay(crm.dates[0].day)})` : `${crm.dates[0].text} y ${crm.dates.length - 1} fecha${crm.dates.length > 2 ? 's' : ''} más esta semana` })
+  if (crm?.stuck.length) alerts.push({ pri: 2, to: `/obras?abrir=${crm.stuck[0].id}`, icon: I(Hammer), act: 'Ver', text: crm.stuck.length === 1 ? `«${crm.stuck[0].title}» lleva ${crm.stuck[0].days} días en la misma etapa` : `${crm.stuck.length} obras llevan más de 10 días en la misma etapa` })
   const lowMats = can('inventory') ? listMaterials(business).filter(isLow) : []
   const machineTasks = dueTasks(listMachines(business), today)
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })

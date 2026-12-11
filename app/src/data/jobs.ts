@@ -55,11 +55,11 @@ export async function setJobStage(quoteId: string, stage: JobStage, today?: stri
     const job = need(q)
     const { deliveredAt: _d, ...rest } = job
     const delivered = DELIVERED.includes(stage)
-    return { ...rest, stage, ...(delivered && { deliveredAt: job.deliveredAt ?? today ?? new Date().toISOString().slice(0, 10) }) }
+    return { ...rest, stage, ...(stage !== job.stage && { stageAt: today ?? new Date().toISOString().slice(0, 10) }), ...(delivered && { deliveredAt: job.deliveredAt ?? today ?? new Date().toISOString().slice(0, 10) }) }
   })
 }
 
-export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'planHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est' | 'timer' | 'costs'>>
+export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'planHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'qc' | 'signature' | 'signedAt' | 'survey' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est' | 'timer' | 'costs'>>
 
 /** Código nuevo para el enlace de seguimiento (difícil de adivinar). */
 export function newTrackToken(): string {
