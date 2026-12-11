@@ -1,4 +1,4 @@
-import { loadChat, saveChat } from '../ui/chatKeep'
+import { loadAct, loadChat, saveAct, saveChat } from '../ui/chatKeep'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Mic, Send, Sparkles, Square, Volume2, VolumeX } from 'lucide-react'
@@ -51,6 +51,22 @@ export default function Assistant({ business }: { business: Business }) {
     if (last?.role === 'assistant') askedByVoice.current = false
   }, [messages, readAloud])
   useEffect(() => () => stopSpeaking(), [])
+  // Si quedó una tarjeta sin confirmar al cerrar la app, se arma otra vez.
+  const restoring = useRef(true)
+  useEffect(() => {
+    const act = loadAct<{ type?: string }>(business.id)
+    if (!act?.type) { restoring.current = false; return }
+    let alive = true
+    void (async () => {
+      try {
+        if (act.type === 'venta') { const plan = await planSale(business, act as SaleAction); if (alive) setPending({ action: act as SaleAction, plan }) }
+        else if (ACTION_TYPES.includes(act.type!)) { const prep = await prepareAction(business, act as AppAction); if (alive) setOther(prep) }
+      } catch { saveAct(business.id, undefined) }
+      restoring.current = false
+    })()
+    return () => { alive = false }
+  }, [business])
+  useEffect(() => { if (!restoring.current && !pending && !other) saveAct(business.id, undefined) }, [pending, other, business.id])
   useEffect(() => {
     kept.set(business.id, messages)
     saveChat(business.id, messages)
@@ -83,10 +99,12 @@ export default function Assistant({ business }: { business: Business }) {
         const plan = await planSale(business, sale).catch((e: unknown) => (e instanceof Error ? e.message : 'No se pudo preparar la venta'))
         setMessages([...next, { role: 'assistant', content: `${answer.text}\n[Venta propuesta: ${saleSummary(sale)}]` }])
         setPending({ action: sale, plan })
+        saveAct(business.id, sale)
       } else if (act && ACTION_TYPES.includes(act.type)) {
         const prep = await prepareAction(business, act as AppAction).catch((e: unknown) => (e instanceof Error ? e.message : 'No se pudo preparar'))
         setMessages([...next, { role: 'assistant', content: `${answer.text}\n[Propuesto: ${typeof prep === 'string' ? prep : `${prep.title}: ${prep.lines.join('; ')}`}]` }])
         setOther(prep)
+        if (typeof prep !== 'string') saveAct(business.id, act)
       } else setMessages([...next, { role: 'assistant', content: answer.text }])
     } catch (e) {
       // La pregunta vuelve al cuadro para no tener que escribirla otra vez.

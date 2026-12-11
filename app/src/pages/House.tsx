@@ -222,15 +222,15 @@ export default function House({ business }: { business: Business }) {
         <div className="chips wrap">{[...ADD, ...extra].map(([t, n]) => <button key={`${t}${n}`} type="button" className="chip" onClick={() => add(t in types ? t : 'otro', n)}><Plus size={14} aria-hidden /> {n}</button>)}</div>
       </section>
 
-      <section className="card form">
-        <h3>Precio por m²</h3>
+      <details className="card form fold-card">
+        <summary><h2>Precio por m²</h2></summary>
         <label>Metros de construcción de la casa<input value={m2} onChange={(e) => setM2(e.target.value)} inputMode="decimal" placeholder="Ej. 120" /></label>
         {perM2 > 0 && <p className="note-box">Esta casa sale a <strong>{money(perM2)} por m²</strong> de construcción.</p>}
         {avgM2.n > 0 && <small className="muted">En tus {avgM2.n} {avgM2.n === 1 ? 'casa cotizada' : 'casas cotizadas'} cobras en promedio {money(avgM2.avgCents)} por m²{num(m2) > 0 ? `: para ${num(m2)} m² serían unos ${money(Math.round(avgM2.avgCents * num(m2)))}` : ''}. Úsalo para dar un estimado por teléfono.</small>}
-      </section>
+      </details>
 
-      <section className="card form">
-        <h3>Varias casas iguales</h3>
+      <details className="card form fold-card">
+        <summary><h2>Varias casas iguales</h2></summary>
         <div className="two">
           <label>Cuántas casas<input value={casas} onChange={(e) => setCasas(e.target.value)} inputMode="numeric" /></label>
           <label>Descuento (%)<input value={desc} onChange={(e) => setDesc(e.target.value)} inputMode="decimal" placeholder={nCasas > 1 ? `${volumeDiscount(nCasas)} sugerido` : '0'} /></label>
@@ -244,10 +244,10 @@ export default function House({ business }: { business: Business }) {
             <li><span>Trabajo</span><span>{multi.hours} h · unas {multi.weeks} semanas</span></li>
           </ul>
         )}
-      </section>
+      </details>
 
-      <section className="card form">
-        <h3>Plan de instalación</h3>
+      <details className="card form fold-card">
+        <summary><h2>Plan de instalación</h2></summary>
         <div className="two">
           <label>Empezar el<DateInput value={start} onChange={(e) => setStart(e.target.value)} /></label>
           <label>Instalar es el % de las horas<input value={instPct} onChange={(e) => setInstPct(e.target.value)} inputMode="numeric" /></label>
@@ -258,7 +258,7 @@ export default function House({ business }: { business: Business }) {
           <button type="button" className="btn ghost" disabled={!on.length} onClick={printLabels}>Imprimir etiquetas por cuarto</button>
         </div>
         <small className="muted">Un cuarto por día hasta llenar tus {cfg.hDia || 8} horas, sin domingos. Ajusta el % si tus instalaciones tardan más o menos.</small>
-      </section>
+      </details>
 
       <section className="card form">
         <div className="two">

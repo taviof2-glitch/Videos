@@ -19,6 +19,9 @@ import { downloadBlob } from './share'
 const PALETTE = ['#cfe3d6', '#f4dcb4', '#d9d4ef', '#f3cfcf', '#cde4ef', '#e6e1c9', '#d6ead0', '#efd7e7']
 
 /** Bases: elige un mueble, ajusta medidas y sale el despiece, el acomodo en hojas y el precio. */
+/** Plantillas agregadas con medidas de catálogo: el dueño debe confirmarlas una vez. */
+const NEW_KEYS = new Set(['botiquin', 'columna_bano', 'sobre_wc', 'escritorio_L', 'archivero', 'credenza', 'mesa_juntas', 'estacion', 'locker', 'mesa_comedor', 'trinchador', 'vitrina', 'cantina', 'banca_baul', 'lavanderia', 'recibidor', 'cabecera', 'cajonera_alta', 'closet_corredizo', 'isla', 'exhibidor', 'caja_cobro', 'juguetero', 'escritorio_librero', 'puertas_closet', 'casa_mascota'])
+
 export default function BasesPanel({ business, cfg, km, state, onChange, onPass, onAdd, showCosts }: {
   business: Business
   cfg: QuoterConfig
@@ -34,6 +37,8 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
   const [raw, setRaw] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(state.values).map(([k, v]) => [k, String(v)])))
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const r = useMemo(() => calcBase(state, cfg), [state, cfg])
+  const [okTick, setOkTick] = useState(0)
+  const checked = (() => { void okTick; try { return localStorage.getItem(`houselite-medidas-ok-${state.key}`) === '1' } catch { return true } })()
   const price = priceFromCost(cfg, r.material, r.hours, km, state.opts.suave, baseStd(r))
   const sheetM2 = (cfg.hojaL * cfg.hojaA) / 1e6
   const used = r.board.sheets.length ? Math.round((r.m2 / (r.board.sheets.length * sheetM2)) * 100) : 0
@@ -155,6 +160,9 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
               {t.presets.map((p, i) => <option key={p.name} value={i}>{p.name}</option>)}
             </select>
           </label>
+        )}
+        {NEW_KEYS.has(state.key) && !checked && (
+          <p className="note-box" role="note">Este mueble trae medidas estándar. Revísalas contra lo que tú fabricas antes de cortar. <button type="button" className="link" onClick={() => { try { localStorage.setItem(`houselite-medidas-ok-${state.key}`, '1') } catch { /* sin espacio */ } setOkTick(okTick + 1) }}>Ya las revisé</button></p>
         )}
         {state.key === 'cocina' ? <KitchenForm k={state.kitchen ?? DEFAULT_KITCHEN} onChange={(kitchen) => onChange({ ...state, kitchen })} /> : (
         <div className="two">

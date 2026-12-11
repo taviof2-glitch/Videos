@@ -313,6 +313,12 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       need = Math.max(h, (v === 'lado' ? d + w * 0.55 : w + d / 2) / asp) * 1.25
     }
     const dist = need / (2 * Math.tan(fov / 2)) + (view === 'cocina' && kdir ? Math.max(w, d) * 0.5 : d)
+    const pp = s.group.userData.who as { who: THREE.Sprite; tag: THREE.Sprite; hw: number; hd: number; up: number } | undefined
+    if (pp) {
+      // De lado, la persona se pasa al frente para no tapar el mueble.
+      const [px, pz] = v === 'lado' ? [0, pp.hd + 0.6] : [pp.hw + 0.62, pp.hd * 0.2]
+      pp.who.position.set(px, 0, pz); pp.tag.position.set(px, pp.up, pz)
+    }
     s.controls.target.set(tx, ty, 0)
     s.camera.position.set(tx + dir.x * dist, ty + dir.y * dist, dir.z * dist)
     s.controls.minDistance = dist * 0.3
@@ -559,7 +565,17 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       const who = new THREE.Sprite(new THREE.SpriteMaterial({ map: personMap(), transparent: true, depthWrite: false }))
       who.scale.set(0.6, 1.7, 1); who.center.set(0.5, 0); who.position.set(hw + 0.62, 0, hd * 0.2); who.raycast = () => {}
       s.group.add(who)
-      put(label('1.70 m', big * 0.72), hw + 0.62, 1.7 + big * 0.5, hd * 0.2)
+      const tag = label('1.70 m', big * 0.72)
+      put(tag, hw + 0.62, 1.7 + big * 0.5, hd * 0.2)
+      s.group.userData.who = { who, tag, hw, hd, up: 1.7 + big * 0.5 }
+    } else s.group.userData.who = undefined
+    if (dims && view === 'cocina') {
+      // Cocina: el largo de cada pared, arriba de ella.
+      for (const b of boxes) {
+        if (b.role !== 'pared') continue
+        const sp = label(`${(Math.max(b.w, b.d) / 1000).toFixed(2)} m`, 0.2)
+        sp.position.set(cx(b.x, b.w), m(b.y + b.h) + 0.16, cz(b.z, b.d)); s.group.add(sp)
+      }
     }
     for (const kb of knobs ?? []) {
       const ball = new THREE.Mesh(new THREE.SphereGeometry(m(45), 20, 14), new THREE.MeshStandardMaterial({ color: 0xc9a24a, roughness: 0.35, metalness: 0.3, emissive: 0x5a4410 }))

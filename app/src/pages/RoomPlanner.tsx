@@ -440,8 +440,8 @@ export default function RoomPlanner({ business }: { business: Business }) {
         <small className="muted">Los muebles «tuyos» sacan su precio igual que en Cotizar una casa. Para uno a la medida que no está, usa «Cajonera» o «Librero», cámbiale nombre y medidas y ponle precio a mano. <Link to="/disenar">Diseñar un mueble en 3D</Link></small>
       </section>
 
-      <section className="card form">
-        <h2><Sparkles className="i-inline" aria-hidden /> Acomodar solo</h2>
+      <details className="card form fold-card">
+        <summary><h2><Sparkles className="i-inline" aria-hidden /> Acomodar solo</h2></summary>
         <div className="chips wrap">
           {ARRANGE_PRESETS.map((p) => <button key={p.key} type="button" className="chip" onClick={() => setArr({ name: p.name, options: arrangeOptions(room, p.refs) })}>{p.name}</button>)}
           {room.items.length > 1 && <button type="button" className="chip" onClick={() => setArr({ name: 'Lo que ya tengo', options: arrangeOptions(room, room.items.map((it) => it.ref), room.items) })}>Lo que ya tengo</button>}
@@ -454,7 +454,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
           })}</div>
           <small className="muted">Si ya tenías muebles, se reemplazan (puedes deshacer). Luego muévelos a tu gusto.</small>
         </>}
-      </section>
+      </details>
 
       <section className="card form">
         <h2>En 3D <small className="muted">· {walk ? 'voltea con el dedo y camina con las flechas' : 'gíralo con el dedo'}</small></h2>
@@ -495,8 +495,8 @@ export default function RoomPlanner({ business }: { business: Business }) {
         {err && <p className="error" role="alert">{err}</p>}
       </section>
 
-      <section className="card form">
-        <h2>Planos guardados</h2>
+      <details className="card form fold-card">
+        <summary><h2>Planos guardados</h2></summary>
         <div className="quick">
           <button type="button" className="btn primary small" onClick={() => void saveRoom()}>Guardar este plano</button>
           <button type="button" className="btn ghost small" onClick={() => { change(newRoom()); setSel(undefined) }}>Cuarto nuevo</button>
@@ -504,7 +504,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
         </div>
         {saved.length > 0 && <ul className="moves">{saved.map((r) => <li key={r.id}><button type="button" className="link" onClick={() => { change(r); setSel(undefined) }}>{r.name}</button><small className="muted">{(r.largo / 1000).toFixed(2)} × {(r.ancho / 1000).toFixed(2)} m · {r.items.length} muebles</small><button type="button" className="link danger-link" onClick={() => void removeRoom(r.id)}>Quitar</button></li>)}</ul>}
         {msg && <p className="ok" role="status">{msg}</p>}
-      </section>
+      </details>
     </>
   )
 }

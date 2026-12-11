@@ -84,7 +84,7 @@ export const fieldShown = (fd: Field, v: Record<string, number>) => !fd.when || 
 /** Lleva «(mm)» junto al nombre. */
 export const fieldMm = (fd: Field) => !fd.choices && !/^(puertas|repisas|cajones|torres|secciones|niveles|columnas|porColumna|divisiones|tubos|cantidad)/.test(fd.k) && !fd.count
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
-export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2'; hours?: 'hLed' | 'hLambrin' }
+export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2' | 'vidrioM2' | 'espejoM2'; hours?: 'hLed' | 'hLambrin' }
 /** Una parte del frente para el dibujo (mm, desde la esquina de arriba a la izquierda). `open` = hueco abierto; `dim` = acotar su alto. */
 export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string; /** Huecos abiertos: cuántas repisas se ven adentro. */ shelves?: number; /** Sin jaladera (se abre por el canto). */ liso?: boolean }
 export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[]; /** Frente real del mueble para el plano y el 3D; sin esto se dibuja el frente genérico (cajones apilados y puertas). */ front?: FrontPart[] }
@@ -808,8 +808,8 @@ export const TEMPLATES: Template[] = [
       for (let i = 0; i < nc; i++) front.push({ x: e + (i * Wi) / nc, y: e, w: Wi / nc, h: F, kind: 'drawer', ...(i === nc - 1 && { dim: 'cajón' }) })
       if (rep > 0) front.push({ x: e, y: topIn, w: Wi, h: H - rep - e - topIn, kind: 'open', dim: 'hueco' }, { x: e, y: H - rep + 60, w: Wi, h: rep - 60, kind: 'open' })
       else front.push({ x: e, y: topIn, w: Wi, h: H - topIn, kind: 'open', dim: 'hueco' })
-      if (v.vidrio === 1) notes.push(`Vidrio de 6 mm de ${W - 4} × ${D - 4} mm con cantos pulidos: cotízalo con tu vidriero y súmalo como material extra.`)
-      return { pieces: out, hw, puertas: 0, cajones: nc, notes, front }
+      if (v.vidrio === 1) notes.push(`Vidrio de 6 mm de ${W - 4} × ${D - 4} mm con cantos pulidos: ya va sumado al precio; pídelo a tu vidriero.`)
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes, front, ...(v.vidrio === 1 && { extras: [{ name: 'Vidrio de 6 mm pulido', qty: Math.max(0.1, Math.ceil((W * D) / 1e4) / 100), unit: 'm²', price: 'vidrioM2' as const }] }) }
     },
   },
   {
@@ -1275,7 +1275,7 @@ export const TEMPLATES: Template[] = [
       hw.sop += 2
       backPanel(out, H, W, o.fondo)
       const front: FrontPart[] = fDoors(0, 0, W, H, n)
-      return { pieces: out, hw, puertas, cajones: 0, notes: ['Espejo de 3 mm pegado a las puertas: se cotiza aparte con el vidriero.'], front }
+      return { pieces: out, hw, puertas, cajones: 0, notes: ['Espejo de 3 mm pegado a las puertas: ya va sumado al precio; pídelo al vidriero 4 mm más chico que cada puerta.'], front, extras: [{ name: 'Espejo de 3 mm', qty: Math.max(0.1, Math.ceil((W * H) / 1e4) / 100), unit: 'm²', price: 'espejoM2' }] }
     },
   },
   {
@@ -1514,7 +1514,7 @@ export const TEMPLATES: Template[] = [
       const puertas = doors(out, hw, n, Math.max(200, B - 80 - 4), doorWidth(W, n), 'Puerta de abajo')
       backPanel(out, H - 80, W, o.fondo)
       const front: FrontPart[] = [...fOpen(e, e, Wi, H - B - (B > 0 ? e : 80 + e), r), ...(B > 80 ? (n ? fDoors(0, H - B, W, B - 80, n) : fOpen(e, H - B + e, Wi, B - 80 - 2 * e, 1)) : [])]
-      return { pieces: out, hw, puertas, cajones: 0, notes: [`Puertas de vidrio de arriba: hueco de ${rd(W - 6)} × ${rd(H - B - 6)} mm (se cotizan aparte).`], front }
+      return { pieces: out, hw, puertas, cajones: 0, notes: [`Puertas de vidrio de arriba: hueco de ${rd(W - 6)} × ${rd(H - B - 6)} mm. El vidrio ya va sumado al precio; el marco de aluminio pídelo con tu vidriero.`], front, extras: [{ name: 'Vidrio de 6 mm pulido', qty: Math.max(0.1, Math.ceil((W * (H - B)) / 1e4) / 100), unit: 'm²', price: 'vidrioM2' }] }
     },
   },
   {

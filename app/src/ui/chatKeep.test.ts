@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHAT_MAX, loadChat, saveChat } from './chatKeep'
+import { CHAT_MAX, loadAct, loadChat, saveAct, saveChat } from './chatKeep'
 
 describe('plática del asistente guardada', () => {
   beforeEach(() => {
@@ -27,5 +27,12 @@ describe('plática del asistente guardada', () => {
   it('ignora basura', () => {
     localStorage.setItem('houselite-asistente-b1', JSON.stringify({ at: Date.now(), m: [{ role: 'x', content: 1 }, { role: 'user', content: 'ok' }] }))
     expect(loadChat('b1')).toEqual([{ role: 'user', content: 'ok' }])
+  })
+  it('la tarjeta por confirmar vuelve, pero no después de 2 horas', () => {
+    saveAct('b1', { type: 'gasto', monto: 300 }, 1000)
+    expect(loadAct<{ type: string }>('b1', 1000 + 3_600_000)?.type).toBe('gasto')
+    expect(loadAct('b1', 1000 + 3 * 3_600_000)).toBeUndefined()
+    saveAct('b1', undefined)
+    expect(loadAct('b1', 1000)).toBeUndefined()
   })
 })

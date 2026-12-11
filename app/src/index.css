@@ -1725,3 +1725,19 @@ button.link, a.link { padding-block: .6rem; }
 /* Pantallas que se quedan abiertas: visibles no estorban al acomodo; escondidas no ocupan lugar. */
 .keep { display: contents; }
 .keep[hidden] { display: none; }
+
+/* Auditoría dic 2026: letra mínima de 12 px y botones fáciles de tocar. */
+.mod-card { width: 90px; font-size: .8rem; }
+.mod-card small { font-size: .75rem; opacity: .75; }
+.day small { font-size: .75rem; }
+.module small, .grid .module small { font-size: .75rem; }
+.small-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 .4rem; }
+.cut-num { min-width: 2.4rem; height: 2.4rem; }
+.search-btn { width: 2.6rem; height: 2.6rem; }
+.topbar-id .biz-switch { min-height: 40px; }
+.chips.scroll-x { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: .15rem; -webkit-overflow-scrolling: touch; }
+.chips.scroll-x::-webkit-scrollbar { display: none; }
+.chips.scroll-x > * { flex: none; }
+/* Las pestañas que no caben se asoman con un desvanecido, para que se note que hay más a la derecha. */
+.tabs-5 { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 22px; }
+.note-box.warn { border-left: 4px solid var(--gold-ink); }

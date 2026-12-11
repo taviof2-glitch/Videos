@@ -47,7 +47,7 @@ function Thumb({ root, W, H, zoclo = 0 }: { root: DNode; W: number; H: number; z
 function Size({ label, value, onChange, step = 50 }: { label: string; value: number; onChange: (v: number) => void; step?: number }) {
   return (
     <label className="size-step">{label}
-      <span><button type="button" aria-label={`Menos ${label}`} onClick={() => onChange(Math.max(step, value - step))}>−</button><input value={value} onChange={(e) => onChange(num(e.target.value))} inputMode="numeric" /><button type="button" aria-label={`Más ${label}`} onClick={() => onChange(value + step)}>+</button></span>
+      <span><button type="button" aria-label={`Menos ${label}`} onClick={() => onChange(Math.max(step, value - step))}>−</button><input value={value} onChange={(e) => onChange(num(e.target.value))} inputMode="numeric" aria-label={label} /><button type="button" aria-label={`Más ${label}`} onClick={() => onChange(value + step)}>+</button></span>
     </label>
   )
 }
@@ -224,7 +224,7 @@ export default function Designer({ business }: { business: Business }) {
               {(g.fill === 'tubo' || g.fill === 'tubo2') && [g.y + g.h - 60, ...(g.fill === 'tubo2' ? [g.y + g.h / 2 - 60] : [])].map((ty, i) => <line key={i} x1={g.x * k + 3} x2={(g.x + g.w) * k - 3} y1={sy(ty, 0)} y2={sy(ty, 0)} stroke="#777" strokeWidth="3" />)}
               {g.fill === 'cajones' && Array.from({ length: Math.max(1, g.n) }, (_, i) => <rect key={i} x={g.x * k + 2} y={sy(g.y + (i * g.h) / g.n, g.h / g.n) + 1} width={g.w * k - 4} height={(g.h / g.n) * k - 2} fill="none" stroke="#6b5d45" strokeWidth="1.2" />)}
               {(g.fill === 'puerta' || g.fill === 'puertas') && <>{g.fill === 'puertas' && <line x1={(g.x + g.w / 2) * k} x2={(g.x + g.w / 2) * k} y1={sy(g.y, g.h)} y2={sy(g.y, 0)} stroke="#6b5d45" strokeWidth="1.2" />}<text x={(g.x + g.w / 2) * k} y={sy(g.y + g.h / 2, 0)} textAnchor="middle" fontSize="9" fill="#6b5d45">{g.fill === 'puerta' ? 'Puerta' : '2 puertas'}</text></>}
-              <text x={(g.x + g.w / 2) * k} y={sy(g.y, 0) - 3} textAnchor="middle" fontSize="7" fill="#444">{Math.round(g.w)}×{Math.round(g.h)}</text>
+              <text x={(g.x + g.w / 2) * k} y={sy(g.y, 0) - 3} textAnchor="middle" fontSize="9" fill="#444">{Math.round(g.w)}×{Math.round(g.h)}</text>
             </g>
           ))}
         </svg>
@@ -278,7 +278,7 @@ export default function Designer({ business }: { business: Business }) {
             </div>
           </div>
         )}
-        <div className="chips wrap">
+        <div className="chips scroll-x" role="group" aria-label="Color">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>

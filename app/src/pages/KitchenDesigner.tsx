@@ -64,6 +64,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const api = useRef<Api3D | null>(null)
   const [busy, setBusy] = useState(false)
+  const [dims, setDims] = useState(false)
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
   const r = useMemo(() => calcBase(state, cfg), [state, cfg])
@@ -166,13 +167,14 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <h2>En 3D <small className="muted">· gírala con el dedo</small></h2>
         <small className="muted">Agarra un mueble y arrástralo sobre su pared para cambiarlo de lugar.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} onGrab={onGrab} highlight={open ? undefined : selBox} />
+          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} onGrab={onGrab} highlight={open ? undefined : selBox} />
         </Suspense>
-        <div className="chips wrap">
+        <div className="chips scroll-x" role="group" aria-label="Color">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
         <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <div className="chips wrap"><button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas de las paredes</button></div>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>

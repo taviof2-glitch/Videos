@@ -115,6 +115,10 @@ export type QuoterConfig = {
   lambrinM2: number
   /** Horas por m² de lambrín. */
   hLambrin: number
+  /** Vidrio de 6 mm con cantos pulidos, por m² (lo surte el vidriero). */
+  vidrioM2: number
+  /** Espejo de 3 mm, por m². */
+  espejoM2: number
 }
 
 export const DEFAULT_CONFIG: QuoterConfig = {
@@ -123,7 +127,7 @@ export const DEFAULT_CONFIG: QuoterConfig = {
   deskHBase: 4, deskHCajon: 1.5, deskFaldon: 35, deskCajonM2: 0.45, deskExtra: 0, deskLista: 0,
   medHBase: 2, medHM2: 1.2, medHPuerta: 0.5, medHModulo: 0.5, medModuloExtra: 0, tuboML: 120, rielML: 350, cantoML: 8,
   m2Precio: 1000, m2Herr: 20, m2Min: 400,
-  esp: 15, hojaL: 2440, hojaA: 1220, sierra: 4, refile: 10, tcD: 6, tcG: 18, pata: 15, sop: 25, tor: 0.6, piston: 180, hPieza: 0.15, hCajon: 0.6, hPuerta: 0.3, hInst: 1.5, holgCajon: 20, tapa: 0.4, clavo: 0.15, deslz: 4, cubPiedra: 2800, cubSolido: 3500, tor30: 0.4, tor17: 0.25, angulo: 1.5, push: 45, pataMadera: 60, rueda: 35, hojaMdf: 750, hojaMadera: 2400, barnizM2: 160, hBarniz: 0.6, tablaPino: 0.16, tablaParota: 0.2, tablaCedro: 0.2, tablaRedonda: 10, may1Q: 15, may1Pct: 5, may2Q: 50, may2Pct: 10, may3Q: 100, may3Pct: 15, ledML: 180, ledFuente: 350, hLed: 0.4, lambrinM2: 650, hLambrin: 1,
+  esp: 15, hojaL: 2440, hojaA: 1220, sierra: 4, refile: 10, tcD: 6, tcG: 18, pata: 15, sop: 25, tor: 0.6, piston: 180, hPieza: 0.15, hCajon: 0.6, hPuerta: 0.3, hInst: 1.5, holgCajon: 20, tapa: 0.4, clavo: 0.15, deslz: 4, cubPiedra: 2800, cubSolido: 3500, tor30: 0.4, tor17: 0.25, angulo: 1.5, push: 45, pataMadera: 60, rueda: 35, hojaMdf: 750, hojaMadera: 2400, barnizM2: 160, hBarniz: 0.6, tablaPino: 0.16, tablaParota: 0.2, tablaCedro: 0.2, tablaRedonda: 10, may1Q: 15, may1Pct: 5, may2Q: 50, may2Pct: 10, may3Q: 100, may3Pct: 15, ledML: 180, ledFuente: 350, hLed: 0.4, lambrinM2: 650, hLambrin: 1, vidrioM2: 950, espejoM2: 700,
 }
 
 export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
@@ -142,14 +146,14 @@ export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
   hPieza: 'Horas por pieza (cortar, cantear, barrenar)', hCajon: 'Horas por cajón (armar y ajustar)', hPuerta: 'Horas por puerta (bisagras y ajuste)', hInst: 'Horas de instalación por mueble', holgCajon: 'Holgura atrás del cajón (mm)',
   tapa: 'Tapa tornillo, c/u ($)', clavo: 'Clavo de 1" para fondos, c/u ($)', deslz: 'Deslizador 3/4", c/u ($)', cubPiedra: 'Cubierta de piedra por metro ($)', cubSolido: 'Cubierta de superficie sólida por metro ($)',
   m2Precio: 'Tu precio por m² de tablero ($; 0 = cobrar por costo + ganancia)', m2Herr: 'Herrajes, cajones y puertas incluidos en ese precio (% del precio)', m2Min: 'Precio mínimo por mueble ($)',
-  tor30: 'Tornillo 4×30 (correderas y jaladeras), c/u ($)', tor17: 'Tornillo 3.5×17 (bisagras y fondos de cajón), c/u ($)', angulo: 'Ángulo de plástico 40×20, c/u ($)', push: 'Push-open, c/u ($)', pataMadera: 'Pata de madera de 20 cm, c/u ($)', rueda: 'Rueda, c/u ($)', hojaMdf: 'Hoja de MDF para pintar ($)', hojaMadera: 'Tablero de madera ($ por hoja de 2.44 × 1.22)', barnizM2: 'Barniz o tinta para madera, por m² ($)', hBarniz: 'Horas de lijado y barniz por m² de madera', tablaPino: 'Tabla de picar de pino, por cm² ($)', tablaParota: 'Tabla de picar de parota, por cm² ($)', tablaCedro: 'Tabla de picar de cedro, por cm² ($)', tablaRedonda: 'Tabla de picar redonda: % que se suma', may1Q: 'Mayoreo 1: desde cuántas piezas', may1Pct: 'Mayoreo 1: % de descuento', may2Q: 'Mayoreo 2: desde cuántas piezas', may2Pct: 'Mayoreo 2: % de descuento', may3Q: 'Mayoreo 3: desde cuántas piezas', may3Pct: 'Mayoreo 3: % de descuento', ledML: 'Tira LED con perfil y difusor, por metro ($)', ledFuente: 'Fuente para tira LED, c/u ($)', hLed: 'Horas por metro de LED', lambrinM2: 'Lambrín (tablillas) por m² ($)', hLambrin: 'Horas por m² de lambrín',
+  tor30: 'Tornillo 4×30 (correderas y jaladeras), c/u ($)', tor17: 'Tornillo 3.5×17 (bisagras y fondos de cajón), c/u ($)', angulo: 'Ángulo de plástico 40×20, c/u ($)', push: 'Push-open, c/u ($)', pataMadera: 'Pata de madera de 20 cm, c/u ($)', rueda: 'Rueda, c/u ($)', hojaMdf: 'Hoja de MDF para pintar ($)', hojaMadera: 'Tablero de madera ($ por hoja de 2.44 × 1.22)', barnizM2: 'Barniz o tinta para madera, por m² ($)', hBarniz: 'Horas de lijado y barniz por m² de madera', tablaPino: 'Tabla de picar de pino, por cm² ($)', tablaParota: 'Tabla de picar de parota, por cm² ($)', tablaCedro: 'Tabla de picar de cedro, por cm² ($)', tablaRedonda: 'Tabla de picar redonda: % que se suma', may1Q: 'Mayoreo 1: desde cuántas piezas', may1Pct: 'Mayoreo 1: % de descuento', may2Q: 'Mayoreo 2: desde cuántas piezas', may2Pct: 'Mayoreo 2: % de descuento', may3Q: 'Mayoreo 3: desde cuántas piezas', may3Pct: 'Mayoreo 3: % de descuento', ledML: 'Tira LED con perfil y difusor, por metro ($)', ledFuente: 'Fuente para tira LED, c/u ($)', hLed: 'Horas por metro de LED', lambrinM2: 'Lambrín (tablillas) por m² ($)', hLambrin: 'Horas por m² de lambrín', vidrioM2: 'Vidrio de 6 mm pulido, por m² ($)', espejoM2: 'Espejo de 3 mm, por m² ($)',
 }
 
 /** Los costos de los muebles que se cotizan por medidas. */
 export const MEASURED_COST_KEYS = ['medHBase', 'medHM2', 'medHPuerta', 'medHModulo', 'medModuloExtra', 'tuboML', 'rielML', 'cantoML'] as const satisfies readonly (keyof QuoterConfig)[]
 
 /** Los costos de la pestaña Bases (despiece en milímetros). */
-export const BASE_COST_KEYS = ['m2Precio', 'm2Herr', 'm2Min', 'esp', 'hojaL', 'hojaA', 'sierra', 'refile', 'tcD', 'tcG', 'pata', 'sop', 'tor', 'piston', 'hPieza', 'hCajon', 'hPuerta', 'hInst', 'holgCajon', 'tapa', 'clavo', 'deslz', 'cubPiedra', 'cubSolido', 'tor30', 'tor17', 'angulo', 'push', 'pataMadera', 'rueda', 'hojaMdf', 'hojaMadera', 'barnizM2', 'hBarniz', 'ledML', 'ledFuente', 'hLed', 'lambrinM2', 'hLambrin'] as const satisfies readonly (keyof QuoterConfig)[]
+export const BASE_COST_KEYS = ['m2Precio', 'm2Herr', 'm2Min', 'esp', 'hojaL', 'hojaA', 'sierra', 'refile', 'tcD', 'tcG', 'pata', 'sop', 'tor', 'piston', 'hPieza', 'hCajon', 'hPuerta', 'hInst', 'holgCajon', 'tapa', 'clavo', 'deslz', 'cubPiedra', 'cubSolido', 'tor30', 'tor17', 'angulo', 'push', 'pataMadera', 'rueda', 'hojaMdf', 'hojaMadera', 'barnizM2', 'hBarniz', 'ledML', 'ledFuente', 'hLed', 'lambrinM2', 'hLambrin', 'vidrioM2', 'espejoM2'] as const satisfies readonly (keyof QuoterConfig)[]
 
 /** Los costos que son del escritorio (van en su propia sección de «Mis costos»). */
 export const DESK_COST_KEYS = ['deskHBase', 'deskHCajon', 'deskFaldon', 'deskCajonM2', 'deskExtra', 'deskLista'] as const satisfies readonly (keyof QuoterConfig)[]

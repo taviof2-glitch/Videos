@@ -20,3 +20,20 @@ export function saveChat(businessId: string, messages: ChatMessage[], now = Date
     else localStorage.setItem(KEY(businessId), JSON.stringify({ at: now, m: messages.slice(-CHAT_MAX) }))
   } catch { /* sin espacio: se queda en memoria */ }
 }
+
+// La tarjeta por confirmar (venta, gasto, cita…) también se guarda: solo la acción, y la tarjeta se arma de nuevo al volver.
+const ACT_KEY = (businessId: string) => `houselite-asistente-tarjeta-${businessId}`
+const ACT_HOURS = 2
+export function loadAct<T>(businessId: string, now = Date.now()): T | undefined {
+  try {
+    const d = JSON.parse(localStorage.getItem(ACT_KEY(businessId)) ?? 'null') as { at?: unknown; a?: unknown } | null
+    if (!d || typeof d.at !== 'number' || now - d.at > ACT_HOURS * 3_600_000 || !d.a || typeof d.a !== 'object') return undefined
+    return d.a as T
+  } catch { return undefined }
+}
+export function saveAct(businessId: string, act: unknown, now = Date.now()): void {
+  try {
+    if (!act) localStorage.removeItem(ACT_KEY(businessId))
+    else localStorage.setItem(ACT_KEY(businessId), JSON.stringify({ at: now, a: act }))
+  } catch { /* sin espacio */ }
+}

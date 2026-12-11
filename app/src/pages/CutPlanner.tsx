@@ -163,7 +163,7 @@ export default function CutPlanner({ business }: { business: Business }) {
         <label className="btn ghost" style={{ cursor: 'pointer' }}>Abrir archivo de SketchCut (.sct)<input type="file" accept=".sct,text/plain,*/*" hidden onChange={(e) => { const fl = e.target.files?.[0]; e.target.value = ''; if (fl) void fl.text().then((t) => { const r = readSct(t); if (r) addPieces(r.pieces, fl.name.replace(/\.sct$/i, ''), undefined, true); else setMsg('Ese archivo no es un proyecto de SketchCut (.sct).') }) }} /></label>
         <details>
           <summary>Pegar piezas de Excel</summary>
-          <textarea rows={4} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Largo, ancho, cantidad, nombre (una pieza por renglón)\n720\t560\t2\tLateral\n868\t560\t2\tBase y techo'} />
+          <textarea rows={4} aria-label="Pegar lista de piezas" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Largo, ancho, cantidad, nombre (una pieza por renglón)\n720\t560\t2\tLateral\n868\t560\t2\tBase y techo'} />
           <small className="muted">Las medidas pegadas o del archivo van en milímetros.</small>
           <label className="btn ghost small" style={{ cursor: 'pointer' }}>Abrir archivo CSV<input type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={(e) => { void readCsv(e.target.files?.[0]); e.target.value = '' }} /></label>
           <button type="button" className="btn ghost small" disabled={!paste.trim()} onClick={() => { const got = parsePieces(paste, p.materials[0].id); setP({ ...p, pieces: [...p.pieces.filter((x) => x.l > 0), ...got] }); setPaste(''); setMsg(`Se agregaron ${got.length} renglones.`) }}>Agregar</button>
@@ -335,8 +335,8 @@ export default function CutPlanner({ business }: { business: Business }) {
         </details>
       </section>
 
-      <section className="card form">
-        <h2 className="step-h"><b>6</b>Mandar al proveedor</h2>
+      <details className="card form fold-card">
+        <summary><h2 className="step-h"><b>6</b>Mandar al proveedor</h2></summary>
         <div className="quick">
           <button type="button" className="btn primary" disabled={!quote.pieceCount} onClick={() => void file(cortecloudJson(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.json`, 'application/json')}>Archivo para Cortecloud</button>
           <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(projectCsv(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.csv`, 'text/csv')}>Lista en Excel (CSV)</button>
@@ -352,7 +352,7 @@ export default function CutPlanner({ business }: { business: Business }) {
         </div>
         <small className="muted">El archivo .json es el formato de importación de Cortecloud (la plataforma que usan Tabylam y otros proveedores): súbelo en «Importar» de tu proveedor. Revisa en su pantalla que los cantos y las perforaciones hayan quedado bien la primera vez.</small>
         {msg && <p className="success" role="status">{msg}</p>}
-      </section>
+      </details>
     </>
   )
 }

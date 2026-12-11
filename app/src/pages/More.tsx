@@ -15,6 +15,7 @@ import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClo
 type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
 /** El menú en grupos, con nombres que no se confunden entre sí. */
+const USED_KEY = 'houselite-menu-usadas'
 const MENU: { title: string; color: string; items: Item[] }[] = [
   { title: 'Clientes y ventas', color: '#0a84ff', items: [
     { to: '/clientes', label: 'Clientes', icon: Users },
@@ -66,6 +67,8 @@ export default function More({ business }: { business: Business }) {
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [pending, setPending] = useState<{ name: string; text: string }>()
   const [busy, setBusy] = useState(false)
+  const [find, setFind] = useState('')
+  const [used] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem(USED_KEY) ?? '{}') as Record<string, number> } catch { return {} } })
   const [theme, setTheme] = useState(getThemePref)
   const sync = useSyncStatus()
   const isOwner = useActor().role === 'owner'
@@ -105,18 +108,32 @@ export default function More({ business }: { business: Business }) {
     setBusy(false)
   }
 
+  const allowed = (it: Item) => !it.need || (it.need === 'owner' ? isOwner : it.need === 'ai' ? can('balance') && import.meta.env.VITE_SYNC !== 'off' : can(it.need))
+  const plain = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const hit = (it: Item) => !find.trim() || plain(`${it.label} ${it.hint ?? ''}`).includes(plain(find.trim()))
+  const top = MENU.flatMap((g) => g.items.filter(allowed).map((it) => ({ it, color: g.color, n: used[it.to] ?? 0 }))).filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 6)
+  const bump = (to: string) => { try { localStorage.setItem(USED_KEY, JSON.stringify({ ...used, [to]: (used[to] ?? 0) + 1 })) } catch { /* sin espacio */ } }
+
   return (
     <>
       <h1>Más</h1>
 
       <section className="card">
         <h2>{business.name}</h2>
+        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Buscar en el menú…" aria-label="Buscar en el menú" />
+        {!find && top.length >= 3 && (
+          <div className="menu-group">
+            <h3>Tus más usadas</h3>
+            <div className="grid">{top.map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
+          </div>
+        )}
+        {find && !MENU.some((g) => g.items.some((it) => allowed(it) && hit(it))) && <p className="muted">No hay nada con «{find}».</p>}
         {MENU.map((g) => {
-          const items = g.items.filter((it) => !it.need || (it.need === 'owner' ? isOwner : it.need === 'ai' ? can('balance') && import.meta.env.VITE_SYNC !== 'off' : can(it.need)))
+          const items = g.items.filter((it) => allowed(it) && hit(it))
           return items.length ? (
             <div key={g.title} className="menu-group">
               <h3>{g.title}</h3>
-              <div className="grid">{items.map((it) => <Link key={it.to} to={it.to} className="module"><i className="mod-ic" style={{ background: g.color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
+              <div className="grid">{items.map((it) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: g.color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
             </div>
           ) : null
         })}
@@ -144,8 +161,8 @@ export default function More({ business }: { business: Business }) {
 
       {isOwner && (
         <>
-      <section className="card">
-        <h2>Copia de seguridad</h2>
+      <details className="card fold-card">
+        <summary><h2>Copia de seguridad</h2></summary>
         <p className="muted">
           {sync.link
             ? 'Además de la nube, puedes descargar una copia para guardarla tú.'
@@ -156,12 +173,12 @@ export default function More({ business }: { business: Business }) {
           {persisted === false && <small className="muted"> · El navegador podría borrar los datos si falta espacio.</small>}
         </p>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void exportNow()}>Descargar copia</button>
-      </section>
+      </details>
 
       {sync.link && <CloudBackups businessId={business.id} />}
 
-      <section className="card form">
-        <h2>Restaurar una copia</h2>
+      <details className="card form fold-card">
+        <summary><h2>Restaurar una copia</h2></summary>
         <p className="muted">Reemplaza <strong>todo</strong> lo que hay ahora en este dispositivo por el contenido de la copia.</p>
         {restoreBlocked() ? (
           <p className="warn">Con la cuenta conectada no se puede restaurar una copia (borraría datos que ya están en la nube). Si de verdad lo necesitas, cierra sesión primero.</p>
@@ -179,7 +196,7 @@ export default function More({ business }: { business: Business }) {
             <input type="file" accept="application/json,.json" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
           </label>
         )}
-      </section>
+      </details>
 
         </>
       )}
