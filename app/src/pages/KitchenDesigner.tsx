@@ -173,8 +173,10 @@ export default function KitchenDesigner({ business }: { business: Business }) {
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
+        <details className="mini-fold"><summary>Jaladeras y medidas</summary>
         <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
         <div className="chips wrap"><button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas de las paredes</button></div>
+        </details>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>
@@ -182,8 +184,8 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <button type="button" className="btn ghost" disabled={busy} onClick={() => void views()}>{busy ? 'Armando las 3 vistas…' : 'Mandar 3 vistas juntas (con tu logo)'}</button>
       </section>
 
-      <section className="card form">
-        <h2>Catálogo <small className="muted">· toca uno para agregarlo</small></h2>
+      <details className="card form fold-card">
+        <summary><h2>Agregar un módulo <small className="muted">· catálogo</small></h2></summary>
         {walls(k).length > 1 && <div className="chips wrap" role="group" aria-label="En qué pared"><small className="muted">En la pared</small>{walls(k).map((w) => <button key={w} type="button" className={`chip ${toWall === w ? 'on' : ''}`} onClick={() => { setWall(w); setSel(undefined) }}>{w}</button>)}</div>}
         {CATALOG.map((g) => (
           <div key={g.group} className="mod-group">
@@ -191,8 +193,8 @@ export default function KitchenDesigner({ business }: { business: Business }) {
             <div className="mod-cat">{g.items.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => add(p)}><ModIcon p={p} /><span>{p.name}</span><small>{p.ancho / 10} cm</small></button>)}</div>
           </div>
         ))}
-        <small className="muted">Se agrega {selMod ? `después de «${KIND_NAME[selMod.kind]} ${Math.round(selMod.ancho / 10)}»` : `al final de la pared ${toWall}`}. Luego arrástralo en el 3D para acomodarlo y cámbiale medidas, puertas o cajones aquí abajo.</small>
-      </section>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Se agrega {selMod ? `después de «${KIND_NAME[selMod.kind]} ${Math.round(selMod.ancho / 10)}»` : `al final de la pared ${toWall}`}. Luego arrástralo en el 3D para acomodarlo y cámbiale medidas, puertas o cajones aquí abajo.</small></details>
+      </details>
 
       <section className="card form">
         <h2>Módulos <small className="muted">· toca uno para cambiarlo</small></h2>
@@ -252,7 +254,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
           <div><small className="muted">Hojas</small><strong>{r.board.sheets.length + r.board.tooBig.length}</strong></div>
           <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
         </div>
-        <small className="muted">Material {money(Math.round(r.material * 100))}{state.opts.cubierta ? ' con cubierta' : ''} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {r.built.puertas} puertas · {r.built.cajones} cajones.</small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))}{state.opts.cubierta ? ' con cubierta' : ''} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {r.built.puertas} puertas · {r.built.cajones} cajones.</small></details>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
         <ToCutsButton pieces={r.built.pieces} title={kitchenTitle(k)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
@@ -261,7 +263,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
         </div>
         <button type="button" className="btn primary" onClick={() => void toQuote()}>Guardar como cotización</button>
-        <small className="muted">Es la misma cocina de Bases → Cocina completa: la cotización lleva su despiece por módulo para el taller y el material. <Link to="/disenar">Diseñar otro mueble</Link></small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Es la misma cocina de Bases → Cocina completa: la cotización lleva su despiece por módulo para el taller y el material. <Link to="/disenar">Diseñar otro mueble</Link></small></details>
         {err && <p className="error" role="alert">{err}</p>}
       </section>
     </>

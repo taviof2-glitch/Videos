@@ -46,7 +46,7 @@ export default function House({ business }: { business: Business }) {
   const [desc, setDesc] = useState(saved?.desc ?? '')
   const [tplName, setTplName] = useState('')
   const [editing, setEditing] = useState<string>()
-  const [closed, setClosed] = useState<Set<string>>(() => new Set())
+  const [closed, setClosed] = useState<Set<string>>(() => new Set(byRoom(business, lines).slice(1).map((g) => g.room)))
   const [plan, setPlan] = useState<PlanRead & { preview: string }>()
   const [reading, setReading] = useState(false)
   const [start, setStart] = useState(() => dayKey(Date.now(), business.timezone))
@@ -278,7 +278,7 @@ export default function House({ business }: { business: Business }) {
         </div>
         {err && <p className="error" role="alert">{err}</p>}
         {msg && <p className="success" role="status">{msg}</p>}
-        <small className="muted">Los precios salen de «Mis costos» del Cotizador (por metro lineal o por pieza). Para el despiece exacto de un mueble, cotízalo después en Bases. <Link to="/cotizador">Ir al Cotizador</Link></small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Los precios salen de «Mis costos» del Cotizador (por metro lineal o por pieza). Para el despiece exacto de un mueble, cotízalo después en Bases. <Link to="/cotizador">Ir al Cotizador</Link></small></details>
       </section>
     </>
   )

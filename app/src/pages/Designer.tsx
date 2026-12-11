@@ -261,7 +261,7 @@ export default function Designer({ business }: { business: Business }) {
 
       <section className="card form">
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
-        <small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; las bolitas doradas hacen el mueble más ancho o más alto.</small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; las bolitas doradas hacen el mueble más ancho o más alto.</small></details>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
           <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
         </Suspense>
@@ -282,11 +282,13 @@ export default function Designer({ business }: { business: Business }) {
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
+        <details className="mini-fold"><summary>Jaladeras, medidas y ropa de ejemplo</summary>
         <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
         <div className="chips wrap">
           <button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas y persona</button>
           <button type="button" className={`chip ${dress ? 'on' : ''}`} aria-pressed={dress} onClick={() => setDress(!dress)}>Ropa de ejemplo</button>
         </div>
+        </details>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>
@@ -302,7 +304,7 @@ export default function Designer({ business }: { business: Business }) {
           <div><small className="muted">Hojas</small><strong>{r.board.sheets.length + r.board.tooBig.length}</strong></div>
           <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
         </div>
-        <small className="muted">Material {money(Math.round(r.material * 100))} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {layout.puertas} puertas · {layout.cajones} cajones. Con tus costos de «Mis costos».</small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {layout.puertas} puertas · {layout.cajones} cajones. Con tus costos de «Mis costos».</small></details>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
         <ToCutsButton pieces={r.built.pieces} title={name.trim() || baseTitle(state)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
@@ -315,7 +317,7 @@ export default function Designer({ business }: { business: Business }) {
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre del diseño" aria-label="Nombre del diseño" />
           <button type="button" className="btn ghost small" disabled={!name.trim()} onClick={() => void saveDesign()}>Guardar diseño</button>
         </div>
-        <small className="muted">Al guardarlo como cotización lleva su despiece completo: al pasarla a obra sirven el taller (modo corte, piezas, perforaciones y armado), el material necesario y las etiquetas. <Link to="/cotizador">Ir al Cotizador</Link></small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Al guardarlo como cotización lleva su despiece completo: al pasarla a obra sirven el taller (modo corte, piezas, perforaciones y armado), el material necesario y las etiquetas. <Link to="/cotizador">Ir al Cotizador</Link></small></details>
         {err && <p className="error" role="alert">{err}</p>}
         {msg && <p className="success" role="status">{msg}</p>}
       </section>

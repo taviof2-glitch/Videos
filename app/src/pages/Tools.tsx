@@ -125,7 +125,7 @@ function WorthIt({ business }: { business: Business }) {
   const [hours, setHours] = useState('')
   const [tax, setTax] = useState(false)
   const [asked, setAsked] = useState(0)
-  const today = dayKey(Date.now(), business.timezone)
+  const [today] = useState(() => dayKey(Date.now(), business.timezone))
 
   function choose(id: string) {
     setPick(id)

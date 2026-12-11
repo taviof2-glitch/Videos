@@ -326,7 +326,7 @@ a.alert:active { transform: scale(.985); }
 .two > label { grid-template-rows: 1fr auto; align-items: end; }
 .two > label > .hint { grid-row: 3; }
 .three { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr); gap: .5rem; align-items: start; }
-@media (max-width: 360px) { .two { grid-template-columns: 1fr; } .three { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 339px) { .two { grid-template-columns: 1fr; } .three { grid-template-columns: 1fr 1fr; } }
 .hint { font-weight: 450; color: var(--muted); font-size: .8rem; }
 .input-row { display: flex; gap: .5rem; }
 .input-row input { flex: 1; min-width: 0; }
@@ -1744,3 +1744,6 @@ button.link, a.link { padding-block: .6rem; }
 .sign-pad { width: 100%; height: auto; aspect-ratio: 600 / 220; background: #fff; border: 1.5px dashed var(--line, #c9c9c9); border-radius: 12px; touch-action: none; }
 .sign-img { max-width: 100%; background: #fff; border-radius: 12px; border: 1px solid var(--line, #ddd); }
 .plain-list { list-style: none; padding: 0; margin: .3rem 0 0; display: grid; gap: .2rem; }
+/* Ayudas largas: quedan detrás de «¿Cómo funciona?» para no alargar la pantalla. */
+.mini-fold.tip > summary { font-weight: 500; font-size: .88rem; color: var(--muted); min-height: 44px; text-decoration: underline dotted; text-underline-offset: 3px; }
+.mini-fold.tip[open] > summary { margin-bottom: .2rem; }

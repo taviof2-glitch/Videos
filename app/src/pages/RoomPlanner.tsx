@@ -49,6 +49,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const [low, setLow] = useState(false)
   const [open, setOpen] = useState(false)
   const [walk, setWalk] = useState(false)
+  const [show3d, setShow3d] = useState(false)
   const [arr, setArr] = useState<{ name: string; options: RoomItem[][] }>()
   const [compare, setCompare] = useState(false)
   const [customer, setCustomer] = useState(() => readCasa(business)?.customer ?? '')
@@ -279,7 +280,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
             </div>
           ))}
           <div className="chips wrap">{(Object.keys(FIXTURE_NAME) as FixtureKind[]).map((k) => <button key={k} type="button" className="chip" onClick={() => set({ fixtures: [...fixtures, newFixture(k, 0, Math.round(walls[0].len / 2))] })}><Plus size={14} aria-hidden /> {FIXTURE_NAME[k]}</button>)}</div>
-          <small className="muted">En el plano: C contacto, A apagador, H agua, D desagüe, G gas. Avisa si un mueble los tapa o si el mueble de baño no queda sobre su salida.</small>
+          <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">En el plano: C contacto, A apagador, H agua, D desagüe, G gas. Avisa si un mueble los tapa o si el mueble de baño no queda sobre su salida.</small></details>
         </details>
         <details>
           <summary>Columnas, vigas y bajadas ({obstacles.length})</summary>
@@ -313,7 +314,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
           <div className="house-nums">{walls.map((w) => <label key={w.i}>Pared {w.i + 1}<input value={room.plomo?.[w.i] ?? ''} onChange={(e) => set({ plomo: { ...room.plomo, [w.i]: num(e.target.value) } })} inputMode="numeric" placeholder="0" /></label>)}</div>
           <small className="muted">Las diagonales van de esquina a esquina por dentro; si está a escuadra, las dos miden {idealDiagonal(room)} mm.</small>
         </details>
-        <small className="muted">{area(room)} m² de piso. La «esquina» de cada pared es donde empieza, siguiendo el cuarto como las manecillas del reloj desde arriba a la izquierda.</small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">{area(room)} m² de piso. La «esquina» de cada pared es donde empieza, siguiendo el cuarto como las manecillas del reloj desde arriba a la izquierda.</small></details>
       </section>
 
       <section className="card form">
@@ -387,7 +388,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
             </g>
           })()}
         </svg>
-        <small className="muted">La raya negra es el frente del mueble. Lo punteado va colgado (tele, alacenas). Las bisagras izquierda o derecha son viendo esa pared desde adentro del cuarto. Los números azules son los centímetros libres hasta cada pared.</small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">La raya negra es el frente del mueble. Lo punteado va colgado (tele, alacenas). Las bisagras izquierda o derecha son viendo esa pared desde adentro del cuarto. Los números azules son los centímetros libres hasta cada pared.</small></details>
         {warns.map((w) => <p key={w} className="note-box bad">{w}</p>)}
 
         {selIt && (
@@ -437,7 +438,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
           </div>
         </>}
         {casaHere.length > 0 && <button type="button" className="btn ghost small" onClick={() => change(fromHouse(room, casa?.lines ?? []))}>Traer lo apuntado en «Cotizar una casa» ({casaHere.length})</button>}
-        <small className="muted">Los muebles «tuyos» sacan su precio igual que en Cotizar una casa. Para uno a la medida que no está, usa «Cajonera» o «Librero», cámbiale nombre y medidas y ponle precio a mano. <Link to="/disenar">Diseñar un mueble en 3D</Link></small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Los muebles «tuyos» sacan su precio igual que en Cotizar una casa. Para uno a la medida que no está, usa «Cajonera» o «Librero», cámbiale nombre y medidas y ponle precio a mano. <Link to="/disenar">Diseñar un mueble en 3D</Link></small></details>
       </section>
 
       <details className="card form fold-card">
@@ -456,8 +457,9 @@ export default function RoomPlanner({ business }: { business: Business }) {
         </>}
       </details>
 
-      <section className="card form">
-        <h2>En 3D <small className="muted">· {walk ? 'voltea con el dedo y camina con las flechas' : 'gíralo con el dedo'}</small></h2>
+      <details className="card form fold-card" open={show3d} onToggle={(e) => setShow3d((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary><h2>Verlo en 3D <small className="muted">· {show3d ? (walk ? 'camina con las flechas' : 'gíralo con el dedo') : 'toca para abrir'}</small></h2></summary>
+        {show3d && <>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
           <Design3D view="cocina" boxes={view.boxes} W={view.W} H={view.H} D={view.D} color={furnHex} open={open} wallColor={room.wallColor} floorColor={room.floorColor} onCanvas={(c) => { canvas.current = c }} {...(walk && { walk: eye })} />
         </Suspense>
@@ -475,7 +477,8 @@ export default function RoomPlanner({ business }: { business: Business }) {
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas'}</button>
           <button type="button" className="btn primary" onClick={() => void image3d()}>Mandar imagen</button>
         </div>
-      </section>
+        </>}
+      </details>
 
       <section className="card form">
         <h2>Lo que se cobra{variants.length > 1 ? ` · ${activeName(room)}` : ''}</h2>
@@ -491,7 +494,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
           <button type="button" className="btn ghost small" disabled={!mine.length} onClick={() => void navigator.clipboard?.writeText(roomText(room, (it) => money(priceOf(it)))).then(() => setMsg('Copiado.'))}>Copiar lista</button>
         </div>
         {variants.length > 1 && <small className="muted">Con {variants.length} opciones, la cotización lleva la más barata y las demás como opciones: el cliente escoge desde su link.</small>}
-        <small className="muted">«Pasar a Cotizar una casa» agrega estos muebles al cuarto «{room.name}» de la casa que estás apuntando (si ya estaban, solo se actualizan).</small>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">«Pasar a Cotizar una casa» agrega estos muebles al cuarto «{room.name}» de la casa que estás apuntando (si ya estaban, solo se actualizan).</small></details>
         {err && <p className="error" role="alert">{err}</p>}
       </section>
 

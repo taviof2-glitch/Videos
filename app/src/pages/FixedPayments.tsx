@@ -158,7 +158,7 @@ function FixedForm({ business, payment, onDone }: { business: Business; payment?
   const [amount, setAmount] = useState(payment ? (payment.amountCents / 100).toFixed(2) : '')
   const [freq, setFreq] = useState<FixedFreq>(payment?.freq ?? 'mensual')
   const [day, setDay] = useState(payment?.day ? String(payment.day) : '')
-  const [month, setMonth] = useState(String(payment?.month ?? new Date().getMonth() + 1))
+  const [month, setMonth] = useState(() => String(payment?.month ?? new Date().getMonth() + 1))
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
   const withDay = freq === 'mensual' || freq === 'bimestral' || freq === 'anual'

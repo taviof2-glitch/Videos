@@ -58,8 +58,8 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onCh
   }
 
   return (
-    <section className="card form my-price">
-      <h2>Mi precio</h2>
+    <details className="card form fold-card my-price">
+      <summary><h2>Mi precio <small className="muted">· si lo darías en otra cantidad</small></h2></summary>
       <label>
         ¿En cuánto lo darías tú? <small className="muted">(sin IVA · sugerido {money(sugCents)})</small>
         <input inputMode="numeric" value={cents ? String(Math.round(cents / 100)) : ''} placeholder={String(Math.round(sugCents / 100))} onChange={(e) => { const v = Math.round((parseFloat(e.target.value.replace(/[^\d.]/g, '')) || 0) * 100); onChange(v > 0 ? v : undefined, v > 0 ? extras : []) }} aria-label="Mi precio" />
@@ -98,6 +98,6 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, ask, onCh
       {note && <p className="note-box" role="status">{note}</p>}
       <button type="button" className="btn ghost" disabled={busy} onClick={() => void look()}>{busy ? 'Revisando…' : '¿Qué se me olvida?'}</button>
       <small className="muted">Palomea lo que sí quieras cobrar: se suma a tu precio. Puedes cambiar los pesos antes de palomear.</small>
-    </section>
+    </details>
   )
 }

@@ -78,7 +78,7 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
               {field('modCajones', '¿Cuántos módulos?')}
               {field('cajones', 'Cajones por módulo')}
             </div>
-            <small className="muted">{conCajones === 0 ? 'Pon cuántos módulos llevan cajones (0 = ninguno).' : 'Un módulo con cajones lleva solo cajones, repartidos en todo su alto. Van en los módulos más largos.'}</small>
+            <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">{conCajones === 0 ? 'Pon cuántos módulos llevan cajones (0 = ninguno).' : 'Un módulo con cajones lleva solo cajones, repartidos en todo su alto. Van en los módulos más largos.'}</small></details>
           </fieldset>
         </>
       )}

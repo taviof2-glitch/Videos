@@ -224,3 +224,4 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - **Cotizador**: paquetes y electrodomésticos (`data/packages.ts`, `ui/QuoterAddOns.tsx`), vidrio y espejo con precio aparte (`cfg.vidrioM2`, `cfg.espejoM2`).
 - **Obras**: video corto del avance con las fotos (`ui/progressVideo.ts`, MediaRecorder; MP4 o WebM según el teléfono).
 - **Comodidad**: letra grande (`ui/theme.ts`), buscador y «más usadas» en Más, atajos del ícono (manifest `shortcuts`), copia de seguridad por el menú de compartir (`sendCopy` en `pages/More.tsx`, va como .txt).
+- **Pantallas más cortas** (dic 2026): las ayudas largas van en `<details className="mini-fold tip">` («¿Cómo funciona?»); el 3D del Plano se abre al tocarlo y no se carga antes (`show3d`); en Casa solo abre el primer cuarto; «Mi precio» y el catálogo de Cocina 3D van cerrados; `.two` sigue en dos columnas a 360 px. «Mis costos» vive aparte en `pages/QuoterCosts.tsx`.

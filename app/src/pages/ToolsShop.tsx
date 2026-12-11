@@ -138,7 +138,7 @@ export function Timers() {
 /** Herramientas del taller: compra, garantía y préstamos. */
 export function ToolsInv({ business }: { business: Business }) {
   const list = listTools(business)
-  const today = dayKey(Date.now(), business.timezone)
+  const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const money = (c: number) => formatMoney(c, business.currency)
   const [adding, setAdding] = useState(false)
   const [f, setF] = useState({ name: '', brand: '', bought: '', price: '', warranty: '', note: '' })
