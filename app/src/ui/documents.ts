@@ -6,7 +6,7 @@ import defaultLogo from '../assets/houselite-logo.webp'
 import { formatMoney } from '../data/money'
 import { buildImagePdf, type PdfImage } from '../data/pdf'
 import { formatQuantity } from '../data/quantity'
-import type { QuoteDoc } from '../data/quote-document'
+import { quoteWords, type QuoteDoc } from '../data/quote-document'
 import type { Receipt } from '../data/receipt'
 import { loadImage } from './logo'
 
@@ -160,7 +160,7 @@ function quoteRows(ctx: Ctx, d: QuoteDoc): QuoteRow[] {
     const lines = wrap(ctx, l.name, NAME_W, 10.5, 600)
     const sub = [
       ...(l.detail ? wrap(ctx, l.detail, NAME_W, 9) : []),
-      ...(l.discountCents ? [`Descuento${l.discountLabel ? ` ${l.discountLabel}` : ''}: −${money(l.discountCents)}`] : []),
+      ...(l.discountCents ? [`${quoteWords(d).discount}${l.discountLabel ? ` ${l.discountLabel}` : ''}: −${money(l.discountCents)}`] : []),
     ]
     return {
       lines,
@@ -189,37 +189,37 @@ function quoteHeader(ctx: Ctx, d: QuoteDoc, logo: HTMLImageElement | undefined, 
     hline(ctx, 0, PAGE.w, 150, C.gold, 3)
     drawLogo(ctx, logo, M - 6, 14, 200, 122)
     const R = PAGE.w - M
-    text(ctx, 'COTIZACIÓN', R, 52, { size: 10, weight: 700, color: C.gold, align: 'right', track: 3 })
+    text(ctx, quoteWords(d).quote.toUpperCase(), R, 52, { size: 10, weight: 700, color: C.gold, align: 'right', track: 3 })
     text(ctx, d.numberLabel, R, 86, { size: 30, weight: 800, color: '#ffffff', align: 'right' })
-    text(ctx, `Fecha: ${d.dateLabel}`, R, 110, { size: 10, color: C.onNight, align: 'right' })
-    text(ctx, `Vigente hasta el ${d.validLabel}`, R, 125, { size: 10, weight: 600, color: C.gold, align: 'right' })
+    text(ctx, `${quoteWords(d).date}: ${d.dateLabel}`, R, 110, { size: 10, color: C.onNight, align: 'right' })
+    text(ctx, `${quoteWords(d).validUntil} ${d.validLabel}`, R, 125, { size: 10, weight: 600, color: C.gold, align: 'right' })
     return 150
   }
   // Páginas siguientes: una franja corta con el sello y el número.
   nightBand(ctx, 58)
   hline(ctx, 0, PAGE.w, 58, C.gold, 2)
   drawLogo(ctx, logo, M - 4, 6, 70, 46)
-  text(ctx, `Cotización ${d.numberLabel} (continuación)`, PAGE.w - M, 35, { size: 11, weight: 700, color: '#ffffff', align: 'right' })
+  text(ctx, `${quoteWords(d).quote} ${d.numberLabel} ${quoteWords(d).cont}`, PAGE.w - M, 35, { size: 11, weight: 700, color: '#ffffff', align: 'right' })
   return 58
 }
 
-function tableHead(ctx: Ctx, y: number) {
+function tableHead(ctx: Ctx, y: number, W: ReturnType<typeof quoteWords>) {
   roundRect(ctx, M, y, PAGE.w - 2 * M, 26, 6, C.sageSoft)
   const o = { size: 8.5, weight: 700, color: C.sage, track: 1 }
-  text(ctx, 'DESCRIPCIÓN', M + 12, y + 17, o)
-  text(ctx, 'CANTIDAD', COL.qty, y + 17, { ...o, align: 'right' })
-  text(ctx, 'PRECIO', COL.price, y + 17, { ...o, align: 'right' })
-  text(ctx, 'IMPORTE', COL.total, y + 17, { ...o, align: 'right' })
+  text(ctx, W.desc, M + 12, y + 17, o)
+  text(ctx, W.qty, COL.qty, y + 17, { ...o, align: 'right' })
+  text(ctx, W.price, COL.price, y + 17, { ...o, align: 'right' })
+  text(ctx, W.amount, COL.total, y + 17, { ...o, align: 'right' })
   return y + 26
 }
 
 function footer(ctx: Ctx, d: QuoteDoc, page: number, pages: number, h: number) {
   const FOOT_Y = h - FOOT_GAP
   hline(ctx, M, PAGE.w - M, FOOT_Y - 14, C.gold, 1)
-  text(ctx, 'Gracias por tu preferencia.', M, FOOT_Y + 2, { size: 10, weight: 700 })
+  text(ctx, quoteWords(d).thanks, M, FOOT_Y + 2, { size: 10, weight: 700 })
   const contact = [d.businessPhone && `WhatsApp ${d.businessPhone}`, d.businessName].filter(Boolean).join(' · ')
   text(ctx, contact, PAGE.w - M, FOOT_Y + 2, { size: 9, color: C.muted, align: 'right' })
-  if (pages > 1) text(ctx, `Página ${page + 1} de ${pages}`, PAGE.w / 2, h - 18, { size: 8, color: C.muted, align: 'center' })
+  if (pages > 1) text(ctx, `${quoteWords(d).page} ${page + 1} ${quoteWords(d).of} ${pages}`, PAGE.w / 2, h - 18, { size: 8, color: C.muted, align: 'center' })
 }
 
 /**
@@ -231,16 +231,18 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
   const measure = newCanvas(1, 1).ctx
   const money = (c: number) => formatMoney(c, d.currency)
   const rows = quoteRows(measure, d)
+  const W = quoteWords(d)
+  const shots = (await Promise.all((d.photos ?? []).map((src) => loadImage(src).catch(() => undefined)))).filter((x): x is HTMLImageElement => !!x)
 
   // Totales y condiciones: se calculan antes para saber si caben en la página.
   const totals: { label: string; value: string; strong?: boolean; color?: string }[] = []
-  if (d.discountCents > 0) totals.push({ label: 'Importe', value: money(d.grossCents) }, { label: 'Descuentos', value: `−${money(d.discountCents)}`, color: C.expense })
-  if (d.taxCents > 0) totals.push({ label: 'Subtotal', value: money(d.subtotalCents) }, { label: `IVA ${d.taxRate}%`, value: money(d.taxCents) })
+  if (d.discountCents > 0) totals.push({ label: W.gross, value: money(d.grossCents) }, { label: W.discounts, value: `−${money(d.discountCents)}`, color: C.expense })
+  if (d.taxCents > 0) totals.push({ label: W.subtotal, value: money(d.subtotalCents) }, { label: `${W.tax} ${d.taxRate}%`, value: money(d.taxCents) })
   const after: { label: string; value: string; strong?: boolean }[] = []
-  if (d.advanceCents > 0) after.push({ label: 'Anticipo para iniciar', value: money(d.advanceCents) }, { label: 'Saldo', value: money(d.totalCents - d.advanceCents), strong: true })
-  const terms = [`Vigencia: hasta el ${d.validLabel}`]
-  if (d.advanceCents > 0) terms.push(`Anticipo para iniciar: ${money(d.advanceCents)}`)
-  if (d.payByLabel) terms.push(`Fecha estimada de pago: ${d.payByLabel}`)
+  if (d.advanceCents > 0) after.push({ label: W.advance, value: money(d.advanceCents) }, { label: W.balance, value: money(d.totalCents - d.advanceCents), strong: true })
+  const terms = [`${W.validity} ${d.validLabel}`]
+  if (d.advanceCents > 0) terms.push(`${W.advance}: ${money(d.advanceCents)}`)
+  if (d.payByLabel) terms.push(`${W.payBy}: ${d.payByLabel}`)
   const notes = d.notes ? wrap(measure, d.notes, 260, 9.5) : []
   const totalsH = totals.length * 20 + 64 + after.length * 20
   const leftH = 30 + terms.length * 15 + 12 + (notes.length ? 26 + notes.length * 13 : 0)
@@ -267,6 +269,7 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
   } else current.closing = true
   plan.push(current)
 
+  const total = plan.length + (d.sketches?.length ? 1 : 0) + (shots.length ? 1 : 0)
   const drawPage = (pg: Page, i: number, h: number): { canvas: HTMLCanvasElement; end: number } => {
     const { canvas, ctx } = newCanvas(PAGE.w, h)
     let y = quoteHeader(ctx, d, logo, i)
@@ -274,17 +277,17 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
     if (i === 0) {
       // Para / De
       y += 30
-      text(ctx, 'PARA', M, y, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
-      text(ctx, 'DE', 340, y, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
-      text(ctx, d.customer || 'Cliente', M, y + 20, { size: 15, weight: 700 })
+      text(ctx, W.to, M, y, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
+      text(ctx, W.from, 340, y, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
+      text(ctx, d.customer || W.customer, M, y + 20, { size: 15, weight: 700 })
       if (d.title) wrap(ctx, d.title, 270, 10.5).slice(0, 2).forEach((t, k) => text(ctx, t, M, y + 38 + k * 14, { size: 10.5, color: C.sage, weight: 600 }))
       text(ctx, d.businessName, 340, y + 20, { size: 12, weight: 700 })
-      const from = [d.businessPhone && `Tel. ${d.businessPhone}`, ...(d.businessAddress ? wrap(ctx, d.businessAddress, 232, 10) : [])].filter(Boolean) as string[]
+      const from = [d.businessPhone && `${W.tel} ${d.businessPhone}`, ...(d.businessAddress ? wrap(ctx, d.businessAddress, 232, 10) : [])].filter(Boolean) as string[]
       from.slice(0, 3).forEach((t, k) => text(ctx, t, 340, y + 37 + k * 14, { size: 10, color: C.muted }))
       y = 150 + 112
     } else y += 24
     if (pg.rows.length) {
-      y = tableHead(ctx, y)
+      y = tableHead(ctx, y, W)
       for (const r of pg.rows) {
         let ty = y + 18
         r.lines.forEach((t, k) => text(ctx, t, M + 12, ty + k * 14, { size: 10.5, weight: 600 }))
@@ -292,7 +295,7 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
         text(ctx, r.price, COL.price, ty, { size: 10.5, color: C.muted, align: 'right' })
         text(ctx, r.total, COL.total, ty, { size: 10.5, weight: 700, align: 'right' })
         ty += r.lines.length * 14 - 2
-        r.sub.forEach((t, k) => text(ctx, t, M + 12, ty + k * 12, { size: 9, color: t.startsWith('Descuento') ? C.expense : C.muted }))
+        r.sub.forEach((t, k) => text(ctx, t, M + 12, ty + k * 12, { size: 9, color: t.startsWith(W.discount) ? C.expense : C.muted }))
         y += r.h
         hline(ctx, M, PAGE.w - M, y - 1)
       }
@@ -312,7 +315,7 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
       const tg = ctx.createRadialGradient(X2, ty + 2, 0, X2, ty + 2, 170)
       tg.addColorStop(0, 'rgba(228,180,103,.34)'); tg.addColorStop(1, 'rgba(228,180,103,0)')
       ctx.save(); ctx.beginPath(); ctx.roundRect(X1, ty + 2, X2 - X1, 54, 12); ctx.clip(); ctx.fillStyle = tg; ctx.fillRect(X1, ty + 2, X2 - X1, 54); ctx.restore()
-      text(ctx, 'TOTAL', X1 + 14, ty + 34, { size: 10, weight: 700, color: C.gold, track: 2 })
+      text(ctx, W.total.toUpperCase(), X1 + 14, ty + 34, { size: 10, weight: 700, color: C.gold, track: 2 })
       text(ctx, money(d.totalCents), X2 - 14, ty + 38, { size: 23, weight: 800, color: '#ffffff', align: 'right' })
       ty += 64
       for (const a of after) {
@@ -323,22 +326,23 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
       // Condiciones y notas a la izquierda
       const boxH = 30 + terms.length * 15 + 4
       roundRect(ctx, M, y, 270, boxH, 9, C.goldSoft)
-      text(ctx, 'CONDICIONES', M + 14, y + 20, { size: 8.5, weight: 700, color: C.goldInk, track: 1.5 })
+      text(ctx, W.terms, M + 14, y + 20, { size: 8.5, weight: 700, color: C.goldInk, track: 1.5 })
       terms.forEach((t, k) => text(ctx, t, M + 14, y + 38 + k * 15, { size: 9.5, color: C.goldInk, weight: k === 0 ? 600 : 400 }))
       if (notes.length) {
         const ny = y + boxH + 22
-        text(ctx, 'NOTAS', M, ny, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
+        text(ctx, W.notes, M, ny, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
         notes.forEach((t, k) => text(ctx, t, M, ny + 16 + k * 13, { size: 9.5, color: C.ink }))
         end = Math.max(end, ny + 16 + notes.length * 13)
       }
       end = Math.max(end, ty, y + boxH)
     }
     end = Math.max(end, y)
-    footer(ctx, d, i, plan.length, h)
+    footer(ctx, d, i, total, h)
     return { canvas, end }
   }
   const pages = plan.map((pg, i) => drawPage(pg, i, PAGE.h))
-  const extra = d.sketches?.length ? [sketchPage(d, fit, plan.length, plan.length + 1)] : []
+  const extra = d.sketches?.length ? [sketchPage(d, fit, plan.length, total)] : []
+  if (shots.length) extra.push(photoPage(d, shots, fit, total - 1, total))
   if (fit && pages.length === 1) {
     const h = Math.min(PAGE.h, Math.ceil(pages[0].end + 40 + FOOT_GAP + 14))
     return [drawPage(plan[0], 0, h).canvas, ...extra]
@@ -464,8 +468,8 @@ function sketchPage(d: QuoteDoc, fit: boolean, page: number, pages: number): HTM
   const draw = (h: number) => {
     const { canvas, ctx } = newCanvas(PAGE.w, h)
     let y = 44
-    text(ctx, list.length === 1 ? 'BOCETO DE MUESTRA' : 'BOCETOS DE MUESTRA', M, y, { size: 9.5, weight: 700, color: C.sage, track: 2.5 })
-    text(ctx, `Cotización ${d.numberLabel}`, PAGE.w - M, y, { size: 9, color: C.muted, align: 'right' })
+    text(ctx, list.length === 1 ? quoteWords(d).sketch : quoteWords(d).sketches, M, y, { size: 9.5, weight: 700, color: C.sage, track: 2.5 })
+    text(ctx, `${quoteWords(d).quote} ${d.numberLabel}`, PAGE.w - M, y, { size: 9, color: C.muted, align: 'right' })
     hline(ctx, M, PAGE.w - M, y + 12, C.gold, 1)
     y += 34
     for (const s of list) {
@@ -473,7 +477,34 @@ function sketchPage(d: QuoteDoc, fit: boolean, page: number, pages: number): HTM
       y += 10
       y += drawSketch(ctx, s.sketch, M, y, PAGE.w - 2 * M, each) + 24
     }
-    text(ctx, 'Dibujo ilustrativo, visto de frente. Las medidas finales se confirman en obra.', M, y, { size: 8.5, color: C.muted })
+    text(ctx, quoteWords(d).sketchNote, M, y, { size: 8.5, color: C.muted })
+    if (!fit) footer(ctx, d, page, pages, h)
+    return { canvas, end: y + 20 }
+  }
+  const full = draw(PAGE.h)
+  return fit ? draw(Math.min(PAGE.h, Math.ceil(full.end))).canvas : full.canvas
+}
+
+/** La hoja con las fotos del espacio (las que se marcaron con medidas en la visita). */
+function photoPage(d: QuoteDoc, shots: HTMLImageElement[], fit: boolean, page: number, pages: number): HTMLCanvasElement {
+  const W = quoteWords(d)
+  const maxW = PAGE.w - 2 * M
+  const maxH = (PAGE.h - 150 - FOOT_GAP) / shots.length - 20
+  const draw = (h: number) => {
+    const { canvas, ctx } = newCanvas(PAGE.w, h)
+    let y = 44
+    text(ctx, W.space, M, y, { size: 9.5, weight: 700, color: C.sage, track: 2.5 })
+    text(ctx, `${W.quote} ${d.numberLabel}`, PAGE.w - M, y, { size: 9, color: C.muted, align: 'right' })
+    hline(ctx, M, PAGE.w - M, y + 12, C.gold, 1)
+    y += 30
+    for (const img of shots) {
+      const k = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight)
+      const w = img.naturalWidth * k
+      const hh = img.naturalHeight * k
+      ctx.drawImage(img, M + (maxW - w) / 2, y, w, hh)
+      y += hh + 20
+    }
+    text(ctx, W.spaceNote, M, y, { size: 8.5, color: C.muted })
     if (!fit) footer(ctx, d, page, pages, h)
     return { canvas, end: y + 20 }
   }

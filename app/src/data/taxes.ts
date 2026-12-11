@@ -42,8 +42,15 @@ export async function monthMoney(businessId: string, anchor: string, timeZone: s
   const range = periodRange('month', anchor, timeZone)
   const [rows, payments] = await Promise.all([listTransactions(businessId, range), listPayments(businessId, range)])
   let incomeCents = 0, expenseCents = 0
-  for (const t of rows) if (t.status === 'paid') t.type === 'sale' ? (incomeCents += t.amountCents) : (expenseCents += t.amountCents)
-  for (const p of payments) p.direction === 'in' ? (incomeCents += p.amountCents) : (expenseCents += p.amountCents)
+  for (const t of rows) {
+    if (t.status !== 'paid') continue
+    if (t.type === 'sale') incomeCents += t.amountCents
+    else expenseCents += t.amountCents
+  }
+  for (const p of payments) {
+    if (p.direction === 'in') incomeCents += p.amountCents
+    else expenseCents += p.amountCents
+  }
   return { incomeCents, expenseCents }
 }
 

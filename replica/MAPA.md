@@ -214,3 +214,13 @@ Para APIs públicas se pueden insertar filas de prueba en `sync_row` con un `bus
 - Pestañas del Cotizador (`.tabs-5`): ya no se enciman en 360 px, se deslizan de lado.
 - «Por hojas» cobra hojas enteras con la medida real de la hoja (`hojaL × hojaA` de Mis costos), sin desperdicio (`calcBaseRaw`, `whole`).
 - El chat del Asistente se guarda en el teléfono (`app/src/ui/chatKeep.ts`): últimos 40 mensajes, 3 días; «Nueva conversación» lo borra.
+
+## Auditoría de 56 puntos (dic 2026)
+- **Papelera y últimos cambios** (`data/trash.ts`, `data/activity.ts`, `pages/Trash.tsx`, ruta `/papelera`): recupera lo borrado en 30 días creando una copia (en la nube el borrado gana) y lista lo movido en 14 días.
+- **Aviso de dos teléfonos** (`sync/clash.ts`, `ui/ClashNote.tsx`) y errores automáticos al servidor (`main.tsx` → `diag('error')`).
+- **Clientes** (`data/crm.ts`): motivo de cotización perdida, recomendados, cumpleaños, lista de espera (`business.waitlist`), obras atoradas, encuesta. Cierre de obra en `ui/JobClose.tsx` (calidad, firma, encuesta, gasolina).
+- **Dinero**: apartados del mes (`data/setAside.ts`, `ui/AsideCard.tsx` en Corte de caja), estado de cuenta del cliente (`data/statement.ts`, `ui/StatementButtons.tsx`), zonas de entrega (`ui/ZoneChips.tsx`, `business.zones`).
+- **Cotización**: comparar dos (`ui/QuoteCompare.tsx`), en inglés (`QuoteDoc.lang`, letreros en `quoteWords` de `data/quote-document.ts`), hoja con fotos del espacio (`photoPage` en `ui/documents.ts`, sale sola si la cotización tiene `measurePhotos`).
+- **Cotizador**: paquetes y electrodomésticos (`data/packages.ts`, `ui/QuoterAddOns.tsx`), vidrio y espejo con precio aparte (`cfg.vidrioM2`, `cfg.espejoM2`).
+- **Obras**: video corto del avance con las fotos (`ui/progressVideo.ts`, MediaRecorder; MP4 o WebM según el teléfono).
+- **Comodidad**: letra grande (`ui/theme.ts`), buscador y «más usadas» en Más, atajos del ícono (manifest `shortcuts`), copia de seguridad por el menú de compartir (`sendCopy` en `pages/More.tsx`, va como .txt).

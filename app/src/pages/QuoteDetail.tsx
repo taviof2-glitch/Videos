@@ -56,7 +56,8 @@ export default function QuoteDetail({ business }: { business: Business }) {
     return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined }
   }, [id])
   const products = useLiveQuery(() => listProducts(business.id), [business.id])
-  const doc = useMemo(() => (data ? buildQuoteDoc({ business, ...data }) : undefined), [business, data])
+  const [english, setEnglish] = useState(false)
+  const doc = useMemo(() => (data ? buildQuoteDoc({ business, ...data, ...(english && { lang: 'en' as const }) }) : undefined), [business, data, english])
 
   if (data === undefined) return <p className="loading">Cargando…</p>
   if (data === null || !doc) {
@@ -136,6 +137,8 @@ export default function QuoteDetail({ business }: { business: Business }) {
       <DeliveryHint business={business} quote={quote} today={today} />
       <QuoteCompare business={business} quote={quote} items={items} />
       <h2 className="step-h out"><b>1</b>Mándala al cliente</h2>
+      <label className="check"><input type="checkbox" checked={english} onChange={(e) => setEnglish(e.target.checked)} /> Mandarla en inglés (para clientes de Estados Unidos)</label>
+      {english && <p className="muted">Los letreros y las fechas salen en inglés. Lo que tú escribiste (nombre del mueble y notas) sale tal cual.</p>}
       <DocPreview render={() => quoteImage(doc, business.logo)} label="Vista previa de la cotización" deps={[doc, business.logo]} />
       <WhatsAppImage title={heading(doc)} text={text} waLink={whatsappLink(text, contact?.phone ?? '', business.country)} image={async () => ({ blob: await quoteImage(doc, business.logo), filename: quoteImageName(doc) })} />
       {contact && !contact.phone && <p className="muted">{contact.name} no tiene teléfono: en WhatsApp elegirás a quién enviarla.</p>}

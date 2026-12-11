@@ -1,4 +1,5 @@
 import JobClose from '../ui/JobClose'
+import { canRecordVideo, progressVideo } from '../ui/progressVideo'
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { QuickPayment } from '../ui/AdvanceField'
@@ -406,6 +407,9 @@ function JobDetails({ business, item, customer, phone, money, showCosts, onError
       )}
       {(job.photos?.length ?? 0) > 0 && canShareFiles() && (
         <button type="button" className="btn ghost" onClick={() => void Promise.all(job.photos!.map(async (src, i) => new File([await (await fetch(src)).blob()], `avance-${i + 1}.jpg`, { type: 'image/jpeg' }))).then((files) => shareFiles(files, `Avance: ${item.title}`, `Hola ${customer.split(' ')[0]}, así va tu ${item.title.toLowerCase()}.`)).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo compartir'))}>Mandar fotos del avance</button>
+      )}
+      {(job.photos?.length ?? 0) > 1 && canRecordVideo() && (
+        <button type="button" className="btn ghost" onClick={() => void progressVideo(job.photos!, item.title, business.name, (job.photoStages ?? []).map((st) => STAGE_LABEL[st])).then(async (f) => { if (canShareFiles()) await shareFiles([f], `Avance: ${item.title}`, `Así va tu ${item.title.toLowerCase()}.`); else await downloadBlob(f, f.name) }).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo armar el video'))}>Armar video corto del avance</button>
       )}
       {(job.photos?.length ?? 0) < MAX_JOB_PHOTOS && (
         <label className="btn ghost photo-add">

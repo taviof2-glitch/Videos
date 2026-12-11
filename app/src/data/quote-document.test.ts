@@ -142,4 +142,14 @@ describe('boceto de tapizados en la cotización', () => {
     const d = buildQuoteDoc({ business, quote, items: await getQuoteItems(q.id), contact: olga })
     expect(d.sketches?.map((s) => s.title.split(' · ')[0])).toEqual(['Banca capitonada', 'Silla con brazos tapizada'])
   })
+
+  it('en inglés cambia los letreros y las fechas, no lo que escribió el dueño', async () => {
+    const d = { ...(await documento()), lang: 'en' as const }
+    const t = quoteText(d)
+    expect(t).toContain('*Quote #1 · Comedor*')
+    expect(t).toContain('For: Olga Acevedo')
+    expect(t).toContain('VAT 16%')
+    expect(t).toContain('Silla de pino')
+    expect(t).not.toContain('Vigencia')
+  })
 })

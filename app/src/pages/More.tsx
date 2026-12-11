@@ -9,7 +9,7 @@ import { formatDateTime } from '../ui/forms'
 import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
-import { downloadBlob } from '../ui/share'
+import { downloadBlob, shareFile } from '../ui/share'
 import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, type LucideIcon, Trash2 } from 'lucide-react'
 
 type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
@@ -57,7 +57,7 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
     { to: '/negocio', label: 'Datos del negocio', hint: 'y precios del cotizador', icon: Tag, need: 'owner' },
     { to: '/empleados', label: 'Empleados', hint: 'quién entra y qué ve', icon: UserCog, need: 'owner' },
     { to: '/negocios', label: 'Mis negocios', icon: Store },
-    { to: '/papelera', label: 'Papelera', hint: 'recuperar lo borrado', icon: Trash2 },
+    { to: '/papelera', label: 'Papelera', hint: 'recuperar lo borrado y ver últimos cambios', icon: Trash2 },
   ] },
 ]
 
@@ -86,6 +86,23 @@ export default function More({ business }: { business: Business }) {
       setMessage(saved ? { ok: true, text: 'Copia descargada. Guárdala en un lugar seguro (tu correo, Drive o la computadora).' } : { ok: false, text: 'No se guardó el archivo. Cuando quieras, vuelve a intentarlo.' })
     } catch (err) {
       setMessage({ ok: false, text: err instanceof Error ? err.message : 'No se pudo crear la copia' })
+    }
+    setBusy(false)
+  }
+
+  /** La misma copia, por el menú de compartir del teléfono (correo, Drive, WhatsApp contigo mismo). Va como .txt porque así la aceptan todos. */
+  async function sendCopy() {
+    setBusy(true)
+    setMessage(undefined)
+    try {
+      const data = await exportBackup()
+      const file = new File([JSON.stringify(data)], backupFileName(data.exportedAt).replace(/\.json$/, '.txt'), { type: 'text/plain' })
+      if (typeof navigator.canShare !== 'function' || !navigator.canShare({ files: [file] })) throw new Error('Este teléfono no deja mandar archivos desde aquí. Usa «Descargar copia» y súbela tú a tu correo o Drive.')
+      await shareFile(file, 'Copia de Houselite', `Copia de seguridad del ${data.exportedAt.slice(0, 10)}`)
+      await markBackupDone(data.exportedAt)
+      setMessage({ ok: true, text: 'Listo. Si la mandaste a tu correo o a Drive, ahí queda guardada fuera del teléfono.' })
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'No se pudo mandar la copia' })
     }
     setBusy(false)
   }
@@ -176,6 +193,7 @@ export default function More({ business }: { business: Business }) {
           {persisted === false && <small className="muted"> · El navegador podría borrar los datos si falta espacio.</small>}
         </p>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void exportNow()}>Descargar copia</button>
+        <button type="button" className="btn ghost" disabled={busy} onClick={() => void sendCopy()}>Mandar copia a mi correo o Drive</button>
       </details>
 
       {sync.link && <CloudBackups businessId={business.id} />}
@@ -196,7 +214,7 @@ export default function More({ business }: { business: Business }) {
         ) : (
           <label className="btn ghost file-btn">
             Elegir archivo de copia…
-            <input type="file" accept="application/json,.json" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
+            <input type="file" accept="application/json,.json,.txt,text/plain" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} />
           </label>
         )}
       </details>

@@ -1,4 +1,5 @@
 import ZoneChips from '../ui/ZoneChips'
+import QuoterAddOns from '../ui/QuoterAddOns'
 import ToCutsButton from '../ui/ToCuts'
 import MyPrice from '../ui/MyPrice'
 import Plan2D from '../ui/Plan2D'
@@ -695,6 +696,8 @@ export default function Quoter({ business }: { business: Business }) {
             </div></details>}
             <button type="button" className="btn" disabled={!(form.q > 0) || r.priceCents <= 0} onClick={() => { setLines([...lines, lineOf(cfg, types, form, mats, over)]); setMsg({ ok: true, text: `${type.n} quedó en la cotización (${money(r.priceCents)}). Ahora elige arriba el siguiente producto.` }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>＋ Agregar otro producto a esta cotización</button>
           </section>
+
+          <QuoterAddOns cfg={cfg} types={types} mats={mats} over={over} money={money} onAdd={(more, what) => { setLines([...lines, ...more]); setMsg({ ok: true, text: `Agregaste ${what} a la cotización.` }) }} />
 
           {lines.length > 0 && (
             <section className="card">

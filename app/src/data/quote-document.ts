@@ -58,7 +58,28 @@ export type QuoteDoc = {
   currency: string
   /** Bocetos de muestra de los muebles, si se eligió incluirlos. */
   sketches?: { title: string; sketch: Sketch }[]
+  /** Fotos del espacio con medidas (salen en una hoja aparte). */
+  photos?: string[]
+  /** 'en' = el documento sale con los letreros en inglés. */
+  lang?: 'en'
 }
+
+const ES = {
+  quote: 'Cotización', date: 'Fecha', validUntil: 'Vigente hasta el', cont: '(continuación)', desc: 'DESCRIPCIÓN', qty: 'CANTIDAD', price: 'PRECIO', amount: 'IMPORTE',
+  thanks: 'Gracias por tu preferencia.', page: 'Página', of: 'de', gross: 'Importe', discounts: 'Descuentos', subtotal: 'Subtotal', tax: 'IVA', total: 'Total', advance: 'Anticipo para iniciar', balance: 'Saldo',
+  validity: 'Vigencia: hasta el', payBy: 'Fecha estimada de pago', terms: 'CONDICIONES', notes: 'NOTAS', to: 'PARA', from: 'DE', customer: 'Cliente', discount: 'Descuento', tel: 'Tel.',
+  sketch: 'BOCETO DE MUESTRA', sketches: 'BOCETOS DE MUESTRA', sketchNote: 'Dibujo ilustrativo, visto de frente. Las medidas finales se confirman en obra.',
+  space: 'TU ESPACIO CON MEDIDAS', spaceNote: 'Fotos tomadas en la visita. Las medidas finales se confirman en obra.', options: 'Opciones', valid: 'Esta cotización es válida hasta el', each: 'c/', forWho: 'Para', adv: 'Anticipo', validText: 'Vigencia hasta el',
+}
+const EN: typeof ES = {
+  quote: 'Quote', date: 'Date', validUntil: 'Valid until', cont: '(continued)', desc: 'DESCRIPTION', qty: 'QUANTITY', price: 'PRICE', amount: 'AMOUNT',
+  thanks: 'Thank you for your business.', page: 'Page', of: 'of', gross: 'Amount', discounts: 'Discounts', subtotal: 'Subtotal', tax: 'VAT', total: 'Total', advance: 'Deposit to start', balance: 'Balance',
+  validity: 'Valid until', payBy: 'Estimated payment date', terms: 'TERMS', notes: 'NOTES', to: 'TO', from: 'FROM', customer: 'Customer', discount: 'Discount', tel: 'Phone',
+  sketch: 'SAMPLE SKETCH', sketches: 'SAMPLE SKETCHES', sketchNote: 'Illustrative drawing, front view. Final measurements are confirmed on site.',
+  space: 'YOUR SPACE WITH MEASUREMENTS', spaceNote: 'Photos taken during the visit. Final measurements are confirmed on site.', options: 'Options', valid: 'This quote is valid until', each: 'per ', forWho: 'For', adv: 'Deposit', validText: 'Valid until',
+}
+/** Los letreros del documento, en español o en inglés. Lo que escribió el dueño (muebles, notas) sale tal cual. */
+export const quoteWords = (d: Pick<QuoteDoc, 'lang'>) => (d.lang === 'en' ? EN : ES)
 
 /** Los muebles tapizados de una cotización del Cotizador (el que se armó y los demás productos), máximo 4 dibujos. */
 function tapizSpecs(quote: Quote): TapizSpec[] {
@@ -77,9 +98,12 @@ export function quoteSketches(quote: Quote): { title: string; sketch: Sketch }[]
   return []
 }
 
-export function buildQuoteDoc(input: { business: Business; quote: Quote; items: QuoteItem[]; contact?: Contact }): QuoteDoc {
-  const { business, quote, items, contact } = input
+export function buildQuoteDoc(input: { business: Business; quote: Quote; items: QuoteItem[]; contact?: Contact; lang?: 'en' }): QuoteDoc {
+  const { business, quote, items, contact, lang } = input
+  const day = (key: string) => (lang === 'en' ? new Date(`${key.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { dateStyle: 'medium' }) : formatDay(key))
   return {
+    ...(lang && { lang }),
+    ...(quote.measurePhotos?.length && { photos: quote.measurePhotos.slice(0, 2) }),
     businessName: business.name,
     pay: payLines(business),
     options: quote.options ?? [],
@@ -88,8 +112,8 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
     number: quote.number,
     numberLabel: docNumber(quote),
     title: quote.title,
-    dateLabel: new Date(quote.createdAt).toLocaleDateString('es-MX', { timeZone: business.timezone, dateStyle: 'medium' }),
-    validLabel: formatDay(quote.validUntil),
+    dateLabel: new Date(quote.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'es-MX', { timeZone: business.timezone, dateStyle: 'medium' }),
+    validLabel: day(quote.validUntil),
     customer: contact?.name ?? '',
     lines: items.map((i) => ({
       name: i.name,
@@ -99,7 +123,7 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
       grossCents: quoteLineGross(i),
       discountCents: quoteLineDiscount(i),
       discountLabel: i.discountType === 'percent' ? `${i.discountValue}%` : '',
-      detail: isAreaItem(i) ? `${formatQuantity(i.quantity)} pza de ${formatQuantity(i.width!)} × ${formatQuantity(i.height!)} m` : '',
+      detail: isAreaItem(i) ? `${formatQuantity(i.quantity)} ${lang === 'en' ? 'pcs of' : 'pza de'} ${formatQuantity(i.width!)} × ${formatQuantity(i.height!)} m` : '',
     })),
     grossCents: quote.subtotalCents + (quote.discountCents ?? 0),
     discountCents: quote.discountCents ?? 0,
@@ -108,35 +132,36 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
     taxCents: quote.taxCents,
     totalCents: quote.totalCents,
     advanceCents: quote.advanceCents ?? 0,
-    payByLabel: quote.payBy ? formatDay(quote.payBy) : '',
+    payByLabel: quote.payBy ? day(quote.payBy) : '',
     notes: quote.notes,
     currency: business.currency,
     ...(!quote.noSketch && quoteSketches(quote).length > 0 && { sketches: quoteSketches(quote) }),
   }
 }
 
-const heading = (d: QuoteDoc) => `Cotización ${d.numberLabel}${d.title ? ` · ${d.title}` : ''}`
+const heading = (d: QuoteDoc) => `${quoteWords(d).quote} ${d.numberLabel}${d.title ? ` · ${d.title}` : ''}`
 
 /** Texto para WhatsApp (el asterisco pone negritas allí). */
 export function quoteText(d: QuoteDoc): string {
   const money = (c: number) => formatMoney(c, d.currency)
-  const out = [`*${d.businessName}*`, `*${heading(d)}*`, `Fecha: ${d.dateLabel} · Vigencia hasta el ${d.validLabel}`]
-  if (d.customer) out.push(`Para: ${d.customer}`)
+  const W = quoteWords(d)
+  const out = [`*${d.businessName}*`, `*${heading(d)}*`, `${W.date}: ${d.dateLabel} · ${W.validText} ${d.validLabel}`]
+  if (d.customer) out.push(`${W.forWho}: ${d.customer}`)
   out.push('')
   for (const l of d.lines) {
-    out.push(`${formatQuantity(l.quantity)} × ${l.name}${l.detail ? ` [${l.detail}]` : ''} (${money(l.unitPriceCents)} c/${l.unit}) — ${money(l.grossCents)}`)
-    if (l.discountCents) out.push(`   Descuento${l.discountLabel ? ` ${l.discountLabel}` : ''}: -${money(l.discountCents)}`)
+    out.push(`${formatQuantity(l.quantity)} × ${l.name}${l.detail ? ` [${l.detail}]` : ''} (${money(l.unitPriceCents)} ${W.each}${l.unit}) — ${money(l.grossCents)}`)
+    if (l.discountCents) out.push(`   ${W.discount}${l.discountLabel ? ` ${l.discountLabel}` : ''}: -${money(l.discountCents)}`)
   }
   out.push('')
-  if (d.discountCents > 0) out.push(`Importe: ${money(d.grossCents)}`, `Descuentos: -${money(d.discountCents)}`)
-  if (d.taxCents > 0) out.push(`Subtotal: ${money(d.subtotalCents)}`, `IVA ${d.taxRate}%: ${money(d.taxCents)}`)
-  out.push(`*Total: ${money(d.totalCents)}*`)
-  if (d.advanceCents > 0) out.push(`Anticipo: ${money(d.advanceCents)}`, `Saldo: ${money(d.totalCents - d.advanceCents)}`)
-  if (d.payByLabel) out.push(`Fecha estimada de pago: ${d.payByLabel}`)
-  if (d.options.length) out.push('', '*Opciones:*', ...d.options.map((o) => `• ${o.name}: ${money(o.priceCents)}${o.desc ? ` — ${o.desc}` : ''}`))
+  if (d.discountCents > 0) out.push(`${W.gross}: ${money(d.grossCents)}`, `${W.discounts}: -${money(d.discountCents)}`)
+  if (d.taxCents > 0) out.push(`${W.subtotal}: ${money(d.subtotalCents)}`, `${W.tax} ${d.taxRate}%: ${money(d.taxCents)}`)
+  out.push(`*${W.total}: ${money(d.totalCents)}*`)
+  if (d.advanceCents > 0) out.push(`${W.adv}: ${money(d.advanceCents)}`, `${W.balance}: ${money(d.totalCents - d.advanceCents)}`)
+  if (d.payByLabel) out.push(`${W.payBy}: ${d.payByLabel}`)
+  if (d.options.length) out.push('', `*${W.options}:*`, ...d.options.map((o) => `• ${o.name}: ${money(o.priceCents)}${o.desc ? ` — ${o.desc}` : ''}`))
   if (d.notes) out.push('', d.notes)
   if (d.pay.length) out.push('', ...d.pay)
-  out.push('', `Esta cotización es válida hasta el ${d.validLabel}.`)
+  out.push('', `${W.valid} ${d.validLabel}.`)
   return out.join('\n')
 }
 
