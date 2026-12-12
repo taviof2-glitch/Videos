@@ -5,9 +5,10 @@ import { closetLayout, drawerModules, hasMaletero, isKitchen, MALETERO, modules,
 export type Shape =
   | { t: 'rect'; x: number; y: number; w: number; h: number; role: 'body' | 'door' | 'drawer' | 'zoclo' | 'top' | 'ghost' }
   | { t: 'line'; x1: number; y1: number; x2: number; y2: number; role: 'shelf' | 'tube' | 'handle' | 'split' }
+  | { t: 'poly'; pts: [number, number][]; /** Caras de un mueble visto con profundidad: costado, tapa de arriba, marco, luna del espejo y lavabo. */ role: 'side' | 'cap' | 'frame' | 'mirror' | 'sink' }
   | { t: 'text'; x: number; y: number; text: string; anchor: 'start' | 'middle' | 'end'; role: 'dim' | 'note' }
 
-export type Sketch = { w: number; h: number; shapes: Shape[]; notes: string[]; /** Mueble tapizado: los frentes son tela y las «jaladeras», botones. */ tapiz?: boolean }
+export type Sketch = { w: number; h: number; shapes: Shape[]; notes: string[]; /** Mueble tapizado: los frentes son tela y las «jaladeras», botones. */ tapiz?: boolean; /** Dibujo con profundidad: ancho del frente y de dónde a dónde va la cota de alto (lo demás es el fondo que se ve). */ front?: { w: number; y1: number; y2: number } }
 
 const int = (n: number | undefined) => Math.max(0, Math.round(n || 0))
 const r1 = (n: number) => Math.round(n * 10) / 10

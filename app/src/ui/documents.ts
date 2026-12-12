@@ -378,7 +378,8 @@ const GARMENTS = ['#aebfd0', '#d9b7a6', '#b9c9b4', '#d8cfa8']
 function drawSketch(ctx: Ctx, sk: Sketch, x: number, y: number, maxW: number, maxH: number): number {
   const W = sk.w, H = sk.h, tapiz = !!sk.tapiz
   const fs = Math.max(W, H * 1.4) / 27
-  const person = !tapiz && H >= 180
+  const person = !tapiz && !sk.front && H >= 180
+  const fw = sk.front?.w ?? W, dy1 = sk.front?.y1 ?? 0, dy2 = sk.front?.y2 ?? H
   const hasTop = sk.shapes.some((h) => h.t === 'text' && h.role === 'note' && h.y < 0)
   const pad = { l: fs * 4.4, r: person ? fs * 1.6 + 46 : fs * 1.6, t: fs * (hasTop ? 3 : 1.6), b: fs * 6 }
   const fullW = W + pad.l + pad.r
@@ -410,10 +411,18 @@ function drawSketch(ctx: Ctx, sk: Sketch, x: number, y: number, maxW: number, ma
   // pared, sombra y piso
   ctx.fillStyle = grad(-pad.t, H, '#fafafc', '#f1f1f5')
   rr(-pad.l + fs * 0.4, -pad.t + fs * 0.4, fullW - fs * 0.8, H + pad.t + fs * 0.5, fs * 0.9); ctx.fill()
-  ctx.save(); ctx.filter = `blur(${Math.max(1, fs * 0.35 * scale)}px)`; ctx.fillStyle = 'rgba(0,0,0,.16)'; ctx.beginPath(); ctx.ellipse(X(W / 2), Y(H + fs * 0.15), W * 0.53 * scale, fs * 0.45 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore()
+  ctx.save(); ctx.filter = `blur(${Math.max(1, fs * 0.35 * scale)}px)`; ctx.fillStyle = 'rgba(0,0,0,.16)'; ctx.beginPath(); ctx.ellipse(X(fw / 2), Y(H + fs * 0.15), fw * 0.53 * scale, fs * 0.45 * scale, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore()
   line(-pad.l + fs * 1.2, H, W + pad.r - fs * 1.2, H, '#c9c9d1', sw)
   let tube = 0
   for (const s of sk.shapes) {
+    if (s.t === 'poly') {
+      const xs = s.pts.map((p) => p[0]), ys = s.pts.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+      ctx.beginPath(); s.pts.forEach((p, i) => (i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])))); ctx.closePath()
+      ctx.fillStyle = s.role === 'side' ? '#c9b189' : s.role === 'cap' ? '#f5ecd9' : s.role === 'frame' ? grad(y0, y1, '#eedfc4', '#dfc9a3') : s.role === 'mirror' ? grad(y0, y1, '#eef4f7', '#c6d5dd') : '#ffffff'
+      ctx.fill(); ctx.lineJoin = 'round'; ctx.strokeStyle = s.role === 'mirror' ? '#9fb0ba' : s.role === 'sink' ? '#aeb4bb' : '#8b7654'; ctx.lineWidth = sw * 0.8; ctx.stroke()
+      if (s.role === 'mirror') { ctx.save(); ctx.globalAlpha = 0.6; for (const k of [0.56, 0.66]) line(x0 + (x1 - x0) * k, y0 + (y1 - y0) * 0.5, x0 + (x1 - x0) * (k + 0.18), y0 + (y1 - y0) * 0.12, '#ffffff', sw * 2.2); ctx.restore() }
+      continue
+    }
     if (s.t === 'rect') {
       if (s.role === 'ghost') { ctx.strokeStyle = '#a1a1aa'; ctx.lineWidth = sw * 0.8; ctx.setLineDash([sw * 5, sw * 4]); ctx.strokeRect(X(s.x), Y(s.y), s.w * scale, s.h * scale); ctx.setLineDash([]); continue }
       const front = s.role === 'door' || s.role === 'drawer', fabric = tapiz && s.role === 'drawer'
@@ -460,8 +469,8 @@ function drawSketch(ctx: Ctx, sk: Sketch, x: number, y: number, maxW: number, ma
   }
   const a = fs * 0.42
   const tri = (px: number, py: number, dx: number, dy: number) => { ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(X(px), Y(py)); ctx.lineTo(X(px + dx * a - dy * a * 0.55), Y(py + dy * a - dx * a * 0.55)); ctx.lineTo(X(px + dx * a + dy * a * 0.55), Y(py + dy * a + dx * a * 0.55)); ctx.closePath(); ctx.fill() }
-  if (dims[0]) { const dy = H + fs * 1.7; line(0, dy, W, dy, INK, sw * 0.8); line(0, dy - fs * 0.5, 0, dy + fs * 0.5, INK, sw * 0.8); line(W, dy - fs * 0.5, W, dy + fs * 0.5, INK, sw * 0.8); tri(0, dy, 1, 0); tri(W, dy, -1, 0); pill(W / 2, dy, dims[0].text, false) }
-  if (dims[1]) { const dx = -fs * 1.9; line(dx, 0, dx, H, INK, sw * 0.8); line(dx - fs * 0.5, 0, dx + fs * 0.5, 0, INK, sw * 0.8); line(dx - fs * 0.5, H, dx + fs * 0.5, H, INK, sw * 0.8); tri(dx, 0, 0, 1); tri(dx, H, 0, -1); pill(dx, H / 2, dims[1].text, true) }
+  if (dims[0]) { const dy = H + fs * 1.7; line(0, dy, fw, dy, INK, sw * 0.8); line(0, dy - fs * 0.5, 0, dy + fs * 0.5, INK, sw * 0.8); line(fw, dy - fs * 0.5, fw, dy + fs * 0.5, INK, sw * 0.8); tri(0, dy, 1, 0); tri(fw, dy, -1, 0); pill(fw / 2, dy, dims[0].text, false) }
+  if (dims[1]) { const dx = -fs * 1.9; line(dx, dy1, dx, dy2, INK, sw * 0.8); line(dx - fs * 0.5, dy1, dx + fs * 0.5, dy1, INK, sw * 0.8); line(dx - fs * 0.5, dy2, dx + fs * 0.5, dy2, INK, sw * 0.8); tri(dx, dy1, 0, 1); tri(dx, dy2, 0, -1); pill(dx, (dy1 + dy2) / 2, dims[1].text, true) }
   if (person) {
     const px = W + fs * 1.2 + 22
     ctx.fillStyle = '#c9c9d1'

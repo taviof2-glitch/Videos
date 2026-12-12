@@ -79,16 +79,16 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
-- f9f7e22 Escritorio en L en el cotizador
-- 5ee696b Entrenador del cotizador: aprende de obras reales, aceptadas y precio por m2
-- d3a6d59 Precios parejos entre caminos del cotizador y algoritmo que aprende
-- d8d4c8d Pantallas más cortas (Casa, Plano, Cocina 3D, Diseñador, Cotizador) y Mis costos en su propio archivo
-- aea478a Auditoría, lote 5: cotización en inglés y con fotos del espacio, paquetes, electrodomésticos, video de avance, copia por compartir y últimos cambios
+- 56e6746 Cotizar espejos a la medida por cm2 en Servicios
+- 1139173 Puertas: medida opcional del vano y fijo cuando pasa de 1.00 x 2.40 m
+- 808cc1f npm test en la raíz corre las pruebas de la app
+- 83c4229 Vanities en el cotizador: al piso, flotado, doble, cubierta flotada y de maquillaje
+- a09d7ad Opciones (Básica, Media, Premium) en la imagen y el PDF de la cotización
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-11 20:33:36 UTC
+**Hook generated:** 2026-12-12 17:04:57 UTC
 <!-- post-compact-recovery-end -->

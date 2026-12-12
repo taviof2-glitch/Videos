@@ -223,6 +223,15 @@ function kitchenBase(v: Record<string, number>, o: BaseOpts, opt: { repisas: boo
  * Vanity de baño: caja sin fondo (pasa la tubería), con puertas y, si se pide, una columna de cajones a un lado.
  * `zoclo` = 0 es flotado (se fija a la pared por dos traseras); con zoclo va al piso. `H` es el alto de la caja sin cubierta.
  */
+/** Espejo de arriba del vanity: cuerpo aparte de 5 cm de fondo (respaldo + bastidor), colgado a la pared. */
+function vanityMirror(v: Record<string, number>, o: BaseOpts, out: BPiece[], notes: string[]): Extra[] {
+  const E = v.espejo || 0, W = v.ancho, e = o.esp
+  if (E < 200) return []
+  out.push({ n: 'Respaldo del espejo', l: W, a: E, q: 1, e: 'GGGG' }, { n: 'Bastidor del espejo (largo)', l: W, a: 50 - e, q: 2, e: 'D---' }, { n: 'Bastidor del espejo (alto)', l: E - 2 * e, a: 50 - e, q: 2, e: 'D---' })
+  notes.push('El espejo es un cuerpo aparte de 5 cm de fondo: respaldo con bastidor por detrás, colgado a la pared arriba del mueble.')
+  return [{ name: 'Espejo de 3 mm', qty: Math.max(0.1, Math.ceil((W * E) / 1e4) / 100), unit: 'm²', price: 'espejoM2' }]
+}
+
 function vanityBox(v: Record<string, number>, o: BaseOpts, zoclo: number): Built {
   const e = o.esp
   const { ancho: W, alto: H, fondo: D } = v
@@ -252,7 +261,8 @@ function vanityBox(v: Record<string, number>, o: BaseOpts, zoclo: number): Built
   const notes = ['No lleva fondo para que pase la tubería: mide la altura de las tomas y del desagüe antes de poner repisas.']
   if (nc && colW === W) notes.push('El cajón de arriba va en «U»: recorta frente, contrafrente y fondo al centro para librar el sifón.')
   if (!zoclo) notes.push('Va colgado: fíjalo por las dos traseras a muro firme con taquete expansivo; en tablaroca busca el poste o pon refuerzo.')
-  return { pieces: out, hw, puertas, cajones: nc, notes, front }
+  const extras = vanityMirror(v, o, out, notes)
+  return { pieces: out, hw, puertas, cajones: nc, notes, front, extras }
 }
 
 export const TEMPLATES: Template[] = [
@@ -1364,7 +1374,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     key: 'vanity', name: 'Vanity de baño al piso', group: 'Baños', fondo: 'ninguno', cubierta: true, piso: true,
-    fields: [f('ancho', 'Ancho', 800, 400, 1800), f('alto', 'Alto de la caja (sin cubierta)', 800, 600, 900), f('fondo', 'Fondo', 480, 300, 600), f('puertas', 'Puertas', 2, 0, 4), f('cajones', 'Cajones (columna a un lado)', 0, 0, 4), f('repisas', 'Repisas', 1, 0, 2)],
+    fields: [f('ancho', 'Ancho', 800, 400, 1800), f('alto', 'Alto de la caja (sin cubierta)', 800, 600, 900), f('fondo', 'Fondo', 480, 300, 600), f('puertas', 'Puertas', 2, 0, 4), f('cajones', 'Cajones (columna a un lado)', 0, 0, 4), f('repisas', 'Repisas', 1, 0, 2), f('espejo', 'Alto del espejo de arriba (0 = sin espejo)', 700, 0, 1200)],
     tips: ['En baño usa melamina resistente a la humedad y sella los cantos de abajo.', 'Con la cubierta queda a unos 85 cm; con lavabo de sobreponer baja la caja a 70–75.', 'Sin puertas y con cajones, los cajones ocupan todo el ancho.'],
     presets: [[600, 800, 450, 2, 0], [800, 800, 480, 2, 0], [1000, 800, 480, 2, 3], [1200, 800, 500, 2, 3]].map(([ancho, alto, fondo, puertas, cajones]) => ({ name: `${ancho / 10} cm${cajones ? ' con cajones' : ''}`, v: { ancho, alto, fondo, puertas, cajones } })),
     dims: WHD,
@@ -1372,7 +1382,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     key: 'vanity_flotado', name: 'Vanity flotado', group: 'Baños', fondo: 'ninguno', cubierta: true,
-    fields: [f('ancho', 'Ancho', 900, 400, 1800), f('alto', 'Alto de la caja', 450, 300, 650), f('fondo', 'Fondo', 460, 300, 600), f('puertas', 'Puertas', 0, 0, 4), f('cajones', 'Cajones', 2, 0, 3), f('repisas', 'Repisas', 0, 0, 1)],
+    fields: [f('ancho', 'Ancho', 900, 400, 1800), f('alto', 'Alto de la caja', 450, 300, 650), f('fondo', 'Fondo', 460, 300, 600), f('puertas', 'Puertas', 0, 0, 4), f('cajones', 'Cajones', 2, 0, 3), f('repisas', 'Repisas', 0, 0, 1), f('espejo', 'Alto del espejo de arriba (0 = sin espejo)', 700, 0, 1200)],
     tips: ['Cuélgalo con la cubierta a unos 85 cm del piso (caja a 35–40 cm del piso).', 'Sin puertas, los cajones van a todo lo ancho y el de arriba en «U» para el sifón.', 'Usa correderas de extensión total y melamina resistente a la humedad.'],
     presets: [[600, 450, 450, 0, 1], [800, 450, 460, 0, 2], [1000, 450, 460, 0, 2], [1200, 500, 480, 0, 2]].map(([ancho, alto, fondo, puertas, cajones]) => ({ name: `${ancho / 10} cm, ${cajones} ${cajones === 1 ? 'cajón' : 'cajones'}`, v: { ancho, alto, fondo, puertas, cajones } })),
     dims: WHD,
@@ -1380,7 +1390,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     key: 'vanity_doble', name: 'Vanity doble (dos lavabos)', group: 'Baños', fondo: 'ninguno', cubierta: true, piso: true,
-    fields: [f('ancho', 'Ancho', 1500, 1200, 2400), f('alto', 'Alto de la caja (sin cubierta)', 800, 600, 900), f('fondo', 'Fondo', 500, 350, 600), f('puertas', 'Puertas por lado', 2, 1, 2), f('cajones', 'Cajones al centro', 3, 0, 4), f('repisas', 'Repisas por lado', 1, 0, 2)],
+    fields: [f('ancho', 'Ancho', 1500, 1200, 2400), f('alto', 'Alto de la caja (sin cubierta)', 800, 600, 900), f('fondo', 'Fondo', 500, 350, 600), f('puertas', 'Puertas por lado', 2, 1, 2), f('cajones', 'Cajones al centro', 3, 0, 4), f('repisas', 'Repisas por lado', 1, 0, 2), f('espejo', 'Alto del espejo de arriba (0 = sin espejo)', 700, 0, 1200)],
     tips: ['Cada lavabo queda centrado en su lado; los cajones del centro no estorban la tubería.', 'Deja unos 75 cm entre centros de lavabo para que quepan dos personas.', 'De más de 1.80 m ármalo en dos cuerpos para poder meterlo al baño.'],
     presets: [[1200, 2], [1500, 3], [1800, 3]].map(([ancho, cajones]) => ({ name: `${ancho / 10} cm`, v: { ancho, cajones } })),
     dims: WHD,
@@ -1404,7 +1414,9 @@ export const TEMPLATES: Template[] = [
       const r = int(v.repisas)
       if (r) out.push({ n: 'Repisa (con saque para el sifón)', l: rd(side - 2 * e), a: D - 60, q: 2 * r, e: 'D---' })
       const front: FrontPart[] = [...fDoors(0, 0, side, Hc, n), ...fDrawers(side, 0, colW, Hc, nc), ...fDoors(side + colW, 0, side, Hc, n)]
-      return { pieces: out, hw, puertas, cajones: nc, notes: ['No lleva fondo para que pase la tubería de los dos lavabos.', `Centro de cada lavabo: a ${rd(side / 2)} mm de cada orilla.`], front }
+      const notes = ['No lleva fondo para que pase la tubería de los dos lavabos.', `Centro de cada lavabo: a ${rd(side / 2)} mm de cada orilla.`]
+      const extras = vanityMirror(v, o, out, notes)
+      return { pieces: out, hw, puertas, cajones: nc, notes, front, extras }
     },
   },
   {

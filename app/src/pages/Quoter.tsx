@@ -42,6 +42,7 @@ import { useCan } from '../ui/actor'
 import CutListPanel from '../ui/CutListPanel'
 import Sketch from '../ui/Sketch'
 import { simpleClosetSketch } from '../data/sketch'
+import { isVanity, vanitySketch } from '../data/vanity-sketch'
 import { loadQuoterDraft, pick, saveQuoterDraft } from '../ui/quoterDraft'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
@@ -507,6 +508,12 @@ export default function Quoter({ business }: { business: Business }) {
                 )}
                 {inlineInfo && <small className="muted">{inlineInfo}</small>}
                 {(() => { try { const [W, H, D] = inlineT.dims({ ...defaultValues(inlineT), ...baseSnap.values }); const bt = calcBase(baseSnap, cfg).built; return W > 0 && H > 0 ? <details className="mini-fold" open><summary>Dibujo con medidas</summary><Plan2D width={W} height={H} depth={D || 400} doors={bt.puertas} drawers={bt.cajones} front={bt.front} title={baseTitle(baseSnap)} business={business.name} customer={customer} /></details> : null } catch { return null } })()}
+                {isVanity(baseSnap.key) && (() => { const sk = vanitySketch(baseSnap); return sk ? (
+                  <>
+                    <Sketch drawing={{ title: baseTitle(baseSnap), sketch: sk }} />
+                    <label className="check"><input type="checkbox" checked={withSketch} onChange={(e) => setWithSketch(e.target.checked)} /><span>Incluir el boceto en la cotización (imagen y PDF)</span></label>
+                  </>
+                ) : null })()}
                 <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver plano, 3D, despiece y más opciones</button>
               </>
             )}

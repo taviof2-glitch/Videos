@@ -20,7 +20,8 @@ export default function Sketch({ spec, drawing, share = true }: { spec?: CutSpec
   // Letra y márgenes proporcionales al mueble, para que se lea igual en un escritorio que en una cocina de 4 m.
   const fs = Math.max(W, H * 1.4) / 27
   const sw = fs / 13
-  const person = !tapiz && H >= 180
+  const person = !tapiz && !sk.front && H >= 180
+  const fw = sk.front?.w ?? W
   const hasTop = sk.shapes.some((h) => h.t === 'text' && h.role === 'note' && h.y < 0)
   const pad = { l: fs * 4.4, r: person ? fs * 1.6 + 46 : fs * 1.6, t: fs * (hasTop ? 3 : 1.6), b: fs * 6 }
   // Las notas van en pastillas, en los renglones que hagan falta.
@@ -51,6 +52,16 @@ export default function Sketch({ spec, drawing, share = true }: { spec?: CutSpec
   }
   const tubes = sk.shapes.filter((h) => h.t === 'line' && h.role === 'tube')
   const drawn: ReactNode[] = sk.shapes.map((h, i) => {
+    if (h.t === 'poly') {
+      const d = `M${h.pts.map((p) => p.join(' ')).join('L')}Z`
+      const xs = h.pts.map((p) => p[0]), ys = h.pts.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
+      return (
+        <g key={i}>
+          <path d={d} fill={h.role === 'side' ? '#c9b189' : h.role === 'cap' ? '#f5ecd9' : h.role === 'frame' ? u('wood') : h.role === 'mirror' ? u('glass') : '#ffffff'} stroke={h.role === 'mirror' ? '#9fb0ba' : h.role === 'sink' ? '#aeb4bb' : '#8b7654'} strokeWidth={sw * 0.8} strokeLinejoin="round" />
+          {h.role === 'mirror' && [0.56, 0.66].map((k) => <line key={k} x1={x0 + (x1 - x0) * k} y1={y0 + (y1 - y0) * 0.5} x2={x0 + (x1 - x0) * (k + 0.18)} y2={y0 + (y1 - y0) * 0.12} stroke="#ffffff" strokeWidth={sw * 2.2} strokeLinecap="round" opacity={0.6} />)}
+        </g>
+      )
+    }
     if (h.t === 'rect') {
       if (h.role === 'ghost') return <rect key={i} x={h.x} y={h.y} width={h.w} height={h.h} rx={0.6} fill="none" stroke="#a1a1aa" strokeWidth={sw * 0.8} strokeDasharray={`${sw * 5} ${sw * 4}`} />
       const front = h.role === 'door' || h.role === 'drawer'
@@ -143,17 +154,18 @@ export default function Sketch({ spec, drawing, share = true }: { spec?: CutSpec
           <linearGradient id={`${gid}wood`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#eedfc4" /><stop offset="1" stopColor="#dfc9a3" /></linearGradient>
           <linearGradient id={`${gid}walnut`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#a9784f" /><stop offset="1" stopColor="#85593a" /></linearGradient>
           <linearGradient id={`${gid}in`} x1="0" y1="0" x2="1" y2="0"><stop offset="0" stopColor="#e9e4da" /><stop offset="1" stopColor="#f8f6f1" /></linearGradient>
+          <linearGradient id={`${gid}glass`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#eef4f7" /><stop offset="1" stopColor="#c6d5dd" /></linearGradient>
           <linearGradient id={`${gid}fab`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#dfe5e3" /><stop offset="1" stopColor="#c3ceca" /></linearGradient>
           <filter id={`${gid}sh`} x="-20%" y="-300%" width="140%" height="700%"><feGaussianBlur stdDeviation={fs * 0.35} /></filter>
           <filter id={`${gid}ds`} x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy={fs * 0.08} stdDeviation={fs * 0.08} floodColor="#3a2f1e" floodOpacity="0.28" /></filter>
         </defs>
         <rect x={vb.x} y={vb.y} width={vb.w} height={vb.h} fill="#ffffff" />
         <rect x={vb.x + fs * 0.4} y={vb.y + fs * 0.4} width={vb.w - fs * 0.8} height={H + pad.t + fs * 0.5} rx={fs * 0.9} fill={u('wall')} />
-        <ellipse cx={W / 2} cy={H + fs * 0.15} rx={W * 0.53} ry={fs * 0.45} fill="#000" opacity={0.16} filter={u('sh')} />
+        <ellipse cx={fw / 2} cy={H + fs * 0.15} rx={fw * 0.53} ry={fs * 0.45} fill="#000" opacity={0.16} filter={u('sh')} />
         <line x1={vb.x + fs * 1.2} y1={H} x2={vb.x + vb.w - fs * 1.2} y2={H} stroke="#c9c9d1" strokeWidth={sw} />
         {drawn}
-        {dims[0] && dim('dw', 0, H + fs * 1.7, W, H + fs * 1.7, dims[0].text)}
-        {dims[1] && dim('dh', -fs * 1.9, 0, -fs * 1.9, H, dims[1].text)}
+        {dims[0] && dim('dw', 0, H + fs * 1.7, fw, H + fs * 1.7, dims[0].text)}
+        {dims[1] && dim('dh', -fs * 1.9, sk.front?.y1 ?? 0, -fs * 1.9, sk.front?.y2 ?? H, dims[1].text)}
         {person && (
           <g fill="#c9c9d1">
             <circle cx={px} cy={H - 153} r={11} /><rect x={px - 17} y={H - 138} width={34} height={64} rx={9} />

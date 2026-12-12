@@ -3,6 +3,8 @@ import { payLines } from './payinfo'
 import { simpleClosetSketch, sketch, type Sketch } from './sketch'
 import { simpleSummary, TAPIZ_KEY } from './quoter'
 import { nidoSketch, nidoSummary } from './nido'
+import { baseTitle } from './bases'
+import { isVanity, vanitySketch } from './vanity-sketch'
 import { tapizName, tapizSketch, tapizSummary, type TapizSpec } from './tapiz'
 import { formatDay } from './dates'
 import { docNumber } from './folio'
@@ -96,6 +98,7 @@ export function quoteSketches(quote: Quote): { title: string; sketch: Sketch }[]
   if (quote.quoter?.sketch && quote.quoter.cut) return [quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((spec) => ({ title: specTitle(spec), sketch: sketch(spec) }))
   if (tapizSpecs(quote).length > 0 && !quote.quoter?.cut && !quote.quoter?.simple) return tapizSpecs(quote).map((t) => ({ title: `${tapizName(t)} · ${tapizSummary(t)}`, sketch: tapizSketch(t) }))
   if (quote.quoter?.nido && !quote.quoter.cut && !quote.quoter.simple && !tapizSpecs(quote).length) return [{ title: `Base de cama · ${nidoSummary(quote.quoter.nido)}`, sketch: nidoSketch(quote.quoter.nido) }]
+  if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.base && isVanity(quote.quoter.base.key)) { const sk = vanitySketch(quote.quoter.base); if (sk) return [{ title: baseTitle(quote.quoter.base), sketch: sk }] }
   if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple) return [{ title: `Closet sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }]
   return []
 }
