@@ -36,3 +36,20 @@ describe('servicios: detalles', () => {
     expect(calcService({ key: 'aluminio', values: { ancho: 1.2, alto: 1.2, cantidad: 2 } }, DEFAULT_CONFIG).m2).toBeCloseTo(2.88)
   })
 })
+
+describe('espejo por cm²', () => {
+  it('60 × 100 cm a $0.06 el cm² cuesta $360 y siempre está encendido', async () => {
+    const { isOn, serviceTitle } = await import('./services')
+    const st: ServState = { key: 'espejo', values: { ancho: 60, alto: 100 } }
+    const r = calcService(st, DEFAULT_CONFIG)
+    expect(r.material).toBeCloseTo(360)
+    expect(r.lines).toHaveLength(1)
+    expect(isOn('espejo')).toBe(true)
+    expect(isOn('drywall')).toBe(false)
+    expect(serviceTitle(st)).toBe('Espejo a la medida · 60 cm × 100 cm')
+  })
+  it('con tu precio por cm², varios espejos y pegado suma el silicón', () => {
+    const r = calcService({ key: 'espejo', values: { ancho: 50, alto: 80, cantidad: 2, inst: 1 } }, DEFAULT_CONFIG, { p: { espejo: { cm2: 0.1 } } })
+    expect(r.material).toBeCloseTo(8000 * 0.1 + 90)
+  })
+})

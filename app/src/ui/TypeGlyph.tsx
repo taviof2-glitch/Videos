@@ -46,6 +46,7 @@ const BY_KEY: Record<string, () => React.ReactNode> = {
   vanity_doble: () => <>{l('M11 9V5.5h3M27 9V5.5h3', S, 1.6)}{r(2, 9, 36, 4, '#f5f1e8', 2)}{r(3, 13, 34, 19)}{l('M15 13v19M25 13v19', thin, 0.8)}{l('M12 20v5M28 20v5')}{l('M18 17h4M18 23h4M18 29h4', K, 1.3)}{r(5, 32, 30, 3, WD, 0.5)}</>,
   cubierta_lavabo: () => <>{l('M20 13V8h5', S, 1.8)}{r(12, 13, 16, 5, '#f5f1e8', 2.5)}{r(3, 18, 34, 7, W, 1)}{l('M5 36h30', S, 1.2)}</>,
   vanity_maquillaje: () => <><rect x={9} y={3} width={22} height={15} rx={2} fill={F} stroke={thin} strokeWidth={0.8} />{c(7, 6, 1, '#e4b467')}{c(7, 11, 1, '#e4b467')}{c(7, 16, 1, '#e4b467')}{c(33, 6, 1, '#e4b467')}{c(33, 11, 1, '#e4b467')}{c(33, 16, 1, '#e4b467')}{r(4, 20, 32, 3, WD, 1)}{r(24, 23, 10, 11)}{l('M27 28.5h4')}{l('M6 23v13M34 34v2', WD, 2.2)}</>,
+  'srv:espejo': () => <><rect x={10} y={4} width={20} height={32} rx={3} fill={F} stroke={thin} strokeWidth={1.4} />{l('M14 14l6-6M14 22l12-12M20 30l6-6', '#ffffff', 1.4)}</>,
   bano: () => <>{l('M20 11V6h5', S, 1.8)}{r(9, 11, 22, 5, '#f5f1e8', 2.5)}{r(6, 16, 28, 18)}{l('M20 16v18', thin, 0.8)}{l('M17 23v5M23 23v5')}</>,
 }
 

@@ -7,7 +7,7 @@ export type SPrice = { k: string; label: string; def: number }
 /** Una línea de material: cantidad × precio unitario (pesos). */
 export type SLine = { n: string; qty: number; unit: string; price: number }
 export type SCalc = { lines: SLine[]; hours: number; /** Días de curado o secado (no son horas de trabajo, pero mueven la entrega). */ days?: number; notes: string[]; /** Metros cuadrados del trabajo, para ver el precio por m². */ m2?: number }
-export type Service = { key: string; name: string; desc: string; fields: SField[]; prices: SPrice[]; warning?: string; calc: (v: Record<string, number>, p: Record<string, number>, cfg: QuoterConfig) => SCalc }
+export type Service = { key: string; name: string; desc: string; /** Siempre sale en la pestaña Servicios (no hay que encenderlo). */ always?: boolean; fields: SField[]; prices: SPrice[]; warning?: string; calc: (v: Record<string, number>, p: Record<string, number>, cfg: QuoterConfig) => SCalc }
 
 /** Encendidos y precios propios de cada servicio (se guardan con el negocio). */
 export type ServConfig = { on?: string[]; p?: Record<string, Record<string, number>> }
@@ -24,6 +24,30 @@ const line = (n: string, qty: number, unit: string, price: number): SLine => ({ 
 const PLACA_M2 = 1.22 * 2.44
 
 export const SERVICES: Service[] = [
+  {
+    key: 'espejo', name: 'Espejo a la medida', desc: 'Se cobra por cm²: pon el ancho y el alto.', always: true,
+    fields: [
+      fld('ancho', 'Ancho', 60, 'cm'), fld('alto', 'Alto', 100, 'cm'), fld('cantidad', 'Espejos iguales', 1),
+      { k: 'canto', label: 'Canto', def: 0, choices: [[0, 'Canto matado (normal)'], [1, 'Canto pulido'], [2, 'Biselado']] },
+      { k: 'inst', label: 'Colocación', def: 0, choices: [[0, 'Solo el espejo'], [1, 'Pegado en pared o mueble'], [2, 'Con marco de melamina']] },
+    ],
+    prices: [pr('cm2', 'Espejo: lo que te cuesta el cm²', 0.06), pr('pulido', 'Canto pulido, por metro', 25), pr('bisel', 'Biselado, por metro', 60), pr('silicon', 'Silicón para espejo (tubo)', 90), pr('marco', 'Marco de melamina, por metro', 120)],
+    calc: (v, p) => {
+      const n = Math.max(1, Math.round(v.cantidad))
+      const a = Math.max(0, v.ancho), h = Math.max(0, v.alto)
+      const cm2 = a * h * n
+      const perim = (2 * (a + h) * n) / 100
+      const lines = [line('Espejo', cm2, 'cm²', p.cm2)]
+      if (v.canto === 1) lines.push(line('Canto pulido', perim, 'm', p.pulido))
+      if (v.canto === 2) lines.push(line('Biselado', perim, 'm', p.bisel))
+      if (v.inst >= 1) lines.push(line('Silicón para espejo', up(cm2 / 15000), 'tubos', p.silicon))
+      if (v.inst === 2) lines.push(line('Marco de melamina', perim, 'm', p.marco))
+      const notes = [`${r2(cm2 / n)} cm² por espejo (${r2(cm2 / n / 1e4)} m²).`]
+      if (v.inst >= 1) notes.push('Usa silicón neutro para espejo: el silicón común mancha el azogue.')
+      if (Math.max(a, h) > 180) notes.push('De más de 1.80 m pídelo de 4 mm o más y llévalo entre dos personas.')
+      return { lines: lines.filter((l) => l.qty > 0), hours: [0.25, 0.75, 2][v.inst] * n || 0.25 * n, notes, m2: cm2 / 1e4 }
+    },
+  },
   {
     key: 'drywall', name: 'Drywall', desc: 'Muro, plafón o revestimiento de tablaroca.',
     fields: [
@@ -281,7 +305,7 @@ export const SERVICES: Service[] = [
 export const serviceOf = (key: string) => SERVICES.find((s) => s.key === key) ?? SERVICES[0]
 export const serviceDefaults = (s: Service) => Object.fromEntries(s.fields.map((f) => [f.k, f.def]))
 export const servicePrices = (s: Service, conf?: ServConfig) => ({ ...Object.fromEntries(s.prices.map((p) => [p.k, p.def])), ...conf?.p?.[s.key] })
-export const isOn = (key: string, conf?: ServConfig) => !!conf?.on?.includes(key)
+export const isOn = (key: string, conf?: ServConfig) => !!SERVICES.find((s) => s.key === key)?.always || !!conf?.on?.includes(key)
 
 export type ServResult = SCalc & { material: number }
 

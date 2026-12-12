@@ -157,7 +157,7 @@ export default function Costs({ business }: { business: Business }) {
           return (
             <div key={s.key} className="serv-conf">
               <label className="check">
-                <input type="checkbox" checked={on} onChange={(e) => setServConf({ ...servConf, on: e.target.checked ? [...(servConf.on ?? []), s.key] : (servConf.on ?? []).filter((k) => k !== s.key) })} />
+                <input type="checkbox" checked={on} disabled={s.always} onChange={(e) => setServConf({ ...servConf, on: e.target.checked ? [...(servConf.on ?? []), s.key] : (servConf.on ?? []).filter((k) => k !== s.key) })} />
                 <span><strong>{s.name}</strong> <small className="muted">· {s.desc}</small></span>
               </label>
               {on && (
