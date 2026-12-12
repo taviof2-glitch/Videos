@@ -219,6 +219,42 @@ function kitchenBase(v: Record<string, number>, o: BaseOpts, opt: { repisas: boo
   return { pieces: out, hw, puertas, cajones: 0, notes: [] }
 }
 
+/**
+ * Vanity de baño: caja sin fondo (pasa la tubería), con puertas y, si se pide, una columna de cajones a un lado.
+ * `zoclo` = 0 es flotado (se fija a la pared por dos traseras); con zoclo va al piso. `H` es el alto de la caja sin cubierta.
+ */
+function vanityBox(v: Record<string, number>, o: BaseOpts, zoclo: number): Built {
+  const e = o.esp
+  const { ancho: W, alto: H, fondo: D } = v
+  const Wi = W - 2 * e
+  const Hc = H - zoclo
+  const hw = noHw()
+  const out: BPiece[] = [
+    { n: 'Lateral', l: H, a: D, q: 2, e: zoclo ? 'D---' : 'D-D-' },
+    { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' },
+    { n: 'Amarre de arriba', l: Wi, a: 100, q: 2, e: 'D---' },
+    { n: 'Trasera para fijar a la pared', l: Wi, a: 120, q: zoclo ? 1 : 2, e: '----' },
+  ]
+  if (zoclo) out.push({ n: 'Zoclo', l: Wi, a: zoclo, q: 1, e: 'D---' })
+  const nc = int(v.cajones)
+  let n = int(v.puertas)
+  const colW = !nc ? 0 : n ? clamp(rd(W * 0.4), 250, 450) : W
+  const doorsW = W - colW
+  if (doorsW < 250) n = 0
+  if (nc) {
+    if (colW < W) out.push({ n: 'División', l: Hc - e, a: D - 20, q: 1, e: 'D---' })
+    drawers(nc, { wh: colW < W ? colW - 2 * e : Wi, dint: D, tapaW: colW < W ? colW - 5 : W - 6, tapaH: fl((Hc - 6) / nc) - 3, e, holg: v.__holg, hw, out })
+  }
+  const puertas = doors(out, hw, n, Hc - 6, doorWidth(doorsW, n))
+  const r = doorsW >= 250 ? int(v.repisas) : 0
+  if (r) out.push({ n: 'Repisa (con saque para el sifón)', l: doorsW - 2 * e, a: D - 60, q: r, e: 'D---' })
+  const front: FrontPart[] = [...(n ? fDoors(0, 0, doorsW, Hc, n) : fOpen(e, e, doorsW - 2 * e, Hc - 2 * e, r)), ...fDrawers(doorsW, 0, colW, Hc, nc)]
+  const notes = ['No lleva fondo para que pase la tubería: mide la altura de las tomas y del desagüe antes de poner repisas.']
+  if (nc && colW === W) notes.push('El cajón de arriba va en «U»: recorta frente, contrafrente y fondo al centro para librar el sifón.')
+  if (!zoclo) notes.push('Va colgado: fíjalo por las dos traseras a muro firme con taquete expansivo; en tablaroca busca el poste o pon refuerzo.')
+  return { pieces: out, hw, puertas, cajones: nc, notes, front }
+}
+
 export const TEMPLATES: Template[] = [
   {
     key: DESIGN_KEY, name: 'Diseño libre', group: 'Personalizados', fondo: 'sobrepuesto', piso: true,
@@ -1249,7 +1285,7 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
-    key: 'lavabo', name: 'Mueble de lavabo', group: 'Cocinas', fondo: 'embutido', cubierta: true,
+    key: 'lavabo', name: 'Mueble de lavabo sencillo', group: 'Baños', fondo: 'embutido', cubierta: true,
     fields: [f('ancho', 'Ancho', 600, 400, 1200), f('alto', 'Alto de la caja', 550, 400, 900), f('fondo', 'Fondo', 450, 300, 600), f('puertas', 'Puertas', 2, 0, 3)],
     tips: ['Sin repisa ni fondo para la tubería; usa tablero resistente a la humedad.', 'La cubierta o el lavabo de sobreponer se cortan a plantilla.'],
     dims: WHD,
@@ -1324,6 +1360,99 @@ export const TEMPLATES: Template[] = [
       backPanel(out, G, W, o.fondo)
       const front: FrontPart[] = [...(n ? fDoors(0, 0, W, G, n) : fOpen(e, e, Wi, G - 2 * e, r)), ...fOpen(e, G, Wi, H - G)]
       return { pieces: out, hw, puertas, cajones: 0, notes: [`Hueco libre abajo: ${rd(H - G)} mm de alto.`], front }
+    },
+  },
+  {
+    key: 'vanity', name: 'Vanity de baño al piso', group: 'Baños', fondo: 'ninguno', cubierta: true, piso: true,
+    fields: [f('ancho', 'Ancho', 800, 400, 1800), f('alto', 'Alto de la caja (sin cubierta)', 800, 600, 900), f('fondo', 'Fondo', 480, 300, 600), f('puertas', 'Puertas', 2, 0, 4), f('cajones', 'Cajones (columna a un lado)', 0, 0, 4), f('repisas', 'Repisas', 1, 0, 2)],
+    tips: ['En baño usa melamina resistente a la humedad y sella los cantos de abajo.', 'Con la cubierta queda a unos 85 cm; con lavabo de sobreponer baja la caja a 70–75.', 'Sin puertas y con cajones, los cajones ocupan todo el ancho.'],
+    presets: [[600, 800, 450, 2, 0], [800, 800, 480, 2, 0], [1000, 800, 480, 2, 3], [1200, 800, 500, 2, 3]].map(([ancho, alto, fondo, puertas, cajones]) => ({ name: `${ancho / 10} cm${cajones ? ' con cajones' : ''}`, v: { ancho, alto, fondo, puertas, cajones } })),
+    dims: WHD,
+    build: (v, o) => vanityBox(v, o, 100),
+  },
+  {
+    key: 'vanity_flotado', name: 'Vanity flotado', group: 'Baños', fondo: 'ninguno', cubierta: true,
+    fields: [f('ancho', 'Ancho', 900, 400, 1800), f('alto', 'Alto de la caja', 450, 300, 650), f('fondo', 'Fondo', 460, 300, 600), f('puertas', 'Puertas', 0, 0, 4), f('cajones', 'Cajones', 2, 0, 3), f('repisas', 'Repisas', 0, 0, 1)],
+    tips: ['Cuélgalo con la cubierta a unos 85 cm del piso (caja a 35–40 cm del piso).', 'Sin puertas, los cajones van a todo lo ancho y el de arriba en «U» para el sifón.', 'Usa correderas de extensión total y melamina resistente a la humedad.'],
+    presets: [[600, 450, 450, 0, 1], [800, 450, 460, 0, 2], [1000, 450, 460, 0, 2], [1200, 500, 480, 0, 2]].map(([ancho, alto, fondo, puertas, cajones]) => ({ name: `${ancho / 10} cm, ${cajones} ${cajones === 1 ? 'cajón' : 'cajones'}`, v: { ancho, alto, fondo, puertas, cajones } })),
+    dims: WHD,
+    build: (v, o) => vanityBox(v, o, 0),
+  },
+  {
+    key: 'vanity_doble', name: 'Vanity doble (dos lavabos)', group: 'Baños', fondo: 'ninguno', cubierta: true, piso: true,
+    fields: [f('ancho', 'Ancho', 1500, 1200, 2400), f('alto', 'Alto de la caja (sin cubierta)', 800, 600, 900), f('fondo', 'Fondo', 500, 350, 600), f('puertas', 'Puertas por lado', 2, 1, 2), f('cajones', 'Cajones al centro', 3, 0, 4), f('repisas', 'Repisas por lado', 1, 0, 2)],
+    tips: ['Cada lavabo queda centrado en su lado; los cajones del centro no estorban la tubería.', 'Deja unos 75 cm entre centros de lavabo para que quepan dos personas.', 'De más de 1.80 m ármalo en dos cuerpos para poder meterlo al baño.'],
+    presets: [[1200, 2], [1500, 3], [1800, 3]].map(([ancho, cajones]) => ({ name: `${ancho / 10} cm`, v: { ancho, cajones } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const Hc = H - 100
+      const hw = noHw()
+      const nc = int(v.cajones)
+      const n = clamp(int(v.puertas), 1, 2)
+      const colW = nc ? clamp(rd(W * 0.25), 300, 500) : 0
+      const side = (W - colW) / 2
+      const out: BPiece[] = [
+        { n: 'Lateral', l: H, a: D, q: 2, e: 'D---' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Amarre de arriba', l: Wi, a: 100, q: 2, e: 'D---' },
+        { n: 'Trasera para fijar a la pared', l: Wi, a: 120, q: 1, e: '----' }, { n: 'Zoclo', l: Wi, a: 100, q: 1, e: 'D---' },
+        { n: 'División', l: Hc - e, a: D - 20, q: nc ? 2 : 1, e: 'D---' },
+      ]
+      drawers(nc, { wh: colW - 2 * e, dint: D, tapaW: colW - 5, tapaH: nc ? fl((Hc - 6) / nc) - 3 : 0, e, holg: v.__holg, hw, out })
+      const puertas = doors(out, hw, 2 * n, Hc - 6, doorWidth(side, n))
+      const r = int(v.repisas)
+      if (r) out.push({ n: 'Repisa (con saque para el sifón)', l: rd(side - 2 * e), a: D - 60, q: 2 * r, e: 'D---' })
+      const front: FrontPart[] = [...fDoors(0, 0, side, Hc, n), ...fDrawers(side, 0, colW, Hc, nc), ...fDoors(side + colW, 0, side, Hc, n)]
+      return { pieces: out, hw, puertas, cajones: nc, notes: ['No lleva fondo para que pase la tubería de los dos lavabos.', `Centro de cada lavabo: a ${rd(side / 2)} mm de cada orilla.`], front }
+    },
+  },
+  {
+    key: 'cubierta_lavabo', name: 'Cubierta flotada para lavabo', group: 'Baños', fondo: 'ninguno',
+    fields: [f('ancho', 'Ancho', 1000, 500, 2200), f('alto', 'Grueso que se ve', 120, 80, 300), f('fondo', 'Fondo', 480, 350, 600)],
+    tips: ['Es un cajón hueco que parece una tabla gruesa: encima va el lavabo de sobreponer.', 'Se cuelga con ménsulas ocultas o ángulo de fierro atornillado al muro (una cada 40–50 cm).', 'Sella muy bien la tapa (formaica, barniz marino o resina): es lo que más agua recibe.'],
+    presets: [[800, 120, 450], [1000, 120, 480], [1200, 150, 500]].map(([ancho, alto, fondo]) => ({ name: `${ancho / 10} cm`, v: { ancho, alto, fondo } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const h = Math.max(30, H - 2 * e)
+      const out: BPiece[] = [
+        { n: 'Tapa', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Base', l: W, a: D, q: 1, e: 'D-DD' },
+        { n: 'Frente', l: W, a: h, q: 1, e: 'D---' }, { n: 'Trasera', l: W - 2 * e, a: h, q: 1, e: '----' },
+        { n: 'Costado y costilla', l: D - e, a: h, q: 2 + Math.max(1, fl(W / 450) - 1), e: 'D---' },
+      ]
+      return { pieces: out, hw: noHw(), puertas: 0, cajones: 0, notes: ['Haz el saque para el céspol antes de armar: márcalo con el lavabo presentado.', 'Las ménsulas o el ángulo no van incluidos: súmalos como extra.'], front: [{ x: 0, y: 0, w: W, h: H, kind: 'drawer', liso: true }] }
+    },
+  },
+  {
+    key: 'vanity_maquillaje', name: 'Vanity de maquillaje con espejo', group: 'Recámaras y burós', fondo: 'ninguno', piso: true,
+    fields: [f('ancho', 'Ancho', 1000, 700, 1600), f('alto', 'Alto de la mesa', 760, 700, 850), f('fondo', 'Fondo', 450, 350, 550), f('cajones', 'Cajones (columna a un lado)', 3, 0, 4), f('espejo', 'Alto del respaldo con espejo', 700, 0, 1000)],
+    tips: ['El respaldo va atornillado por detrás a la mesa y fijado a la pared.', 'El espejo y la tira LED ya van sumados; si quieres focos tipo camerino, cámbialos por el kit de focos.', 'Deja 60 cm libres para las piernas y el banco.'],
+    presets: [[800, 2], [1000, 3], [1200, 3]].map(([ancho, cajones]) => ({ name: `${ancho / 10} cm`, v: { ancho, cajones } })),
+    dims: (v) => [v.ancho, v.alto + Math.max(0, v.espejo), v.fondo],
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const E = Math.max(0, v.espejo || 0)
+      const Wi = W - 2 * e
+      const hw = noHw()
+      const nc = int(v.cajones)
+      const colW = nc ? clamp(rd(W * 0.35), 300, 400) : 0
+      const band = H - e - 80
+      const out: BPiece[] = [{ n: 'Cubierta', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Costado', l: H - e, a: D, q: 2, e: 'D-D-' }, { n: 'Faldón trasero', l: Wi, a: 300, q: 1, e: 'D---' }]
+      if (nc) {
+        out.push({ n: 'División', l: H - e, a: D, q: 1, e: 'D-D-' }, { n: 'Amarre de la cajonera', l: colW - 2 * e, a: 80, q: 2, e: 'D---' })
+        drawers(nc, { wh: colW - 2 * e, dint: D, tapaW: colW - 5, tapaH: fl((band - 6) / nc) - 3, e, holg: v.__holg, hw, out })
+      }
+      const extras: Extra[] = []
+      if (E >= 200) {
+        out.push({ n: 'Respaldo del espejo', l: W, a: E, q: 1, e: 'GGGG' })
+        const ledM = Math.ceil((2 * (W + E)) / 100) / 10
+        extras.push({ name: 'Espejo de 3 mm', qty: Math.max(0.1, Math.ceil(((W - 160) * (E - 160)) / 1e4) / 100), unit: 'm²', price: 'espejoM2' }, { name: 'Tira LED alrededor del espejo', qty: ledM, unit: 'metros', price: 'ledML', hours: 'hLed' }, { name: 'Fuente para LED', qty: 1, unit: 'piezas', price: 'ledFuente' })
+      }
+      const front: FrontPart[] = [...(E >= 200 ? fDoors(0, 0, W, E, 1, true) : []), ...fOpen(e, (E >= 200 ? E : 0) + e, W - colW - 2 * e, H - 2 * e), ...fDrawers(W - colW, (E >= 200 ? E : 0) + e, colW, band, nc)]
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes: E >= 200 ? ['Espejo 8 cm más chico por lado que el respaldo, para que la luz quede alrededor.'] : [], extras, front }
     },
   },
   // ——— Oficina ———

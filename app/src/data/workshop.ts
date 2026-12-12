@@ -60,7 +60,7 @@ const GUESS: [RegExp, string][] = [
   [/comoda|cajonera/, 'comoda'], [/litera/, 'litera'], [/cabecera/, 'cabecera_buros'], [/cama/, 'cama'], [/librero|estante/, 'librero'],
   [/zapatera/, 'zapatera'], [/tocador/, 'tocador'], [/escritorio/, 'escritorio'], [/panel/, 'panel_tv'], [/centro de entretenimiento/, 'centro_tv'],
   [/tv|tele|pantalla/, 'tv'], [/recepcion/, 'recepcion'], [/mostrador/, 'mostrador'], [/barra|desayunador/, 'barra'], [/mesa de centro/, 'mesa_centro'],
-  [/consola|recibidor/, 'consola'], [/carrito/, 'carrito'], [/microondas/, 'portamicro'], [/lavabo|bano/, 'lavabo'], [/planchador/, 'planchador'],
+  [/consola|recibidor/, 'consola'], [/carrito/, 'carrito'], [/microondas/, 'portamicro'], [/vanity.*maquillaje|maquillaje/, 'vanity_maquillaje'], [/(vanity|lavabo|bano).*flotad/, 'vanity_flotado'], [/vanity|lavabo|bano/, 'vanity'], [/planchador/, 'planchador'],
   [/esquinero/, 'esquinero_repisas'], [/repisa/, 'repisa'], [/cubo/, 'cubo'], [/multiusos/, 'multiusos8'], [/puerta/, 'puerta_mueble'],
 ]
 const tplState = (key: string, cfg: QuoterConfig, v: Record<string, number> = {}, n = 1): BaseState | undefined => {
