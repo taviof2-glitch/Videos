@@ -55,6 +55,7 @@ const OrderDetail = lazy(() => import('./pages/OrderDetail'))
 const OrderForm = lazy(() => import('./pages/OrderForm'))
 const OrderPaste = lazy(() => import('./pages/OrderPaste'))
 const Orders = lazy(() => import('./pages/Orders'))
+const Sales = lazy(() => import('./pages/Sales'))
 const PaymentForm = lazy(() => import('./pages/PaymentForm'))
 const Receipt = lazy(() => import('./pages/Receipt'))
 const SaleForm = lazy(() => import('./pages/SaleForm'))
@@ -171,6 +172,7 @@ export default function App() {
         <Route path="compras/:id" element={<Need perm="expenses"><PurchaseDetail business={business} /></Need>} />
         <Route path="estadisticas" element={<Need perm="balance"><Stats business={business} /></Need>} />
         <Route path="catalogo" element={<Need perm="owner"><Catalog business={business} /></Need>} />
+        <Route path="ventas" element={<Need perm="balance"><Sales business={business} /></Need>} />
         <Route path="pedidos" element={<Orders business={business} />} />
         <Route path="pedidos/nuevo" element={<OrderForm business={business} />} />
         <Route path="compartir" element={<ShareIn />} />

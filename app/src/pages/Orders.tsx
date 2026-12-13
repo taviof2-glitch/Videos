@@ -46,6 +46,7 @@ export default function Orders({ business }: { business: Business }) {
           <p className="muted">Cuando un cliente te mande un pedido desde tu catálogo por WhatsApp, pégalo aquí y se arma solo.</p>
           <Link to="/pedidos/pegar" className="btn primary">Pegar un pedido de WhatsApp</Link>
           <Link to="/catalogo" className="btn ghost">Configurar mi catálogo</Link>
+          <Link to="/ventas" className="btn ghost">¿Buscas tus ventas? Verlas aquí</Link>
         </section>
       ) : (
         <>

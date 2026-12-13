@@ -10,7 +10,7 @@ import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
 import { downloadBlob, shareFile } from '../ui/share'
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, type LucideIcon, Trash2 } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, type LucideIcon, Trash2, ReceiptText } from 'lucide-react'
 
 type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
@@ -20,7 +20,8 @@ const MENU: { title: string; color: string; items: Item[] }[] = [
   { title: 'Clientes y ventas', color: '#0a84ff', items: [
     { to: '/clientes', label: 'Clientes', icon: Users },
     { to: '/cotizaciones', label: 'Cotizaciones', icon: FileText },
-    { to: '/pedidos', label: 'Pedidos', icon: Inbox },
+    { to: '/ventas', label: 'Ventas', hint: 'todas las anotadas', icon: ReceiptText, need: 'balance' },
+    { to: '/pedidos', label: 'Pedidos', hint: 'del catálogo', icon: Inbox },
     { to: '/campanas', label: 'Campañas', hint: 'mensajes de temporada', icon: Megaphone },
     { to: '/galeria', label: 'Galería', hint: 'trabajos terminados', icon: Images },
     { to: '/catalogo', label: 'Catálogo en línea', icon: ShoppingBag, need: 'owner' },
