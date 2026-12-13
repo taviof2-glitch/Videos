@@ -89,8 +89,7 @@ export default function Jobs({ business }: { business: Business }) {
           </div>
         </section>
       )}
-      <p className="muted">Los trabajos que ya te aceptaron (cotizaciones o ventas fiadas): en qué etapa van, cuándo se entregan y cuánto falta cobrar.</p>
-      <PushToggle business={business} />
+      {jobs.length === 0 && <p className="muted">Los trabajos que ya te aceptaron (cotizaciones o ventas fiadas): en qué etapa van, cuándo se entregan y cuánto falta cobrar.</p>}
       <PendingJobs business={business} names={names} today={today} onOpen={setOpen} />
       {jobs.length > 0 && (() => {
         const cap = capacity(business, jobs, today)
@@ -202,6 +201,7 @@ export default function Jobs({ business }: { business: Business }) {
       })()}
 
       {adding ? <AddJob business={business} names={names} onDone={() => setAdding(false)} /> : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Agregar obra</button>}
+      <PushToggle business={business} />
     </>
   )
 }

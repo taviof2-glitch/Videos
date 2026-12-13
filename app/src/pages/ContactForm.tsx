@@ -1,3 +1,4 @@
+import { haptic } from '../ui/celebrate'
 import { useLiveQuery } from 'dexie-react-hooks'
 import ClientHistory from '../ui/ClientHistory'
 import { useState } from 'react'
@@ -49,6 +50,7 @@ function Editor({ business, type, contact }: { business: Business; type: Contact
       const input = { name, phone, documentId, notes, address, referredBy, birthday }
       if (contact) await updateContact(contact.id, input)
       else await createContact(business.id, type, input)
+      haptic()
       navigate(kind.base)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')

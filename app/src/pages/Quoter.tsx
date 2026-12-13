@@ -1,4 +1,6 @@
 import ZoneChips from '../ui/ZoneChips'
+import StepBar from '../ui/StepBar'
+import { haptic } from '../ui/celebrate'
 import QuoterAddOns from '../ui/QuoterAddOns'
 import ToCutsButton from '../ui/ToCuts'
 import MyPrice from '../ui/MyPrice'
@@ -334,6 +336,7 @@ export default function Quoter({ business }: { business: Business }) {
     try {
       const q = await saveQuoterQuote(business, form, { ...extras, phone, quoteId, cutPrefs, sketch: withSketch, sumMore, myPriceCents: my?.cents, myExtras: my?.extras })
       setQuoteId(q.id)
+      haptic()
       setCleanTick((n) => n + 1)
       setMsg({ ok: true, text: `${quoteId ? 'Cotización actualizada.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
     } catch (err) {
@@ -461,13 +464,14 @@ export default function Quoter({ business }: { business: Business }) {
               {iva ? `${money(price)} + IVA ${IVA_RATE} % · ` : ''}
               {lines.length ? `${lines.length + 1 + project.length} productos · ` : project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(r.hours + project.reduce((a, e) => a + e.result.hours, 0) + lines.reduce((a, l) => a + l.hours, 0))} h de trabajo
             </small>
+            <StepBar />
           </section>
           {canSeeCosts && pricesAgeDays(business) === undefined && (
             <p className="note-box warn" role="note">Estos precios salen con costos de ejemplo. Pon lo que tú pagas por hoja, herrajes y hora para que tu ganancia sea real. <button type="button" className="link" onClick={() => setTab('costos')}>Abrir «Mis costos»</button></p>
           )}
 
           <section className="card form">
-            <h2 className="step-h"><b>1</b>¿Qué vas a cotizar?</h2>
+            <h2 className="step-h" id="paso-1"><b>1</b>¿Qué vas a cotizar?</h2>
             <FurniturePicker value={inlineT ? `base:${inlineT.key}` : form.type} items={pickItems} onPick={(v) => (v.startsWith('base:') ? openBase(v.slice(5)) : pickType(v))} />
             {(templates.length > 0 || tplEdit) && (
               <div className="tpl">
@@ -479,7 +483,7 @@ export default function Quoter({ business }: { business: Business }) {
                 </div>
               </div>
             )}
-            <h2 className="step-h"><b>2</b>Medidas y opciones</h2>
+            <h2 className="step-h" id="paso-2"><b>2</b>Medidas y opciones</h2>
             {inlineT && baseSnap && (
               <>
                 <div className="two">
@@ -767,7 +771,7 @@ export default function Quoter({ business }: { business: Business }) {
             </section>
           )}
 
-          <h2 className="step-h out"><b>3</b>Revisa el precio</h2>
+          <h2 className="step-h out" id="paso-3"><b>3</b>Revisa el precio</h2>
           <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} real={realRow} realExtra={realExtra} winTip={winRow?.tip} money={money}
             onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex } : undefined)}
             ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
@@ -814,7 +818,7 @@ export default function Quoter({ business }: { business: Business }) {
           </section>
 
           <section className="card form">
-            <h2 className="step-h"><b>4</b>Cliente y entrega</h2>
+            <h2 className="step-h" id="paso-4"><b>4</b>Cliente y entrega</h2>
             <div className="two">
               <label>
                 Cliente

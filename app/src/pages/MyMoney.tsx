@@ -1,3 +1,4 @@
+import MoneyInput from '../ui/MoneyInput'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, PiggyBank, X } from 'lucide-react'
@@ -101,7 +102,7 @@ export default function MyMoney({ business }: { business: Business }) {
         <h2>Anotar</h2>
         <div className="chips wrap" role="group" aria-label="Qué es">{(Object.keys(KIND_LABEL) as PKind[]).map((k) => <button key={k} type="button" className={`chip ${kind === k ? 'on' : ''}`} onClick={() => setKind(k)}>{KIND_LABEL[k]}</button>)}</div>
         <div className="two">
-          <label>Monto<input className="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" /></label>
+          <label>Monto<MoneyInput className="amount" value={amount} onChange={setAmount} placeholder="0.00" /></label>
           <label>Fecha<DateInput value={date} onChange={(e) => setDate(e.target.value)} /></label>
         </div>
         <label>Concepto<input value={concept} onChange={(e) => setConcept(e.target.value)} placeholder={kind === 'gasto' ? 'Ej. Súper de la semana' : kind === 'retiro' ? 'Mi sueldo' : 'Ej. Venta de mi carro'} /></label>

@@ -1,3 +1,4 @@
+import { haptic } from '../ui/celebrate'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -118,6 +119,7 @@ function Editor({ business, product }: { business: Business; product?: Product }
       }
       if (product) await updateProduct(product.id, input)
       else await createProduct(business.id, input)
+      haptic()
       navigate('/inventario')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')

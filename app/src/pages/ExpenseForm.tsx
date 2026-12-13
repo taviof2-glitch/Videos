@@ -1,3 +1,4 @@
+import MoneyInput from '../ui/MoneyInput'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { celebrate } from '../ui/celebrate'
 import DateInput from '../ui/DateInput'
@@ -119,7 +120,7 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
         )}
         <label>
           Monto *
-          <input className="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus={!expense} />
+          <MoneyInput className="amount" value={amount} onChange={setAmount} placeholder="0.00" autoFocus={!expense} />
         </label>
         <label>
           Concepto
@@ -159,7 +160,7 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
           <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn expense" type="submit" disabled={saving}>
+        <button className="btn expense sticky-save" type="submit" disabled={saving}>
           {saving ? 'Guardando…' : expense ? 'Guardar cambios' : credit ? 'Registrar a crédito' : 'Registrar gasto'}
         </button>
       </form>

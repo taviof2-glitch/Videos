@@ -1,3 +1,8 @@
+/** Vibración corta al guardar, donde el teléfono la permite. */
+export function haptic(ms = 12): void {
+  try { navigator.vibrate?.(ms) } catch { /* sin vibración */ }
+}
+
 // Confirmación al guardar: una palomita que aparece y se va sola, con una vibración corta donde el teléfono la permite.
 export function celebrate(text = 'Listo'): void {
   try { navigator.vibrate?.(18) } catch { /* sin vibración */ }

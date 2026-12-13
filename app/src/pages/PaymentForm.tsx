@@ -1,3 +1,4 @@
+import MoneyInput from '../ui/MoneyInput'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { celebrate } from '../ui/celebrate'
 import DateInput from '../ui/DateInput'
@@ -70,7 +71,7 @@ export default function PaymentForm({ business }: { business: Business }) {
       <form onSubmit={submit} className="card form" noValidate>
         <label>
           Monto *
-          <input className="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus />
+          <MoneyInput className="amount" value={amount} onChange={setAmount} placeholder="0.00" autoFocus />
         </label>
         <button type="button" className="btn ghost small" onClick={() => setAmount((balance / 100).toFixed(2))}>Saldar todo ({money(balance)})</button>
         <label>
@@ -86,7 +87,7 @@ export default function PaymentForm({ business }: { business: Business }) {
           <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn sale" type="submit" disabled={saving || balance === 0}>{saving ? 'Guardando…' : receivable ? 'Registrar abono' : 'Registrar pago'}</button>
+        <button className="btn sale sticky-save" type="submit" disabled={saving || balance === 0}>{saving ? 'Guardando…' : receivable ? 'Registrar abono' : 'Registrar pago'}</button>
       </form>
     </>
   )

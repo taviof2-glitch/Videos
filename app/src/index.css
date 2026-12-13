@@ -1774,3 +1774,20 @@ button.link, a.link { padding-block: .6rem; }
 .pick-open-txt { flex: 1 1 150px; }
 .pick-open-go { margin-left: auto; }
 .search-box + .empty-state { padding-top: 2.75rem; }
+
+/* ── Segunda tanda de fluidez (dic 2026): pasos del Cotizador, menú parejo y guardar fijo ── */
+.step-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; margin-top: .45rem; }
+.step-bar button { display: flex; align-items: center; justify-content: center; gap: .22rem; min-width: 0; min-height: 44px; padding: 0 .1rem; border: 0; border-radius: 12px; background: rgb(255 255 255 / .09); color: rgb(255 255 255 / .7); font: inherit; font-size: .72rem; letter-spacing: -.01em; font-weight: 600; transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
+.step-bar button b { flex: none; width: 1.05rem; height: 1.05rem; border-radius: 50%; display: grid; place-items: center; background: rgb(255 255 255 / .14); font-size: .66rem; }
+.step-bar button.done b { background: rgb(243 205 114 / .3); color: #f3cd72; }
+.step-bar button.on { background: #f3cd72; color: #1c1c1e; }
+.step-bar button.on b { background: #1c1c1e; color: #f3cd72; }
+.step-bar button:active { transform: scale(.97); }
+.step-h { scroll-margin-top: calc(64px + env(safe-area-inset-top, 0px) + 11.5rem); }
+@media (prefers-reduced-motion: reduce) { .step-bar button { transition: none; } .step-bar button:active { transform: none; } }
+
+.grid.even .module { height: 100%; align-content: start; }
+.grid.even .module > span { line-height: 1.2; }
+.grid.even .module > span small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+.btn.sticky-save { position: sticky; bottom: calc(var(--tabbar-h) + .6rem + env(safe-area-inset-bottom, 0px)); z-index: 5; box-shadow: 0 0 0 4px var(--card, #fff), 0 14px 28px -12px rgb(0 0 0 / .35); }

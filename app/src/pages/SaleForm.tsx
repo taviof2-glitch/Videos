@@ -1,3 +1,4 @@
+import MoneyInput from '../ui/MoneyInput'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { celebrate } from '../ui/celebrate'
 import { recentRepeats } from '../data/quick'
@@ -230,7 +231,7 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
             )}
             <label>
               Monto *
-              <input className="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" autoFocus={!sale} />
+              <MoneyInput className="amount" value={amount} onChange={setAmount} placeholder="0.00" autoFocus={!sale} />
             </label>
             <label>
               Concepto
@@ -332,7 +333,7 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
         </label>
 
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn sale" type="submit" disabled={saving}>
+        <button className="btn sale sticky-save" type="submit" disabled={saving}>
           {saving ? 'Guardando…' : sale ? 'Guardar cambios' : credit ? 'Registrar fiado' : mode === 'cart' ? `Cobrar ${money(total)}` : 'Registrar venta'}
         </button>
       </form>

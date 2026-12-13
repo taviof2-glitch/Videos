@@ -143,7 +143,7 @@ export default function More({ business }: { business: Business }) {
         {!find && top.length >= 3 && (
           <div className="menu-group">
             <h3>Tus más usadas</h3>
-            <div className="grid">{top.map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
+            <div className="grid even">{top.map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
           </div>
         )}
         {find && !MENU.some((g) => g.items.some((it) => allowed(it) && hit(it))) && <p className="muted">No hay nada con «{find}».</p>}
@@ -152,7 +152,7 @@ export default function More({ business }: { business: Business }) {
           return items.length ? (
             <div key={g.title} className="menu-group">
               <h3>{g.title}</h3>
-              <div className="grid">{items.map((it) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: g.color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
+              <div className="grid even">{items.map((it) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: g.color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
             </div>
           ) : null
         })}
