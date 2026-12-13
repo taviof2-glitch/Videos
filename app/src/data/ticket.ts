@@ -23,6 +23,8 @@ export type TicketApply = {
   lines: TicketApplyLine[]
   /** Anotar el gasto (lo normal). */
   expense?: { amountCents: number; method: PaymentMethod; jobId?: string }
+  /** Lista de precios del proveedor: solo se guardan precios; no se suma existencia ni se anota gasto. */
+  pricesOnly?: boolean
 }
 
 export type TicketResult = { updated: number; created: number; expense?: Transaction; /** Precios del cotizador que se actualizaron. */ prices: string[] }
@@ -45,7 +47,7 @@ export async function applyTicket(businessId: string, input: TicketApply): Promi
   // Si ya existe el proveedor (aunque el ticket lo escriba distinto), se usa su nombre guardado.
   const known = input.supplier.trim() ? matchSupplier(input.supplier, await listContacts(businessId, 'supplier')) : undefined
   const supplier = known?.name ?? input.supplier.trim()
-  const lines = input.lines.filter((l) => l.quantity > 0)
+  const lines = input.pricesOnly ? input.lines.filter((l) => l.unitCents > 0) : input.lines.filter((l) => l.quantity > 0)
   if (!lines.length && !input.expense) throw new Error('No hay nada que registrar')
   let updated = 0
   let created = 0
@@ -63,7 +65,7 @@ export async function applyTicket(businessId: string, input: TicketApply): Promi
         list.push(m)
         created++
       } else updated++
-      m.stock = Math.round((m.stock + l.quantity) * 100) / 100
+      if (!input.pricesOnly) m.stock = Math.round((m.stock + l.quantity) * 100) / 100
       if (supplier && price > 0) m.prices = [...m.prices.filter((p) => p.supplier.localeCompare(supplier, 'es', { sensitivity: 'base' }) !== 0), { supplier, priceCents: price }]
       if (price > 0) m.history = [...(m.history ?? []), { supplier, priceCents: price, date: input.date || new Date().toISOString().slice(0, 10) }].slice(-24)
     }
@@ -71,7 +73,7 @@ export async function applyTicket(businessId: string, input: TicketApply): Promi
   })
 
   let expense: Transaction | undefined
-  if (input.expense && input.expense.amountCents > 0) {
+  if (!input.pricesOnly && input.expense && input.expense.amountCents > 0) {
     const category = await ensureCategory(businessId, 'expense', 'Material')
     let contactId: string | undefined
     if (supplier) {

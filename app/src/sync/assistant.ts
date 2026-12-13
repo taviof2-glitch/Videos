@@ -59,7 +59,7 @@ export type TicketLine = { text: string; name: string; quantity: number; unit: s
 export type TicketRead = { supplier: string; date: string; totalCents: number; lines: TicketLine[]; doubts: string[] }
 
 /** Manda la foto del ticket (base64 sin encabezado) y la lista del material del taller; regresa lo leído para revisarlo. */
-export async function readTicket(input: { image: string; mediaType?: string; materials: { id: string; name: string; unit: string }[]; suppliers?: string[] }): Promise<TicketRead> {
+export async function readTicket(input: { image: string; mediaType?: string; materials: { id: string; name: string; unit: string }[]; suppliers?: string[]; /** 'lista' = lista de precios del proveedor (foto o PDF). */ kind?: 'lista' }): Promise<TicketRead> {
   if (!navigator.onLine) throw new AssistantError('Sin conexión. El asistente necesita internet.')
   const token = await sessionToken().catch(() => undefined)
   if (!token) throw new AssistantError('Entra a tu cuenta en «Cuenta y nube» para usar el asistente.')
@@ -70,6 +70,28 @@ export async function readTicket(input: { image: string; mediaType?: string; mat
     const body = (await res.json().catch(() => null)) as (TicketRead & { message?: string }) | null
     if (body && Array.isArray(body.lines)) return body
     throw new AssistantError(body?.message ?? 'El asistente no pudo leer el ticket. Intenta de nuevo.')
+  } catch (e) {
+    if (e instanceof AssistantError) throw e
+    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export type TransferRead = { isReceipt: boolean; amountCents: number; date: string; payer: string; payee: string; bank: string; concept: string; reference: string; doubts: string[] }
+
+/** Manda la captura del comprobante de pago (transferencia o depósito); regresa monto, fecha y quién pagó para revisarlo. */
+export async function readTransfer(input: { image: string; mediaType?: string }): Promise<TransferRead> {
+  if (!navigator.onLine) throw new AssistantError('Sin conexión. El asistente necesita internet.')
+  const token = await sessionToken().catch(() => undefined)
+  if (!token) throw new AssistantError('Entra a tu cuenta en «Cuenta y nube» para usar el asistente.')
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+  try {
+    const res = await fetch('/api/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...input, kind: 'pago' }), signal: ctrl.signal })
+    const body = (await res.json().catch(() => null)) as { pay?: TransferRead; message?: string } | null
+    if (body?.pay && typeof body.pay.amountCents === 'number') return body.pay
+    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el comprobante. Intenta de nuevo.')
   } catch (e) {
     if (e instanceof AssistantError) throw e
     throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')

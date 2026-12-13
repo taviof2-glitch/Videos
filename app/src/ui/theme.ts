@@ -26,6 +26,7 @@ export function setThemePref(pref: ThemePref): void {
 export function initTheme(): void {
   applyTheme()
   applyBigText()
+  applySimple()
   if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme())
 }
 
@@ -36,4 +37,15 @@ export function applyBigText(on: boolean = getBigText()): void { document.docume
 export function setBigText(on: boolean): void {
   try { if (on) localStorage.setItem(BIG, '1'); else localStorage.removeItem(BIG) } catch { /* solo esta vez */ }
   applyBigText(on)
+}
+
+// Modo sencillo: en este aparato se esconde lo que no es de diario (el menú Más queda en seis botones e Inicio sin «Descubre»).
+const SIMPLE = 'houselite-sencillo'
+/** Lo de todos los días; lo demás sigue ahí con «Ver todo el menú» o el buscador. */
+export const SIMPLE_ROUTES = ['/cotizador', '/cotizaciones', '/obras', '/clientes', '/agenda', '/material-necesario']
+export const getSimple = (): boolean => { try { return localStorage.getItem(SIMPLE) === '1' } catch { return false } }
+export function applySimple(on: boolean = getSimple()): void { if (on) document.documentElement.dataset.simple = '1'; else delete document.documentElement.dataset.simple }
+export function setSimple(on: boolean): void {
+  try { if (on) localStorage.setItem(SIMPLE, '1'); else localStorage.removeItem(SIMPLE) } catch { /* solo esta vez */ }
+  applySimple(on)
 }

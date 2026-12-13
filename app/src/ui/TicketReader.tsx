@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Camera, Receipt } from 'lucide-react'
+import { Camera, ListChecks, Receipt } from 'lucide-react'
 import { listMaterials, UNITS } from '../data/materials'
 import { formatMoney, parseMoney } from '../data/money'
 import { applyTicket, matchSupplier } from '../data/ticket'
@@ -14,12 +14,19 @@ import { shrinkPhoto } from './photoShrink'
 type Line = { key: string; include: boolean; materialId: string; name: string; unit: string; qty: string; price: string; text: string }
 
 const toInput = (c: number) => (c > 0 ? (c / 100).toFixed(2) : '')
+const fileBase64 = (file: File) => new Promise<string>((ok, bad) => {
+  const r = new FileReader()
+  r.onload = () => ok(String(r.result).split(',')[1] ?? '')
+  r.onerror = () => bad(new Error('No se pudo leer el archivo'))
+  r.readAsDataURL(file)
+})
 
 /**
  * Foto del ticket de compra → material del taller y gasto. El asistente lee el ticket; aquí se revisa cada línea
  * (a qué material corresponde, cantidad y precio) y solo se registra al confirmar.
+ * Con `prices` lee la lista de precios del proveedor (foto o PDF): solo guarda precios, sin sumar existencia ni gasto.
  */
-export default function TicketReader({ business, onDone, onClose }: { business: Business; onDone?: (msg: string, expenseId?: string) => void; onClose?: () => void }) {
+export default function TicketReader({ business, onDone, onClose, prices = false }: { business: Business; onDone?: (msg: string, expenseId?: string) => void; onClose?: () => void; prices?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const materials = listMaterials(business)
   const suppliers = useLiveQuery(() => listContacts(business.id, 'supplier'), [business.id])
@@ -43,15 +50,17 @@ export default function TicketReader({ business, onDone, onClose }: { business: 
     setBusy(true)
     try {
       // Más resolución que otras fotos: los tickets tienen letra chica.
-      const photo = await shrinkPhoto(file, 1800, 0.85)
+      const isPdf = prices && file.type === 'application/pdf'
+      if (isPdf && file.size > 2_900_000) throw new Error('El PDF pesa demasiado. Manda una foto de la hoja que te interesa.')
+      const photo = isPdf ? { data: await fileBase64(file), preview: '' } : await shrinkPhoto(file, 1800, 0.85)
       setPreview(photo.preview)
-      const r = await readTicket({ image: photo.data, materials: materials.map((m) => ({ id: m.id, name: m.name, unit: m.unit })), suppliers: (suppliers ?? []).map((c) => c.name) })
+      const r = await readTicket({ image: photo.data, ...(isPdf && { mediaType: 'application/pdf' }), ...(prices && { kind: 'lista' as const }), materials: materials.map((m) => ({ id: m.id, name: m.name, unit: m.unit })), suppliers: (suppliers ?? []).map((c) => c.name) })
       setRead(r)
       setSupplier(r.supplier)
       setTotal(toInput(r.totalCents))
-      setLines(r.lines.map((l, i) => ({ key: String(i), include: l.isMaterial, materialId: l.materialId, name: l.name, unit: UNITS.includes(l.unit) ? l.unit : 'piezas', qty: String(l.quantity || ''), price: toInput(l.unitCents), text: l.text })))
+      setLines(r.lines.map((l, i) => ({ key: String(i), include: l.isMaterial, materialId: l.materialId, name: l.name, unit: UNITS.includes(l.unit) ? l.unit : 'piezas', qty: prices ? '1' : String(l.quantity || ''), price: toInput(l.unitCents), text: l.text })))
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo leer el ticket')
+      setError(e instanceof Error ? e.message : prices ? 'No se pudo leer la lista' : 'No se pudo leer el ticket')
     } finally {
       setBusy(false)
       if (input.current) input.current.value = ''
@@ -64,8 +73,23 @@ export default function TicketReader({ business, onDone, onClose }: { business: 
     setError('')
     const chosen = lines.filter((l) => l.include)
     const parsed = chosen.map((l) => ({ ...l, q: parseFloat(l.qty.replace(',', '.')), c: l.price.trim() ? parseMoney(l.price) : 0 }))
-    const bad = parsed.find((l) => !(l.q > 0) || l.c === null)
-    if (bad) return setError(`Revisa la cantidad y el precio de «${bad.name || bad.text}»`)
+    const bad = parsed.find((l) => (prices ? !l.c : !(l.q > 0) || l.c === null))
+    if (bad) return setError(`Revisa ${prices ? 'el precio' : 'la cantidad y el precio'} de «${bad.name || bad.text}»`)
+    if (prices) {
+      if (!parsed.length) return setError('Marca al menos un artículo')
+      setBusy(true)
+      try {
+        const r = await applyTicket(business.id, { supplier, date: read?.date || undefined, pricesOnly: true, lines: parsed.map((l) => ({ materialId: l.materialId, name: l.name, unit: l.unit, quantity: 0, unitCents: l.c ?? 0 })) })
+        const n = r.updated + r.created
+        setRead(undefined); setLines([]); setPreview('')
+        onDone?.(`✓ Lista guardada: ${n} precio${n === 1 ? '' : 's'}${supplier.trim() ? ` de ${supplier.trim()}` : ''} al día${r.created ? ` (${r.created} material${r.created === 1 ? '' : 'es'} nuevo${r.created === 1 ? '' : 's'})` : ''}.${r.prices.length ? ` Precios del cotizador al día: ${r.prices.join('; ')}.` : ''}`)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'No se pudo guardar')
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     // Si el ticket no traía total legible, el gasto es la suma de lo marcado.
     const lineSum = parsed.reduce((s, l) => s + Math.round(l.q * (l.c ?? 0)), 0)
     const amount = (total.trim() ? parseMoney(total) : 0) || lineSum
@@ -93,16 +117,17 @@ export default function TicketReader({ business, onDone, onClose }: { business: 
   const sum = lines.filter((l) => l.include).reduce((s, l) => s + Math.round((parseFloat(l.qty) || 0) * (parseMoney(l.price) ?? 0)), 0)
 
   return (
-    <section className="card form ticket-reader" aria-label="Leer ticket de compra">
+    <section className="card form ticket-reader" aria-label={prices ? 'Leer lista de precios' : 'Leer ticket de compra'}>
       <div className="row-between">
-        <h2><Receipt className="i-inline" aria-hidden /> Ticket de compra</h2>
+        <h2>{prices ? <ListChecks className="i-inline" aria-hidden /> : <Receipt className="i-inline" aria-hidden />} {prices ? 'Lista de precios del proveedor' : 'Ticket de compra'}</h2>
         {onClose && <button type="button" className="link" onClick={onClose}>Cerrar</button>}
       </div>
-      {!read && <p className="muted">Toma la foto del ticket de la maderería o ferretería. El asistente lo lee, suma lo que compraste al material del taller y anota el gasto. Tú revisas antes de guardar.</p>}
-      <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void pick(e.target.files?.[0])} />
+      {!read && prices && <p className="muted">Toma la foto de la lista de precios de tu proveedor, o sube la captura o el PDF que te mandó. El asistente saca cada precio y deja al día tu material y el cotizador. No suma existencia ni anota gastos. Tú revisas antes de guardar.</p>}
+      {!read && !prices && <p className="muted">Toma la foto del ticket de la maderería o ferretería. El asistente lo lee, suma lo que compraste al material del taller y anota el gasto. Tú revisas antes de guardar.</p>}
+      <input ref={input} type="file" {...(prices ? { accept: 'image/*,application/pdf' } : { accept: 'image/*', capture: 'environment' as const })} hidden onChange={(e) => void pick(e.target.files?.[0])} />
       {!read && (
         <button type="button" className="btn primary" disabled={busy} onClick={() => input.current?.click()}>
-          <Camera aria-hidden /> {busy ? 'Leyendo el ticket…' : preview ? 'Tomar otra foto' : 'Tomar foto del ticket'}
+          <Camera aria-hidden /> {prices ? (busy ? 'Leyendo la lista…' : 'Foto o archivo de la lista') : busy ? 'Leyendo el ticket…' : preview ? 'Tomar otra foto' : 'Tomar foto del ticket'}
         </button>
       )}
       {preview && busy && <img src={preview} alt="Ticket" className="ticket-preview" />}
@@ -113,7 +138,7 @@ export default function TicketReader({ business, onDone, onClose }: { business: 
           <datalist id="ticket-suppliers">{(suppliers ?? []).map((c) => <option key={c.id} value={c.name} />)}</datalist>
           {supplier.trim() && <small className="muted">{knownSupplier ? `Se anota con tu proveedor «${knownSupplier.name}».` : 'Proveedor nuevo: se dará de alta en Proveedores.'}</small>}
           {read.doubts.length > 0 && <ul className="warn-list">{read.doubts.map((d) => <li key={d}>{d}</li>)}</ul>}
-          <h3>Lo que compraste</h3>
+          <h3>{prices ? 'Precios que encontró' : 'Lo que compraste'}</h3>
           <ul className="ticket-lines">
             {lines.map((l) => (
               <li key={l.key} className={l.include ? '' : 'off'}>
@@ -133,8 +158,8 @@ export default function TicketReader({ business, onDone, onClose }: { business: 
                         <label>Unidad<select value={l.unit} onChange={(e) => set(l.key, { unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></label>
                       </div>
                     )}
-                    <div className="two">
-                      <label>Cantidad<input value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value })} inputMode="decimal" /></label>
+                    <div className={prices ? '' : 'two'}>
+                      {!prices && <label>Cantidad<input value={l.qty} onChange={(e) => set(l.key, { qty: e.target.value })} inputMode="decimal" /></label>}
                       <label>Precio c/u<input value={l.price} onChange={(e) => set(l.key, { price: e.target.value })} inputMode="decimal" placeholder="0.00" /></label>
                     </div>
                   </>
@@ -142,11 +167,12 @@ export default function TicketReader({ business, onDone, onClose }: { business: 
               </li>
             ))}
           </ul>
-          {lines.length === 0 && <p className="muted">No se encontraron artículos en el ticket.</p>}
-          <p className="muted">Suma de lo marcado: {money(sum)}</p>
+          {lines.length === 0 && <p className="muted">{prices ? 'No se encontraron artículos en la lista.' : 'No se encontraron artículos en el ticket.'}</p>}
+          {!prices && <p className="muted">Suma de lo marcado: {money(sum)}</p>}
+          {prices && lines.length > 0 && <p className="muted">{lines.filter((l) => l.include).length} de {lines.length} marcados. Desmarca lo que no uses.</p>}
 
-          <label className="check"><input type="checkbox" checked={withExpense} onChange={(e) => setWithExpense(e.target.checked)} /><span>Anotar el gasto en Gastos (categoría Material)</span></label>
-          {withExpense && (
+          {!prices && <label className="check"><input type="checkbox" checked={withExpense} onChange={(e) => setWithExpense(e.target.checked)} /><span>Anotar el gasto en Gastos (categoría Material)</span></label>}
+          {!prices && withExpense && (
             <>
               <div className="two">
                 <label>Total del ticket<input value={total} onChange={(e) => setTotal(e.target.value)} inputMode="decimal" /></label>
@@ -158,7 +184,7 @@ export default function TicketReader({ business, onDone, onClose }: { business: 
           {error && <p className="error" role="alert">{error}</p>}
           <div className="quick">
             <button type="button" className="btn ghost" disabled={busy} onClick={() => { setRead(undefined); setLines([]); setPreview('') }}>Descartar</button>
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{busy ? 'Guardando…' : 'Registrar ticket'}</button>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{busy ? 'Guardando…' : prices ? 'Guardar precios' : 'Registrar ticket'}</button>
           </div>
         </>
       )}

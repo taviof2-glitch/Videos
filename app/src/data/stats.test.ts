@@ -124,7 +124,7 @@ describe('reporte', () => {
     await negocio()
     const stats = await computeStats(B, 'month', '2026-03-15', MX)
     const sheets = await reportSheets(business, 'month', '2026-03-15', stats)
-    expect(sheets.map((s) => s.name)).toEqual(['Resumen', 'Ventas', 'Productos vendidos', 'Clientes', 'Gastos', 'Proveedores', 'Cobros y pagos', 'Inventario'])
+    expect(sheets.map((s) => s.name)).toEqual(['Resumen', 'Ventas', 'Productos vendidos', 'Clientes', 'Gastos', 'Proveedores', 'Cobros y pagos', 'Facturas', 'Inventario'])
     const ventas = sheets[1].rows
     expect(ventas).toHaveLength(3)
     expect(ventas[0]).toEqual(['2026-03-01 23:30', expect.stringMatching(/^[0-9A-F]{8}$/), 'Silla ×2', '', 'Efectivo', 1700, 1700, 0])
@@ -137,7 +137,8 @@ describe('reporte', () => {
     expect(sheets[4].rows.map((r) => [r[2], r[5]])).toEqual([['Materiales', 1000], ['', 300]])
     expect(sheets[5].rows).toEqual([['Sin proveedor', 'No', '', 2, 1300, 100]])
     expect(sheets[6].rows).toEqual([['2026-03-11 12:00', 'Abono de cliente', 'Olga', 'Efectivo', 200]])
-    expect(sheets[7].rows.map((r) => [r[0], r[3]])).toEqual([['Mesa', 99], ['Silla', 94]])
+    expect(sheets[7].rows).toEqual([]) // nada facturado en el periodo
+    expect(sheets[8].rows.map((r) => [r[0], r[3]])).toEqual([['Mesa', 99], ['Silla', 94]])
   })
 
   it('el PDF resume el periodo y cabe en 80 columnas', async () => {

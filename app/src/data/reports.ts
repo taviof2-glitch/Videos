@@ -123,6 +123,12 @@ export async function reportSheets(business: Business, period: StatsPeriod, anch
       rows: byDate(payments).map((p) => [localDateTime(p.date, tz), p.direction === 'in' ? 'Abono de cliente' : 'Pago a proveedor', contactName.get(p.contactId) ?? '', METHOD_LABEL[p.method], pesos(p.amountCents)]),
     },
     {
+      // Facturas timbradas en el periodo (las de prueba no cuentan).
+      name: 'Facturas',
+      columns: [{ header: 'Fecha', width: 17 }, { header: 'Serie y folio', width: 14 }, { header: 'UUID', width: 40 }, { header: 'Cliente', width: 24 }, { header: 'Concepto', width: 34 }, { header: 'Total', type: 'money' }, { header: 'Estado', width: 12 }],
+      rows: byDate(stats.sales).filter((s) => s.invoice && !s.invoice.test).map((s) => [localDateTime(s.invoice!.at, tz), `${s.invoice!.series}${s.invoice!.folio}`, s.invoice!.uuid, s.contactId ? contactName.get(s.contactId) : '', s.concept || 'Venta', pesos(s.amountCents), s.invoice!.canceled ? 'Cancelada' : 'Vigente']),
+    },
+    {
       name: 'Inventario',
       columns: [
         { header: 'Producto', width: 34 }, { header: 'Código', width: 16 }, { header: 'Categoría', width: 18 }, { header: 'Existencias', type: 'number' },

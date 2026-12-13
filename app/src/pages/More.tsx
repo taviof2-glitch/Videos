@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { getBigText, getThemePref, setBigText, setThemePref } from '../ui/theme'
+import { getBigText, getThemePref, setBigText, setThemePref, getSimple, setSimple, SIMPLE_ROUTES } from '../ui/theme'
 import { Link } from 'react-router-dom'
 import { backupFileName, exportBackup, importBackup, lastBackupAt, markBackupDone } from '../data/backup'
 import type { Business } from '../data/types'
@@ -72,6 +72,9 @@ export default function More({ business }: { business: Business }) {
   const [used] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem(USED_KEY) ?? '{}') as Record<string, number> } catch { return {} } })
   const [theme, setTheme] = useState(getThemePref)
   const [big, setBig] = useState(getBigText)
+  const [simple, setSimpleOn] = useState(getSimple)
+  const [showAll, setShowAll] = useState(false)
+  const short = simple && !showAll && !find
   const sync = useSyncStatus()
   const isOwner = useActor().role === 'owner'
   const can = useCan()
@@ -140,14 +143,22 @@ export default function More({ business }: { business: Business }) {
       <section className="card">
         <h2>{business.name}</h2>
         <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Buscar en el menú…" aria-label="Buscar en el menú" />
-        {!find && top.length >= 3 && (
+        {!find && !short && top.length >= 3 && (
           <div className="menu-group">
             <h3>Tus más usadas</h3>
             <div className="grid even">{top.map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
           </div>
         )}
         {find && !MENU.some((g) => g.items.some((it) => allowed(it) && hit(it))) && <p className="muted">No hay nada con «{find}».</p>}
-        {MENU.map((g) => {
+        {short && (
+          <div className="menu-group">
+            <h3>Lo de diario</h3>
+            <div className="grid even">{MENU.flatMap((g) => g.items.filter((it) => SIMPLE_ROUTES.includes(it.to) && allowed(it)).map((it) => ({ it, color: g.color }))).sort((a, b) => SIMPLE_ROUTES.indexOf(a.it.to) - SIMPLE_ROUTES.indexOf(b.it.to)).map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
+            <button type="button" className="btn ghost" onClick={() => setShowAll(true)}>Ver todo el menú</button>
+          </div>
+        )}
+        {!short && simple && !find && <button type="button" className="link" onClick={() => setShowAll(false)}>← Solo lo de diario</button>}
+        {!short && MENU.map((g) => {
           const items = g.items.filter((it) => allowed(it) && hit(it))
           return items.length ? (
             <div key={g.title} className="menu-group">
@@ -165,6 +176,7 @@ export default function More({ business }: { business: Business }) {
         </div>
         <small className="muted">Automática: se pone oscura cuando tu teléfono está en modo noche.</small>
         <label className="check"><input type="checkbox" checked={big} onChange={(e) => { setBigText(e.target.checked); setBig(e.target.checked) }} /><span>Letra grande (para el taller)</span></label>
+        <label className="check"><input type="checkbox" checked={simple} onChange={(e) => { setSimple(e.target.checked); setSimpleOn(e.target.checked); setShowAll(false) }} /><span>Modo sencillo <small className="muted">· en este teléfono solo sale lo de diario: cotizar, obras, clientes, agenda y qué comprar</small></span></label>
       </section>
 
       <InstallCard />

@@ -37,17 +37,27 @@ export function formatClock(ms: number): string {
 }
 
 /** Pausa: lo que iba corriendo se suma a su fase y el reloj se detiene. */
+const localDay = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+
 export function pauseTimer(t: JobTimer | undefined, now: number): JobTimer {
   const cur = t ?? EMPTY
   if (!cur.run) return cur
   const { run, ...rest } = cur
-  return { ...rest, ms: { ...cur.ms, [run.phase]: phaseMs(cur, run.phase, now) }, last: run.phase }
+  // Para la raya: el rato trabajado se apunta a quien lo corrió, en el día en que empezó.
+  const worked = Math.max(0, now - Date.parse(run.since))
+  const who = run.who || 'Dueño'
+  const day = localDay(Date.parse(run.since))
+  const log = [...(cur.log ?? [])]
+  const i = log.findIndex((l) => l.who === who && l.day === day)
+  if (i >= 0) log[i] = { ...log[i], ms: log[i].ms + worked }
+  else if (worked > 0) log.push({ who, day, ms: worked })
+  return { ...rest, ms: { ...cur.ms, [run.phase]: phaseMs(cur, run.phase, now) }, last: run.phase, ...(log.length && { log: log.slice(-400) }) }
 }
 
 /** Empieza (o continúa) una fase; si otra iba corriendo, primero se guarda su tiempo. */
-export function startPhase(t: JobTimer | undefined, phase: TimerPhase, now: number): JobTimer {
+export function startPhase(t: JobTimer | undefined, phase: TimerPhase, now: number, who?: string): JobTimer {
   const paused = pauseTimer(t, now)
-  return { ...paused, ...(phase === 'instalado' && { noInstall: false }), run: { phase, since: new Date(now).toISOString() }, last: phase }
+  return { ...paused, ...(phase === 'instalado' && { noInstall: false }), run: { phase, since: new Date(now).toISOString(), ...(who && { who }) }, last: phase }
 }
 
 /** La fase en la que se está (corriendo o la última que se trabajó); al inicio, la primera. */

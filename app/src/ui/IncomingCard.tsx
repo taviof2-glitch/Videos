@@ -14,6 +14,7 @@ import CountUp from './CountUp'
 import DateInput from './DateInput'
 import { METHODS } from './forms'
 import { notifyPayment } from './jobNotify'
+import TransferReader from './TransferReader'
 
 const KIND: Record<IncomingItem['kind'], string> = { obra: 'Saldo de obra', fiado: 'Fiado', aceptada: 'Aceptada, falta el anticipo' }
 const WHY: Record<IncomingItem['why'], string> = { entrega: 'el día de la entrega', acordado: 'día acordado', limite: 'fecha límite', '': '' }
@@ -68,6 +69,7 @@ export default function IncomingCard({ business, today }: { business: Business; 
         <strong className="pos"><CountUp cents={r.totalCents} format={money} /></strong>
       </div>
       {done && <p className="success" role="status">{done}</p>}
+      {import.meta.env.VITE_SYNC !== 'off' && <TransferReader business={business} items={r.groups.flatMap((g) => g.items)} names={names} onDone={setDone} />}
       <p className="muted">
         En las próximas 4 semanas: <strong>{money(r.next4Cents)}</strong>
         {r.lateCents > 0 && <> · <span className="neg">ya debió entrar {money(r.lateCents)}</span></>}

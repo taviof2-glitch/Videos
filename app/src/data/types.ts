@@ -68,6 +68,11 @@ export interface Business {
   /** «Mis muebles de siempre»: cotizaciones del Cotizador guardadas como plantilla (ver quoteTemplates.ts). */
   quoteTemplates?: { name: string; state: unknown }[]
   /** Para estimar impuestos del mes (aproximado; no sustituye al contador). */
+  /** Raya semanal: lo que gana por hora cada persona (centavos) y las semanas ya pagadas (`persona|lunes`). */
+  payRates?: Record<string, number>
+  payPaid?: string[]
+  /** Mensajes listos de WhatsApp que escribió el dueño. */
+  quickReplies?: { id: string; title: string; text: string }[]
   tax?: { regime: 'resico' | 'actividad' | 'ninguno'; chargesIva: boolean; /** % de los gastos que tienen factura. */ invoicedPct: number }
   createdAt: string
   updatedAt: string
@@ -427,7 +432,8 @@ export type JobStage = 'anticipo' | 'material' | 'corte' | 'armado' | 'listo' | 
 /** Fases que se cronometran en una obra. */
 export type TimerPhase = 'corte' | 'enchapado' | 'armado' | 'instalado'
 /** Cronómetro de la obra: milisegundos guardados por fase y, si va corriendo, en cuál y desde cuándo. */
-export interface JobTimer { ms: Partial<Record<TimerPhase, number>>; run?: { phase: TimerPhase; since: string }; last?: TimerPhase; noInstall?: boolean }
+/** `log`: tiempo cronometrado por persona y día (para la raya semanal). */
+export interface JobTimer { ms: Partial<Record<TimerPhase, number>>; run?: { phase: TimerPhase; since: string; who?: string }; last?: TimerPhase; noInstall?: boolean; log?: { who: string; day: string; ms: number }[] }
 /** Algo que se usó en la obra y lo que costó (centavos). */
 export interface JobCostLine { id: string; n: string; cents: number }
 

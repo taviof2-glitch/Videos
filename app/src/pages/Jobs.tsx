@@ -1,3 +1,4 @@
+import QuickReplies from '../ui/QuickReplies'
 import JobClose from '../ui/JobClose'
 import { canRecordVideo, progressVideo } from '../ui/progressVideo'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -266,6 +267,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
       {awaitingPayment(job) && item.balanceCents > 0 && (
         <a className="btn sale" href={whatsappLink(balanceReminder({ customer, businessName: business.name, title: item.title, balanceCents: item.balanceCents, currency: business.currency }), phone, business.country)} target="_blank" rel="noopener noreferrer">Recordar saldo de {money(item.balanceCents)} por WhatsApp</a>
       )}
+      <QuickReplies business={business} phone={phone} context={{ customer, title: item.title, balanceCents: item.balanceCents, date: job.deliveryDate }} />
       {item.sale?.status === 'credit' && item.sale.contactId && item.balanceCents > 0 && (
         <QuickPayment business={business} contactId={item.sale.contactId} transactionId={item.sale.id} totalCents={item.sale.amountCents} paidCents={item.sale.amountCents - item.balanceCents} remainingCents={item.balanceCents} currency={business.currency} />
       )}

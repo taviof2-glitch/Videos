@@ -3,11 +3,13 @@ import { Pause, Play, SkipForward, Timer, X } from 'lucide-react'
 import { updateJob } from '../data/jobs'
 import { COST_PRESETS, PHASE_LABEL, addCost, costsPatch, costsTotal, currentPhase, formatClock, formatDuration, looksForgotten, nextPhaseOf, pauseTimer, phaseMs, phasesOf, removeCost, setNoInstall, setPhaseMinutes, startPhase, timerPatch, totalMs } from '../data/jobTimer'
 import { parseMoney } from '../data/money'
+import { useActor } from './actor'
 import type { QuoteJob, TimerPhase } from '../data/types'
 
 /** Cronómetro de la obra por fase: empezar, pausar, continuar y pasar a la siguiente. Las horas van a la ganancia. */
 export function JobTimerCard({ jobId, job, onError }: { jobId: string; job: QuoteJob; onError: (m: string) => void }) {
   const t = job.timer
+  const actor = useActor()
   const [now, setNow] = useState(() => Date.now())
   const [fix, setFix] = useState<TimerPhase>()
   const [fixVal, setFixVal] = useState('')
@@ -35,7 +37,7 @@ export function JobTimerCard({ jobId, job, onError }: { jobId: string; job: Quot
         {list.map((p) => {
           const ms = phaseMs(t, p, now)
           return (
-            <button key={p} type="button" className={`job-phase ${p === cur && started ? 'now' : ''} ${ms > 0 && p !== cur ? 'done' : ''}`} aria-pressed={p === cur && running} onClick={() => save(startPhase(t, p, Date.now()))}>
+            <button key={p} type="button" className={`job-phase ${p === cur && started ? 'now' : ''} ${ms > 0 && p !== cur ? 'done' : ''}`} aria-pressed={p === cur && running} onClick={() => save(startPhase(t, p, Date.now(), actor.name))}>
               <span>{PHASE_LABEL[p]}</span>
               <small>{ms > 0 ? formatDuration(ms) : '—'}</small>
             </button>
@@ -46,8 +48,8 @@ export function JobTimerCard({ jobId, job, onError }: { jobId: string; job: Quot
       <div className="quick">
         {running
           ? <button type="button" className="btn ghost" onClick={() => save(pauseTimer(t, Date.now()))}><Pause aria-hidden /> Pausar</button>
-          : <button type="button" className="btn primary" onClick={() => save(startPhase(t, cur, Date.now()))}><Play aria-hidden /> {started ? `Continuar ${PHASE_LABEL[cur].toLowerCase()}` : 'Empezar corte'}</button>}
-        {started && next && <button type="button" className="btn ghost" onClick={() => save(startPhase(t, next, Date.now()))}><SkipForward aria-hidden /> Sigue: {PHASE_LABEL[next].toLowerCase()}</button>}
+          : <button type="button" className="btn primary" onClick={() => save(startPhase(t, cur, Date.now(), actor.name))}><Play aria-hidden /> {started ? `Continuar ${PHASE_LABEL[cur].toLowerCase()}` : 'Empezar corte'}</button>}
+        {started && next && <button type="button" className="btn ghost" onClick={() => save(startPhase(t, next, Date.now(), actor.name))}><SkipForward aria-hidden /> Sigue: {PHASE_LABEL[next].toLowerCase()}</button>}
       </div>
       <small className="muted">
         {running ? `Corriendo: ${PHASE_LABEL[cur].toLowerCase()}. Pausa si te vas a otra cosa; el tiempo se queda guardado.` : started ? `En pausa. Total: ${formatDuration(total)} (ya cuenta como horas reales en la ganancia).` : 'Toca «Empezar» cuando arranques. Puedes pausar y seguir cuando quieras; también tocar una fase para brincar a ella.'}

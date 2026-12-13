@@ -2,12 +2,12 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cashCut, lastMonthAnchor, monthGoal, saveMonthGoal } from '../data/cashcut'
-import { addDays, dayKey, formatDay } from '../data/dates'
+import { addDays, addMonths, dayKey, formatDay, monthStart } from '../data/dates'
 import { formatMoney, parseMoney } from '../data/money'
 import { reportFileName, reportPdf, reportXlsx } from '../data/reports'
 import { computeStats, statsLabel } from '../data/stats'
 import type { Business } from '../data/types'
-import { downloadBlob } from '../ui/share'
+import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import ForecastCard from '../ui/ForecastCard'
 import TaxCard from '../ui/TaxCard'
 import AsideCard from '../ui/AsideCard'
@@ -24,9 +24,9 @@ export default function CashCut({ business }: { business: Business }) {
   const [busy, setBusy] = useState(false)
   const money = (c: number) => formatMoney(c, business.currency)
   const step = period === 'day' ? 1 : 7
-  const last = lastMonthAnchor(today)
+  const [last, setLast] = useState(() => lastMonthAnchor(today))
 
-  async function report(kind: 'xlsx' | 'pdf') {
+  async function report(kind: 'xlsx' | 'pdf', send = false) {
     setBusy(true)
     setMsg('')
     try {
@@ -34,7 +34,9 @@ export default function CashCut({ business }: { business: Business }) {
       const bytes = kind === 'xlsx' ? await reportXlsx(business, 'month', last, stats) : reportPdf(business, 'month', last, stats)
       const name = reportFileName(business, 'month', last, kind)
       const type = kind === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/pdf'
-      if (await downloadBlob(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), name)) setMsg(`Se guardó ${name}.`)
+      const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type })
+      if (send) await shareFile(new File([blob], name, { type }), `Reporte para el contador · ${statsLabel('month', last)}`, `Ventas, gastos, cobros, pagos y facturas de ${business.name} · ${statsLabel('month', last)}`)
+      else if (await downloadBlob(blob, name)) setMsg(`Se guardó ${name}.`)
     } catch (e) {
       setMsg(e instanceof Error ? e.message : 'No se pudo crear el reporte')
     }
@@ -90,7 +92,13 @@ export default function CashCut({ business }: { business: Business }) {
 
       <section className="card form">
         <h2>Reporte para el contador</h2>
-        <p className="muted">Todo {statsLabel('month', last)}: ventas, gastos, cobros, pagos e inventario.</p>
+        <div className="period-nav">
+          <button type="button" className="icon-btn" aria-label="Mes anterior" onClick={() => setLast(addMonths(last, -1))}><ChevronLeft aria-hidden /></button>
+          <strong className="grow">{statsLabel('month', last)}</strong>
+          <button type="button" className="icon-btn" aria-label="Mes siguiente" disabled={last >= monthStart(today)} onClick={() => setLast(addMonths(last, 1))}><ChevronRight aria-hidden /></button>
+        </div>
+        <p className="muted">Todo el mes en un archivo: ventas, gastos, cobros, pagos, facturas e inventario.</p>
+        {canShareFiles() && <button type="button" className="btn primary" disabled={busy} onClick={() => void report('xlsx', true)}>Mandar al contador</button>}
         <div className="quick">
           <button type="button" className="btn ghost" disabled={busy} onClick={() => void report('xlsx')}>Excel</button>
           <button type="button" className="btn ghost" disabled={busy} onClick={() => void report('pdf')}>PDF</button>

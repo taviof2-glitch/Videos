@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Boxes, Receipt } from 'lucide-react'
+import { Boxes, ListChecks, Receipt } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { priceRises, adjustMaterial, bestPrice, deleteMaterial, isLow, listMaterials, saveMaterial, stockValueCents, SUGGESTED_MATERIALS, UNITS } from '../data/materials'
 import { formatMoney, parseMoney } from '../data/money'
@@ -21,6 +21,7 @@ export default function Materials({ business }: { business: Business }) {
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState('')
   const [ticket, setTicket] = useState(false)
+  const [priceList, setPriceList] = useState(false)
   const [ticketMsg, setTicketMsg] = useState('')
   const [ticketExpense, setTicketExpense] = useState<string>()
   const money = (c: number) => formatMoney(c, business.currency)
@@ -54,8 +55,11 @@ export default function Materials({ business }: { business: Business }) {
       <p className="tab-help">Para comprar: <strong>1</strong> ve qué falta, <strong>2</strong> manda el pedido al proveedor y <strong>3</strong> cuando llegue, lee el ticket para que entre al taller.</p>
       <Link to="/material-necesario" className="btn primary">1 · Ver qué falta comprar</Link>
       <PurchaseOrder business={business} />
-      {ticket ? <TicketReader business={business} onClose={() => setTicket(false)} onDone={(m, id) => { setTicket(false); setTicketMsg(m); setTicketExpense(id) }} /> : (
+      {priceList ? null : ticket ? <TicketReader business={business} onClose={() => setTicket(false)} onDone={(m, id) => { setTicket(false); setTicketMsg(m); setTicketExpense(id) }} /> : (
         import.meta.env.VITE_SYNC !== 'off' && <button type="button" className="btn primary" onClick={() => { setTicket(true); setTicketMsg('') }}><Receipt aria-hidden /> 3 · Ya compré: leer el ticket</button>
+      )}
+      {priceList ? <TicketReader prices business={business} onClose={() => setPriceList(false)} onDone={(m) => { setPriceList(false); setTicketMsg(m); setTicketExpense(undefined) }} /> : (
+        import.meta.env.VITE_SYNC !== 'off' && !ticket && <button type="button" className="btn ghost" onClick={() => { setPriceList(true); setTicketMsg('') }}><ListChecks aria-hidden /> Subir lista de precios del proveedor</button>
       )}
 
       {list.length > 0 && (

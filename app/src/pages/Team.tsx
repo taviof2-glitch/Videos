@@ -1,3 +1,5 @@
+import PayrollCard from '../ui/PayrollCard'
+import { dayKey } from '../data/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { createEmployee, listEmployees, PERMISSIONS, PIN_HELP, removeEmployee, setOwnerPin, updateEmployee, type Permission } from '../data/team'
@@ -55,6 +57,8 @@ export default function Team({ business }: { business: Business }) {
         <h1>Empleados</h1>
       </section>
       <p className="muted">Cada persona entra con su PIN y ve solo lo que le permitas. Cada venta y gasto queda con el nombre de quien lo registró.</p>
+
+      <PayrollCard business={business} today={dayKey(new Date(), business.timezone)} />
 
       <section className="card form">
         <h2>{owner ? 'Tu PIN de dueño' : 'Primero, tu PIN de dueño'}</h2>

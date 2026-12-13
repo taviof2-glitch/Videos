@@ -1,3 +1,4 @@
+import QuickReplies from '../ui/QuickReplies'
 import { haptic } from '../ui/celebrate'
 import { useLiveQuery } from 'dexie-react-hooks'
 import ClientHistory from '../ui/ClientHistory'
@@ -114,6 +115,7 @@ function Editor({ business, type, contact }: { business: Business; type: Contact
         </button>
       </form>
 
+      {contact && type === 'customer' && <section className="card"><QuickReplies business={business} phone={contact.phone ?? ''} context={{ customer: contact.name }} /></section>}
       {contact && type === 'customer' && <ClientHistory business={business} contact={contact} />}
       {deleteError && <p className="error" role="alert">{deleteError}</p>}
       {contact &&

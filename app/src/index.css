@@ -1791,3 +1791,35 @@ button.link, a.link { padding-block: .6rem; }
 .grid.even .module > span small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 
 .btn.sticky-save { position: sticky; bottom: calc(var(--tabbar-h) + .6rem + env(safe-area-inset-bottom, 0px)); z-index: 5; box-shadow: 0 0 0 4px var(--card, #fff), 0 14px 28px -12px rgb(0 0 0 / .35); }
+
+/* Foto de la transferencia → pago */
+.transfer-reader { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6rem; min-width: 0; }
+.transfer-reader > .btn { white-space: normal; text-align: center; }
+.transfer-read small, .transfer-read .check span { overflow-wrap: anywhere; }
+.transfer-read { display: grid; grid-template-columns: minmax(0, 1fr); gap: .55rem; padding: .8rem; border-radius: 14px; background: var(--inset); }
+.transfer-sum { margin: 0; }
+.transfer-sum strong { font-size: 1.3rem; }
+.transfer-pick { border: 0; padding: 0; margin: 0; display: grid; gap: .45rem; }
+.transfer-pick legend { font-weight: 600; padding: 0; margin-bottom: .2rem; }
+
+/* Raya de la semana */
+.payroll-rows { list-style: none; padding: 0; margin: 0; display: grid; gap: .7rem; }
+.payroll-rows > li { display: grid; gap: .35rem; padding: .75rem; border-radius: 14px; background: var(--inset); }
+.payroll-pay { display: flex; align-items: end; gap: .6rem; }
+.payroll-pay label { flex: 1 1 0; min-width: 0; }
+.payroll-pay .btn, .payroll-pay .badge { flex: none; margin-bottom: .2rem; }
+
+/* Mensajes listos de WhatsApp */
+.quick-replies { display: grid; gap: .5rem; border-radius: 14px; background: var(--inset); padding: .2rem .8rem; }
+.quick-replies[open] { padding-bottom: .8rem; }
+.quick-replies > summary { min-height: 44px; display: flex; align-items: center; gap: .4rem; font-weight: 600; cursor: pointer; }
+.quick-replies > ul { list-style: none; padding: 0; margin: 0 0 .5rem; display: grid; gap: .45rem; }
+.quick-replies > ul > li { display: flex; align-items: center; gap: .3rem; }
+.quick-replies > ul > li > a { flex: 1 1 0; min-width: 0; display: grid; gap: .1rem; padding: .6rem .7rem; border-radius: 12px; background: var(--card); color: var(--ink); text-decoration: none; transition: transform 140ms var(--ease-out); }
+.quick-replies > ul > li > a:active { transform: scale(.98); }
+.quick-replies > ul > li > a small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.quick-replies .form { display: grid; gap: .5rem; margin-bottom: .4rem; }
+@media (prefers-reduced-motion: reduce) { .quick-replies > ul > li > a { transition: none; } .quick-replies > ul > li > a:active { transform: none; } }
+
+/* Modo sencillo: Inicio sin el bloque «Descubre» */
+[data-simple] .discover, [data-simple] .discover ~ .banner, [data-simple] .discover ~ .tiles { display: none; }
