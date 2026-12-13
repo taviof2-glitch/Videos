@@ -419,7 +419,7 @@ export default function Quoter({ business }: { business: Business }) {
         <h1>Cotizador <Hint title="Cotizador">Elige el mueble, pon medidas y el precio sale solo arriba. «Bases» y «Servicios» arman muebles a detalle; «Lista de cortes» te da las piezas; en «Mis costos» pones lo que te cuesta el material y tu hora.</Hint></h1>
         <Link to="/cotizaciones" className="btn ghost small">Cotizaciones</Link>
       </section>
-      <div className="inline-links"><span className="muted">También:</span><Link to="/casa" className="chip chip-ic"><HomeIcon aria-hidden />Casa completa</Link><Link to="/disenar" className="chip chip-ic"><Box aria-hidden />Mueble 3D</Link><Link to="/cocina-3d" className="chip chip-ic"><CookingPot aria-hidden />Cocina 3D</Link><Link to="/cortes" className="chip chip-ic"><Scissors aria-hidden />Lista de cortes</Link></div>
+      <div className="inline-links one-row"><span className="muted">También:</span><Link to="/casa" className="chip chip-ic"><HomeIcon aria-hidden />Casa completa</Link><Link to="/disenar" className="chip chip-ic"><Box aria-hidden />Mueble 3D</Link><Link to="/cocina-3d" className="chip chip-ic"><CookingPot aria-hidden />Cocina 3D</Link><Link to="/cortes" className="chip chip-ic"><Scissors aria-hidden />Lista de cortes</Link></div>
       <div className="tabs tabs-5" role="tablist" aria-label="Cotizador">
         <button type="button" role="tab" aria-selected={tab === 'cotizar'} className={`tab-btn ${tab === 'cotizar' ? 'on' : ''}`} onClick={() => setTab('cotizar')}>Cotizar</button>
         <button type="button" role="tab" aria-selected={tab === 'bases'} className={`tab-btn ${tab === 'bases' ? 'on' : ''}`} onClick={() => setTab('bases')}>Bases</button>

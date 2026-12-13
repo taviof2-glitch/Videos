@@ -70,7 +70,7 @@ export default function Home({ business }: { business: Business }) {
     for (let i = 0; i < 5; i++) anchors.unshift(shiftAnchor('month', anchors[0], -1))
     return Promise.all(anchors.map((a) => balanceForRange(business.id, periodRange('month', a, business.timezone)).then((b) => b.incomeCents)))
   }, [business.id, today, business.timezone])
-  const change = day && yesterday ? changeVsYesterday(day.incomeCents, yesterday.incomeCents) : undefined
+  const change = day && yesterday && (day.incomeCents > 0 || yesterday.incomeCents > 0) ? changeVsYesterday(day.incomeCents, yesterday.incomeCents) : undefined
   const receivable = useLiveQuery(() => debtSummary(business.id, 'receivable', today), [business.id, today])
   const payable = useLiveQuery(() => debtSummary(business.id, 'payable', today), [business.id, today])
   // Las cotizaciones que nunca se concretaron se borran solas a los 30 días (con aviso 5 días antes).

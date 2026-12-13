@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Receipt } from 'lucide-react'
+import { Boxes, Receipt } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { priceRises, adjustMaterial, bestPrice, deleteMaterial, isLow, listMaterials, saveMaterial, stockValueCents, SUGGESTED_MATERIALS, UNITS } from '../data/materials'
 import { formatMoney, parseMoney } from '../data/money'
@@ -70,7 +70,9 @@ export default function Materials({ business }: { business: Business }) {
 
       {list.length === 0 && editing !== 'new' && (
         <section className="card empty-state">
-          <p>Todavía no tienes material registrado. Agrega tus hojas y herrajes para saber qué hay, qué falta y quién lo vende más barato.</p>
+          <Boxes aria-hidden strokeWidth={1.75} />
+          <h2>Aún no tienes material</h2>
+          <p className="muted">Agrega tus hojas y herrajes para saber qué hay, qué falta y quién lo vende más barato.</p>
         </section>
       )}
 

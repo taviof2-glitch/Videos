@@ -37,7 +37,7 @@ import { autoUseOnCut, materialShortage } from '../data/materialUse'
 import { fromCutPieces, labelsPdf } from '../data/labels'
 import { downloadBlob } from '../ui/share'
 import { preparePhoto } from '../ui/logo'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Hammer } from 'lucide-react'
 
 /** Obras del taller: en qué etapa va cada trabajo, cuándo se entrega y cuánto dejó. */
 export default function Jobs({ business }: { business: Business }) {
@@ -151,7 +151,9 @@ export default function Jobs({ business }: { business: Business }) {
       {jobs.length > 0 && active.length === 0 && !adding && <p className="muted">No hay obras en curso. Las terminadas están abajo.</p>}
       {jobs.length === 0 && !adding && (
         <section className="card empty-state">
-          <p>Todavía no tienes obras. Cuando un cliente acepte una cotización o te deje un encargo fiado, pásalo a obra para seguirlo hasta entregarlo y cobrarlo.</p>
+          <Hammer aria-hidden strokeWidth={1.75} />
+          <h2>Aún no tienes obras</h2>
+          <p className="muted">Cuando un cliente acepte una cotización o te deje un encargo fiado, pásalo a obra para seguirlo hasta entregarlo y cobrarlo.</p>
         </section>
       )}
 

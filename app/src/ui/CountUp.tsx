@@ -20,5 +20,7 @@ export default function CountUp({ cents, format }: { cents: number; format: (c: 
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [cents])
-  return <>{format(shown)}</>
+  // Los centavos van aparte para poder dibujarlos más chicos junto a una cifra grande.
+  const txt = format(shown), dot = txt.lastIndexOf('.')
+  return dot > 0 && /^\d{2}$/.test(txt.slice(dot + 1)) ? <>{txt.slice(0, dot)}<span className="cents">{txt.slice(dot)}</span></> : <>{txt}</>
 }

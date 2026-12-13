@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, MapPin, Navigation, Phone } from 'lucide-react'
+import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, MapPin, Navigation, Phone } from 'lucide-react'
 import { createAppointment, formatTime, KIND_LABEL, KINDS, listAppointments, mapsLink, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput } from '../data/agenda'
 import { getContact, listContacts, updateContact } from '../data/contacts'
 import { addDays, dayKey, formatDay, weekdayShort, weekStart } from '../data/dates'
@@ -95,7 +95,13 @@ export default function Agenda({ business }: { business: Business }) {
           )
         })
       )}
-      {list && list.length === 0 && <p className="muted">No hay citas esta semana.</p>}
+      {list && list.length === 0 && (
+        <section className="card empty-state">
+          <CalendarDays aria-hidden strokeWidth={1.75} />
+          <h2>Sin citas esta semana</h2>
+          <p className="muted">Agenda una visita para medir, una instalación o una entrega con «Nueva cita».</p>
+        </section>
+      )}
     </>
   )
 }

@@ -22,7 +22,11 @@ export default function Search({ business }: { business: Business }) {
         <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nombre, teléfono, folio, concepto…" aria-label="Buscar" enterKeyHint="search" />
       </label>
       {debounced.trim().length < 2 ? (
-        <p className="muted">Escribe al menos 2 letras. Busca en clientes, proveedores, obras, cotizaciones, ventas, gastos, pedidos, productos y citas.</p>
+        <section className="empty-state">
+          <SearchIcon aria-hidden strokeWidth={1.75} />
+          <h2>Busca en toda la app</h2>
+          <p className="muted">Escribe al menos 2 letras: clientes, proveedores, obras, cotizaciones, ventas, gastos, pedidos, productos y citas.</p>
+        </section>
       ) : hits === undefined ? <p className="loading">Buscando…</p> : hits.length === 0 ? (
         <p className="muted">No encontré nada con «{debounced}».</p>
       ) : (

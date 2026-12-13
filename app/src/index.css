@@ -1747,3 +1747,30 @@ button.link, a.link { padding-block: .6rem; }
 /* Ayudas largas: quedan detrás de «¿Cómo funciona?» para no alargar la pantalla. */
 .mini-fold.tip > summary { font-weight: 500; font-size: .88rem; color: var(--muted); min-height: 44px; text-decoration: underline dotted; text-underline-offset: 3px; }
 .mini-fold.tip[open] > summary { margin-bottom: .2rem; }
+
+/* ——— Pulido de fluidez (dic 2026) ——— */
+/* Centavos más chicos junto a la cifra grande, como en las apps de banco. */
+.hero-big .cents { font-size: .52em; font-weight: 700; letter-spacing: -.01em; opacity: .72; margin-left: .04em; }
+/* Renglones que se deslizan de lado: la orilla se desvanece solo donde todavía hay más que ver. */
+@property --fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@keyframes edge-fade { 0% { --fade-l: 0px; --fade-r: 30px; } 10% { --fade-l: 30px; } 90% { --fade-r: 30px; } 100% { --fade-l: 30px; --fade-r: 0px; } }
+@supports (animation-timeline: scroll()) {
+  .chips:not(.wrap), .inline-links.one-row {
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+    animation: edge-fade linear both; animation-timeline: scroll(self inline);
+  }
+  .content > .chips:not(.wrap), .content > .inline-links.one-row { animation: enter-tab 320ms var(--ease-out) backwards, edge-fade linear both; animation-timeline: auto, scroll(self inline); }
+}
+.inline-links.one-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; white-space: nowrap; }
+.inline-links.one-row::-webkit-scrollbar { display: none; }
+.inline-links.one-row > * { flex: none; }
+/* Botones de un selector: si el texto parte en dos renglones, que parta parejo. */
+.seg button { line-height: 1.15; text-wrap: balance; }
+.seg.three button { font-size: .92rem; }
+/* Mueble elegido en el Cotizador: el nombre usa todo el ancho y «Cambiar» baja a la derecha en pantallas chicas. */
+.pick-open { flex-wrap: wrap; }
+.pick-open-txt { flex: 1 1 150px; }
+.pick-open-go { margin-left: auto; }
+.search-box + .empty-state { padding-top: 2.75rem; }
