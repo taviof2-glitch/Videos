@@ -79,16 +79,16 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 6aee3ab Seis ayudas: lista de precios, foto de transferencia, raya semanal, modo sencillo, mensajes listos y reporte del contador
+- 3c27289 Fluidez: pasos en el Cotizador, dinero con comas, guardar fijo y menos estorbos
 - 4c376c7 Pulido de diseño: estados vacíos, centavos chicos, orillas desvanecidas y Cotizador más limpio
 - 142918f Boceto del vanity con profundidad: mueble abajo y espejo aparte de 5 cm
 - 56e6746 Cotizar espejos a la medida por cm2 en Servicios
-- 1139173 Puertas: medida opcional del vano y fijo cuando pasa de 1.00 x 2.40 m
-- 808cc1f npm test en la raíz corre las pruebas de la app
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-13 02:45:01 UTC
+**Hook generated:** 2026-12-13 03:31:26 UTC
 <!-- post-compact-recovery-end -->
