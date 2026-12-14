@@ -175,10 +175,10 @@ export default function Jobs({ business }: { business: Business }) {
         if (!here.length) return null
         return (
           <section key={stage} className="job-stage">
-            <h2>{STAGE_LABEL[stage]} <small className="muted">({here.length})</small></h2>
-            <ul className="fixed-list">
+            <h2><i className={`stage-dot st-${stage}`} aria-hidden />{STAGE_LABEL[stage]} <small className="muted">({here.length})</small></h2>
+            <ul className="fixed-list job-rows">
               {here.map((q) => (
-                <JobCard key={q.id} business={business} item={q} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
+                <JobCard key={q.id} business={business} item={q} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} details={target === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
               ))}
             </ul>
           </section>
@@ -192,9 +192,9 @@ export default function Jobs({ business }: { business: Business }) {
         return (
           <details className="card job-done">
             <summary><strong>Terminadas</strong> <small className="muted">({done.length}) · ya entregadas y pagadas</small></summary>
-            <ul className="fixed-list">
+            <ul className="fixed-list job-rows">
               {done.map((q) => (
-                <JobCard key={q.id} business={business} item={q} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
+                <JobCard key={q.id} business={business} item={q} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} details={target === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
               ))}
             </ul>
           </details>
@@ -207,7 +207,7 @@ export default function Jobs({ business }: { business: Business }) {
   )
 }
 
-function JobCard({ business, item, customer, phone, today, open, onToggle, money }: { business: Business; item: JobItem; customer: string; phone: string; today: string; open: boolean; onToggle: () => void; money: (c: number) => string }) {
+function JobCard({ business, item, customer, phone, today, open, details, onToggle, money }: { business: Business; item: JobItem; customer: string; phone: string; today: string; open: boolean; details?: boolean; onToggle: () => void; money: (c: number) => string }) {
   const { job } = item
   const can = useCan()
   const i = STAGES.indexOf(job.stage)
@@ -219,6 +219,9 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
   const [paidMsg, setPaidMsg] = useState('')
   // Al pasar a «Material comprado» se pregunta ahí mismo cuánto se gastó.
   const [askMat, setAskMat] = useState<string>()
+  // Tres vistas: renglón chico, vistazo (lo más importante) y la obra completa (`open`), con sus detalles aparte.
+  const [peek, setPeek] = useState(false)
+  const [det, setDet] = useState(!!details)
   // Liquidar anota el dinero: la cotización se vuelve venta pagada o se abona lo que faltaba de la venta fiada.
   const settle = async () => {
     const r = await settleJob(business.id, item.id)
@@ -233,18 +236,45 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
     }
   }))
   const short = !job.materialUse && i < STAGES.indexOf('corte') && item.quote ? materialShortage(business, item.quote) : []
+  const late = isLate(job, today)
+  const when = isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate
+  const badge = job.deliveryDate && when && <span className={`badge ${late ? 'out' : isDelivered(job) ? 'ok' : 'muted'}`}>{late ? 'Atrasada · ' : isDelivered(job) ? 'Entregada · ' : 'Entrega '}{weekdayShort(when)} {formatDay(when)}</span>
+  if (!open) return (
+    <li className={`job-row ${peek ? 'peek' : ''}`} id={`obra-${item.id}`}>
+      <button type="button" className="job-row-head" aria-expanded={peek} onClick={() => setPeek(!peek)}>
+        <span className="row-between"><strong>{customer}</strong><strong>{money(item.totalCents)}</strong></span>
+        <span className="row-between"><small className="muted">{item.title}</small>{badge}</span>
+      </button>
+      {peek && (
+        <div className="job-peek">
+          <div className="job-steps" aria-hidden>{STAGES.map((st, k) => <span key={st} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
+          <small className="steps-label">{STAGE_LABEL[job.stage]} · paso {i + 1} de {STAGES.length}</small>
+          <small className={item.balanceCents > 0 ? 'muted' : 'pos'}>{item.balanceCents > 0 ? `Falta cobrar ${money(item.balanceCents)}` : '✓ Ya está liquidado'}{item.quote?.color ? ` · 🎨 ${item.quote.color}` : ''}</small>
+          {short.length > 0 && <small className="neg">⚠️ No alcanza el material para cortar</small>}
+          {cutMsg && <p className="success" role="status">✓ {cutMsg}</p>}
+          {paidMsg && <p className="success" role="status">✓ {paidMsg}</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+          <div className="quick">
+            <button type="button" className="btn ghost" onClick={onToggle}>Abrir obra</button>
+            {i < STAGES.length - 1 && <button type="button" className="btn primary" onClick={() => go(STAGES[i + 1])}>{STAGE_LABEL[STAGES[i + 1]]} →</button>}
+          </div>
+        </div>
+      )}
+    </li>
+  )
   return (
-    <li className="card" id={`obra-${item.id}`}>
+    <li className="card job-full" id={`obra-${item.id}`}>
+      <button type="button" className="link job-close" onClick={onToggle}>← Cerrar obra</button>
       <div className="row-between">
         <strong>{customer}</strong>
         <strong>{money(item.totalCents)}</strong>
       </div>
       <div className="row-between">
         <small className="muted">{item.title} · {item.folio}{item.quote?.color ? ` · 🎨 ${item.quote.color}` : ''}</small>
-        {job.deliveryDate && <span className={`badge ${isLate(job, today) ? 'out' : isDelivered(job) ? 'ok' : 'muted'}`}>{isLate(job, today) ? 'Atrasada · ' : isDelivered(job) ? 'Entregada · ' : 'Entrega '}{weekdayShort(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)} {formatDay(isDelivered(job) && job.deliveredAt ? job.deliveredAt : job.deliveryDate)}</span>}
+        {badge}
       </div>
       {can('balance') && (() => { const p = jobProfit(business, item); return (
-        <button type="button" className={`job-gain ${p.profitCents < 0 ? 'bad' : ''}`} onClick={onToggle}>
+        <button type="button" className={`job-gain ${p.profitCents < 0 ? 'bad' : ''}`} onClick={() => setDet(!det)}>
           <span>{p.profitCents >= 0 ? 'Ganancia' : 'Pérdida'}{p.auto ? ' calculada' : ' real'}</span>
           <strong>{p.auto ? '≈ ' : ''}{money(Math.abs(p.profitCents))} <small>({Math.round((p.profitCents / Math.max(1, p.incomeCents)) * 100)} %)</small></strong>
         </button>
@@ -254,8 +284,8 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
       {job.stage !== 'liquidado' && <JobTimerCard jobId={item.id} job={job} onError={setError} />}
       {short.length > 0 && <p className="note-box bad">⚠️ No alcanza para cortar: {short.map((x) => x.missing ? `${x.name} (no está en Material del taller)` : `${x.name}: faltan ${Math.round((x.need - x.have) * 10) / 10} ${x.unit}`).join('; ')}.</p>}
       {cutMsg && <p className="success" role="status">✓ {cutMsg}</p>}
-      {i >= STAGES.indexOf('corte') && !isDelivered(job) && !job.materialUse && !!item.quote?.quoter?.cut && !open && (
-        <button type="button" className="link" onClick={onToggle}>¿Ya cortaste? Descuenta el material del taller →</button>
+      {i >= STAGES.indexOf('corte') && !isDelivered(job) && !job.materialUse && !!item.quote?.quoter?.cut && !det && (
+        <button type="button" className="link" onClick={() => setDet(true)}>¿Ya cortaste? Descuenta el material del taller →</button>
       )}
       <div className="quick">
         {i > 0 && <button type="button" className="btn ghost" onClick={() => go(STAGES[i - 1])}>← Regresar</button>}
@@ -283,7 +313,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
       )}
       {paidMsg && <p className="success" role="status">✓ {paidMsg}</p>}
       {item.job.stage === 'liquidado' && <FinalProfit business={business} item={item} money={money} customer={customer} phone={phone} />}
-      <button type="button" className="btn ghost" aria-expanded={open} onClick={onToggle}>{open ? 'Ocultar detalles' : 'Detalles'}</button>
+      <button type="button" className="btn ghost" aria-expanded={det} onClick={() => setDet(!det)}>{det ? 'Ocultar detalles' : 'Detalles'}</button>
       {error && <p className="error" role="alert">{error}</p>}
       {askMat !== undefined && (
         <form className="ask-mat" onSubmit={(e) => { e.preventDefault(); const c = parseMoney(askMat); if (c !== null && c !== undefined && c > 0) run(updateJob(item.id, { realMaterialCents: c }).then(() => setAskMat(undefined))); else setAskMat(undefined) }}>
@@ -292,7 +322,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, money
           <button type="button" className="btn ghost small" onClick={() => setAskMat(undefined)}>Luego</button>
         </form>
       )}
-      {open && <JobDetails business={business} item={item} customer={customer} phone={phone} money={money} showCosts={can('balance')} onError={setError} />}
+      {det && <JobDetails business={business} item={item} customer={customer} phone={phone} money={money} showCosts={can('balance')} onError={setError} />}
     </li>
   )
 }

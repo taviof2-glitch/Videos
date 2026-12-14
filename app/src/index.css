@@ -1823,3 +1823,21 @@ button.link, a.link { padding-block: .6rem; }
 
 /* Modo sencillo: Inicio sin el bloque «Descubre» */
 [data-simple] .discover, [data-simple] .discover ~ .banner, [data-simple] .discover ~ .tiles { display: none; }
+
+/* Obras por secciones: cada etapa es una ficha con renglones chicos; al tocar sale el vistazo y de ahí se abre la obra. */
+.job-stage > h2 { display: flex; align-items: center; gap: .45rem; }
+.stage-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+.stage-dot.st-anticipo { background: #0a84ff; } .stage-dot.st-listo { background: #30b0c7; } .stage-dot.st-material { background: #ff9500; } .stage-dot.st-corte { background: #af52de; }
+.stage-dot.st-armado { background: #5856d6; } .stage-dot.st-instalado { background: #34c759; }
+.job-rows { background: var(--card); border-radius: 22px; overflow: hidden; gap: 0 !important; }
+.job-done .job-rows { border-radius: 14px; background: transparent; }
+.job-row { border-bottom: 1px solid var(--line); list-style: none; }
+.job-row:last-child { border-bottom: 0; }
+.job-row-head { display: grid; gap: .3rem; width: 100%; padding: .85rem 1rem; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.job-row-head:active { background: var(--inset); }
+.job-row-head .row-between { gap: .6rem; }
+.job-row-head small { overflow-wrap: anywhere; min-width: 0; }
+.job-row.peek { background: var(--inset); }
+.job-peek { display: grid; gap: .5rem; padding: 0 1rem 1rem; }
+.job-rows > .job-full { border-radius: 0; border-bottom: 1px solid var(--line); }
+.job-close { justify-self: start; padding: 0; }
