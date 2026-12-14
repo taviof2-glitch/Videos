@@ -671,7 +671,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .kitchen-spot { border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: .5rem .75rem .75rem; margin: 0; }
 .kitchen-spot legend { font-weight: 700; padding: 0 .25rem; }
 .kitchen-mods { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
-.kitchen-mods li { display: grid; grid-template-columns: auto minmax(0, 1fr) 5rem 44px; gap: .35rem; align-items: center; }
+.kitchen-mods li { display: grid; grid-template-columns: auto minmax(0, 1fr) 4.6rem auto 44px; gap: .35rem; align-items: center; }
 .kitchen-mods select { padding-left: .6rem; padding-right: 1.6rem; }
 .warn-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .3rem; }
 .guide ul { padding-left: 1.1rem; margin: .5rem 0 0; display: grid; gap: .4rem; }

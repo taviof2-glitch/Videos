@@ -9,6 +9,7 @@ import { usableRests } from '../data/offcuts'
 import { removeFavorite, saveFavorite } from '../data/favorites'
 import { labelsPdf } from '../data/labels'
 import { fieldMm, fieldShown, APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState, type Layout, type BPiece } from '../data/bases'
+import { releaseModule, setModuleWidth } from '../data/kitchen3d'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modulesOf, STD, walls, type KitchenState, type KKind, type KModule, type Pared, type Spot } from '../data/kitchen'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, type QuoterConfig } from '../data/quoter'
@@ -396,6 +397,7 @@ function KitchenForm({ k, onChange }: { k: KitchenState; onChange: (k: KitchenSt
       {spot('refri', 'Refri (hueco)', [700, 750, 800, 900, 1000])}
       <label className="check"><input type="checkbox" checked={k.alacenas} onChange={(e) => set({ alacenas: e.target.checked })} /><span>Lleva alacenas</span></label>
       <label className="check"><input type="checkbox" checked={k.torre} onChange={(e) => set({ torre: e.target.checked })} /><span>Lleva torre / despensa de 60</span></label>
+      <label className="check"><input type="checkbox" checked={!!k.sobreRefri} onChange={(e) => set({ sobreRefri: e.target.checked })} /><span>Lleva mueble arriba del refri (40 cm de alto)</span></label>
       {warn.length > 0 && <ul className="warn-list">{warn.map((w) => <li key={w} className="warn">{w}</li>)}</ul>}
       <h3>Módulos <small className="muted">({mods.filter((m) => m.kind !== 'refri' && m.kind !== 'ajuste').length})</small></h3>
       <ul className="kitchen-mods">
@@ -405,13 +407,14 @@ function KitchenForm({ k, onChange }: { k: KitchenState; onChange: (k: KitchenSt
             <select aria-label={`Tipo del módulo ${i + 1}`} value={m.kind} onChange={(e) => editMods(mods.map((x) => (x.id === m.id ? { ...x, kind: e.target.value as KKind } : x)))}>
               {KINDS.map((kd) => <option key={kd} value={kd}>{KIND_NAME[kd]}</option>)}
             </select>
-            <select aria-label={`Ancho del módulo ${i + 1}`} value={m.ancho} onChange={(e) => editMods(mods.map((x) => (x.id === m.id ? { ...x, ancho: Number(e.target.value) } : x)))}>
-              {[...new Set([...STD, m.ancho])].sort((a, b) => a - b).map((w) => <option key={w} value={w}>{w}</option>)}
-            </select>
+<input className="kitchen-w" aria-label={`Ancho del módulo ${i + 1} (mm)`} key={`${m.id}-${m.ancho}`} defaultValue={m.ancho} inputMode="numeric" list="kitchen-std" onBlur={(e) => { const v = parseInt(e.target.value) || 0; if (v >= 20 && v !== m.ancho) editMods(setModuleWidth(k, mods, m.id, v)) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+            {m.fijo ? <button type="button" className="chip on" aria-label={`Quitar la medida fija del módulo ${i + 1}`} onClick={() => editMods(releaseModule(k, mods, m.id))}>fija</button> : <span />}
             <button type="button" className="btn small ghost" aria-label={`Quitar el módulo ${i + 1}`} onClick={() => editMods(mods.filter((x) => x.id !== m.id))}>✕</button>
           </li>
         ))}
       </ul>
+      <datalist id="kitchen-std">{STD.map((w) => <option key={w} value={w} />)}</datalist>
+      <small className="muted">Escribe el ancho (mm) del módulo que quieras: queda fijo y los demás de esa pared se reparten en partes iguales. Toca «fija» para soltarlo.</small>
       <div className="quick">
         <button type="button" className="btn ghost" onClick={() => editMods([...mods, { id: `n${Date.now()}`, pared: ws[0], kind: 'bajo', ancho: 600 }])}>Agregar módulo</button>
         {k.modules && <button type="button" className="btn ghost" onClick={() => onChange({ ...k, modules: undefined })}>Volver a repartir</button>}
