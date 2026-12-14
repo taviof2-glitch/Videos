@@ -9,7 +9,7 @@ import { isLate, listJobs, STAGE_LABEL } from '../data/jobs'
 import type { Business } from '../data/types'
 import { addWait, listWait, removeWait } from '../data/crm'
 import { whatsappLink } from '../data/reminder'
-import { autoPlan, hoursPerDay, isPlannable, planByDay, planWeekDays, savePlan, togglePlanDay } from '../data/weekPlan'
+import { autoPlan, hoursPerDay, isPlannable, planByDay, planHorizon, planWeekDays, savePlan, togglePlanDay } from '../data/weekPlan'
 
 /** Plan de la semana en el taller: qué obra se trabaja cada día, con aviso si un día queda sobrecargado. */
 export default function WeekPlan({ business }: { business: Business }) {
@@ -30,8 +30,14 @@ export default function WeekPlan({ business }: { business: Business }) {
   const thisWeek = weekStart(anchor) === weekStart(today)
 
   async function auto() {
-    await savePlan(jobs, days, autoPlan(business, jobs, days, today))
-    setMsg('Listo: acomodé las obras por fecha de entrega. Ajusta los días que quieras.')
+    // Desde esta semana hacia adelante: lo que no cabe se pasa a las semanas siguientes, sin repetir obras.
+    const all = planHorizon(anchor)
+    const next = autoPlan(business, jobs, all, today)
+    await savePlan(jobs, all, next)
+    const last = [...next.values()].flat().sort().pop()
+    setMsg(!last ? 'No queda nada por acomodar desde esta semana: todo ya está planeado antes.'
+      : last > days[5] ? `Listo: acomodé las obras por fecha de entrega. No todo cabe en esta semana: el trabajo sigue hasta el ${formatDay(last)}. Pasa a la semana siguiente para verlo.`
+      : 'Listo: acomodé las obras por fecha de entrega y todo cabe en esta semana. Ajusta los días que quieras.')
   }
 
   return (
@@ -44,7 +50,7 @@ export default function WeekPlan({ business }: { business: Business }) {
         {!thisWeek && <button type="button" className="link" onClick={() => setAnchor(today)}>Hoy</button>}
         <button type="button" className="btn ghost small" aria-label="Semana siguiente" onClick={() => setAnchor(addDays(anchor, 7))}><ChevronRight aria-hidden /></button>
       </div>
-      {jobs.length > 0 && days[5] >= today && <button type="button" className="btn primary" onClick={() => void auto()}><Wand2 aria-hidden /> Acomodar solo esta semana</button>}
+      {jobs.length > 0 && days[5] >= today && <button type="button" className="btn primary" onClick={() => void auto()}><Wand2 aria-hidden /> Acomodar solo desde esta semana</button>}
       {msg && <p className="success" role="status">{msg}</p>}
       {plan.some((d) => d.over) && <p className="note-box bad">⚠️ {plan.filter((d) => d.over).map((d) => `${weekdayShort(d.day)} ${formatDay(d.day)}`).join(', ')}: más trabajo del que cabe en {cap} h. Mueve alguna obra a otro día o avisa al cliente.</p>}
 
@@ -59,7 +65,7 @@ export default function WeekPlan({ business }: { business: Business }) {
           <div className="plan-bar" aria-hidden><span style={{ width: `${Math.min(100, (d.hours / cap) * 100)}%` }} /></div>
           {d.entries.length ? d.entries.map((e) => (
             <div key={e.job.id} className="plan-job">
-              <span>{name(e.job)}<small className="muted"> · {STAGE_LABEL[e.job.job.stage]} · {e.hours} h</small></span>
+              <span>{name(e.job)}<small className="muted"> · {STAGE_LABEL[e.job.job.stage]} · {e.hours > 0 ? `${e.hours} h` : 'ya se termina antes'}</small></span>
               {d.day >= today && <button type="button" className="link danger-link" aria-label={`Quitar ${e.job.title} de este día`} onClick={() => void togglePlanDay(e.job, d.day)}>×</button>}
             </div>
           )) : <p className="muted">{d.day < today ? 'Ya pasó.' : 'Libre.'}</p>}

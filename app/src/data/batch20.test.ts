@@ -6,7 +6,8 @@ import { listJobs, startJob } from './jobs'
 import { createQuote } from './quotes'
 import { matches, searchAll } from './search'
 import type { Business } from './types'
-import { autoPlan, planByDay, planWeekDays, savePlan, togglePlanDay } from './weekPlan'
+import { autoPlan, planByDay, planHorizon, planWeekDays, savePlan, togglePlanDay } from './weekPlan'
+import { jobLeftHours } from './capacity'
 
 let biz: Business
 beforeEach(async () => {
@@ -57,6 +58,28 @@ describe('plan de la semana', () => {
     await savePlan(jobs, days, new Map([[cocina.id, ['2026-12-01']], [closet.id, ['2026-12-01']]]))
     jobs = await listJobs(biz.id)
     expect(planByDay(biz, jobs, days, today)[1].over).toBe(true)
+    // Varias semanas: cada obra gasta sus horas una sola vez; la semana siguiente no repite lo ya planeado.
+    const two = planHorizon(today, 2)
+    await savePlan(jobs, two, autoPlan(biz, jobs, two, today))
+    jobs = await listJobs(biz.id)
+    const total = jobs.reduce((s, j) => s + jobLeftHours(biz, j), 0)
+    expect(total).toBeGreaterThan(0)
+    // Con jornada de 2 h el trabajo no cabe en una semana: se parte entre las dos sin repetirse.
+    const slow = { ...biz, quoter: { ...(biz as { quoter?: object }).quoter, cfg: { hDia: 2 } } } as typeof biz
+    const sp = autoPlan(slow, jobs, two, today)
+    const spDays = [...sp.values()].flat()
+    expect(new Set(spDays).size).toBe(spDays.length) // con 2 h al día, ningún día lleva dos obras
+    expect(spDays.length).toBe(Math.min(12, Math.ceil(total / 2 - 0.02)))
+    const planned = planByDay(biz, jobs, two, today).reduce((s, d) => s + d.hours, 0)
+    expect(Math.abs(planned - total)).toBeLessThan(0.5)
+    const week2 = planWeekDays('2026-12-07')
+    // Con la primera semana ya planeada, acomodar solo la segunda no vuelve a poner las mismas horas.
+    const again = autoPlan(biz, jobs, week2, today)
+    await savePlan(jobs, week2, again)
+    jobs = await listJobs(biz.id)
+    expect(Math.abs(planByDay(biz, jobs, two, today).reduce((s, d) => s + d.hours, 0) - total)).toBeLessThan(0.5)
+    await savePlan(jobs, two, new Map([[cocina.id, ['2026-12-01']], [closet.id, ['2026-12-01']]]))
+    jobs = await listJobs(biz.id)
     await togglePlanDay(jobs.find((j) => j.title === 'Closet')!, '2026-12-01')
     jobs = await listJobs(biz.id)
     expect(jobs.find((j) => j.title === 'Closet')!.job.planDays).toBeUndefined()
