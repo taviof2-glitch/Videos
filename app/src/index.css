@@ -1843,6 +1843,7 @@ button.link, a.link { padding-block: .6rem; }
 .job-close { justify-self: start; padding: 0; }
 
 .mod-widths { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: .4rem; }
-.mod-w { display: flex; align-items: center; gap: .3rem; }
+.mod-w { display: grid; gap: .15rem; }
+.mod-w-row { display: flex; align-items: center; gap: .3rem; }
 .mod-w input { min-width: 0; width: 100%; }
 .mod-w input.fixed { font-weight: 600; }

@@ -34,6 +34,8 @@ export type CutSpec = {
   reparto?: Reparto
   /** Cocina: ancho puesto a mano de cada módulo (cm, por lugar); los que no tienen se reparten en partes iguales. */
   fijos?: (number | null)[]
+  /** Cocina: cuántos módulos en total (vacío o 0 = los que salgan solos). */
+  nMod?: number
   /** Cocina: cuántos módulos son de cajones (los demás son de puertas). Si hay cajones y no se indica, uno. */
   modCajones?: number
   /** Closet: puertas abatibles (con bisagras) o corredizas (con riel). */
@@ -82,7 +84,7 @@ const CAJONERA = 40
 const TRASLAPE = 3
 const RIEL = 4
 /** Cuántos módulos de cocina llevan cajones. */
-export const drawerModules = (s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'cajones' | 'modCajones' | 'fijos'>) =>
+export const drawerModules = (s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'cajones' | 'modCajones' | 'fijos' | 'nMod'>) =>
   isKitchen(s.kind) && int(s.cajones) > 0 ? Math.min(modules(s).length, int(s.modCajones ?? 1)) : 0
 /** Las torres que se pidieron para un closet (se guardan como divisiones + 1). */
 export const towers = (s: Pick<CutSpec, 'divisiones'>) => int(s.divisiones) + 1
@@ -123,17 +125,34 @@ export const isKitchen = (kind: FurnitureKind) => kind === 'bajo' || kind === 'a
  * «auto»: en 2 iguales si pasa de 1 m sin llegar a más de 2 m; si es más largo, de 1 m y el resto
  * (salvo que el resto quede de menos de 30 cm: entonces partes iguales). Los demás muebles van en una pieza.
  */
-export function modules(s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'fijos'>): number[] {
-  const base = autoModules(s)
-  return isKitchen(s.kind) && s.fijos?.some((x) => (x ?? 0) > 0) ? withFixed(Math.max(0, s.largo), base.length, s.fijos) : base
+export function modules(s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'fijos' | 'nMod'>): number[] {
+  const L = Math.max(0, s.largo)
+  if (!isKitchen(s.kind)) return [L]
+  // Cuántos módulos pidió (nunca menos de los que hacen falta para no pasar de 1 m).
+  const want = int(s.nMod ?? 0)
+  const lock = want > 0
+  const n0 = lock ? Math.max(want, minModules(L)) : autoModules(s).length
+  const fijos = (s.fijos ?? []).slice(0, lock ? n0 : undefined)
+  if (fijos.some((x) => (x ?? 0) > 0)) return withFixed(L, n0, fijos, lock)
+  return lock ? equalSplit(L, n0) : autoModules(s)
+}
+
+/** Los módulos que hacen falta como mínimo para que ninguno pase de 1 m. */
+export const minModules = (largo: number) => Math.max(1, Math.ceil(Math.max(0, largo) / MODULO_MAX - 1e-9))
+
+/** `n` partes iguales (el último se lleva el redondeo para que todo sume el largo). */
+function equalSplit(L: number, n: number): number[] {
+  const each = r1(L / n)
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? r1(L - each * (n - 1)) : each))
 }
 
 /**
  * Módulos con medida a mano: esos se quedan y lo que sobra del largo se reparte en partes iguales entre los demás.
- * Si a cada uno le tocaría más de 1 m se agrega otro; si menos de 30 cm, se quita uno. Si todos tienen medida y sobra
- * largo, lo que sobra va en módulos nuevos al final.
+ * Sin número de módulos pedido (`lock`): si a cada uno le tocaría más de 1 m se agrega otro; si menos de 30 cm, se
+ * quita uno; si todos tienen medida y sobra largo, lo que sobra va en módulos nuevos al final. Con número pedido se
+ * respeta (solo se agrega uno si alguno pasaría de 1 m).
  */
-function withFixed(L: number, n0: number, fijos: (number | null)[]): number[] {
+function withFixed(L: number, n0: number, fijos: (number | null)[], lock = false): number[] {
   const fx = (i: number) => { const v = fijos[i]; return v != null && v > 0 ? v : 0 }
   let slots = Math.max(n0, fijos.length)
   // Los lugares libres que pasan del último fijo se pueden agregar o quitar.
@@ -142,10 +161,10 @@ function withFixed(L: number, n0: number, fijos: (number | null)[]): number[] {
   const free = L - fixedSum
   const freeCount = () => Array.from({ length: slots }, (_, i) => i).filter((i) => !fx(i)).length
   if (free > 0.05) {
-    if (!freeCount()) slots += Math.ceil(free / MODULO_MAX - 1e-9)
-    while (free / freeCount() > MODULO_MAX + 1e-9) slots++
-    while (slots - 1 > lastFixed && freeCount() > 1 && free / freeCount() < 30) slots--
-  } else {
+    if (!freeCount() && !lock) slots += Math.ceil(free / MODULO_MAX - 1e-9)
+    while (freeCount() && free / freeCount() > MODULO_MAX + 1e-9) slots++
+    while (!lock && slots - 1 > lastFixed && freeCount() > 1 && free / freeCount() < 30) slots--
+  } else if (!lock) {
     // Ya no sobra: quedan solo los que tienen medida (y los libres de en medio en 0 se quitan).
     slots = lastFixed + 1
   }
@@ -176,7 +195,7 @@ function autoModules(s: Pick<CutSpec, 'kind' | 'largo' | 'reparto'>): number[] {
 }
 
 /** «3 módulos: 100 + 100 + 50 cm» (vacío si el mueble va en una pieza). */
-export function modulesSummary(s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'fijos'>): string {
+export function modulesSummary(s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'fijos' | 'nMod'>): string {
   const m = modules(s)
   return m.length > 1 ? `${m.length} módulos: ${m.map((x) => String(r1(x))).join(' + ')} cm` : ''
 }
