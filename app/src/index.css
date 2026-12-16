@@ -1847,3 +1847,10 @@ button.link, a.link { padding-block: .6rem; }
 .mod-w-row { display: flex; align-items: center; gap: .3rem; }
 .mod-w input { min-width: 0; width: 100%; }
 .mod-w input.fixed { font-weight: 600; }
+
+/* Obras: resumen en una franja clara, sin la tarjeta negra */
+.job-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; }
+.job-sum > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: .5rem .45rem; border-radius: 14px; background: var(--card); text-align: center; }
+.job-sum strong { font-size: 1rem; letter-spacing: -.02em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.job-sum small { font-size: .7rem; color: var(--muted); }
+.job-sum .neg { color: var(--expense); }

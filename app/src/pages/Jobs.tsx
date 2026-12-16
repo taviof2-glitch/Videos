@@ -41,14 +41,16 @@ import { preparePhoto } from '../ui/logo'
 import { ChevronLeft, ChevronRight, Hammer } from 'lucide-react'
 
 /** Obras del taller: en qué etapa va cada trabajo, cuándo se entrega y cuánto dejó. */
+type View = 'lista' | 'tablero' | 'fechas'
+
 export default function Jobs({ business }: { business: Business }) {
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const [params] = useSearchParams()
   const [open, setOpen] = useState<string | undefined>(() => params.get('abrir') ?? undefined)
   const [adding, setAdding] = useState(false)
   // Lista o tablero: se recuerda en este teléfono.
-  const [view, setViewRaw] = useState<'lista' | 'tablero'>(() => { try { return localStorage.getItem('houselite-obras-vista') === 'tablero' ? 'tablero' : 'lista' } catch { return 'lista' } })
-  const setView = (v: 'lista' | 'tablero') => { setViewRaw(v); try { localStorage.setItem('houselite-obras-vista', v) } catch { /* sin espacio */ } }
+  const [view, setViewRaw] = useState<View>(() => { try { const v = localStorage.getItem('houselite-obras-vista'); return v === 'tablero' || v === 'fechas' ? v : 'lista' } catch { return 'lista' } })
+  const setView = (v: View) => { setViewRaw(v); try { localStorage.setItem('houselite-obras-vista', v) } catch { /* sin espacio */ } }
   const [boardError, setBoardError] = useState('')
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const contacts = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c])), [business.id])
@@ -58,6 +60,8 @@ export default function Jobs({ business }: { business: Business }) {
   const [month, setMonth] = useState(() => monthStart(today))
   const [day, setDay] = useState<string>()
   const money = (c: number) => formatMoney(c, business.currency)
+  // Desde Tablero o Fechas: abre la obra en la lista y la deja a la vista.
+  const go = (id: string) => { setView('lista'); setOpen(id); setTimeout(() => document.getElementById(`obra-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80) }
   if (!jobs) return <p className="loading">Cargando…</p>
 
   const late = jobs.filter((q) => isLate(q.job, today))
@@ -68,7 +72,7 @@ export default function Jobs({ business }: { business: Business }) {
   return (
     <>
       <section className="row-between">
-        <h1>Obras <Hint title="Obras">Cada trabajo aceptado avanza por etapas hasta entregarlo y cobrarlo. En «Tablero» las ves por columnas y las pasas de etapa arrastrando. La franja verde de cada obra te dice cuánto te deja.</Hint></h1>
+        <h1>Obras <Hint title="Obras">Cada trabajo aceptado avanza por etapas hasta entregarlo y cobrarlo. En «Tablero» las ves por columnas y las pasas de etapa arrastrando; en «Fechas» ves el calendario de entregas. La franja verde de cada obra te dice cuánto te deja.</Hint></h1>
       </section>
       <nav className="link-row" aria-label="Atajos de obras">
         <Link to="/modo-taller" className="chip">Modo taller</Link>
@@ -77,27 +81,40 @@ export default function Jobs({ business }: { business: Business }) {
         <Link to="/agenda" className="chip">Agenda</Link>
       </nav>
       {active.length > 0 && (
-        <section className="hero hero-jobs" aria-label="Resumen de obras">
-          <h2>Obras en proceso</h2>
-          <div className="hero-main">
-            <strong className="hero-big">{active.length}</strong>
-            <small>{active.length === 1 ? 'obra en el taller' : 'obras en el taller'}</small>
-          </div>
-          <div className="hero-stats three">
-            <div><strong className="gold">{money(active.reduce((t, q) => t + Math.max(0, q.balanceCents), 0)).replace(/\.00$/, '')}</strong><small>Por cobrar</small></div>
-            <div><strong>{week.length}</strong><small>Esta semana</small></div>
-            <div><strong className={late.length ? 'neg' : ''}>{late.length}</strong><small>Atrasadas</small></div>
-          </div>
+        <section className="job-sum" aria-label="Resumen de obras">
+          <div><strong>{active.length}</strong><small>En proceso</small></div>
+          <div><strong>{money(active.reduce((t, q) => t + Math.max(0, q.balanceCents), 0)).replace(/\.00$/, '')}</strong><small>Por cobrar</small></div>
+          <div><strong>{week.length}</strong><small>Esta semana</small></div>
+          <div><strong className={late.length ? 'neg' : ''}>{late.length}</strong><small>Atrasadas</small></div>
         </section>
       )}
       {jobs.length === 0 && <p className="muted">Los trabajos que ya te aceptaron (cotizaciones o ventas fiadas): en qué etapa van, cuándo se entregan y cuánto falta cobrar.</p>}
       <PendingJobs business={business} names={names} today={today} onOpen={setOpen} />
-      {jobs.length > 0 && (() => {
-        const cap = capacity(business, jobs, today)
-        return <p className="note-box">🗓️ Tienes unas <strong>{cap.backlogHours} h</strong> de trabajo en el taller (≈ {cap.backlogDays} días de {cap.hoursPerDay} h). Una obra nueva de 2 días podría entregarse el <strong>{formatDay(cap.nextDelivery)}</strong>.</p>
-      })()}
-      <AfterSaleCard business={business} today={today} />
 
+      {jobs.length > 0 && active.length === 0 && !adding && <p className="muted">No hay obras en curso. Las terminadas están abajo.</p>}
+      {jobs.length === 0 && !adding && (
+        <section className="card empty-state">
+          <Hammer aria-hidden strokeWidth={1.75} />
+          <h2>Aún no tienes obras</h2>
+          <p className="muted">Cuando un cliente acepte una cotización o te deje un encargo fiado, pásalo a obra para seguirlo hasta entregarlo y cobrarlo.</p>
+        </section>
+      )}
+
+      {jobs.length > 0 && (
+        <div className="seg three" role="tablist" aria-label="Cómo ver las obras">
+          {(['lista', 'tablero', 'fechas'] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'lista' ? 'Lista' : v === 'tablero' ? 'Tablero' : 'Fechas'}</button>)}
+        </div>
+      )}
+      {view === 'tablero' && active.length > 0 && (
+        <>
+          <JobBoard business={business} jobs={active} names={names} today={today} money={money} onError={setBoardError} onOpen={go} />
+          {boardError && <p className="note-box bad">{boardError}</p>}
+          <small className="muted">Arrastra de la agarradera (⋮⋮) o usa las flechas. Para liquidar una obra, ábrela en la lista: ahí se registra el cobro.</small>
+        </>
+      )}
+
+      {view === 'fechas' && jobs.length > 0 && (
+        <>
       {jobs.length > 0 && upcoming.length > 0 && (
         <section className="card">
           {upcoming.length > 0 && (
@@ -106,7 +123,7 @@ export default function Jobs({ business }: { business: Business }) {
               <ul className="fixed-paid">
                 {upcoming.slice(0, 6).map((q) => (
                   <li key={q.id}>
-                    <button type="button" className="link" onClick={() => setOpen(q.id)}>{formatDay(q.job.deliveryDate!)} · {names.get(q.contactId ?? '') ?? 'Cliente'} · {q.title}</button>
+                    <button type="button" className="link" onClick={() => go(q.id)}>{formatDay(q.job.deliveryDate!)} · {names.get(q.contactId ?? '') ?? 'Cliente'} · {q.title}</button>
                     {isLate(q.job, today) && <span className="badge out">Atrasada</span>}
                   </li>
                 ))}
@@ -141,32 +158,18 @@ export default function Jobs({ business }: { business: Business }) {
           {day && (
             <ul className="fixed-paid">
               {jobs.filter((q) => q.job.deliveryDate === day).map((q) => (
-                <li key={q.id}><button type="button" className="link" onClick={() => setOpen(q.id)}>{names.get(q.contactId ?? '') ?? 'Cliente'} · {q.title} · {STAGE_LABEL[q.job.stage]}</button></li>
+                <li key={q.id}><button type="button" className="link" onClick={() => go(q.id)}>{names.get(q.contactId ?? '') ?? 'Cliente'} · {q.title} · {STAGE_LABEL[q.job.stage]}</button></li>
               ))}
             </ul>
           )}
         </section>
       )}
 
-      {jobs.length > 0 && active.length === 0 && !adding && <p className="muted">No hay obras en curso. Las terminadas están abajo.</p>}
-      {jobs.length === 0 && !adding && (
-        <section className="card empty-state">
-          <Hammer aria-hidden strokeWidth={1.75} />
-          <h2>Aún no tienes obras</h2>
-          <p className="muted">Cuando un cliente acepte una cotización o te deje un encargo fiado, pásalo a obra para seguirlo hasta entregarlo y cobrarlo.</p>
-        </section>
-      )}
-
-      {active.length > 0 && (
-        <div className="seg" role="tablist" aria-label="Cómo ver las obras">
-          {(['lista', 'tablero'] as const).map((v) => <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'lista' ? 'Lista' : 'Tablero'}</button>)}
-        </div>
-      )}
-      {view === 'tablero' && active.length > 0 && (
-        <>
-          <JobBoard business={business} jobs={active} names={names} today={today} money={money} onError={setBoardError} onOpen={(id) => { setView('lista'); setOpen(id); setTimeout(() => document.getElementById(`obra-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80) }} />
-          {boardError && <p className="note-box bad">{boardError}</p>}
-          <small className="muted">Arrastra de la agarradera (⋮⋮) o usa las flechas. Para liquidar una obra, ábrela en la lista: ahí se registra el cobro.</small>
+      {jobs.length > 0 && (() => {
+        const cap = capacity(business, jobs, today)
+        return <p className="note-box">🗓️ Tienes unas <strong>{cap.backlogHours} h</strong> de trabajo en el taller (≈ {cap.backlogDays} días de {cap.hoursPerDay} h). Una obra nueva de 2 días podría entregarse el <strong>{formatDay(cap.nextDelivery)}</strong>.</p>
+      })()}
+          {!jobs.some((q) => q.job.deliveryDate) && <p className="muted">Ninguna obra tiene fecha de entrega todavía. Ábrela y ponle su fecha para verla aquí.</p>}
         </>
       )}
 
@@ -201,6 +204,7 @@ export default function Jobs({ business }: { business: Business }) {
         )
       })()}
 
+      {view === 'lista' && <AfterSaleCard business={business} today={today} />}
       {adding ? <AddJob business={business} names={names} onDone={() => setAdding(false)} /> : <button type="button" className="btn primary" onClick={() => setAdding(true)}>Agregar obra</button>}
       <PushToggle business={business} />
     </>
