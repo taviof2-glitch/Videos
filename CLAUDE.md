@@ -79,16 +79,16 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
-- 6aee3ab Seis ayudas: lista de precios, foto de transferencia, raya semanal, modo sencillo, mensajes listos y reporte del contador
-- 3c27289 Fluidez: pasos en el Cotizador, dinero con comas, guardar fijo y menos estorbos
-- 4c376c7 Pulido de diseño: estados vacíos, centavos chicos, orillas desvanecidas y Cotizador más limpio
-- 142918f Boceto del vanity con profundidad: mueble abajo y espejo aparte de 5 cm
-- 56e6746 Cotizar espejos a la medida por cm2 en Servicios
+- ad9f8ea Archivo de relevo para continuar en un chat nuevo
+- 8ea6cfc Obras por secciones: renglones chicos, vistazo al tocar y la obra completa aparte
+- 611e023 Plan de la semana reparte el trabajo entre semanas sin repetir; Ventas en modo sencillo
+- 3babe33 Pantalla de Ventas: lista de todas las ventas en Más, aparte de Pedidos
+- 5578b90 Actualiza el bloque de recuperación de sesión en CLAUDE.md
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-13 03:31:26 UTC
+**Hook generated:** 2026-12-16 05:22:12 UTC
 <!-- post-compact-recovery-end -->
