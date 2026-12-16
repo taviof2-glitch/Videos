@@ -15,12 +15,14 @@ export type KitchenState = {
   refri: Spot
   alacenas: boolean
   torre: boolean
+  /** Mueble (alacena corta) arriba del refri. */
+  sobreRefri?: boolean
   /** La lista editada a mano; si falta, se reparte sola. */
   modules?: KModule[]
 }
 
 export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'esquinero' | 'ajuste' | 'alacena' | 'torre'
-export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number }
+export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number; /** Medida puesta a mano: al repartir no se mueve. */ fijo?: boolean; /** Alacena que va encima del refri (en el 3D se pone sobre él). */ sobre?: 'refri' }
 
 /** Puertas, cajones y alto que de verdad lleva un módulo (con lo normal cuando no se ha cambiado). */
 export const modDoors = (m: KModule) => (m.kind === 'cajonera' || m.kind === 'refri' || m.kind === 'ajuste' ? 0 : m.kind === 'esquinero' ? 1 : m.kind === 'estufa' || m.kind === 'torre' ? 2 : Math.max(0, Math.min(2, Math.round(m.puertas ?? (m.ancho >= 600 ? 2 : 1)))))
@@ -28,7 +30,7 @@ export const modDrawers = (m: KModule) => (m.kind === 'cajonera' ? Math.max(1, M
 export const modHeight = (m: KModule) => (m.kind === 'alacena' ? Math.max(250, Math.min(1000, m.alto ?? 700)) : m.kind === 'torre' ? Math.max(1500, Math.min(2400, m.alto ?? 2100)) : 780)
 
 /** Catálogo de módulos ya hechos para agregar con un toque (medidas en mm). */
-export type Preset = { name: string; kind: KKind; ancho: number; puertas?: number; cajones?: number; alto?: number }
+export type Preset = { name: string; kind: KKind; ancho: number; puertas?: number; cajones?: number; alto?: number; sobre?: 'refri' }
 export const CATALOG: { group: string; items: Preset[] }[] = [
   { group: 'Bajos', items: [
     { name: 'Bajo 1 puerta', kind: 'bajo', ancho: 450, puertas: 1 },
@@ -46,7 +48,7 @@ export const CATALOG: { group: string; items: Preset[] }[] = [
     { name: 'Alacena 2 puertas', kind: 'alacena', ancho: 800, puertas: 2, alto: 700 },
     { name: 'Alacena abierta', kind: 'alacena', ancho: 600, puertas: 0, alto: 700 },
     { name: 'Sobre campana', kind: 'alacena', ancho: 760, puertas: 2, alto: 400 },
-    { name: 'Sobre refri', kind: 'alacena', ancho: 900, puertas: 2, alto: 400 },
+    { name: 'Sobre refri', kind: 'alacena', ancho: 900, puertas: 2, alto: 400, sobre: 'refri' },
   ] },
   { group: 'Columnas', items: [
     { name: 'Torre despensa', kind: 'torre', ancho: 600, alto: 2100 },
@@ -67,7 +69,7 @@ const TOWER = 600
 export const DEFAULT_KITCHEN: KitchenState = {
   forma: 'L', paredes: { A: 3000, B: 2400, C: 2000 },
   fregadero: { pared: 'A', pos: 1200, ancho: 900 }, estufa: { pared: 'B', pos: 300, ancho: 600 }, refri: { pared: 'A', pos: 0, ancho: 750 },
-  alacenas: true, torre: false,
+  alacenas: true, torre: false, sobreRefri: true,
 }
 
 export const walls = (k: Pick<KitchenState, 'forma'>): Pared[] => (k.forma === 'lineal' ? ['A'] : k.forma === 'L' || k.forma === 'paralela' ? ['A', 'B'] : ['A', 'B', 'C'])
@@ -152,9 +154,20 @@ export function planKitchen(k: KitchenState): KModule[] {
   }
   if (k.alacenas) {
     // Alacenas arriba de los bajos (no sobre la estufa ni el refri, ni en las esquinas).
-    for (const m of [...out]) if (m.kind === 'bajo' || m.kind === 'cajonera' || m.kind === 'fregadero') out.push({ id: id(), pared: m.pared, kind: 'alacena', ancho: m.ancho })
+    for (const m of [...out]) {
+      if (m.kind === 'bajo' || m.kind === 'cajonera' || m.kind === 'fregadero') out.push({ id: id(), pared: m.pared, kind: 'alacena', ancho: m.ancho })
+      if (m.kind === 'refri' && k.sobreRefri) out.push(overFridge(m))
+    }
+  } else if (k.sobreRefri) {
+    for (const m of [...out]) if (m.kind === 'refri') out.push(overFridge(m))
   }
   return out
+}
+
+/** Alto de fábrica del mueble de arriba del refri (mm). */
+export const SOBRE_REFRI_ALTO = 400
+function overFridge(m: KModule): KModule {
+  return { id: id(), pared: m.pared, kind: 'alacena', ancho: m.ancho, puertas: 2, alto: SOBRE_REFRI_ALTO, fijo: true, sobre: 'refri' }
 }
 
 export const modulesOf = (k: KitchenState) => k.modules ?? planKitchen(k)

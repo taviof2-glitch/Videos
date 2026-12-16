@@ -336,6 +336,27 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
+    key: 'sobre_refri', name: 'Cocina – mueble arriba del refri', group: 'Cocinas', fondo: 'embutido',
+    fields: [f('ancho', 'Ancho (el del hueco del refri)', 900, 600, 1200), f('alto', 'Alto', 400, 250, 700), f('fondo', 'Fondo', 600, 300, 700), f('puertas', 'Puertas', 2, 0, 4), f('repisas', 'Repisas', 0, 0, 2)],
+    tips: ['Del ancho del hueco del refri; rematado a la altura de las alacenas.', 'Con 60 de fondo queda al frente del refri; con 30, al ras de las alacenas.'],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const out: BPiece[] = [{ n: 'Lateral', l: H, a: D, q: 2, e: 'D-DD' }, { n: 'Base y techo', l: Wi, a: D, q: 2, e: 'D---' }]
+      const r = int(v.repisas)
+      if (r) out.push({ n: 'Repisa', l: Wi, a: D - 22, q: r, e: 'D---' })
+      out.push({ n: 'Amarre para colgar', l: Wi, a: 100, q: 1, e: '----' })
+      const hw = noHw()
+      const n = int(v.puertas)
+      const puertas = doors(out, hw, n, H - 6, doorWidth(W, n))
+      backPanel(out, H, W, o.fondo)
+      hw.sop += 2
+      return { pieces: out, hw, puertas, cajones: 0, notes: [] }
+    },
+  },
+  {
     key: 'esquinero_L', name: 'Cocina – esquinero en L (bajo)', group: 'Cocinas', fondo: 'embutido', cubierta: true,
     fields: [f('ladoA', 'Lado A', 900, 600, 1200), f('ladoB', 'Lado B', 900, 600, 1200), f('alto', 'Alto de la caja (sin zoclo)', 780, 300), f('fondo', 'Fondo', 550, 300)],
     tips: ['Deja el esquinero 20 cm separado del muro para absorber errores de obra; lo tapa la cubierta.', 'La caja ciega entra a la esquina; la de puerta da el acceso y el panel de 10 cm evita que choquen las puertas.'],

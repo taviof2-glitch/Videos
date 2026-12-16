@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Copy, CookingPot, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
 import { calcBase, CUBIERTA_LABEL, edgeText, type BaseState, type CubiertaTipo } from '../data/bases'
 import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, modDoors, modDrawers, modHeight, STD, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
-import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, wallFit } from '../data/kitchen3d'
+import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, releaseModule, setModuleWidth, wallFit } from '../data/kitchen3d'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
@@ -78,6 +78,8 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen ? 'ninguna' : state.opts.jaladera ?? 'barra'
   const toWall: Pared = selMod?.pared ?? (walls(k).includes(wall) ? wall : 'A')
   const patchMod = (id: string, patch: Partial<KModule>) => setMods(mods.map((m) => (m.id === id ? { ...m, ...patch } : m)))
+  /** Medida a mano: ese módulo queda fijo y los demás de su fila se reparten en partes iguales. */
+  const setWidth = (id: string, ancho: number) => setMods(setModuleWidth(k, mods, id, ancho))
   const add = (p: Preset) => { const r = addPreset(mods, p, toWall, sel); setMods(r.list); setSel(r.id) }
 
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color })) } catch { /* sin espacio */ } }, [business, state, color])
@@ -154,6 +156,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <div className="row-between">
           <label className="check"><input type="checkbox" checked={k.alacenas} onChange={(e) => setShape({ alacenas: e.target.checked })} /><span>Alacenas</span></label>
           <label className="check"><input type="checkbox" checked={k.torre} onChange={(e) => setShape({ torre: e.target.checked })} /><span>Torre</span></label>
+          <label className="check"><input type="checkbox" checked={!!k.sobreRefri} onChange={(e) => setShape({ sobreRefri: e.target.checked })} /><span>Mueble arriba del refri</span></label>
           <label className="check"><input type="checkbox" checked={state.opts.suave} onChange={(e) => change({ ...state, opts: { ...state.opts, suave: e.target.checked } })} /><span>Cierre suave</span></label>
         </div>
         <div className="two">
@@ -215,15 +218,16 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         })}
         {selMod && (
           <div className="design-tools">
-            <strong>{KIND_NAME[selMod.kind]} de {selMod.ancho} mm · pared {selMod.pared}</strong>
+            <strong>{KIND_NAME[selMod.kind]} de {selMod.ancho} mm · pared {selMod.pared}{selMod.fijo ? ' · medida fija' : ''}</strong>
             <div className="chips wrap">{KINDS.map((x) => <button key={x} type="button" className={`chip ${selMod.kind === x ? 'on' : ''}`} onClick={() => setMods(mods.map((m) => (m.id === selMod.id ? { ...m, kind: x } : m)))}>{KIND_NAME[x]}</button>)}</div>
-            <div className="chips wrap">{STD.map((wd) => <button key={wd} type="button" className={`chip ${selMod.ancho === wd ? 'on' : ''}`} onClick={() => setMods(mods.map((m) => (m.id === selMod.id ? { ...m, ancho: wd } : m)))}>{wd / 10}</button>)}</div>
+            <div className="chips wrap">{STD.map((wd) => <button key={wd} type="button" className={`chip ${selMod.ancho === wd ? 'on' : ''}`} onClick={() => setWidth(selMod.id, wd)}>{wd / 10}</button>)}</div>
             <div className="two">
-              <label>Ancho a mano (mm)<input key={selMod.id} defaultValue={selMod.ancho} onChange={(e) => { const v = num(e.target.value); if (v >= 20) patchMod(selMod.id, { ancho: Math.round(v) }) }} inputMode="numeric" /></label>
+              <label>Ancho a mano (mm)<input key={`${selMod.id}-${selMod.ancho}`} defaultValue={selMod.ancho} onBlur={(e) => { const v = num(e.target.value); if (v >= 20 && Math.round(v) !== selMod.ancho) setWidth(selMod.id, v) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} inputMode="numeric" /></label>
               {(selMod.kind === 'alacena' || selMod.kind === 'torre') && <label>Alto (mm)<input key={`${selMod.id}-${selMod.kind}`} defaultValue={modHeight(selMod)} onChange={(e) => { const v = num(e.target.value); if (v >= 250) patchMod(selMod.id, { alto: Math.round(v) }) }} inputMode="numeric" /></label>}
             </div>
             {(selMod.kind === 'bajo' || selMod.kind === 'fregadero' || selMod.kind === 'alacena') && <div className="chips wrap" role="group" aria-label="Puertas"><small className="muted">Puertas</small>{[0, 1, 2].map((n) => <button key={n} type="button" className={`chip ${modDoors(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { puertas: n })}>{n === 0 ? 'Abierto' : n}</button>)}</div>}
             {selMod.kind === 'cajonera' && <div className="chips wrap" role="group" aria-label="Cajones"><small className="muted">Cajones</small>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`chip ${modDrawers(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { cajones: n })}>{n}</button>)}</div>}
+            {selMod.fijo ? <button type="button" className="btn ghost small" onClick={() => setMods(releaseModule(k, mods, selMod.id))}>Quitar medida fija (que se reparta sola)</button> : <small className="muted">Si le pones medida, queda fija y los demás de esta fila sin medida fija se reparten en partes iguales.</small>}
             {(() => {
               // Cerrar la pared con este módulo: se encoge o se estira lo que falte (solo los de abajo cuentan para el largo).
               if (isUpper(selMod)) return null

@@ -16,7 +16,7 @@ describe('asistente de cocinas', () => {
     expect(r.mods.reduce((a, b) => a + b, 0) + r.rest).toBe(2430)
   })
   it('el fregadero y la estufa quedan completos en su módulo, nunca partidos', () => {
-    const mods = planKitchen(k({ forma: 'lineal', paredes: { A: 3600, B: 0, C: 0 }, fregadero: { pared: 'A', pos: 1000, ancho: 900 }, estufa: { pared: 'A', pos: 2400, ancho: 600 }, refri: { pared: 'A', pos: 0, ancho: 750 }, alacenas: false }))
+    const mods = planKitchen(k({ forma: 'lineal', paredes: { A: 3600, B: 0, C: 0 }, fregadero: { pared: 'A', pos: 1000, ancho: 900 }, estufa: { pared: 'A', pos: 2400, ancho: 600 }, refri: { pared: 'A', pos: 0, ancho: 750 }, alacenas: false, sobreRefri: false }))
     expect(mods.filter((m) => m.kind === 'fregadero')).toEqual([expect.objectContaining({ ancho: 900 })])
     expect(mods.filter((m) => m.kind === 'estufa')).toEqual([expect.objectContaining({ ancho: 600 })])
     expect(mods.reduce((a, m) => a + m.ancho, 0)).toBe(3600)
@@ -28,7 +28,7 @@ describe('asistente de cocinas', () => {
     expect(buildBase(s, DEFAULT_CONFIG).pieces.find((p) => p.n === 'Base (caja ciega)')).toMatchObject({ l: 868, a: 550 })
   })
   it('las alacenas van sobre los bajos y el fregadero, no sobre la estufa ni el refri', () => {
-    const mods = planKitchen(k({ forma: 'lineal', paredes: { A: 3000, B: 0, C: 0 }, fregadero: { pared: 'A', pos: 900, ancho: 900 }, estufa: { pared: 'A', pos: 2100, ancho: 600 }, refri: { pared: 'A', pos: 0, ancho: 750 } }))
+    const mods = planKitchen(k({ forma: 'lineal', paredes: { A: 3000, B: 0, C: 0 }, fregadero: { pared: 'A', pos: 900, ancho: 900 }, estufa: { pared: 'A', pos: 2100, ancho: 600 }, refri: { pared: 'A', pos: 0, ancho: 750 }, sobreRefri: false }))
     const low = mods.filter((m) => ['bajo', 'cajonera', 'fregadero'].includes(m.kind)).reduce((a, m) => a + m.ancho, 0)
     expect(mods.filter((m) => m.kind === 'alacena').reduce((a, m) => a + m.ancho, 0)).toBe(low)
   })

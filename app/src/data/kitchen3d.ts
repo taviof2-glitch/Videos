@@ -60,6 +60,7 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
     const lower = mods.filter((m) => m.pared === pared && !isUpper(m))
     const upper = mods.filter((m) => m.pared === pared && isUpper(m))
     const slots: number[] = []
+    const fridges: number[] = []
     const grabOf = (m: KModule): Box['grab'] => ({ id: m.id, axis: f.dx !== 0 ? 'x' : 'z', sign: (f.dx || f.dz) > 0 ? 1 : -1 })
     for (const m of lower) {
       const from = boxes.length
@@ -80,6 +81,7 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       switch (m.kind) {
         case 'refri':
           boxes.push(boxAt(f, pos + 25, w - 50, 0, REFRI_H, 0, REFRI_D, { name: 'Refri', role: 'aparato', face: fc }))
+          fridges.push(pos)
           break
         case 'torre':
           boxes.push(boxAt(f, pos, w, 0, modHeight(m), 0, TORRE_D, { name: 'Torre', role: 'casco' }))
@@ -108,9 +110,11 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
     for (const [a, b] of runs) boxes.push(boxAt(f, a, b - a, ZOCLO + CAJA, CUB, 0, CUB_FONDO, { name: 'Cubierta', role: 'cubierta' }))
     // Alacenas: sobre los bajos que las llevan, en orden; las que sobren, seguidas.
     let ap = slots.length ? slots[slots.length - 1] : f.start
-    upper.forEach((m, i) => {
-      const pos = slots[i] ?? ap
-      ap = pos + m.ancho
+    // Las que van sobre el refri se ponen encima de él y no gastan lugar de las demás.
+    let si = 0, fi = 0
+    upper.forEach((m) => {
+      const pos = m.sobre === 'refri' && fridges[fi] !== undefined ? fridges[fi++] : slots[si++] ?? ap
+      if (m.sobre !== 'refri') ap = pos + m.ancho
       placed.push({ m, pos })
       const from = boxes.length
       // Todas las alacenas rematan a la misma altura por arriba; las cortas (sobre campana o refri) quedan más arriba.
@@ -146,6 +150,7 @@ export const newModule = (pared: Pared, kind: KKind, ancho: number, extra: Parti
 /** Agrega un módulo del catálogo: después del elegido si van en la misma fila (abajo/arriba); si no, al final de la pared. */
 export function addPreset(list: KModule[], p: Preset, pared: Pared, afterId?: string): { list: KModule[]; id: string } {
   const m = newModule(pared, p.kind, p.ancho, { ...(p.puertas !== undefined && { puertas: p.puertas }), ...(p.cajones !== undefined && { cajones: p.cajones }), ...(p.alto !== undefined && { alto: p.alto }) })
+  if (p.sobre) { m.sobre = p.sobre; m.fijo = true }
   const i = list.findIndex((x) => x.id === afterId && x.pared === pared && isUpper(x) === isUpper(m))
   return { list: i >= 0 ? [...list.slice(0, i + 1), m, ...list.slice(i + 1)] : [...list, m], id: m.id }
 }
@@ -169,6 +174,76 @@ export function wallFit(k: KitchenState, pared: Pared): { used: number; len: num
   const used = start + frozen(k).filter((m) => m.pared === pared && !isUpper(m)).reduce((s, m) => s + m.ancho, 0)
   const len = k.paredes[pared] || 0
   return { used, len, diff: len - used }
+}
+
+/** Módulos que se estiran o encogen solos para repartir lo que sobra de la pared. */
+const FLEX: KKind[] = ['bajo', 'cajonera', 'alacena']
+const MIN_FLEX = 300, MAX_FLEX = 1000
+
+/**
+ * Reparte en partes iguales lo que queda de una fila (abajo o arriba de una pared) entre los módulos que no tienen
+ * medida puesta a mano. Abajo la fila mide la pared (menos la esquina ocupada); arriba se queda con el largo que ya
+ * tenía. Si a cada uno le tocaría más de 1 m se agrega otro; si menos de 30 cm, se quita uno. Los ajustes de esa fila
+ * se quitan porque ya no hacen falta.
+ */
+export function rebalanceRow(k: KitchenState, list: KModule[], pared: Pared, upper: boolean): KModule[] {
+  const inRow = (m: KModule) => m.pared === pared && isUpper(m) === upper
+  const row = list.filter(inRow)
+  let flex = row.filter((m) => FLEX.includes(m.kind) && !m.fijo)
+  if (!flex.length && upper) return list
+  // En U, el final de A lo ocupa el esquinero de B.
+  const endBlock = k.forma === 'U' && pared === 'A' ? 900 : 0
+  const target = upper ? row.reduce((s, m) => s + m.ancho, 0) : (k.paredes[pared] || 0) - (frames(k)[pared]?.start ?? 0) - endBlock
+  const fixed = row.filter((m) => !flex.includes(m) && m.kind !== 'ajuste').reduce((s, m) => s + m.ancho, 0)
+  const free = target - fixed
+  if (!flex.length) {
+    // Abajo ya no queda ninguno sin medida: lo que sobre va en módulos nuevos (o en un ajuste si es poquito).
+    const rest = Math.round(free)
+    const lastRow = row.filter((m) => m.kind !== 'ajuste').pop()
+    const add: KModule[] = []
+    if (rest >= MIN_FLEX) {
+      const n = Math.ceil(rest / MAX_FLEX), base = Math.floor(rest / n)
+      for (let i = 0; i < n; i++) add.push({ ...newModule(pared, 'bajo', 0), ancho: base + (i < rest - base * n ? 1 : 0) })
+    } else if (rest >= 20) add.push({ ...newModule(pared, 'ajuste', rest) })
+    const out = list.filter((m) => !(inRow(m) && m.kind === 'ajuste'))
+    const at = lastRow ? out.findIndex((m) => m.id === lastRow.id) + 1 : out.length
+    return [...out.slice(0, at), ...add, ...out.slice(at)]
+  }
+  if (free <= 0) return list
+  let n = flex.length
+  while (free / n > MAX_FLEX) n++
+  while (n > 1 && free / n < MIN_FLEX) n--
+  const drop = new Set(flex.slice(n).map((m) => m.id))
+  flex = flex.slice(0, n)
+  const extra: KModule[] = []
+  const last = flex[flex.length - 1]
+  for (let i = flex.length; i < n; i++) extra.push({ ...newModule(pared, last.kind, 0), ...(last.puertas !== undefined && { puertas: last.puertas }), ...(last.cajones !== undefined && { cajones: last.cajones }), ...(last.alto !== undefined && { alto: last.alto }) })
+  const base = Math.floor(free / n), left = Math.round(free - base * n)
+  const all = [...flex, ...extra]
+  const width = new Map(all.map((m, i) => [m.id, base + (i < left ? 1 : 0)]))
+  const out: KModule[] = []
+  for (const m of list) {
+    if (inRow(m) && (m.kind === 'ajuste' || drop.has(m.id))) continue
+    out.push(width.has(m.id) ? { ...m, ancho: width.get(m.id)! } : m)
+    if (m.id === last.id) out.push(...extra.map((e) => ({ ...e, ancho: width.get(e.id)! })))
+  }
+  return out
+}
+
+/** Pone la medida de un módulo a mano (queda fija) y reparte lo demás de su fila en partes iguales. */
+export function setModuleWidth(k: KitchenState, list: KModule[], id: string, ancho: number): KModule[] {
+  const m = list.find((x) => x.id === id)
+  if (!m) return list
+  const next = list.map((x) => (x.id === id ? { ...x, ancho: Math.round(ancho), fijo: true } : x))
+  return rebalanceRow(k, next, m.pared, isUpper(m))
+}
+
+/** Le quita la medida fija a un módulo y vuelve a repartir su fila. */
+export function releaseModule(k: KitchenState, list: KModule[], id: string): KModule[] {
+  const m = list.find((x) => x.id === id)
+  if (!m) return list
+  const next = list.map((x) => (x.id === id ? { ...x, fijo: undefined } : x))
+  return rebalanceRow(k, next, m.pared, isUpper(m))
 }
 
 /**
