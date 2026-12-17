@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import PayrollCard from '../ui/PayrollCard'
 import { dayKey } from '../data/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -58,6 +59,7 @@ export default function Team({ business }: { business: Business }) {
       </section>
       <p className="muted">Cada persona entra con su PIN y ve solo lo que le permitas. Cada venta y gasto queda con el nombre de quien lo registró.</p>
 
+      <p className="note-box">⏱️ Para marcar entrada y salida y pagar por hora, ve a <Link to="/horas">Horas del equipo</Link>.</p>
       <PayrollCard business={business} today={dayKey(new Date(), business.timezone)} />
 
       <section className="card form">

@@ -4,7 +4,7 @@ import { CalendarPlus, FileText, Minus, Plus, Search } from 'lucide-react'
 import { useCan } from './actor'
 
 // Donde ya se está capturando o platicando, o la pantalla trae su propio botón de agregar, el botón estorba.
-const HIDE = /\/(nueva|nuevo|editar|abono|comprobante)(\/|$)|^\/(asistente|cotizador|negocios|buscar|casa|disenar|plano|modo-taller)|^\/(inventario|ventas|clientes|proveedores|pedidos|compras|agenda|cotizaciones|negocio|cuenta|empleados|herramientas|catalogo|papelera|galeria|mi-dinero)(\/|$)/
+const HIDE = /\/(nueva|nuevo|editar|abono|comprobante)(\/|$)|^\/(asistente|cotizador|negocios|buscar|casa|disenar|plano|modo-taller)|^\/(inventario|ventas|clientes|proveedores|pedidos|compras|agenda|cotizaciones|negocio|cuenta|empleados|horas|herramientas|catalogo|papelera|galeria|mi-dinero)(\/|$)/
 
 /** Botón «+» flotante: desde cualquier pantalla, un toque abre venta, gasto, cotización o cita. */
 export default function Fab() {
