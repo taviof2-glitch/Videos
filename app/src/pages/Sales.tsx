@@ -1,3 +1,4 @@
+import { RefThumb, useRefs } from '../ui/RefPhoto'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -20,6 +21,7 @@ const PAGE = 60
 /** Todas las ventas anotadas, de la más nueva a la más vieja. */
 export default function Sales({ business }: { business: Business }) {
   const [tab, setTab] = useState<Tab>('todas')
+  const refs = useRefs(business.id)
   const [search, setSearch] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const sales = useLiveQuery(() => listTransactions(business.id, { type: 'sale' }), [business.id])
@@ -73,13 +75,18 @@ export default function Sales({ business }: { business: Business }) {
               <section className="card list">
                 {shown.slice(0, limit).map(({ t, title, who }) => (
                   <Link key={t.id} to={`/venta/${t.id}`} className="quote-row">
-                    <div className="row-between">
-                      <strong>{title}</strong>
-                      <strong>{money(t.amountCents)}</strong>
-                    </div>
-                    <div className="row-between">
-                      <small className="muted">{who ? `${who} · ` : ''}{t.status === 'credit' ? 'Fiada' : METHOD_LABEL[t.paymentMethod]}</small>
-                      <small className="muted">{formatDateTime(t.date)}</small>
+                    <div className="with-ref">
+                      <RefThumb r={refs.get(t.id)} />
+                      <div className="grow">
+                        <div className="row-between">
+                          <strong>{title}</strong>
+                          <strong>{money(t.amountCents)}</strong>
+                        </div>
+                        <div className="row-between">
+                          <small className="muted">{who ? `${who} · ` : ''}{t.status === 'credit' ? 'Fiada' : METHOD_LABEL[t.paymentMethod]}</small>
+                          <small className="muted">{formatDateTime(t.date)}</small>
+                        </div>
+                      </div>
                     </div>
                   </Link>
                 ))}

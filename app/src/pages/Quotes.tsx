@@ -1,3 +1,4 @@
+import { RefThumb, useRefs } from '../ui/RefPhoto'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState, useEffect } from 'react'
 import FollowUps from '../ui/FollowUps'
@@ -28,6 +29,7 @@ export default function Quotes({ business }: { business: Business }) {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const [swipeErr, setSwipeErr] = useState('')
+  const refs = useRefs(business.id)
   const [search, setSearch] = useState('')
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const tab: Tab = TABS.some((t) => t.value === params.get('t')) ? (params.get('t') as Tab) : 'pendientes'
@@ -109,14 +111,19 @@ export default function Quotes({ business }: { business: Business }) {
                   <a className="swipe-act msg" href={whatsappLink(`Hola ${(view.names.get(x.contactId) ?? '').split(/\s+/)[0]}, te escribo de ${business.name} por la cotización ${docNumber(x)}${x.title ? ` (${x.title})` : ''} de ${money(x.totalCents)}. ¿Qué te pareció? Cualquier duda aquí estoy.`, (customers ?? []).find((c) => c.id === x.contactId)?.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>
                 </>}>
                 <Link to={`/cotizaciones/${x.id}`} className="quote-row">
-                  <div className="row-between">
-                    <strong>{x.title || `Cotización ${docNumber(x)}`}</strong>
-                    <strong>{money(x.totalCents)}</strong>
-                  </div>
-                  <small className="muted">{docNumber(x)} · {view.names.get(x.contactId) ?? 'Cliente'}</small>
-                  <div className="row-between">
-                    <QuoteBadge quote={x} today={today} />
-                    <small className="muted">{quoteState(x, today) === 'converted' ? 'Vendida' : `Vigencia ${formatDay(x.validUntil)}`}</small>
+                  <div className="with-ref">
+                    <RefThumb r={refs.get(x.id)} />
+                    <div className="grow">
+                      <div className="row-between">
+                        <strong>{x.title || `Cotización ${docNumber(x)}`}</strong>
+                        <strong>{money(x.totalCents)}</strong>
+                      </div>
+                      <small className="muted">{docNumber(x)} · {view.names.get(x.contactId) ?? 'Cliente'}</small>
+                      <div className="row-between">
+                        <QuoteBadge quote={x} today={today} />
+                        <small className="muted">{quoteState(x, today) === 'converted' ? 'Vendida' : `Vigencia ${formatDay(x.validUntil)}`}</small>
+                      </div>
+                    </div>
                   </div>
                 </Link>
                 </SwipeRow>

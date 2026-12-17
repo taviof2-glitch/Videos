@@ -1,3 +1,4 @@
+import { RefPhotoField, useRefs } from '../ui/RefPhoto'
 import QuoteCompare from '../ui/QuoteCompare'
 import { LOST_REASONS, setLostReason } from '../data/crm'
 import RenderCard from '../ui/RenderCard'
@@ -40,6 +41,7 @@ import { ChevronLeft, TriangleAlert } from 'lucide-react'
 /** Detalle de una cotización: compartir, estado y convertir en venta. */
 export default function QuoteDetail({ business }: { business: Business }) {
   const { id = '' } = useParams()
+  const refs = useRefs(business.id)
   const navigate = useNavigate()
   const navState = useLocation().state as { nueva?: boolean; convertir?: boolean } | null
   const fresh = navState?.nueva === true
@@ -94,6 +96,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       {fresh && <p className="success">✓ Cotización creada. Ya puedes compartirla.</p>}
 
       <section className="card detail">
+        <RefPhotoField id={quote.id} r={refs.get(quote.id)} />
         <div className="row-between">
           <strong>{quote.title || `Cotización ${docNumber(quote)}`}</strong>
           <QuoteBadge quote={quote} today={today} />

@@ -1,3 +1,5 @@
+import { RefThumb } from './RefPhoto'
+import type { Ref } from '../data/refPhoto'
 import { useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, GripVertical } from 'lucide-react'
 import { formatDay } from '../data/dates'
@@ -12,7 +14,7 @@ const COLS = STAGES.filter((s) => s !== 'liquidado')
  * Tablero de obras: una columna por etapa. Una obra se pasa de etapa arrastrándola de la agarradera (o con las flechas).
  * Liquidar se hace desde la lista, porque ahí se registra el cobro.
  */
-export default function JobBoard({ business, jobs, names, today, money, onOpen, onError }: { business: Business; jobs: JobItem[]; names: Map<string, string>; today: string; money: (c: number) => string; onOpen: (id: string) => void; onError: (m: string) => void }) {
+export default function JobBoard({ business, jobs, names, today, money, onOpen, onError, refs }: { refs?: Map<string, Ref>; business: Business; jobs: JobItem[]; names: Map<string, string>; today: string; money: (c: number) => string; onOpen: (id: string) => void; onError: (m: string) => void }) {
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number; over?: JobStage }>()
   const start = useRef<{ x: number; y: number }>(undefined)
   const wrap = useRef<HTMLDivElement>(null)
@@ -52,6 +54,7 @@ export default function JobBoard({ business, jobs, names, today, money, onOpen, 
                 <article key={j.id} className={`board-card ${me ? 'dragging' : ''}`} style={me ? { transform: `translate(${drag.dx}px, ${drag.dy}px) rotate(2deg)` } : undefined}>
                   <button type="button" className="board-grip" aria-label={`Arrastrar ${j.title}`} onPointerDown={(e) => down(e, j.id)} onPointerMove={onMove} onPointerUp={(e) => up(e, j)} onPointerCancel={() => { setDrag(undefined); start.current = undefined }}><GripVertical aria-hidden /></button>
                   <button type="button" className="board-main" onClick={() => onOpen(j.id)}>
+                    <RefThumb r={refs?.get(j.id)} />
                     <strong>{names.get(j.contactId ?? '') ?? 'Cliente'}</strong>
                     <span>{j.title}</span>
                     <small className={isLate(j.job, today) ? 'late' : ''}>{j.job.deliveryDate ? `${isLate(j.job, today) ? 'Atrasada · ' : 'Entrega '}${formatDay(j.job.deliveryDate)}` : 'Sin fecha'}{j.balanceCents > 0 ? ` · falta ${money(j.balanceCents)}` : ' · pagada'}</small>

@@ -1,3 +1,4 @@
+import { RefPhotoField, useRefs } from '../ui/RefPhoto'
 import ToCutsButton from '../ui/ToCuts'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -19,6 +20,7 @@ const TABS: [Tab, string][] = [['corte', 'Corte'], ['piezas', 'Piezas'], ['perfo
 
 /** Taller de la obra: modo corte paso a paso, avance de cada pieza (con QR), plano de perforaciones y hoja de armado. */
 export default function Shop({ business }: { business: Business }) {
+  const refs = useRefs(business.id)
   const { id = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>(params.get('p') ? 'piezas' : 'corte')
@@ -57,6 +59,7 @@ export default function Shop({ business }: { business: Business }) {
         <h1 className="grow"><Hammer className="i-inline" aria-hidden /> {item.title}</h1>
       </section>
       {customer && <p className="muted">{customer} · {item.folio}</p>}
+      <RefPhotoField id={item.id} r={refs.get(item.id)} readOnly />
       {units.length > 0 && (() => { const w = furnitureWeight(data.pieces, quoterSettings(business).cfg.esp, item.quote?.quoter?.base?.opts.tablero ?? 'melamina'); return <p className="muted">Pesa unos <strong>{w.kg} kg</strong> ya armado: {w.people === 1 ? 'lo carga una persona' : w.people >= 4 ? 'llévalo desarmado o entre 4' : `se carga entre ${w.people}`}.</p> })()}
       <ToCutsButton pieces={data.pieces} title={item.title} color={item.quote?.color} className="btn ghost small" />
       {editing ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing(false)} /></section> : <PiecesSource data={data} onEdit={() => setEditing(true)} />}

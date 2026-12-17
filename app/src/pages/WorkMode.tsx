@@ -1,3 +1,4 @@
+import { RefPhotoField, useRefs } from '../ui/RefPhoto'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -16,6 +17,7 @@ import { JobTimerCard } from '../ui/JobTimer'
 
 /** Modo taller: pantalla grande y sencilla con la obra que toca, sus piezas y un botón gigante para pasarla de etapa. */
 export default function WorkMode({ business }: { business: Business }) {
+  const refs = useRefs(business.id)
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const [at, setAt] = useState(0)
   const [error, setError] = useState('')
@@ -64,6 +66,7 @@ export default function WorkMode({ business }: { business: Business }) {
       <section className="card wm-card">
         <small className="muted">{names?.get(item.contactId ?? '') ?? 'Cliente'}</small>
         <h1>{item.title || item.hint?.replace(/^ · /, '') || 'Obra'}</h1>
+        <RefPhotoField id={item.id} r={refs.get(item.id)} readOnly />
         <p className={`wm-due ${isLate(job, today) ? 'late' : ''}`}>{job.deliveryDate ? `${isLate(job, today) ? 'Atrasada · era el' : 'Se entrega el'} ${weekdayShort(job.deliveryDate)} ${formatDay(job.deliveryDate)}` : 'Sin fecha de entrega'}</p>
         <div className="wm-stages" aria-label="Etapa">
           {STAGES.slice(0, -1).map((st, k) => <span key={st} className={k < s ? 'done' : k === s ? 'on' : ''}>{STAGE_LABEL[st]}</span>)}

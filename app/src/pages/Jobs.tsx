@@ -19,6 +19,8 @@ import { useActor, useCan } from '../ui/actor'
 import { jobNotice, notifyTeam } from '../sync/push'
 import PushToggle from '../ui/PushToggle'
 import AfterSaleCard from '../ui/AfterSaleCard'
+import { RefPhotoField, RefThumb, useRefs } from '../ui/RefPhoto'
+import type { Ref } from '../data/refPhoto'
 import { capacity, deliveryLoad, hoursAssumed, jobHours } from '../data/capacity'
 import { beforeAfterImage } from '../ui/beforeAfter'
 import { afterSaleMessage } from '../data/aftersale'
@@ -54,6 +56,7 @@ export default function Jobs({ business }: { business: Business }) {
   const [boardError, setBoardError] = useState('')
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const contacts = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c])), [business.id])
+  const refs = useRefs(business.id)
   const names = useMemo(() => new Map([...(contacts ?? [])].map(([id, c]) => [id, c.name])), [contacts])
   const target = params.get('abrir')
   useEffect(() => { if (target && jobs) document.getElementById(`obra-${target}`)?.scrollIntoView({ block: 'start' }) }, [target, !!jobs])
@@ -107,7 +110,7 @@ export default function Jobs({ business }: { business: Business }) {
       )}
       {view === 'tablero' && active.length > 0 && (
         <>
-          <JobBoard business={business} jobs={active} names={names} today={today} money={money} onError={setBoardError} onOpen={go} />
+          <JobBoard business={business} jobs={active} names={names} refs={refs} today={today} money={money} onError={setBoardError} onOpen={go} />
           {boardError && <p className="note-box bad">{boardError}</p>}
           <small className="muted">Arrastra de la agarradera (⋮⋮) o usa las flechas. Para liquidar una obra, ábrela en la lista: ahí se registra el cobro.</small>
         </>
@@ -181,7 +184,7 @@ export default function Jobs({ business }: { business: Business }) {
             <h2><i className={`stage-dot st-${stage}`} aria-hidden />{STAGE_LABEL[stage]} <small className="muted">({here.length})</small></h2>
             <ul className="fixed-list job-rows">
               {here.map((q) => (
-                <JobCard key={q.id} business={business} item={q} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} details={target === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
+                <JobCard key={q.id} business={business} item={q} refp={refs.get(q.id)} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} details={target === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
               ))}
             </ul>
           </section>
@@ -197,7 +200,7 @@ export default function Jobs({ business }: { business: Business }) {
             <summary><strong>Terminadas</strong> <small className="muted">({done.length}) · ya entregadas y pagadas</small></summary>
             <ul className="fixed-list job-rows">
               {done.map((q) => (
-                <JobCard key={q.id} business={business} item={q} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} details={target === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
+                <JobCard key={q.id} business={business} item={q} refp={refs.get(q.id)} phone={contacts?.get(q.contactId ?? '')?.phone ?? ''} customer={names.get(q.contactId ?? '') ?? 'Cliente'} today={today} open={open === q.id} details={target === q.id} onToggle={() => setOpen(open === q.id ? undefined : q.id)} money={money} />
               ))}
             </ul>
           </details>
@@ -211,7 +214,7 @@ export default function Jobs({ business }: { business: Business }) {
   )
 }
 
-function JobCard({ business, item, customer, phone, today, open, details, onToggle, money }: { business: Business; item: JobItem; customer: string; phone: string; today: string; open: boolean; details?: boolean; onToggle: () => void; money: (c: number) => string }) {
+function JobCard({ business, item, customer, phone, today, open, details, onToggle, money, refp }: { business: Business; item: JobItem; refp?: Ref; customer: string; phone: string; today: string; open: boolean; details?: boolean; onToggle: () => void; money: (c: number) => string }) {
   const { job } = item
   const can = useCan()
   const i = STAGES.indexOf(job.stage)
@@ -246,11 +249,17 @@ function JobCard({ business, item, customer, phone, today, open, details, onTogg
   if (!open) return (
     <li className={`job-row ${peek ? 'peek' : ''}`} id={`obra-${item.id}`}>
       <button type="button" className="job-row-head" aria-expanded={peek} onClick={() => setPeek(!peek)}>
-        <span className="row-between"><strong>{customer}</strong><strong>{money(item.totalCents)}</strong></span>
-        <span className="row-between"><small className="muted">{item.title}</small>{badge}</span>
+        <span className="with-ref">
+          <RefThumb r={refp} />
+          <span className="grow">
+            <span className="row-between"><strong>{customer}</strong><strong>{money(item.totalCents)}</strong></span>
+            <span className="row-between"><small className="muted">{item.title}</small>{badge}</span>
+          </span>
+        </span>
       </button>
       {peek && (
         <div className="job-peek">
+          <RefThumb r={refp} className="ref-peek" />
           <div className="job-steps" aria-hidden>{STAGES.map((st, k) => <span key={st} className={k < i ? 'done' : k === i ? 'now' : ''} />)}</div>
           <small className="steps-label">{STAGE_LABEL[job.stage]} · paso {i + 1} de {STAGES.length}</small>
           <small className={item.balanceCents > 0 ? 'muted' : 'pos'}>{item.balanceCents > 0 ? `Falta cobrar ${money(item.balanceCents)}` : '✓ Ya está liquidado'}{item.quote?.color ? ` · 🎨 ${item.quote.color}` : ''}</small>
@@ -269,6 +278,7 @@ function JobCard({ business, item, customer, phone, today, open, details, onTogg
   return (
     <li className="card job-full" id={`obra-${item.id}`}>
       <button type="button" className="link job-close" onClick={onToggle}>← Cerrar obra</button>
+      <RefPhotoField id={item.id} r={refp} />
       <div className="row-between">
         <strong>{customer}</strong>
         <strong>{money(item.totalCents)}</strong>

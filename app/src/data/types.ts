@@ -287,6 +287,8 @@ export interface Transaction extends Row {
   orderId?: string
   /** Solo ventas: si es un encargo que se sigue en Obras (ver jobs.ts). */
   job?: QuoteJob
+  /** Solo ventas: foto de referencia del mueble (JPEG reducido en data URI; ver refPhoto.ts). */
+  refPhoto?: string
   /** Solo ventas: se marcó que no es obra (no sale en «Ventas sin pasar a obra»). */
   noJob?: boolean
   /** Solo ventas: factura electrónica timbrada. */
@@ -352,6 +354,8 @@ export interface Quote extends Row {
   houseInfo?: HouseInfo
   /** Hoja de visita llenada al ir a medir. */
   visit?: VisitSheet
+  /** Foto de referencia del mueble que mandó el cliente (JPEG reducido en data URI; ver refPhoto.ts). */
+  refPhoto?: string
   /** Fotos del espacio con las medidas marcadas encima (JPEG reducido; máximo 2). */
   measurePhotos?: string[]
   /** El dueño quitó los bocetos de esta cotización (no salen en PDF, imagen ni presentación). */

@@ -1,3 +1,4 @@
+import { RefPhotoField, useRefs } from '../ui/RefPhoto'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { STAGE_LABEL, startJob } from '../data/jobs'
@@ -33,6 +34,7 @@ export default function MovementDetail({ business, type }: { business: Business;
   const actor = useActor()
   const who = useLiveQuery(async () => (t?.createdBy ? ((await db.employee.get(t.createdBy)) ?? null) : null), [t?.createdBy])
   const items = useLiveQuery(() => getItems(id), [id]) ?? []
+  const refs = useRefs(business.id)
   const contact = useLiveQuery(async () => (t?.contactId ? ((await getContact(t.contactId)) ?? null) : null), [t?.contactId])
   const categories = useLiveQuery(() => listCategories(business.id, 'expense'), [business.id]) ?? []
   const debt = useLiveQuery(async () => {
@@ -73,6 +75,7 @@ export default function MovementDetail({ business, type }: { business: Business;
       </section>
 
       <section className="card detail">
+        {isSale && <RefPhotoField id={t.id} r={refs.get(t.id)} />}
         <p className="muted">{movementTitle(t, category?.name)}</p>
         <p className={`total ${isSale ? 'pos' : 'neg'}`}>{isSale ? '+' : '−'}{money(t.amountCents)}</p>
         <dl>
