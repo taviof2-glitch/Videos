@@ -3,6 +3,7 @@ import StepBar from '../ui/StepBar'
 import { haptic } from '../ui/celebrate'
 import QuoterAddOns from '../ui/QuoterAddOns'
 import ToCutsButton from '../ui/ToCuts'
+import Library from '../ui/Library'
 import MyPrice from '../ui/MyPrice'
 import Plan2D from '../ui/Plan2D'
 import FurniturePicker, { type PickItem } from '../ui/FurniturePicker'
@@ -60,7 +61,7 @@ const IVA_RATE = 16
 /** Cantos para las tablas sueltas (largo 1, largo 2, ancho 1, ancho 2). */
 const TABLA_EDGES: [string, string][] = [['----', 'Sin canto'], ['D---', '1 largo'], ['DD--', '2 largos'], ['D-D-', '1 largo y 1 ancho'], ['DDD-', '2 largos y 1 ancho'], ['DDDD', '4 lados'], ['G---', '1 largo grueso'], ['GG--', '2 largos grueso'], ['GGGG', '4 lados grueso']]
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
-type Tab = 'cotizar' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas' | 'aprendido'
+type Tab = 'cotizar' | 'biblioteca' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas' | 'aprendido'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
 /** Muebles de Bases que NO se cotizan directo en Cotizar: llevan su propia pantalla (asistente de cocina, diseño libre). */
@@ -100,7 +101,7 @@ export default function Quoter({ business }: { business: Business }) {
   const [cleanTick, setCleanTick] = useState(0)
   const seenTick = useRef(0)
   const clean = useRef(false)
-  const [tab, setTab] = useState<Tab>(() => (params.get('costos') ? 'costos' : (['cotizar', 'bases', 'servicios', 'despiece', 'guardadas'] as Tab[]).find((t) => t === d0.tab) ?? 'cotizar'))
+  const [tab, setTab] = useState<Tab>(() => (params.get('costos') ? 'costos' : (['cotizar', 'biblioteca', 'bases', 'servicios', 'despiece', 'guardadas'] as Tab[]).find((t) => t === d0.tab) ?? 'cotizar'))
 
   const [f, setF] = useState(() => pick(d0, 'f', { type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' }))
   const [simple, setSimple] = useState(() => pick(d0, 'simple', Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>))
@@ -425,6 +426,7 @@ export default function Quoter({ business }: { business: Business }) {
       <div className="inline-links one-row"><span className="muted">También:</span><Link to="/casa" className="chip chip-ic"><HomeIcon aria-hidden />Casa completa</Link><Link to="/disenar" className="chip chip-ic"><Box aria-hidden />Mueble 3D</Link><Link to="/cocina-3d" className="chip chip-ic"><CookingPot aria-hidden />Cocina 3D</Link><Link to="/cortes" className="chip chip-ic"><Scissors aria-hidden />Lista de cortes</Link></div>
       <div className="tabs tabs-5" role="tablist" aria-label="Cotizador">
         <button type="button" role="tab" aria-selected={tab === 'cotizar'} className={`tab-btn ${tab === 'cotizar' ? 'on' : ''}`} onClick={() => setTab('cotizar')}>Cotizar</button>
+        <button type="button" role="tab" aria-selected={tab === 'biblioteca'} className={`tab-btn ${tab === 'biblioteca' ? 'on' : ''}`} onClick={() => setTab('biblioteca')}>Biblioteca</button>
         <button type="button" role="tab" aria-selected={tab === 'bases'} className={`tab-btn ${tab === 'bases' ? 'on' : ''}`} onClick={() => setTab('bases')}>Bases</button>
         <button type="button" role="tab" aria-selected={tab === 'servicios'} className={`tab-btn ${tab === 'servicios' ? 'on' : ''}`} onClick={() => setTab('servicios')}>Servicios{parts.length ? ` (${parts.length})` : ''}</button>
         <button type="button" role="tab" aria-selected={tab === 'despiece'} className={`tab-btn ${tab === 'despiece' ? 'on' : ''}`} onClick={() => setTab('despiece')}>Despiece</button>
@@ -432,7 +434,7 @@ export default function Quoter({ business }: { business: Business }) {
         {canSeeCosts && <button type="button" role="tab" aria-selected={tab === 'aprendido'} className={`tab-btn ${tab === 'aprendido' ? 'on' : ''}`} onClick={() => setTab('aprendido')}>Aprendido</button>}
         <button type="button" role="tab" aria-selected={tab === 'guardadas'} className={`tab-btn ${tab === 'guardadas' ? 'on' : ''}`} onClick={() => setTab('guardadas')}>Guardadas ({saved.length})</button>
       </div>
-      <p className="tab-help">{{ cotizar: 'Lo de todos los días: eliges el mueble, pones medidas y sale el precio.', bases: 'El mismo mueble a detalle: plano, vista 3D, acomodo en hojas y lista de herrajes.', servicios: 'Trabajos que no son mueble (instalar, reparar, barnizar) y cotizaciones con varias partidas.', despiece: 'Las piezas a cortar del mueble que tienes puesto, con sus medidas y cantos.', costos: 'Tus precios de material, herrajes, sueldo y ganancia. De aquí sale todo lo demás.', guardadas: 'Las cotizaciones que hiciste aquí; toca una para abrirla y cambiarla.', aprendido: 'Lo que la app ha aprendido de tus cotizaciones y obras para atinarle mejor al precio.' }[tab as string] ?? ''}</p>
+      <p className="tab-help">{{ cotizar: 'Lo de todos los días: eliges el mueble, pones medidas y sale el precio.', biblioteca: 'Módulos listos: elige, ajusta la medida, arma el proyecto y sale el precio con el despiece de todo.', bases: 'El mismo mueble a detalle: plano, vista 3D, acomodo en hojas y lista de herrajes.', servicios: 'Trabajos que no son mueble (instalar, reparar, barnizar) y cotizaciones con varias partidas.', despiece: 'Las piezas a cortar del mueble que tienes puesto, con sus medidas y cantos.', costos: 'Tus precios de material, herrajes, sueldo y ganancia. De aquí sale todo lo demás.', guardadas: 'Las cotizaciones que hiciste aquí; toca una para abrirla y cambiarla.', aprendido: 'Lo que la app ha aprendido de tus cotizaciones y obras para atinarle mejor al precio.' }[tab as string] ?? ''}</p>
 
       {(tab === 'cotizar' || tab === 'bases' || tab === 'servicios') && (
         <PhotoQuote business={business} products={products} baseOpts={base.opts} onIntent={(i: PhotoIntent) => {
@@ -865,6 +867,19 @@ export default function Quoter({ business }: { business: Business }) {
             </div>
           )}
         </>
+      )}
+
+      {tab === 'biblioteca' && (
+        <Library business={business} cfg={cfg} types={types} mats={mats} over={over} money={money}
+          onOpenBase={(st) => { setBase(st); setBasesKey((n) => n + 1); setTab('bases') }}
+          onQuote={(states, more) => {
+            if (!states.length) return
+            applyBase(states[0], { km: '0' })
+            setInlineRaw({})
+            if (states.length > 1) setLines([...lines, ...more.slice(1)])
+            setTab('cotizar')
+            setMsg({ ok: true, text: states.length > 1 ? `Listo: los ${states.length} módulos del proyecto ya están en la cotización. Escribe el cliente y guárdala.` : 'Listo: el módulo ya tiene precio. Escribe el cliente y guárdala.' })
+          }} />
       )}
 
       {tab === 'bases' && (

@@ -65,6 +65,12 @@ export type BaseOpts = {
   apoyo?: Apoyo
   /** De qué es el tablero: melamina (lo normal), MDF para pintar o madera. */
   tablero?: Tablero
+  /** Cocina con perfil gola: sin jaladeras, con el perfil de aluminio embutido en los bajos. */
+  gola?: boolean
+  /** Frentes shaker: puertas y tapas con marco de MDF pegado y pintadas. */
+  frente?: 'liso' | 'shaker'
+  /** Corredera oculta (debajo del cajón) en vez de la telescópica. */
+  corredera?: 'tele' | 'oculta'
 }
 
 export type Tablero = 'melamina' | 'mdf' | 'madera'
@@ -84,9 +90,9 @@ export const fieldShown = (fd: Field, v: Record<string, number>) => !fd.when || 
 /** Lleva «(mm)» junto al nombre. */
 export const fieldMm = (fd: Field) => !fd.choices && !/^(puertas|repisas|cajones|torres|secciones|niveles|columnas|porColumna|divisiones|tubos|cantidad)/.test(fd.k) && !fd.count
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
-export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2' | 'vidrioM2' | 'espejoM2'; hours?: 'hLed' | 'hLambrin' }
+export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2' | 'vidrioM2' | 'espejoM2' | 'golaML' | 'pintM2' | 'push'; hours?: 'hLed' | 'hLambrin' | 'hGola' | 'hPint' }
 /** Una parte del frente para el dibujo (mm, desde la esquina de arriba a la izquierda). `open` = hueco abierto; `dim` = acotar su alto. */
-export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string; /** Huecos abiertos: cuántas repisas se ven adentro. */ shelves?: number; /** Sin jaladera (se abre por el canto). */ liso?: boolean }
+export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string; /** Huecos abiertos: cuántas repisas se ven adentro. */ shelves?: number; /** Sin jaladera (se abre por el canto). */ liso?: boolean; /** Frente shaker: se dibuja con su marco. */ marco?: boolean }
 export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[]; /** Frente real del mueble para el plano y el 3D; sin esto se dibuja el frente genérico (cajones apilados y puertas). */ front?: FrontPart[] }
 export type Preset = { name: string; v: Record<string, number> }
 
@@ -2151,6 +2157,101 @@ function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'hol
   }
 }
 
+// ——— Estilos de la biblioteca: gola, shaker y corredera oculta ———
+
+/** Bajos de cocina que llevan el perfil gola embutido. */
+export const GOLA_BAJOS = ['coc_bajo', 'coc_caj', 'coc_fregadero']
+/** Alacenas: con gola la puerta baja de la caja para abrir con los dedos. */
+export const GOLA_ALTOS = ['alacena', 'sobre_refri', 'esquinero_alto']
+/** Torres: con gola se cotizan con push-open. */
+export const GOLA_TORRES = ['torre', 'columna_horno']
+export const golaFits = (key: string) => key === 'cocina' || GOLA_BAJOS.includes(key) || GOLA_ALTOS.includes(key) || GOLA_TORRES.includes(key)
+/** Lo que se le quita al frente de arriba para que entre la mano bajo el perfil L (mm). */
+export const GOLA_LUZ = 24
+/** Lo que se reparten las dos tapas que comparten un perfil C (mm). */
+export const GOLA_C = 26
+/** Lo que baja la puerta de una alacena con gola (mm). */
+export const GOLA_UNERO = 20
+/** Ancho de las tiras del marco shaker (mm). */
+export const SHAKER_MARCO = 70
+/** Filas de perfil gola de una cajonera: L arriba y un C por cada dos cajones. */
+export const golaRows = (cajones: number) => (cajones >= 2 ? 1 + fl(cajones / 2) : 1)
+
+/**
+ * Aplica el estilo elegido a un mueble ya armado (medidas todavía como las dio la plantilla: la puerta trae el alto en
+ * `l` y la tapa de cajón en `a`). Son reglas de taller generales: el saque y la luz exacta se verifican con el perfil y
+ * la corredera que se compren.
+ */
+function styleBuilt(b: Built, key: string, W: number, o: BaseOpts): Built {
+  const gola = !!o.gola && golaFits(key)
+  const shaker = o.frente === 'shaker'
+  const oculta = o.corredera === 'oculta' && b.cajones > 0
+  if (!gola && !shaker && !oculta) return b
+  let pieces = b.pieces.map((p) => ({ ...p }))
+  const hw = { ...b.hw, corr: { ...b.hw.corr } }
+  const notes = [...b.notes]
+  const extras = [...(b.extras ?? [])]
+  const isDoor = (p: BPiece) => p.n.startsWith('Puerta')
+  const isTapa = (p: BPiece) => p.n.startsWith('Tapa de cajón')
+  if (gola && GOLA_BAJOS.includes(key) && (b.puertas > 0 || b.cajones > 0)) {
+    const rows = b.cajones > 0 ? golaRows(b.cajones) : 1
+    const menos = b.cajones > 0 ? fl((GOLA_LUZ + GOLA_C * (rows - 1)) / b.cajones) : 0
+    for (const p of pieces) {
+      if (isDoor(p)) p.l -= GOLA_LUZ
+      else if (isTapa(p)) p.a -= menos
+    }
+    hw.jal = 0
+    extras.push({ name: 'Perfil gola', qty: Math.round((W / 1000) * rows * 100) / 100, unit: 'm', price: 'golaML', hours: 'hGola' })
+    notes.push(`Gola: los costados llevan saque para el perfil (L arriba${rows > 1 ? ` y ${rows - 1} C entre cajones` : ''}). Los frentes ya salen más cortos para que entre la mano; verifica el saque con tu perfil.`)
+  } else if (gola && GOLA_ALTOS.includes(key) && b.puertas > 0) {
+    for (const p of pieces) if (isDoor(p)) p.l += GOLA_UNERO
+    hw.jal = 0
+    notes.push(`Sin jaladera: la puerta baja ${GOLA_UNERO} mm de la caja para abrir con los dedos.`)
+  } else if (gola && GOLA_TORRES.includes(key) && hw.jal > 0) {
+    extras.push({ name: 'Push-open', qty: hw.jal, unit: 'pza', price: 'push' })
+    hw.jal = 0
+    notes.push('Torre en cocina con gola: se cotiza con push-open (el perfil gola vertical se cotiza aparte si lo quieres).')
+  }
+  if (oculta) {
+    for (const p of pieces) {
+      if (p.n.startsWith('Frente y contrafrente de cajón')) p.l += 16
+      else if (p.n.startsWith('Fondo de cajón')) p.a += 16
+    }
+    notes.push('Corredera oculta: la caja del cajón queda 10 mm más angosta que el hueco y el fondo va remetido 13 mm. Verifica con la ficha de tu corredera.')
+  }
+  if (shaker) {
+    const marcos: BPiece[] = []
+    let m2 = 0
+    let lisas = 0
+    for (const p of pieces) {
+      if (!isDoor(p) && !isTapa(p)) continue
+      p.e = '----'
+      m2 += (p.l * p.a * p.q) / 1e6
+      if (Math.min(p.l, p.a) < 2 * SHAKER_MARCO + 40) { lisas += p.q; continue }
+      const L = Math.max(p.l, p.a), A = Math.min(p.l, p.a)
+      marcos.push({ n: 'Marco shaker (larguero)', l: L, a: SHAKER_MARCO, q: 2 * p.q, e: '----', mdf: true }, { n: 'Marco shaker (travesaño)', l: A - 2 * SHAKER_MARCO, a: SHAKER_MARCO, q: 2 * p.q, e: '----', mdf: true })
+    }
+    if (m2 > 0) {
+      pieces = [...pieces, ...marcos]
+      extras.push({ name: 'Pintura de frentes shaker', qty: Math.round(m2 * 2 * 100) / 100, unit: 'm²', price: 'pintM2', hours: 'hPint' })
+      notes.push(`Frentes shaker: marco de MDF delgado de ${SHAKER_MARCO / 10} cm pegado sobre el frente, sin canto y pintados por las dos caras.${lisas ? ` ${lisas === 1 ? 'Un frente queda liso' : `${lisas} frentes quedan lisos`} por ser muy ${lisas === 1 ? 'angosto' : 'angostos'} para el marco.` : ''}`)
+    }
+  }
+  return { ...b, pieces, hw, notes, ...(extras.length && { extras }) }
+}
+
+/** Junta varios muebles ya armados en un solo despiece (para el proyecto de la biblioteca). */
+export function combineBuilt(list: Built[]): Built {
+  return {
+    pieces: mergePieces(list.flatMap((b) => b.pieces)),
+    hw: list.reduce((a, b) => sumHw(a, b.hw), noHw()),
+    puertas: list.reduce((a, b) => a + b.puertas, 0),
+    cajones: list.reduce((a, b) => a + b.cajones, 0),
+    notes: [],
+    extras: list.flatMap((b) => b.extras ?? []),
+  }
+}
+
 /** El mueble con que abre la pestaña. */
 export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
   const t = templateOf('coc_bajo')
@@ -2161,10 +2262,14 @@ export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
 export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'>): Built {
   const t = templateOf(s.key)
   const v = { ...defaultValues(t), ...s.values, __holg: cfg.holgCajon }
-  const b = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, s.opts) : t.build(v, s.opts)
+  const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, s.opts) : t.build(v, s.opts)
   const n = Math.max(1, int(s.opts.iguales))
   const [fw, fh] = s.key === 'cocina' || s.key === DESIGN_KEY ? [0, 0] : t.dims(v)
-  const front = (b.front ?? (fw > 0 && fh > 0 ? autoFront(b, fw, fh, s.opts.esp) : undefined))?.filter((p) => p.w > 1 && p.h > 1)
+  // La cocina completa ya trae el estilo en cada módulo.
+  const b = s.key === 'cocina' ? b0 : styleBuilt(b0, s.key, fw, s.opts)
+  const sinJal = !!s.opts.gola && golaFits(s.key)
+  const marco = s.opts.frente === 'shaker'
+  const front = (b0.front ?? (fw > 0 && fh > 0 ? autoFront(b0, fw, fh, s.opts.esp) : undefined))?.filter((p) => p.w > 1 && p.h > 1).map((p) => (p.kind === 'open' || (!sinJal && !marco) ? p : { ...p, ...(sinJal && { liso: true }), ...(marco && Math.min(p.w, p.h) >= 2 * SHAKER_MARCO + 40 && { marco: true }) }))
   return {
     pieces: mergePieces(b.pieces.filter((p) => p.q > 0 && p.l > 0 && p.a > 0).map(normalize)).map((p) => ({ ...p, q: p.q * n })),
     hw: scaleHw(b.hw, n), puertas: b.puertas * n, cajones: b.cajones * n, notes: b.notes,
@@ -2358,7 +2463,7 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
     ['Canto delgado', edge.d * cfg.tcD],
     ['Canto grueso', edge.g * cfg.tcG],
     ['Bisagras', hw.bis * (s.opts.suave ? cfg.bisS : cfg.bisN)],
-    ['Correderas', pares * cfg.corr],
+    ['Correderas', pares * (s.opts.corredera === 'oculta' ? cfg.corrOculta : cfg.corr)],
     [s.opts.pushOpen ? 'Push-open' : 'Jaladeras', hw.jal * (s.opts.pushOpen ? cfg.push : cfg.jal)],
     ['Patas', patas * cfg.pata],
     [apoyo === 'ruedas' ? 'Ruedas' : 'Patas de madera', especiales * (apoyo === 'ruedas' ? cfg.rueda : cfg.pataMadera)],
