@@ -79,16 +79,16 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 4923b51 Estándar del taller: revisión de todos los muebles, 14 muebles nuevos y modo para empleados con letra, lugar de cada pieza y conteo de material
 - 7d692a7 Gola, shaker y corredera oculta también en Bases, Diseñar en 3D y Cocina 3D; medidas del estilo en Mis costos
 - 42168a3 Biblioteca de módulos en el Cotizador: colecciones, gola, shaker, corredera oculta y proyecto con despiece de todo
 - 6c25219 Actualiza el bloque de recuperación de sesión en CLAUDE.md
 - 39a8a0e Varias fotos de referencia por encargo; solo la primera sale en chico
-- 4ac7097 Horas del equipo: entrada y salida, tarifa por hora y pago de la semana
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-19 06:57:39 UTC
+**Hook generated:** 2026-12-19 07:17:54 UTC
 <!-- post-compact-recovery-end -->
