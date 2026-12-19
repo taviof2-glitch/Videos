@@ -79,16 +79,16 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
-- ad9f8ea Archivo de relevo para continuar en un chat nuevo
-- 8ea6cfc Obras por secciones: renglones chicos, vistazo al tocar y la obra completa aparte
-- 611e023 Plan de la semana reparte el trabajo entre semanas sin repetir; Ventas en modo sencillo
-- 3babe33 Pantalla de Ventas: lista de todas las ventas en Más, aparte de Pedidos
-- 5578b90 Actualiza el bloque de recuperación de sesión en CLAUDE.md
+- 39a8a0e Varias fotos de referencia por encargo; solo la primera sale en chico
+- 4ac7097 Horas del equipo: entrada y salida, tarifa por hora y pago de la semana
+- ef3d5fd Foto de referencia del mueble en obras, ventas y cotizaciones
+- 17503c2 Obras más limpia: resumen en una franja y calendario en su pestaña Fechas
+- 083f93a Merge branch 'ccr-7a4e6d58-c3itnk' of https://github.com/taviof2-glitch/Videos into ccr-7a4e6d58-c3itnk
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-16 05:22:12 UTC
+**Hook generated:** 2026-12-19 03:53:50 UTC
 <!-- post-compact-recovery-end -->
