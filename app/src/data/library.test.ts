@@ -82,3 +82,23 @@ describe('biblioteca de módulos', () => {
     expect(searchItems('zzzz', cfg)).toEqual([])
   })
 })
+
+describe('estilos en todas las áreas', () => {
+  it('la cocina completa con gola y shaker lo aplica a cada módulo', () => {
+    const t = templateOf('cocina')
+    const base: BaseState = { key: 'cocina', values: {}, opts: { ...defaultOpts(cfg, t), cubierta: false } }
+    const normal = buildBase(base, cfg)
+    const estilo = buildBase(restyle(base, { gola: true, frente: 'shaker', corredera: 'oculta' }), cfg)
+    expect(normal.hw.jal).toBeGreaterThan(0)
+    expect(estilo.extras?.some((x) => x.name === 'Perfil gola')).toBe(true)
+    expect(estilo.pieces.some((p) => p.n.startsWith('Marco shaker'))).toBe(true)
+    expect(calcBase(restyle(base, { gola: true, frente: 'shaker' }), cfg).precio!).toBeGreaterThan(calcBase(base, cfg).precio!)
+  })
+
+  it('las medidas del estilo salen de Mis costos', () => {
+    const gola = restyle(st('coc_bajo', { ancho: 900 }), { gola: true, frente: 'shaker' })
+    const a = buildBase(gola, cfg), b = buildBase(gola, { ...cfg, golaLuz: 30, shakerMarco: 60 })
+    expect(b.pieces.find((p) => p.n === 'Puerta')!.l).toBe(a.pieces.find((p) => p.n === 'Puerta')!.l - 6)
+    expect(b.pieces.find((p) => p.n === 'Marco shaker (larguero)')!.a).toBe(60)
+  })
+})

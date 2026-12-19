@@ -1,3 +1,4 @@
+import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -75,7 +76,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const mods = frozen(k)
   const selMod = mods.find((m) => m.id === sel)
   const warns = kitchenWarnings(k)
-  const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen ? 'ninguna' : state.opts.jaladera ?? 'barra'
+  const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen || state.opts.gola ? 'ninguna' : state.opts.jaladera ?? 'barra'
   const toWall: Pared = selMod?.pared ?? (walls(k).includes(wall) ? wall : 'A')
   const patchMod = (id: string, patch: Partial<KModule>) => setMods(mods.map((m) => (m.id === id ? { ...m, ...patch } : m)))
   /** Medida a mano: ese módulo queda fijo y los demás de su fila se reparten en partes iguales. */
@@ -132,7 +133,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     try {
       const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: { ...state, kitchen: { ...k, modules: mods } } } as QuoterForm
       const q = await saveQuoterQuote(business, form, { customer, phone, description: `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: '', iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? '#c49a6c' : COLORS[color] ?? '#c49a6c', counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina', handle })).catch(() => undefined)
+      await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? '#c49a6c' : COLORS[color] ?? '#c49a6c', counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina', handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
@@ -170,14 +171,15 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <h2>En 3D <small className="muted">· gírala con el dedo</small></h2>
         <small className="muted">Agarra un mueble y arrástralo sobre su pared para cambiarlo de lugar.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} onGrab={onGrab} highlight={open ? undefined : selBox} />
+          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} onGrab={onGrab} highlight={open ? undefined : selBox} />
         </Suspense>
         <div className="chips scroll-x" role="group" aria-label="Color">
           {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
         <details className="mini-fold"><summary>Jaladeras y medidas</summary>
-        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Tipo de jaladera</small>{HANDLES.filter(([h]) => h !== 'ninguna').map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, gola: false, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <StylePicker state={state} onChange={change} />
         <div className="chips wrap"><button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas de las paredes</button></div>
         </details>
         <div className="quick">

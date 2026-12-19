@@ -19,7 +19,7 @@ const COLORS: Record<string, [string, string, string, number]> = {
 const PERSON = 1700
 
 type Props = { width: number; height: number; depth: number; doors: number; drawers: number; title: string; business: string; /** Frente real del mueble (mm); sin esto, frente genérico. */ front?: FrontPart[]; /** Alto del zoclo (mm), si lleva. */ toe?: number }
-type Part = { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open'; liso?: boolean; shelves?: number }
+type Part = { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open'; liso?: boolean; shelves?: number; marco?: boolean }
 
 /** Geometría del dibujo. Todo se calcula viendo el costado derecho; `flip` lo voltea como espejo. */
 function geometry(width: number, height: number, depth: number, doors: number, drawers: number, real: FrontPart[] | undefined, toe: number, person: boolean) {
@@ -29,7 +29,7 @@ function geometry(width: number, height: number, depth: number, doors: number, d
   const tall = Math.max(h, person ? (PERSON + 60) * k : 0)
   const x0 = 46, y0 = 22 + dy + (tall - h)
   const parts: Part[] = []
-  if (real) for (const p of real) parts.push(p.kind === 'open' ? { x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: 'open', shelves: p.shelves } : { x: x0 + p.x * k + 1, y: y0 + p.y * k + 1, w: p.w * k - 2, h: p.h * k - 2, kind: p.kind, liso: p.liso })
+  if (real) for (const p of real) parts.push(p.kind === 'open' ? { x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: 'open', shelves: p.shelves } : { x: x0 + p.x * k + 1, y: y0 + p.y * k + 1, w: p.w * k - 2, h: p.h * k - 2, kind: p.kind, liso: p.liso, marco: p.marco })
   else {
     const pad = 3, hh = h - toe * k
     const drawerW = drawers && doors ? w / 3 : drawers ? w : 0
@@ -107,6 +107,7 @@ function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidde
           <rect x={R(p.x, p.w)} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill={face} stroke={line} strokeWidth="1" rx="1.5" />
           <rect x={R(p.x, p.w)} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill={`url(#${id}grain)`} rx="1.5" />
           <rect x={R(p.x, p.w)} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill={`url(#${id}face)`} rx="1.5" />
+          {p.marco && p.w > 14 && p.h > 14 && <rect x={R(p.x + 70 * g.k, p.w - 140 * g.k)} y={p.y + 70 * g.k} width={Math.max(1, p.w - 140 * g.k)} height={Math.max(1, p.h - 140 * g.k)} fill="#000" fillOpacity=".05" stroke={line} strokeWidth=".8" />}
           {p.liso ? null : p.kind === 'drawer'
             ? (() => { const hw = Math.min(40, p.w / 2), hx = R(p.x + p.w / 2 - hw / 2, hw), hy = p.y + Math.min(9, p.h / 3); return <><rect x={hx + 1} y={hy + 1.6} width={hw} height="3.6" rx="1.8" fill="#000" opacity=".3" /><rect x={hx} y={hy} width={hw} height="3.6" rx="1.8" fill={dark ? '#d7dadd' : '#8d9399'} stroke={dark ? '#fff' : '#5f656b'} strokeWidth=".5" /></> })()
             : (() => { const hh = Math.min(36, p.h / 3), hx = R(i % 2 ? p.x + 5 : p.x + p.w - 8.6, 3.6), hy = p.y + (p.h > 320 * g.k * 3 ? p.h * 0.45 : p.h / 2) - hh / 2; return <><rect x={hx + 1.2} y={hy + 1.2} width="3.6" height={hh} rx="1.8" fill="#000" opacity=".3" /><rect x={hx} y={hy} width="3.6" height={hh} rx="1.8" fill={dark ? '#d7dadd' : '#8d9399'} stroke={dark ? '#fff' : '#5f656b'} strokeWidth=".5" /></> })()}

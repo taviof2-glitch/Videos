@@ -2,6 +2,7 @@ import { toeOf } from '../data/front'
 import ToCutsButton from './ToCuts'
 import { useMemo, useState } from 'react'
 import Furniture3D from './Furniture3D'
+import StylePicker from './StylePicker'
 import Plan2D from './Plan2D'
 import FurniturePicker from './FurniturePicker'
 import OffcutTools from './OffcutTools'
@@ -223,7 +224,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         </div>
         <label className="check"><input type="checkbox" checked={state.opts.veta} onChange={(e) => setOpt('veta', e.target.checked)} /><span>Color con veta (no girar piezas)</span></label>
         <label className="check"><input type="checkbox" checked={state.opts.suave} onChange={(e) => setOpt('suave', e.target.checked)} /><span>Cierre suave</span></label>
-        <label className="check"><input type="checkbox" checked={!!state.opts.pushOpen} onChange={(e) => setOpt('pushOpen', e.target.checked)} /><span>Sin jaladeras (push-open)</span></label>
+        <StylePicker state={state} onChange={onChange} />
         <label>
           Apoyo en el piso
           <select value={state.opts.apoyo ?? 'normal'} onChange={(e) => setOpt('apoyo', e.target.value as Apoyo)}>

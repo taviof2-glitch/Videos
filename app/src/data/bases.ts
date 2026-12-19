@@ -2137,7 +2137,7 @@ export function defaultOpts(cfg: Pick<QuoterConfig, 'esp'>, t: Template): BaseOp
 }
 
 /** Toda la cocina: el despiece de cada módulo junto. Los paneles de ajuste van como piezas sueltas. */
-function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'holgCajon'>): Built {
+function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg): Built {
   const all: Built[] = []
   const loose: BPiece[] = []
   for (const m of modulesOf(k)) {
@@ -2148,12 +2148,20 @@ function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'hol
     const st = moduleState(m, o)
     if (st) all.push(buildBase(st, cfg))
   }
+  // Lo que no es tablero de cada módulo (perfil gola, pintura de frentes…), sumado por nombre.
+  const extras: Extra[] = []
+  for (const x of all.flatMap((b) => b.extras ?? [])) {
+    const same = extras.find((y) => y.name === x.name)
+    if (same) same.qty = Math.round((same.qty + x.qty) * 100) / 100
+    else extras.push({ ...x })
+  }
   return {
     pieces: [...all.flatMap((b) => b.pieces), ...loose],
     hw: all.reduce((a, b) => sumHw(a, b.hw), noHw()),
     puertas: all.reduce((a, b) => a + b.puertas, 0),
     cajones: all.reduce((a, b) => a + b.cajones, 0),
-    notes: [],
+    notes: [...new Set(all.flatMap((b) => b.notes))],
+    ...(extras.length && { extras }),
   }
 }
 
@@ -2182,7 +2190,10 @@ export const golaRows = (cajones: number) => (cajones >= 2 ? 1 + fl(cajones / 2)
  * `l` y la tapa de cajón en `a`). Son reglas de taller generales: el saque y la luz exacta se verifican con el perfil y
  * la corredera que se compren.
  */
-function styleBuilt(b: Built, key: string, W: number, o: BaseOpts): Built {
+type StyleCfg = Partial<Pick<QuoterConfig, 'golaLuz' | 'golaC' | 'golaUnero' | 'shakerMarco'>>
+
+function styleBuilt(b: Built, key: string, W: number, o: BaseOpts, cfg: StyleCfg = {}): Built {
+  const LUZ = cfg.golaLuz ?? GOLA_LUZ, C = cfg.golaC ?? GOLA_C, UNERO = cfg.golaUnero ?? GOLA_UNERO, MARCO = clamp(cfg.shakerMarco ?? SHAKER_MARCO, 30, 150)
   const gola = !!o.gola && golaFits(key)
   const shaker = o.frente === 'shaker'
   const oculta = o.corredera === 'oculta' && b.cajones > 0
@@ -2195,18 +2206,18 @@ function styleBuilt(b: Built, key: string, W: number, o: BaseOpts): Built {
   const isTapa = (p: BPiece) => p.n.startsWith('Tapa de cajón')
   if (gola && GOLA_BAJOS.includes(key) && (b.puertas > 0 || b.cajones > 0)) {
     const rows = b.cajones > 0 ? golaRows(b.cajones) : 1
-    const menos = b.cajones > 0 ? fl((GOLA_LUZ + GOLA_C * (rows - 1)) / b.cajones) : 0
+    const menos = b.cajones > 0 ? fl((LUZ + C * (rows - 1)) / b.cajones) : 0
     for (const p of pieces) {
-      if (isDoor(p)) p.l -= GOLA_LUZ
+      if (isDoor(p)) p.l -= LUZ
       else if (isTapa(p)) p.a -= menos
     }
     hw.jal = 0
     extras.push({ name: 'Perfil gola', qty: Math.round((W / 1000) * rows * 100) / 100, unit: 'm', price: 'golaML', hours: 'hGola' })
     notes.push(`Gola: los costados llevan saque para el perfil (L arriba${rows > 1 ? ` y ${rows - 1} C entre cajones` : ''}). Los frentes ya salen más cortos para que entre la mano; verifica el saque con tu perfil.`)
   } else if (gola && GOLA_ALTOS.includes(key) && b.puertas > 0) {
-    for (const p of pieces) if (isDoor(p)) p.l += GOLA_UNERO
+    for (const p of pieces) if (isDoor(p)) p.l += UNERO
     hw.jal = 0
-    notes.push(`Sin jaladera: la puerta baja ${GOLA_UNERO} mm de la caja para abrir con los dedos.`)
+    notes.push(`Sin jaladera: la puerta baja ${UNERO} mm de la caja para abrir con los dedos.`)
   } else if (gola && GOLA_TORRES.includes(key) && hw.jal > 0) {
     extras.push({ name: 'Push-open', qty: hw.jal, unit: 'pza', price: 'push' })
     hw.jal = 0
@@ -2227,14 +2238,14 @@ function styleBuilt(b: Built, key: string, W: number, o: BaseOpts): Built {
       if (!isDoor(p) && !isTapa(p)) continue
       p.e = '----'
       m2 += (p.l * p.a * p.q) / 1e6
-      if (Math.min(p.l, p.a) < 2 * SHAKER_MARCO + 40) { lisas += p.q; continue }
+      if (Math.min(p.l, p.a) < 2 * MARCO + 40) { lisas += p.q; continue }
       const L = Math.max(p.l, p.a), A = Math.min(p.l, p.a)
-      marcos.push({ n: 'Marco shaker (larguero)', l: L, a: SHAKER_MARCO, q: 2 * p.q, e: '----', mdf: true }, { n: 'Marco shaker (travesaño)', l: A - 2 * SHAKER_MARCO, a: SHAKER_MARCO, q: 2 * p.q, e: '----', mdf: true })
+      marcos.push({ n: 'Marco shaker (larguero)', l: L, a: MARCO, q: 2 * p.q, e: '----', mdf: true }, { n: 'Marco shaker (travesaño)', l: A - 2 * MARCO, a: MARCO, q: 2 * p.q, e: '----', mdf: true })
     }
     if (m2 > 0) {
       pieces = [...pieces, ...marcos]
       extras.push({ name: 'Pintura de frentes shaker', qty: Math.round(m2 * 2 * 100) / 100, unit: 'm²', price: 'pintM2', hours: 'hPint' })
-      notes.push(`Frentes shaker: marco de MDF delgado de ${SHAKER_MARCO / 10} cm pegado sobre el frente, sin canto y pintados por las dos caras.${lisas ? ` ${lisas === 1 ? 'Un frente queda liso' : `${lisas} frentes quedan lisos`} por ser muy ${lisas === 1 ? 'angosto' : 'angostos'} para el marco.` : ''}`)
+      notes.push(`Frentes shaker: marco de MDF delgado de ${MARCO / 10} cm pegado sobre el frente, sin canto y pintados por las dos caras.${lisas ? ` ${lisas === 1 ? 'Un frente queda liso' : `${lisas} frentes quedan lisos`} por ser muy ${lisas === 1 ? 'angosto' : 'angostos'} para el marco.` : ''}`)
     }
   }
   return { ...b, pieces, hw, notes, ...(extras.length && { extras }) }
@@ -2259,17 +2270,17 @@ export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
 }
 
 /** Arma el mueble: piezas (ya multiplicadas por «cuántos iguales»), herrajes y conteos. */
-export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'>): Built {
+export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg): Built {
   const t = templateOf(s.key)
   const v = { ...defaultValues(t), ...s.values, __holg: cfg.holgCajon }
   const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, s.opts) : t.build(v, s.opts)
   const n = Math.max(1, int(s.opts.iguales))
   const [fw, fh] = s.key === 'cocina' || s.key === DESIGN_KEY ? [0, 0] : t.dims(v)
   // La cocina completa ya trae el estilo en cada módulo.
-  const b = s.key === 'cocina' ? b0 : styleBuilt(b0, s.key, fw, s.opts)
+  const b = s.key === 'cocina' ? b0 : styleBuilt(b0, s.key, fw, s.opts, cfg)
   const sinJal = !!s.opts.gola && golaFits(s.key)
   const marco = s.opts.frente === 'shaker'
-  const front = (b0.front ?? (fw > 0 && fh > 0 ? autoFront(b0, fw, fh, s.opts.esp) : undefined))?.filter((p) => p.w > 1 && p.h > 1).map((p) => (p.kind === 'open' || (!sinJal && !marco) ? p : { ...p, ...(sinJal && { liso: true }), ...(marco && Math.min(p.w, p.h) >= 2 * SHAKER_MARCO + 40 && { marco: true }) }))
+  const front = (b0.front ?? (fw > 0 && fh > 0 ? autoFront(b0, fw, fh, s.opts.esp) : undefined))?.filter((p) => p.w > 1 && p.h > 1).map((p) => (p.kind === 'open' || (!sinJal && !marco) ? p : { ...p, ...(sinJal && { liso: true }), ...(marco && Math.min(p.w, p.h) >= 2 * clamp(cfg.shakerMarco ?? SHAKER_MARCO, 30, 150) + 40 && { marco: true }) }))
   return {
     pieces: mergePieces(b.pieces.filter((p) => p.q > 0 && p.l > 0 && p.a > 0).map(normalize)).map((p) => ({ ...p, q: p.q * n })),
     hw: scaleHw(b.hw, n), puertas: b.puertas * n, cajones: b.cajones * n, notes: b.notes,

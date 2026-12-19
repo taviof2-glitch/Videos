@@ -1,3 +1,4 @@
+import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -91,7 +92,7 @@ export default function Designer({ business }: { business: Business }) {
   const selNode = sel ? findNode(design.root, sel) : undefined
   const selParent = sel ? parentOf(design.root, sel) : undefined
   const selRegion = layout.regions.find((x) => x.id === sel)
-  const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen ? 'ninguna' : state.opts.jaladera ?? 'barra'
+  const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen || state.opts.gola ? 'ninguna' : state.opts.jaladera ?? 'barra'
   const [allModels, setAllModels] = useState(false)
 
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color })) } catch { /* sin espacio */ } }, [business, state, color])
@@ -164,7 +165,7 @@ export default function Designer({ business }: { business: Business }) {
     try {
       const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: state } as QuoterForm
       const q = await saveQuoterQuote(business, form, { customer, phone, description: `Diseño ${W}×${H}×${D} mm: ${designSummary(design)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: '', iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? '#c49a6c' : colorHex, handle })).catch(() => undefined)
+      await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? '#c49a6c' : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
@@ -263,7 +264,7 @@ export default function Designer({ business }: { business: Business }) {
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; las bolitas doradas hacen el mueble más ancho o más alto.</small></details>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
+          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
         </Suspense>
         {selNode && selRegion && (
           <div className="design-tools">
@@ -283,7 +284,8 @@ export default function Designer({ business }: { business: Business }) {
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
         <details className="mini-fold"><summary>Jaladeras, medidas y ropa de ejemplo</summary>
-        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Jaladeras</small>{HANDLES.map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Tipo de jaladera</small>{HANDLES.filter(([h]) => h !== 'ninguna').map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, gola: false, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <StylePicker state={state} onChange={change} />
         <div className="chips wrap">
           <button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas y persona</button>
           <button type="button" className={`chip ${dress ? 'on' : ''}`} aria-pressed={dress} onClick={() => setDress(!dress)}>Ropa de ejemplo</button>

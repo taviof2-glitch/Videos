@@ -419,7 +419,7 @@ export interface Quote extends Row {
   lostReason?: string
 }
 
-export interface View3D { token?: string; title: string; boxes: number[][]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina'; /** Jaladeras del 3D (barra si falta). */ handle?: 'barra' | 'boton' | 'ninguna' }
+export interface View3D { token?: string; title: string; boxes: number[][]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina'; /** Jaladeras del 3D (barra si falta). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Frentes shaker (con marco). */ shaker?: boolean }
 
 export interface QuoteOption {
   name: string

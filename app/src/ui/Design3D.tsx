@@ -109,13 +109,13 @@ function label(text: string, size: number): THREE.Sprite {
 export type Shot = 'tres' | 'frente' | 'lado'
 export type Api3D = { look: (v: Shot) => void }
 
-type Props = { boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }) => void; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: { x: number; y: number; z: number; w: number; h: number; d: number }; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Bolitas doradas para agarrar y estirar (no salen en la imagen que se manda). */ knobs?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1; x: number; y: number; z: number }[]; /** Medidas del mueble y una persona al lado, para dar escala. */ dims?: boolean; /** Ropa colgada y dobleces en las repisas, para que se entienda el tamaño. */ dress?: boolean; /** Para tomar las vistas que se mandan (de tres cuartos, de frente y de lado). */ onApi?: (api: Api3D) => void; walk?: { x: number; z: number; dx: number; dz: number } }
+type Props = { /** Frentes shaker: se les pone su marco. */ shaker?: boolean; boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }) => void; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: { x: number; y: number; z: number; w: number; h: number; d: number }; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Bolitas doradas para agarrar y estirar (no salen en la imagen que se manda). */ knobs?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1; x: number; y: number; z: number }[]; /** Medidas del mueble y una persona al lado, para dar escala. */ dims?: boolean; /** Ropa colgada y dobleces en las repisas, para que se entienda el tamaño. */ dress?: boolean; /** Para tomar las vistas que se mandan (de tres cuartos, de frente y de lado). */ onApi?: (api: Api3D) => void; walk?: { x: number; z: number; dx: number; dz: number } }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', knobs, dims, dress, onApi }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', shaker = false, knobs, dims, dress, onApi }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
@@ -421,6 +421,16 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         const mesh = new THREE.Mesh(geo, front)
         mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
         mesh.castShadow = true; mesh.receiveShadow = true
+        if (shaker && Math.min(fw, b.h) >= 180) {
+          // Marco shaker: cuatro tiras de 7 cm apenas salidas del frente.
+          const t = m(70), out = m(5)
+          for (const [w, h, x, y] of [[m(fw), t, 0, m(b.h) / 2 - t / 2], [m(fw), t, 0, -m(b.h) / 2 + t / 2], [t, m(b.h) - 2 * t, -m(fw) / 2 + t / 2, 0], [t, m(b.h) - 2 * t, m(fw) / 2 - t / 2, 0]] as const) {
+            const strip = new THREE.Mesh(new THREE.BoxGeometry(w, h, out), front)
+            strip.position.set(x, y, m(th) / 2 + out / 2)
+            strip.castShadow = true; strip.receiveShadow = true
+            mesh.add(strip)
+          }
+        }
         // Jaladera de barra: tubo separado del frente con sus dos postes.
         const len = b.drawer ? m(Math.min(192, fw * 0.45)) : m(Math.min(192, b.h * 0.32))
         const pull = new THREE.Group()
@@ -591,7 +601,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       hl.raycast = () => {}
       s.group.add(hl)
     }
-  }, [boxes, W, D, H, color, texture, open, counterColor, handle, dims, dress, view, knobs?.map((k) => `${k.id}${k.x},${k.y},${k.z}`).join(), wallColor, floorColor, highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [boxes, W, D, H, color, texture, open, counterColor, handle, shaker, dims, dress, view, knobs?.map((k) => `${k.id}${k.x},${k.y},${k.z}`).join(), wallColor, floorColor, highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Dar un paso hacia donde se está viendo (o hacia atrás). */
   const step = (k: number) => {

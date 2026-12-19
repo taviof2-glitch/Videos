@@ -1,0 +1,25 @@
+import { golaFits, type BaseState } from '../data/bases'
+import { restyle } from '../data/library'
+
+type Opt<T> = [T, string]
+function Row<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: Opt<T>[]; onPick: (v: T) => void }) {
+  return (
+    <div className="chips wrap" role="group" aria-label={label}>
+      <small className="muted">{label}</small>
+      {options.map(([v, n]) => <button key={v} type="button" className={`chip ${value === v ? 'on' : ''}`} aria-pressed={value === v} onClick={() => onPick(v)}>{n}</button>)}
+    </div>
+  )
+}
+
+/** Estilo del mueble: cómo abre (jaladera, gola o push), frente liso o shaker y tipo de corredera. Lo mismo en Biblioteca, Bases y los diseñadores 3D. */
+export default function StylePicker({ state, onChange, drawers = true }: { state: BaseState; onChange: (s: BaseState) => void; /** El mueble lleva cajones (si no, no se pregunta la corredera). */ drawers?: boolean }) {
+  const o = state.opts
+  const abre = o.gola && golaFits(state.key) ? 'gola' : o.pushOpen ? 'push' : 'jaladera'
+  return (
+    <>
+      <Row label="Cómo abre" value={abre} options={golaFits(state.key) ? [['jaladera', 'Jaladera'], ['gola', 'Gola'], ['push', 'Push-open']] : [['jaladera', 'Jaladera'], ['push', 'Push-open']]} onPick={(v) => onChange(restyle(state, { gola: v === 'gola', pushOpen: v === 'push' }))} />
+      <Row label="Frente" value={o.frente === 'shaker' ? 'shaker' : 'liso'} options={[['liso', 'Liso'], ['shaker', 'Shaker']]} onPick={(v) => onChange(restyle(state, { frente: v }))} />
+      {drawers && <Row label="Corredera" value={o.corredera === 'oculta' ? 'oculta' : 'tele'} options={[['tele', 'Telescópica'], ['oculta', 'Oculta']]} onPick={(v) => onChange(restyle(state, { corredera: v }))} />}
+    </>
+  )
+}
