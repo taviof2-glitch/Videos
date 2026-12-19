@@ -3,7 +3,8 @@ import ToCutsButton from '../ui/ToCuts'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Hammer, Mic, QrCode } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Hammer, Mic, Printer, QrCode } from 'lucide-react'
+import { edgeText } from '../data/bases'
 import { getContact } from '../data/contacts'
 import { listJobs, type JobItem } from '../data/jobs'
 import { qrSvg } from '../data/qr'
@@ -14,9 +15,11 @@ import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
 import PiecesEditor, { PiecesSource } from '../ui/PiecesEditor'
 import { quoterSettings } from '../data/quoter'
+import { baseName, materialCount, pieceCodes, pieceRole, shopStandards } from '../data/standards'
 
-type Tab = 'corte' | 'piezas' | 'perforar' | 'armado'
-const TABS: [Tab, string][] = [['corte', 'Corte'], ['piezas', 'Piezas'], ['perforar', 'Perforar'], ['armado', 'Armado']]
+type Tab = 'corte' | 'piezas' | 'perforar' | 'armado' | 'material'
+const TABS: [Tab, string][] = [['corte', 'Corte'], ['piezas', 'Piezas'], ['perforar', 'Perforar'], ['armado', 'Armado'], ['material', 'Material']]
+type Code = ReturnType<typeof pieceCodes>
 
 /** Taller de la obra: modo corte paso a paso, avance de cada pieza (con QR), plano de perforaciones y hoja de armado. */
 export default function Shop({ business }: { business: Business }) {
@@ -32,6 +35,8 @@ export default function Shop({ business }: { business: Business }) {
   const data = useMemo(() => shopData(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
   const units = useMemo(() => shopUnits(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
   const plan = useMemo(() => cutPlan(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
+
+  const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
 
   // Al escanear el QR de una pieza llega con ?p=<número>: esa pieza avanza un paso.
   const scanned = useRef('')
@@ -73,12 +78,13 @@ export default function Shop({ business }: { business: Business }) {
             </div>
             <div className="bar" aria-hidden><span style={{ width: `${prog.pct}%` }} /></div>
           </section>
-          <div className="tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab-btn ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+          <div className="tabs tabs-tight" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab-btn ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
           {msg && <p className="success" role="status">{msg}</p>}
-          {tab === 'corte' && <CutMode item={item} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} />}
-          {tab === 'piezas' && <Pieces item={item} units={units} title={title} />}
+          {tab === 'corte' && <CutMode item={item} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} code={code} />}
+          {tab === 'piezas' && <Pieces item={item} units={units} title={title} code={code} />}
           {tab === 'perforar' && <Drilling plans={drillPlans(data.pieces)} />}
           {tab === 'armado' && <Assembly item={item} business={business} />}
+          {tab === 'material' && <Material item={item} business={business} sheets={plan.sheets} title={title} />}
         </>
       )}
     </>
@@ -88,7 +94,7 @@ export default function Shop({ business }: { business: Business }) {
 type Rec = { start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; lang: string; continuous: boolean }
 
 /** Modo corte: una pieza a la vez, en grande. «Listo» la marca cortada y pasa a la siguiente; también por voz. */
-function CutMode({ item, sheets, tooBig }: { item: JobItem; sheets: CutSheet[]; tooBig: string[] }) {
+function CutMode({ item, sheets, tooBig, code }: { item: JobItem; sheets: CutSheet[]; tooBig: string[]; code: Code }) {
   const flat = useMemo(() => sheets.flatMap((s, si) => s.steps.map((st) => ({ si, st }))), [sheets])
   const firstPending = Math.max(0, flat.findIndex((f) => stateOf(item.job, f.st.no) < 1))
   const [at, setAt] = useState(firstPending)
@@ -133,16 +139,18 @@ function CutMode({ item, sheets, tooBig }: { item: JobItem; sheets: CutSheet[]; 
   const st = cur.st
   const isDone = stateOf(item.job, st.no) >= 1
   const canVoice = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)
+  const role = pieceRole(st.name)
   return (
     <section className="card cut-mode">
       {allDone && <p className="note-box">✓ Todas las piezas están cortadas.</p>}
       <div className="row-between"><strong>{sheet.offcut ? `Retazo ${Math.round(sheet.l) / 10} × ${Math.round(sheet.a) / 10} cm · ${sheet.kind}` : `${sheet.kind} · hoja ${sheet.index}`}</strong><small className="muted">Corte {at + 1} de {flat.length}</small></div>
       <SheetMap sheet={sheet} current={st.no} done={(no) => stateOf(item.job, no) >= 1} />
       <div className="cut-now">
-        <small className="muted">Pieza #{st.no}</small>
+        <small className="muted">Pieza #{st.no} · letra <strong className="piece-code">{code(st.name, st.l, st.a)}</strong></small>
         <div className="cut-size">{st.l} × {st.a} <small>mm</small></div>
         <div><strong>{st.name}</strong></div>
         <small className="muted">Cantos: {st.edges}</small>
+        <p className="cut-where"><strong>Dónde va:</strong> {role.where}.{role.how && <> {role.how}</>}</p>
       </div>
       <div className="cut-nav">
         <button type="button" className="btn ghost" disabled={at === 0} onClick={() => setAt(at - 1)} aria-label="Anterior"><ChevronLeft size={20} aria-hidden /></button>
@@ -156,10 +164,10 @@ function CutMode({ item, sheets, tooBig }: { item: JobItem; sheets: CutSheet[]; 
   )
 }
 
-function Pieces({ item, units, title }: { item: JobItem; units: ReturnType<typeof shopUnits>; title: string }) {
+function Pieces({ item, units, title, code }: { item: JobItem; units: ReturnType<typeof shopUnits>; title: string; code: Code }) {
   const [filter, setFilter] = useState(-1)
   const shown = units.filter((u) => filter < 0 || stateOf(item.job, u.no) === filter)
-  const print = () => void openPrint(`Etiquetas · ${title}`, `<div class="grid">${units.map((u) => `<div class="lab">${qrSvg(`${location.origin}/taller/${item.id}?p=${u.no}`, 78)}<div><b>#${u.no}/${u.total}</b><br>${escHtml(u.name)}<br>${u.l} × ${u.a} mm<br><small>${escHtml(u.edges)}</small></div></div>`).join('')}</div>`)
+  const print = () => void openPrint(`Etiquetas · ${title}`, `<div class="grid">${units.map((u) => `<div class="lab">${qrSvg(`${location.origin}/taller/${item.id}?p=${u.no}`, 78)}<div><b>${escHtml(code(u.name, u.l, u.a))} · #${u.no}/${u.total}</b><br>${escHtml(u.name)}<br>${u.l} × ${u.a} mm<br><small>${escHtml(u.edges)}</small><br><small>Va: ${escHtml(pieceRole(u.name).where)}</small></div></div>`).join('')}</div>`)
   return (
     <section className="card">
       <div className="chips wrap" role="group" aria-label="Filtrar">
@@ -170,7 +178,7 @@ function Pieces({ item, units, title }: { item: JobItem; units: ReturnType<typeo
           const s = stateOf(item.job, u.no)
           return (
             <li key={u.no}>
-              <span><strong>#{u.no}</strong> {u.name}<br /><small className="muted">{u.l} × {u.a} mm · {u.edges}</small></span>
+              <span><strong className="piece-code">{code(u.name, u.l, u.a)}</strong> <strong>#{u.no}</strong> {u.name}<br /><small className="muted">{u.l} × {u.a} mm · {u.edges}</small><br /><small className="muted">Va: {pieceRole(u.name).where}</small></span>
               <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, item.job, u.no, s >= 3 ? 0 : nextState(s, u.mdf))}>{PIECE_STATES[s]}</button>
             </li>
           )
@@ -231,10 +239,26 @@ function Exploded() {
 }
 
 function Assembly({ item, business }: { item: JobItem; business: Business }) {
-  const steps = useMemo(() => assemblySteps(shopData(item.quote, business, item.job, item.hint ?? item.title)), [item.quote, business, item.job, item.hint ?? item.title])
+  const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
+  const steps = useMemo(() => assemblySteps(data), [data])
   const [done, setDone] = useState<number[]>([])
+  const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
+  const notes = [...new Set(data.notes)].filter((n) => !/^Precio amarrado/.test(n))
+  const rules = useMemo(() => shopStandards(quoterSettings(business).cfg), [business])
   return (
+    <>
+    {notes.length > 0 && <section className="card"><h2>Notas de este mueble</h2><ul className="notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul></section>}
     <section className="card">
+      <h2>Qué pieza es cuál</h2>
+      <div className="table-scroll">
+        <table className="piece-map">
+          <thead><tr><th>Letra</th><th>Cuántas</th><th>Pieza y medida</th><th>Dónde va</th></tr></thead>
+          <tbody>{data.pieces.map((p, i) => <tr key={i}><td><strong className="piece-code">{code(p.n, p.l, p.a)}</strong></td><td>{p.q}</td><td>{baseName(p.n)}<br /><small className="muted">{p.l} × {p.a} mm</small></td><td>{pieceRole(p.n).where}</td></tr>)}</tbody>
+        </table>
+      </div>
+    </section>
+    <section className="card">
+      <h2>Armado paso a paso</h2>
       <Exploded />
       <ol className="assembly">
         {steps.map((s, i) => (
@@ -246,6 +270,55 @@ function Assembly({ item, business }: { item: JobItem; business: Business }) {
           </li>
         ))}
       </ol>
+    </section>
+    <details className="card fold-card">
+      <summary><h2>Reglas del taller <small className="muted">· el estándar con el que se mide todo</small></h2></summary>
+      {rules.map((g) => <div key={g.title}><h3>{g.title}</h3><ul className="notes">{g.rules.map((r) => <li key={r}>{r}</li>)}</ul></div>)}
+    </details>
+    </>
+  )
+}
+
+const cmText = (r: { l: number; a: number }) => `${Math.round(r.l / 10)} × ${Math.round(r.a / 10)} cm`
+
+/** Conteo exacto de la obra: hojas que se abren, lo que sobra y se guarda, canto y herrajes. Se puede imprimir como hoja de taller. */
+function Material({ item, business, sheets, title }: { item: JobItem; business: Business; sheets: CutSheet[]; title: string }) {
+  const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
+  const m = useMemo(() => materialCount(sheets, data.pieces, data.hw, !!item.quote?.quoter?.base?.opts.suave), [sheets, data, item.quote])
+  const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
+  const boardLine = (b: (typeof m.boards)[number]) => `${b.hojas} hoja${b.hojas === 1 ? '' : 's'} entera${b.hojas === 1 ? '' : 's'}${b.retazos ? ` y ${b.retazos} retazo${b.retazos === 1 ? '' : 's'} del taller` : ''}`
+  const print = () => void openPrint(`Hoja de taller · ${title}`, [
+    '<h2>Piezas</h2><table><thead><tr><th>Letra</th><th>Cant.</th><th>Pieza</th><th>Medida (mm)</th><th>Cantos</th><th>Dónde va</th></tr></thead><tbody>',
+    ...data.pieces.map((p) => `<tr><td><b>${escHtml(code(p.n, p.l, p.a))}</b></td><td>${p.q}</td><td>${escHtml(p.n)}</td><td>${p.l} × ${p.a}</td><td>${escHtml(p.mdf ? 'Fondo 3 mm' : edgeText(p.e) || 'Sin canto')}</td><td>${escHtml(pieceRole(p.n).where)}</td></tr>`),
+    '</tbody></table><h2>Material</h2><ul>',
+    ...m.boards.map((b) => `<li><b>${b.kind}:</b> ${boardLine(b)}. Piezas ${b.m2Piezas} m², sobra ${b.m2Sobra} m².${b.guardar.length ? ` Guardar: ${b.guardar.slice(0, 8).map(cmText).join(', ')}.` : ''}</li>`),
+    `<li>Canto delgado ${m.canto.d} m · canto grueso ${m.canto.g} m</li>`,
+    ...[...m.herrajes, ...m.menudos].map((h) => `<li>${escHtml(h)}</li>`),
+    '</ul><h2>Armado</h2><ol>',
+    ...assemblySteps(data).map((s) => `<li><b>${escHtml(s.title)}.</b> ${escHtml(s.text)}${s.pieces.length ? `<br><small>Piezas: ${escHtml(s.pieces.join(', '))}.</small>` : ''}${s.hardware.length ? `<br><small>Herraje: ${escHtml(s.hardware.join(', '))}.</small>` : ''}</li>`),
+    '</ol>',
+  ].join(''))
+  return (
+    <section className="card">
+      <h2>Lo que se ocupa y lo que sobra</h2>
+      {m.boards.map((b) => (
+        <div key={b.kind} className="mat-block">
+          <strong>{b.kind}: {boardLine(b)}</strong>
+          <div className="fixed-totals">
+            <div><small className="muted">En piezas</small><strong>{b.m2Piezas} m²</strong></div>
+            <div><small className="muted">Sobra</small><strong>{b.m2Sobra} m²</strong></div>
+            <div><small className="muted">Se aprovecha</small><strong>{b.pct} %</strong></div>
+          </div>
+          {b.guardar.length > 0 ? <p className="note-box">Guarda estos retazos: {b.guardar.slice(0, 8).map(cmText).join(', ')}{b.guardar.length > 8 ? ` y ${b.guardar.length - 8} más chicos` : ''}.</p> : <small className="muted">No queda retazo que valga la pena guardar (menos de 30 × 10 cm).</small>}
+        </div>
+      ))}
+      <h3>Canto</h3>
+      <ul className="notes"><li>Delgado: {m.canto.d} m</li><li>Grueso (2 mm): {m.canto.g} m</li></ul>
+      <small className="muted">Ya lleva 10 % de más por lo que se desperdicia al enchapar.</small>
+      <h3>Herrajes y tornillos</h3>
+      <ul className="notes">{[...m.herrajes, ...m.menudos].map((h) => <li key={h}>{h}</li>)}</ul>
+      <button type="button" className="btn ghost" onClick={print}><Printer size={18} aria-hidden /> Imprimir hoja de taller</button>
+      <small className="muted">La hoja trae todas las piezas con su letra, dónde va cada una, el material y los pasos de armado.</small>
     </section>
   )
 }

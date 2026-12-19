@@ -4,6 +4,7 @@ import { autoFront, fDoors, fDrawers, fOpen, fOpenCols } from './front'
 import { optimize } from './cutOptimizer'
 import { counterMeters, DEFAULT_KITCHEN, kitchenTitle, moduleState, modulesOf, type KitchenState } from './kitchen'
 import type { QuoterConfig } from './quoter'
+import { standardWarnings } from './standards'
 
 /** Canto de cada pieza en 4 letras: largo 1, largo 2, ancho 1, ancho 2. D = delgado, G = grueso (2 mm), - = sin canto. */
 export type Edges = string
@@ -448,9 +449,9 @@ export const TEMPLATES: Template[] = [
     ],
     tips: ['Estilo A: laterales completos y techo entre laterales. Estilo B: techo encima con canto al frente y costados.', 'Las puertas de cubrir dobles son aproximadas: verifica en obra antes de cortar.'],
     presets: [
-      ['R1', 1800, 1080, 450, 1, 0, 0], ['R2', 1800, 1200, 500, 4, 2, 0], ['R3', 1900, 1500, 500, 2, 2, 0], ['R4', 1900, 2200, 500, 6, 6, 0], ['R5', 2100, 1900, 500, 7, 3, 0],
+      ['R1', 1800, 1080, 450, 2, 0, 0], ['R2', 1800, 1200, 500, 4, 2, 0], ['R3', 1900, 1500, 500, 3, 2, 0], ['R4', 1900, 2200, 500, 6, 6, 0], ['R5', 2100, 1900, 500, 7, 3, 0],
       ['R6', 1800, 1800, 500, 6, 4, 0], ['R7', 1750, 1400, 500, 6, 2, 0], ['R8', 1850, 1400, 500, 4, 2, 0], ['R9', 2300, 1700, 600, 0, 8, 1], ['R10', 2100, 2100, 600, 0, 6, 1],
-      ['R11', 1800, 1300, 500, 2, 6, 0], ['R12', 2300, 2000, 550, 4, 8, 0], ['R13', 1900, 2000, 500, 4, 6, 0], ['R14', 2200, 2300, 500, 5, 2, 0], ['R15', 2200, 700, 450, 3, 3, 0], ['R16', 1800, 700, 450, 2, 2, 0], ['Armario placard', 2100, 1200, 550, 2, 0, 0],
+      ['R11', 1800, 1300, 500, 3, 6, 0], ['R12', 2300, 2000, 550, 4, 8, 0], ['R13', 1900, 2000, 500, 4, 6, 0], ['R14', 2200, 2300, 500, 5, 2, 0], ['R15', 2200, 700, 450, 3, 3, 0], ['R16', 1800, 700, 450, 2, 2, 0], ['Armario placard', 2100, 1200, 550, 2, 0, 0],
     ].map(([name, alto, ancho, fondo, puertas, cajones, corrediza]) => ({
       name: `${name} · ${alto}×${ancho}×${fondo}`,
       v: { alto: +alto, ancho: +ancho, fondo: +fondo, puertas: +puertas, cajones: +cajones, corrediza: +corrediza, secciones: +ancho >= 1500 ? 3 : +ancho >= 900 ? 2 : 1 },
@@ -635,7 +636,7 @@ export const TEMPLATES: Template[] = [
     lista: 1800,
     presets: [
       { name: 'Con marco hueco, sin repisero', v: { base: 2, repisero: 0 } },
-      { name: 'Mueble con 2 puertas y repisero colgado', v: { base: 1, puertas: 2, repisas: 1, cajones: 0, repisero: 1 } },
+      { name: 'Mueble con 3 puertas y repisero colgado', v: { base: 1, puertas: 3, repisas: 1, cajones: 0, repisero: 1 } },
       { name: 'Mueble con cajones y puertas', v: { base: 1, puertas: 2, cajones: 3, repisas: 1 } },
       { name: 'Volada al muro con repisero sobre la cubierta', v: { base: 0, repisero: 2 } },
     ],
@@ -749,9 +750,9 @@ export const TEMPLATES: Template[] = [
   },
   {
     key: 'cocinero', name: 'Cocinero compacto (bajo + alacena)', group: 'Cocinas', fondo: 'sobrepuesto', piso: true,
-    fields: [f('ancho', 'Ancho', 1600, 800, 2200), f('alto', 'Alto total', 1900, 1500, 2200), f('fondo', 'Fondo', 468, 300, 600), f('hueco', 'Hueco de microondas (alto)', 450, 0, 600), f('puertasBajo', 'Puertas del bajo', 2, 0, 4), f('puertasArriba', 'Puertas de arriba', 2, 0, 4), f('cajones', 'Cajones del bajo', 0, 0, 4)],
+    fields: [f('ancho', 'Ancho', 1600, 800, 2200), f('alto', 'Alto total', 1900, 1500, 2200), f('fondo', 'Fondo', 468, 300, 600), f('hueco', 'Hueco de microondas (alto)', 450, 0, 600), f('puertasBajo', 'Puertas del bajo', 4, 0, 4), f('puertasArriba', 'Puertas de arriba', 4, 0, 4), f('cajones', 'Cajones del bajo', 0, 0, 4)],
     tips: ['El bajo mide 750 (lateral de 732 más la cubierta); patas niveladoras.', 'Deja el hueco del microondas con ventilación atrás.'],
-    presets: [[1770, 915, 418], [1928, 1300, 418], [1850, 1600, 318], [1900, 1600, 468], [2100, 1800, 500], [1820, 1200, 518], [2000, 1600, 568], [1950, 1500, 518], [1950, 1900, 418], [1950, 1300, 368], [1900, 1200, 418], [1800, 1000, 418], [1100, 1200, 418]].map(([alto, ancho, fondo]) => ({ name: `${alto}×${ancho}×${fondo}${alto === 1100 ? ' (infantil)' : ''}`, v: { alto, ancho, fondo } })),
+    presets: [[1770, 915, 418], [1928, 1300, 418], [1850, 1600, 318], [1900, 1600, 468], [2100, 1800, 500], [1820, 1200, 518], [2000, 1600, 568], [1950, 1500, 518], [1950, 1900, 418], [1950, 1300, 368], [1900, 1200, 418], [1800, 1000, 418], [1100, 1200, 418]].map(([alto, ancho, fondo]) => ({ name: `${alto}×${ancho}×${fondo}${alto === 1100 ? ' (infantil)' : ''}`, v: { alto, ancho, fondo, puertasBajo: ancho > 1206 ? 4 : 2, puertasArriba: ancho > 1206 ? 4 : 2 } })),
     dims: WHD,
     build: (v, o) => {
       const e = o.esp
@@ -922,7 +923,8 @@ export const TEMPLATES: Template[] = [
       const hm = v.altoMesa
       const Wi = W - 2 * e
       const out: BPiece[] = [
-        { n: 'Panel trasero', l: W, a: H - hm, q: 1, e: 'DDDD' }, { n: 'Tablero de la mesa', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Lateral de la mesa', l: hm - e, a: D, q: 2, e: 'D-DD' },
+        // El panel que no cabe en una hoja (más de 1220 por los dos lados) va en 2 partes con la junta al centro.
+        ...(Math.min(W, H - hm) > 1220 ? [{ n: 'Panel trasero (en 2 partes)', l: H - hm, a: rd(W / 2), q: 2, e: 'DDDD' }] : [{ n: 'Panel trasero', l: W, a: H - hm, q: 1, e: 'DDDD' }]), { n: 'Tablero de la mesa', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Lateral de la mesa', l: hm - e, a: D, q: 2, e: 'D-DD' },
         { n: 'Base de la mesa', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'División de la mesa', l: hm - 2 * e, a: D - 20, q: 1, e: 'D---' },
       ]
       const r = int(v.repisas)
@@ -2032,6 +2034,7 @@ export const TEMPLATES: Template[] = [
     key: 'mesa_libre', name: 'Mesa o mueble con patas a la medida', group: 'Personalizados', fondo: 'ninguno', piso: true,
     fields: [f('ancho', 'Largo', 1200, 300, 2440), f('alto', 'Alto', 750, 200, 1200), f('fondo', 'Fondo', 600, 200, 1220), { k: 'doble', label: 'Cubierta doble', def: 0, choices: [[0, 'No'], [1, 'Sí']] }, f('repisas', 'Repisas entre las patas', 0, 0, 3), f('cajones', 'Cajones bajo la cubierta', 0, 0, 3)],
     tips: ['Sirve para cualquier mesa, banco, barra, mesa de trabajo o base: cubierta, dos patas de panel y faldón.'],
+    presets: [['Mesa auxiliar de 50 cm', 500, 550, 400, 1, 0], ['Mesa lateral con cajón', 500, 600, 400, 0, 1], ['Banco de 45 cm', 900, 450, 350, 0, 0], ['Mesa de trabajo 120 × 60', 1200, 900, 600, 1, 0]].map(([name, ancho, alto, fondo, repisas, cajones]) => ({ name: name as string, v: { ancho: +ancho, alto: +alto, fondo: +fondo, repisas: +repisas, cajones: +cajones } })),
     dims: WHD,
     build: (v, o) => {
       const e = o.esp
@@ -2046,6 +2049,344 @@ export const TEMPLATES: Template[] = [
       drawers(nc, { wh: fl(Wi / Math.max(1, nc)), dint: D - 60, tapaW: fl((Wi - 3 * (nc - 1)) / Math.max(1, nc)) - 3, tapaH: 120, e, holg: v.__holg, hw, out })
       const front: FrontPart[] = [...fOpen(e, e * top, 30, H - e * top), ...fOpen(30 + 2 * e, e * top + (nc ? 130 : 0), L - 60 - 4 * e, H - e * top - (nc ? 130 : 0), r), ...(nc ? Array.from({ length: nc }, (_, i) => fDrawers(30 + 2 * e + (i * (L - 60 - 4 * e)) / nc, e * top, (L - 60 - 4 * e) / nc - 3, 127, 1)).flat() : []), ...fOpen(L - 30 - e, e * top, 30, H - e * top)]
       return { pieces: out, hw, puertas: 0, cajones: nc, notes: [], front }
+    },
+  },
+  // ——— Los que más se venden (agregados con su despiece pieza por pieza) ———
+  {
+    key: 'coffee_bar', name: 'Mueble para cafetera (coffee bar)', group: 'Comedor y sala', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Ancho', 800, 500, 1400), f('alto', 'Alto del mueble', 900, 750, 1100), f('fondo', 'Fondo', 400, 300, 550), f('cajones', 'Cajones arriba', 1, 0, 2), f('puertas', 'Puertas', 2, 0, 3), f('repisas', 'Repisas adentro', 1, 0, 2), { k: 'alzada', label: 'Repisero de tazas arriba', def: 1, choices: [[0, 'No'], [1, 'Sí']] }, { ...f('altoAlzada', 'Alto del repisero', 600, 300, 900), when: 'alzada' }],
+    tips: ['Altura de 90 cm para servir de pie; la cafetera pide 45 cm libres hacia arriba.', 'Cubierta con canto grueso y 20 mm de vuelo al frente.'],
+    presets: [[800, 900, 400, 1, 2, 1], [1000, 900, 400, 1, 2, 1], [600, 900, 400, 1, 1, 0], [1200, 900, 450, 2, 3, 1]].map(([ancho, alto, fondo, cajones, puertas, alzada]) => ({ name: `${ancho / 10} cm${alzada ? ' con repisero' : ''}`, v: { ancho, alto, fondo, cajones, puertas, alzada } })),
+    dims: (v) => [v.ancho, v.alto + (v.alzada ? v.altoAlzada : 0), v.fondo],
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const ha = v.alzada ? v.altoAlzada : 0
+      const out: BPiece[] = [{ n: 'Lateral', l: H - e, a: D, q: 2, e: 'D---' }, { n: 'Cubierta', l: W, a: D + 20, q: 1, e: 'GGGG' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Zoclo y amarre', l: Wi, a: 80, q: 2, e: 'D---' }]
+      const hw = noHw()
+      const nc = int(v.cajones)
+      const np = int(v.puertas)
+      const TH = 160
+      drawers(nc, { wh: Wi, dint: D, tapaW: W - 6, tapaH: TH, e, holg: v.__holg, hw, out })
+      const hd = H - e - 80 - 4 - nc * (TH + 3)
+      const puertas = doors(out, hw, np, hd, doorWidth(W, np))
+      const r = int(v.repisas)
+      if (r) out.push({ n: 'Repisa', l: Wi, a: D - 20, q: r, e: 'D---' })
+      backPanel(out, H - 80, W, o.fondo)
+      if (ha) {
+        out.push({ n: 'Costado del repisero', l: ha, a: 200, q: 2, e: 'D-DD' }, { n: 'Repisa del repisero', l: Wi, a: 200, q: 2, e: 'D---' })
+        backPanel(out, ha, W, 'sobrepuesto', 'Respaldo del repisero')
+        hw.sop += 2
+      }
+      const y0 = ha + e
+      const front: FrontPart[] = [...(ha ? fOpen(e, 0, Wi, ha, 1) : []), ...fDrawers(0, y0, W, nc * (TH + 3), nc), ...(np ? fDoors(0, y0 + nc * (TH + 3), W, hd, np) : fOpen(e, y0 + nc * (TH + 3), Wi, hd, r))]
+      return { pieces: out, hw, puertas, cajones: nc, notes: ha ? ['El repisero se atornilla a la cubierta por abajo y a la pared con 2 escuadras.'] : [], front }
+    },
+  },
+  {
+    key: 'zapatera_abatible', name: 'Zapatera estrecha (frentes abatibles)', group: 'Closets y roperos', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Ancho', 800, 500, 1200), f('alto', 'Alto', 1200, 500, 1700), f('fondo', 'Fondo', 240, 170, 300), { ...f('frentes', 'Frentes abatibles', 3, 1, 4), count: true }, { k: 'filas', label: 'Charolas por frente', def: 2, choices: [[1, '1 (botas y tenis altos)'], [2, '2 (zapato normal)']], count: true }],
+    tips: ['Con 24 cm de fondo cabe en un pasillo; cada frente guarda de 4 a 6 pares.', 'Va atornillada a la pared: al abrir los frentes se va de frente.'],
+    presets: [[800, 1200, 240, 3], [600, 1200, 240, 3], [1000, 850, 240, 2], [800, 450, 240, 1]].map(([ancho, alto, fondo, frentes]) => ({ name: `${ancho / 10} × ${alto / 10} cm · ${frentes} frente${frentes === 1 ? '' : 's'}`, v: { ancho, alto, fondo, frentes } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const n = Math.max(1, int(v.frentes))
+      const filas = v.filas === 1 ? 1 : 2
+      const hf = fl((H - 60 - e - 4 - 3 * (n - 1)) / n)
+      const out: BPiece[] = [
+        { n: 'Lateral', l: H - e, a: D, q: 2, e: 'D---' }, { n: 'Techo', l: W, a: D, q: 1, e: 'D-DD' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Zoclo', l: Wi, a: 60, q: 1, e: 'D---' },
+        { n: 'Frente abatible de zapatera', l: W - 6, a: hf, q: n, e: 'GGGG' },
+        { n: 'Costado de canasta', l: hf - 40, a: D - 50, q: 2 * n, e: 'D---' },
+        { n: 'Charola de canasta', l: Wi - 10 - 2 * e, a: D - 60, q: n * filas, e: 'D---' },
+      ]
+      if (n > 1) out.push({ n: 'Entrepaño', l: Wi, a: D - 20, q: n - 1, e: 'D---' })
+      const hw = { ...noHw(), bis: 2 * n, jal: n, sop: 2 }
+      backPanel(out, H - 60, W, o.fondo)
+      const front: FrontPart[] = Array.from({ length: n }, (_, i): FrontPart => ({ x: 0, y: e + i * (hf + 3), w: W, h: hf, kind: 'door' }))
+      return { pieces: out, hw, puertas: n, cajones: 0, notes: ['Cada frente lleva 1 juego de herraje basculante de zapatera (va contado como 2 bisagras: ajusta si el tuyo cuesta más).', 'Los costados de canasta se cortan en diagonal por atrás para que el frente gire sin pegar.', 'Fíjala a la pared con 2 escuadras.'], front }
+    },
+  },
+  {
+    key: 'librero_escalera', name: 'Librero tipo escalera', group: 'Repisas y libreros', fondo: 'ninguno', piso: true,
+    fields: [f('ancho', 'Ancho', 600, 400, 1000), f('alto', 'Alto', 1700, 1000, 2000), f('fondo', 'Fondo abajo', 400, 300, 500), { ...f('niveles', 'Niveles', 5, 3, 6), count: true }],
+    tips: ['Las repisas se van haciendo angostas hacia arriba: de fondo completo abajo a 20 cm arriba.', 'Cada repisa lleva un respaldo de 6 cm que también amarra los laterales.'],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const n = clamp(int(v.niveles), 3, 6)
+      const out: BPiece[] = [{ n: 'Lateral (corte en diagonal)', l: H, a: D, q: 2, e: 'D---' }]
+      for (let i = 0; i < n; i++) out.push({ n: `Repisa nivel ${i + 1}`, l: Wi, a: rd((D - ((D - 200) * i) / (n - 1)) / 10) * 10, q: 1, e: 'D---' })
+      out.push({ n: 'Respaldo de repisa', l: Wi, a: 60, q: n, e: 'D---' })
+      return { pieces: out, hw: noHw(), puertas: 0, cajones: 0, notes: [`Los 2 laterales se cortan en diagonal: ${D} mm abajo y 200 mm arriba. Marca con regla y corta con sierra circular y guía; enchapa el canto del frente después.`, 'El nivel 1 es el de abajo. Repártelos parejo y fíjalos con 2 tornillos de 4 × 50 por lado.'], front: fOpen(e, 0, Wi, H, n) }
+    },
+  },
+  {
+    key: 'cava', name: 'Cava / botellero de vinos', group: 'Comedor y sala', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Ancho', 600, 300, 1200), f('alto', 'Alto', 900, 400, 2000), f('fondo', 'Fondo', 320, 280, 400), { ...f('columnas', 'Columnas de nichos', 4, 2, 9), count: true }, { ...f('filas', 'Filas de nichos', 6, 2, 16), count: true }],
+    tips: ['Cada nicho debe quedar de 95 a 110 mm libres: la botella mide de 75 a 90 mm.', 'Fondo de 32 cm: la botella de 30 cm queda guardada con el corcho hacia el frente.'],
+    presets: [[600, 900, 320, 4, 6], [450, 1200, 320, 3, 9], [900, 900, 320, 6, 6]].map(([ancho, alto, fondo, columnas, filas]) => ({ name: `${columnas * filas} botellas · ${ancho / 10} × ${alto / 10} cm`, v: { ancho, alto, fondo, columnas, filas } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const cols = Math.max(2, int(v.columnas))
+      const rows = Math.max(2, int(v.filas))
+      const Hi = H - 80 - 2 * e
+      const cw = fl((Wi - (cols - 1) * e) / cols)
+      const ch = fl((Hi - (rows - 1) * e) / rows)
+      const out: BPiece[] = [
+        { n: 'Lateral', l: H - e, a: D, q: 2, e: 'D---' }, { n: 'Techo', l: W, a: D, q: 1, e: 'D-DD' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Zoclo', l: Wi, a: 80, q: 1, e: 'D---' },
+        { n: 'Repisa de cava (con muescas)', l: Wi, a: D - 20, q: rows - 1, e: 'D---' }, { n: 'División de cava (con muescas)', l: Hi, a: D - 20, q: cols - 1, e: 'D---' },
+      ]
+      backPanel(out, H - 80, W, o.fondo)
+      const notes = [`Guarda ${cols * rows} botellas: nichos de ${cw} × ${ch} mm libres.`, `Repisas y divisiones se cruzan a media madera: muescas de ${e + 1} mm de ancho hasta la mitad del fondo (${rd((D - 20) / 2)} mm); en las repisas desde el frente y en las divisiones desde atrás.`]
+      if (cw < 95 || ch < 95) notes.push('Aviso: el nicho queda de menos de 95 mm y la botella entra forzada. Quita una columna o una fila.')
+      return { pieces: out, hw: noHw(), puertas: 0, cajones: 0, notes, front: fOpenCols(e, e, Wi, Hi, cols, rows - 1, e) }
+    },
+  },
+  {
+    key: 'escritorio_gamer', name: 'Escritorio gamer (repisa de monitor y nicho de CPU)', group: 'Escritorios', fondo: 'ninguno', piso: true,
+    fields: [f('ancho', 'Ancho', 1400, 1000, 2000), f('alto', 'Alto', 750, 700, 800), f('fondo', 'Fondo', 600, 500, 800), { k: 'elevador', label: 'Repisa para monitor', def: 1, choices: [[0, 'No'], [1, 'Sí']] }, { k: 'cpu', label: 'Nicho para el CPU', def: 1, choices: [[0, 'No'], [1, 'Sí']] }, f('cajones', 'Cajones (cajonera de 40 cm)', 0, 0, 3)],
+    tips: ['Fondo de 60 cm o más para que el monitor quede a un brazo de distancia.', 'El faldón de 30 cm atrás tapa los cables y le quita el bamboleo.'],
+    presets: [[1200, 600, 0], [1400, 600, 0], [1600, 700, 2]].map(([ancho, fondo, cajones]) => ({ name: `${ancho / 10} × ${fondo / 10} cm${cajones ? ` · ${cajones} cajones` : ''}`, v: { ancho, fondo, cajones } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const dp = D - 50
+      const out: BPiece[] = [{ n: 'Cubierta', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Lateral', l: H - e, a: dp, q: 2, e: 'D-D-' }, { n: 'Faldón trasero', l: Wi, a: 300, q: 1, e: 'D---' }]
+      const hw = noHw()
+      const nc = int(v.cajones)
+      const front: FrontPart[] = []
+      let x0 = e, x1 = W - e
+      if (v.cpu) {
+        out.push({ n: 'División del nicho de CPU', l: H - e, a: dp, q: 1, e: 'D-D-' }, { n: 'Base del nicho de CPU', l: 250, a: dp, q: 1, e: 'D---' })
+        front.push(...fOpen(e, e, 250, H - e - 80))
+        x0 = 2 * e + 250
+      }
+      if (nc) {
+        const th = fl((H - e - 100 - 3 * (nc - 1)) / nc)
+        out.push({ n: 'Vertical de cajonera', l: H - e, a: dp, q: 1, e: 'D-D-' }, { n: 'Base de cajonera', l: 400, a: dp, q: 1, e: 'D---' })
+        drawers(nc, { wh: 400, dint: dp, tapaW: 400 + 2 * e - 6, tapaH: th, e, holg: v.__holg, hw, out })
+        x1 = W - 2 * e - 400
+        front.push(...fDrawers(x1, e, 400 + 2 * e, nc * (th + 3), nc))
+      }
+      front.push(...fOpen(x0, e, x1 - x0, H - e))
+      if (v.elevador) {
+        const lm = rd((W * 0.6) / 10) * 10
+        out.push({ n: 'Repisa de monitor', l: lm, a: 230, q: 1, e: 'GGGG' }, { n: 'Pata de repisa de monitor', l: 230, a: 100, q: 2, e: 'DD-D' })
+      }
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes: ['Pasacables de 60 mm en la cubierta, atrás del monitor (se compra aparte).', ...(v.cpu ? ['La base del nicho de CPU va a 80 mm del piso para que respire el equipo.'] : []), ...(v.elevador ? ['La repisa de monitor va centrada, a 10 cm de la orilla de atrás, atornillada por abajo de la cubierta.'] : [])], front }
+    },
+  },
+  {
+    key: 'escritorio_flotante', name: 'Escritorio flotante de pared', group: 'Escritorios', fondo: 'ninguno',
+    fields: [f('ancho', 'Ancho', 1000, 600, 1600), f('alto', 'Alto de la caja', 150, 110, 250), f('fondo', 'Fondo', 450, 350, 600), f('cajones', 'Cajones (lado a lado)', 2, 0, 2), { ...f('repisasArriba', 'Repisas flotantes arriba', 0, 0, 3), count: true }],
+    tips: ['Se cuelga con la cubierta a 75 cm del piso.', 'Pared maciza: taquete de 3/8. Tablaroca: solo a los postes.'],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const nc = int(v.cajones)
+      const out: BPiece[] = [{ n: 'Cubierta', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Lateral', l: D - 20, a: H - e, q: 2, e: 'DD-D' }, { n: 'Base', l: Wi, a: D - 20, q: 1, e: 'D---' }, { n: 'Amarre a muro', l: Wi, a: H - 2 * e, q: 1, e: '----' }]
+      if (nc > 1) out.push({ n: 'División', l: D - 20 - e, a: H - 2 * e, q: nc - 1, e: '--D-' })
+      const hw = { ...noHw(), sop: 4 }
+      const front: FrontPart[] = []
+      if (nc) {
+        const tw = fl((W - 6 - 3 * (nc - 1)) / nc)
+        for (let i = 0; i < nc; i++) drawers(1, { wh: fl((Wi - (nc - 1) * e) / nc), dint: D - 20 - e, tapaW: tw, tapaH: H - e - 3, e, holg: v.__holg, hw, out })
+        front.push(...fDrawers(0, e, W, H - e, 1).flatMap((p) => Array.from({ length: nc }, (_, i): FrontPart => ({ ...p, x: i * (tw + 3) + 3, w: tw }))))
+      } else front.push(...fOpen(e, e, Wi, H - 2 * e))
+      const r = int(v.repisasArriba)
+      if (r) { out.push({ n: 'Repisa flotante', l: W, a: 200, q: r, e: 'GGGG' }); hw.sop += 2 * r }
+      return { pieces: mergePieces(out), hw, puertas: 0, cajones: nc, notes: ['Aguanta unos 40 kg bien anclado: 4 escuadras o soportes ocultos al amarre de muro.', ...(r ? ['Las repisas de arriba van con soporte oculto, a 40 cm una de otra.'] : [])], front }
+    },
+  },
+  {
+    key: 'buro_flotante', name: 'Buró flotante', group: 'Recámaras y burós', fondo: 'sobrepuesto',
+    fields: [f('ancho', 'Ancho', 450, 300, 700), f('alto', 'Alto', 250, 150, 450), f('fondo', 'Fondo', 350, 280, 450), f('cajones', 'Cajones', 1, 1, 2)],
+    tips: ['Se cuelga con la tapa a ras del colchón o 5 cm arriba.', 'Laterales completos a la vista con canto en 3 lados.'],
+    presets: [[450, 250, 350, 1], [500, 350, 400, 2], [400, 200, 350, 1]].map(([ancho, alto, fondo, cajones]) => ({ name: `${ancho / 10} × ${alto / 10} cm · ${cajones} cajón${cajones === 1 ? '' : 'es'}`, v: { ancho, alto, fondo, cajones } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const nc = Math.max(1, int(v.cajones))
+      const out: BPiece[] = [{ n: 'Lateral', l: D, a: H, q: 2, e: 'DD-D' }, { n: 'Techo y base', l: Wi, a: D, q: 2, e: 'D---' }, { n: 'Amarre a muro', l: Wi, a: 80, q: 1, e: '----' }]
+      const hw = { ...noHw(), sop: 2 }
+      const th = fl((H - 4 - 3 * (nc - 1)) / nc)
+      drawers(nc, { wh: Wi, dint: D - (o.fondo === 'embutido' ? 22 : 0), tapaW: W - 6, tapaH: th, e, holg: v.__holg, hw, out })
+      backPanel(out, H, W, o.fondo)
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes: ['Cuélgalo con 2 colgadores o escuadras al amarre de muro; no lo fijes solo del fondo de 3 mm.'], front: fDrawers(0, 0, W, H, nc) }
+    },
+  },
+  {
+    key: 'cambiador', name: 'Cambiador de bebé con cajones', group: 'Infantiles', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Ancho', 900, 700, 1200), f('alto', 'Alto', 900, 800, 1000), f('fondo', 'Fondo', 500, 450, 600), f('cajones', 'Cajones', 3, 2, 4)],
+    tips: ['Altura de 90 cm para cambiar al bebé sin agacharse.', 'Al crecer el niño se quitan las barandas y queda como cómoda.'],
+    dims: (v) => [v.ancho, v.alto + 100, v.fondo],
+    build: (v, o) => {
+      const e = o.esp
+      const b = dresser({ ...v, columnas: 1, porColumna: Math.max(2, int(v.cajones)), puertas: 0 }, o, 80)
+      const out = [...b.pieces, { n: 'Baranda del cambiador (frente y atrás)', l: v.ancho, a: 100, q: 2, e: 'D-DD' }, { n: 'Baranda del cambiador (costados)', l: v.fondo + 20 - 2 * e, a: 100, q: 2, e: 'D---' }]
+      const nc = b.cajones
+      return { ...b, pieces: out, notes: ['Colchoneta de cambiador: 80 × 50 cm. Las barandas quedan 10 cm arriba de la cubierta, atornilladas por abajo.', 'Fíjalo a la pared con 2 escuadras (antivuelco).'], front: fDrawers(0, 100 + e, v.ancho, v.alto - e - 80, nc) }
+    },
+  },
+  {
+    key: 'mesa_manicure', name: 'Mesa de manicure (uñas)', group: 'Negocio y exhibición', fondo: 'ninguno', piso: true,
+    fields: [f('ancho', 'Ancho', 1000, 800, 1400), f('alto', 'Alto', 760, 720, 800), f('fondo', 'Fondo', 450, 400, 600), f('cajones', 'Cajones', 3, 0, 4)],
+    tips: ['Fondo de 45 cm: la clienta alcanza sin estirarse.', 'El faldón del lado de la clienta deja 45 cm libres para las rodillas.'],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const dp = D - 20
+      const nc = int(v.cajones)
+      const out: BPiece[] = [{ n: 'Cubierta', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Lateral', l: H - e, a: dp, q: 2, e: 'D-DD' }]
+      const hw = noHw()
+      const front: FrontPart[] = []
+      let x1 = W - e
+      if (nc) {
+        const th = fl((H - e - 80 - 3 * (nc - 1)) / nc)
+        out.push({ n: 'Vertical de cajonera', l: H - e, a: dp, q: 1, e: 'D---' }, { n: 'Base de cajonera', l: 350, a: dp, q: 1, e: 'D---' }, { n: 'Zoclo de cajonera', l: 350, a: 80, q: 1, e: 'D---' })
+        drawers(nc, { wh: 350, dint: dp, tapaW: 350 + 2 * e - 6, tapaH: th, e, holg: v.__holg, hw, out })
+        x1 = W - 2 * e - 350
+        front.push(...fDrawers(x1, e, 350 + 2 * e, nc * (th + 3), nc))
+      }
+      out.push({ n: 'Faldón', l: nc ? Wi - 350 - e : Wi, a: 300, q: 1, e: 'D---' })
+      front.push(...fOpen(e, e, x1 - e, H - e))
+      return { pieces: out, hw, puertas: 0, cajones: nc, notes: ['Descansa manos, lámpara y extractor se compran aparte.', 'Pasacables de 60 mm en la cubierta para la lámpara.'], front }
+    },
+  },
+  {
+    key: 'estacion_barberia', name: 'Estación de barbería o estética (con espejo)', group: 'Negocio y exhibición', fondo: 'ninguno',
+    fields: [f('ancho', 'Ancho', 900, 600, 1400), f('alto', 'Alto del panel', 2000, 1700, 2200), f('fondo', 'Fondo de la repisa', 350, 250, 450), f('cajones', 'Cajones (lado a lado)', 2, 0, 3), { ...f('repisasArriba', 'Repisas arriba del espejo', 1, 0, 2), count: true }],
+    tips: ['La repisa de trabajo va a 85 cm del piso; el espejo, de 90 a 180 cm.', 'Panel atornillado a la pared antes de pegar el espejo.'],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const nc = int(v.cajones)
+      const HC = 180
+      const out: BPiece[] = []
+      if (W <= 1220) out.push({ n: 'Panel trasero', l: H, a: W, q: 1, e: 'DDDD' })
+      else out.push({ n: 'Panel trasero (en 2 partes)', l: H, a: rd(W / 2), q: 2, e: 'DDDD' })
+      out.push({ n: 'Repisa de trabajo', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Lateral de la caja', l: D - 20, a: HC, q: 2, e: 'DD-D' }, { n: 'Base de la caja', l: Wi, a: D - 20, q: 1, e: 'D---' })
+      if (nc > 1) out.push({ n: 'División', l: D - 20, a: HC - e, q: nc - 1, e: '--D-' })
+      const hw = { ...noHw(), sop: 6 }
+      const front: FrontPart[] = [...fOpen(0, 0, W, H - 850 - e)]
+      if (nc) {
+        const tw = fl((W - 6 - 3 * (nc - 1)) / nc)
+        for (let i = 0; i < nc; i++) drawers(1, { wh: fl((Wi - (nc - 1) * e) / nc), dint: D - 20, tapaW: tw, tapaH: HC - 3, e, holg: v.__holg, hw, out })
+        for (let i = 0; i < nc; i++) front.push({ x: 3 + i * (tw + 3), y: H - 850, w: tw, h: HC - 3, kind: 'drawer' })
+      } else front.push(...fOpen(e, H - 850, Wi, HC - e))
+      const r = int(v.repisasArriba)
+      if (r) { out.push({ n: 'Repisa flotante', l: W, a: 150, q: r, e: 'GGGG' }); hw.sop += 2 * r }
+      const espejo = Math.max(0.1, Math.ceil(((W - 100) * 900) / 1e4) / 100)
+      return { pieces: mergePieces(out), hw, puertas: 0, cajones: nc, notes: [`Espejo de 3 mm de ${W - 100} × 900 mm pegado al panel con silicón neutro: ya va sumado al precio.`, 'El panel se fija a la pared con 6 taquetes; la caja de cajones se atornilla al panel desde atrás antes de colgarlo.'], extras: [{ name: 'Espejo de 3 mm', qty: espejo, unit: 'm²', price: 'espejoM2' }], front }
+    },
+  },
+  {
+    key: 'bote_basura', name: 'Mueble para botes de basura (abatible)', group: 'Lavandería y entrada', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Ancho', 450, 350, 900), f('alto', 'Alto', 900, 700, 1000), f('fondo', 'Fondo', 400, 350, 500), { k: 'botes', label: 'Botes', def: 1, choices: [[1, '1 bote'], [2, '2 botes (orgánico e inorgánico)']], count: true }],
+    tips: ['Para bote de 30 a 40 litros: mide el tuyo y deja 20 mm de holgura en la canasta.', 'El frente gira abajo y se detiene con cadena o tope.'],
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const n = v.botes === 2 ? 2 : 1
+      const hf = H - e - 80 - 4
+      const wf = fl((W - 6 - 3 * (n - 1)) / n)
+      const wc = fl((Wi - (n - 1) * e) / n)
+      const out: BPiece[] = [
+        { n: 'Lateral', l: H - e, a: D, q: 2, e: 'D---' }, { n: 'Cubierta', l: W, a: D + 20, q: 1, e: 'GGGG' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Zoclo y amarre', l: Wi, a: 80, q: 2, e: 'D---' },
+        { n: 'Frente abatible del bote', l: hf, a: wf, q: n, e: 'GGGG' }, { n: 'Costado de canasta', l: 400, a: D - 80, q: 2 * n, e: 'D---' }, { n: 'Piso de canasta', l: wc - 10 - 2 * e, a: D - 80, q: n, e: 'D---' },
+      ]
+      if (n > 1) out.push({ n: 'División', l: H - 2 * e - 80, a: D - 20, q: 1, e: 'D---' })
+      backPanel(out, H - 80, W, o.fondo)
+      return { pieces: out, hw: { ...noHw(), bis: 2 * n, jal: n, sop: n }, puertas: n, cajones: 0, notes: ['Cada frente gira con 2 bisagras abajo y lleva cadena o tope (va contado como un soporte).', 'Los costados de la canasta se cortan en diagonal arriba para que el frente abra 45°.'], front: fDoors(0, e, W, hf, n) }
+    },
+  },
+  {
+    key: 'mesa_abatible', name: 'Mesa abatible de pared', group: 'Mesas, sillas y bancos', fondo: 'ninguno',
+    fields: [f('ancho', 'Largo', 800, 500, 1200), f('alto', 'Altura a la que se cuelga', 750, 700, 1100), f('fondo', 'Cuánto sale de la pared', 500, 350, 700)],
+    tips: ['A 75 cm sirve de comedor o escritorio; a 105 cm, de barra.', 'Cerrada ocupa 4 cm de la pared.'],
+    dims: WHD,
+    build: (v) => {
+      const { ancho: W, fondo: D } = v
+      const out: BPiece[] = [{ n: 'Cubierta abatible', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Larguero de muro', l: W, a: 100, q: 1, e: 'DDDD' }]
+      return { pieces: out, hw: { ...noHw(), sop: 2 }, puertas: 0, cajones: 0, notes: [`Lleva 2 ménsulas abatibles metálicas de ${D >= 500 ? 40 : 30} cm (van contadas como soportes: ajusta si las tuyas cuestan más).`, 'El larguero va a la pared con 4 taquetes; las ménsulas se atornillan al larguero y a la cubierta.'], front: fOpen(0, 0, W, 100) }
+    },
+  },
+  {
+    key: 'gabinete_multiusos', name: 'Gabinete multiusos (puertas y repisas)', group: 'Lavandería y entrada', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Ancho', 800, 400, 1200), f('alto', 'Alto', 1800, 900, 2300), f('fondo', 'Fondo', 400, 300, 600), f('repisas', 'Repisas', 4, 1, 7), { k: 'puertas', label: 'Puertas', def: 2, choices: [[1, '1 puerta'], [2, '2 puertas'], [4, '4 puertas (2 arriba y 2 abajo)']] }],
+    tips: ['Sirve de despensa, para limpieza, lavandería, oficina o taller.', 'De más de 1.50 m de alto, fíjalo a la pared.'],
+    presets: [[600, 1800, 400, 4, 2], [800, 1800, 400, 4, 2], [800, 2100, 450, 5, 4], [450, 1800, 400, 4, 1]].map(([ancho, alto, fondo, repisas, puertas]) => ({ name: `${ancho / 10} × ${alto / 10} cm · ${puertas} puerta${puertas === 1 ? '' : 's'}`, v: { ancho, alto, fondo, repisas, puertas } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const np = v.puertas === 1 ? 1 : v.puertas === 4 ? 4 : 2
+      const cols = np === 1 ? 1 : 2
+      const filas = np === 4 ? 2 : 1
+      const r = Math.max(1, int(v.repisas))
+      const out: BPiece[] = [{ n: 'Lateral', l: H - e, a: D, q: 2, e: 'D---' }, { n: 'Techo', l: W, a: D, q: 1, e: 'D-DD' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Zoclo', l: Wi, a: 80, q: 1, e: 'D---' }]
+      if (filas === 2) { out.push({ n: 'Repisa fija', l: Wi, a: D - 20, q: 1, e: 'D---' }); if (r > 1) out.push({ n: 'Repisa', l: Wi, a: D - 20, q: r - 1, e: 'D---' }) } else out.push({ n: 'Repisa', l: Wi, a: D - 20, q: r, e: 'D---' })
+      const hw = noHw()
+      const hd = fl((H - 80 - e - 4 - 3 * (filas - 1)) / filas)
+      const puertas = doors(out, hw, np, hd, doorWidth(W, cols))
+      backPanel(out, H - 80, W, o.fondo)
+      const front: FrontPart[] = Array.from({ length: filas }, (_, i) => fDoors(0, e + i * (hd + 3), W, hd, cols)).flat()
+      return { pieces: out, hw, puertas, cajones: 0, notes: [filas === 2 ? 'La repisa fija va a la mitad, donde se juntan las puertas de arriba y de abajo.' : 'Las repisas pueden ir movibles con soportes de 5 mm.', ...(H > 1500 ? ['Fíjalo a la pared con 2 escuadras (antivuelco).'] : [])], front }
+    },
+  },
+  {
+    key: 'tv_piso', name: 'Mueble de TV de piso', group: 'Muebles de TV', fondo: 'sobrepuesto', piso: true,
+    fields: [f('ancho', 'Ancho', 1500, 900, 2400), f('alto', 'Alto', 500, 350, 700), f('fondo', 'Fondo', 400, 300, 500), f('divisiones', 'Divisiones verticales', 2, 0, 3), f('puertas', 'Puertas (una por sección, de las orillas al centro)', 2, 0, 4), f('repisas', 'Repisas por sección abierta', 1, 0, 2)],
+    tips: ['Para una pantalla de 55" (123 cm de ancho) el mueble va de 150 cm o más.', 'Altura de 50 cm: el centro de la pantalla queda a la vista sentado.'],
+    presets: [[1200, 500, 400, 1, 1], [1500, 500, 400, 2, 2], [1800, 500, 400, 2, 2], [2000, 550, 450, 3, 2]].map(([ancho, alto, fondo, divisiones, puertas]) => ({ name: `${ancho / 10} cm · ${puertas} puerta${puertas === 1 ? '' : 's'}`, v: { ancho, alto, fondo, divisiones, puertas } })),
+    dims: WHD,
+    build: (v, o) => {
+      const e = o.esp
+      const { ancho: W, alto: H, fondo: D } = v
+      const Wi = W - 2 * e
+      const d = int(v.divisiones)
+      const sec = d + 1
+      const np = Math.min(sec, int(v.puertas))
+      const ws = fl((Wi - d * e) / sec)
+      const hi = H - 2 * e - 60
+      const out: BPiece[] = [{ n: 'Lateral', l: H - e, a: D, q: 2, e: 'D---' }, { n: 'Cubierta', l: W, a: D + 20, q: 1, e: 'GGGG' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'Zoclo y amarre', l: Wi, a: 60, q: 2, e: 'D---' }]
+      if (d) out.push({ n: 'División', l: hi, a: D - 20, q: d, e: 'D---' })
+      const r = int(v.repisas)
+      const abiertas = sec - np
+      if (r && abiertas) out.push({ n: 'Repisa', l: ws, a: D - 30, q: r * abiertas, e: 'D---' })
+      if (np) out.push({ n: 'Repisa', l: ws, a: D - 40, q: np, e: 'D---' })
+      const hw = noHw()
+      const wd = fl((W - 6 - 3 * (sec - 1)) / sec)
+      const hd = H - e - 60 - 4
+      const puertas = doors(out, hw, np, hd, wd)
+      backPanel(out, H - 60, W, o.fondo)
+      // Las puertas van de las orillas al centro: izquierda, derecha, segunda de la izquierda…
+      const orden = Array.from({ length: sec }, (_, i) => (i % 2 ? sec - 1 - fl(i / 2) : fl(i / 2)))
+      const conPuerta = new Set(orden.slice(0, np))
+      const front: FrontPart[] = Array.from({ length: sec }, (_, i): FrontPart => (conPuerta.has(i) ? { x: i * (wd + 3) + 3, y: e, w: wd, h: hd, kind: 'door' } : { x: e + i * (ws + e), y: e, w: ws, h: hi, kind: 'open', ...(r > 0 && { shelves: r }) }))
+      return { pieces: mergePieces(out), hw, puertas, cajones: 0, notes: ['Deja un pasacables de 60 mm en el fondo de cada sección con aparatos.', ...(W > 1800 ? ['De más de 1.80 m lleva una pata o zoclo al centro para que la base no se cuelgue.'] : [])], front }
     },
   },
 ]
@@ -2409,6 +2750,13 @@ export function sheetOf(cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA' | 'sierra' | '
  * referencia (`Template.ref`), ese mueble sale en ese precio y las demás medidas, cajones o materiales en proporción.
  */
 export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
+  const r = calcListed(s, cfg)
+  // Lo que se sale del estándar del taller (puertas muy anchas, repisas largas sin apoyo, piezas que no caben en la hoja) sale como aviso.
+  const avisos = standardWarnings(r.built.pieces, cfg).map((w) => `Aviso de estándar: ${w}`)
+  return avisos.length ? { ...r, built: { ...r.built, notes: [...r.built.notes, ...avisos] } } : r
+}
+
+function calcListed(s: BaseState, cfg: QuoterConfig): BaseResult {
   const r = calcBaseRaw(s, cfg)
   const t = templateOf(s.key)
   const anchor = t.ref ?? (t.lista ? { v: {}, pesos: t.lista } : undefined)
@@ -2418,6 +2766,25 @@ export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
   if (!(ref.precio! > 0)) return r
   const note = `Precio amarrado a tu precio de lista: $${anchor.pesos.toLocaleString('es-MX')} el de ${t.dims(rv).filter((x) => x > 0).join(' × ')} mm. Por m² (sin lista) este saldría en $${(Math.ceil(r.precio / 50) * 50).toLocaleString('es-MX')}.`
   return { ...r, precio: (anchor.pesos * r.precio) / ref.precio!, built: { ...r.built, notes: [...r.built.notes, note] } }
+}
+
+/**
+ * Tornillería de un despiece (Anexo A4): 4×50 en la estructura (4 por pieza que se une, +10 %), 4×30 en correderas
+ * (6 por lado) y jaladeras (2), 3.5×17 en bisagras (4) y fondos de cajón (6); ángulo de plástico doble 40×20 (dos por
+ * repisa, base, techo o división); tapa tornillos en lo que queda a la vista (la mitad) y un clavo cada 12 cm del
+ * perímetro de los fondos (no en los de cajón).
+ */
+export function fasteners(pieces: BPiece[], hw: Hardware) {
+  const pares = Object.values(hw.corr).reduce((a, n) => a + n, 0)
+  const fronts = /^(Puerta|Tapa|Hoja|Cabecera|Panel)/
+  const struct = pieces.filter((p) => !p.mdf && !fronts.test(p.n)).reduce((a, p) => a + p.q, 0)
+  const drawerBacks = pieces.filter((p) => p.n.startsWith('Fondo de cajón')).reduce((a, p) => a + p.q, 0)
+  const screws = { t50: Math.ceil(struct * 4 * 1.1), t30: 12 * pares + 2 * hw.jal, t17: 4 * hw.bis + 6 * drawerBacks }
+  const tornillos = screws.t50 + screws.t30 + screws.t17
+  const angulos = 2 * pieces.filter((p) => /^(Repisa|Base|Techo|División|Vertical|Entrepaño|Maletero)/.test(p.n)).reduce((a, p) => a + p.q, 0)
+  const tapas = Math.ceil(tornillos / 2)
+  const clavos = Math.ceil(pieces.filter((p) => p.mdf && !p.n.startsWith('Fondo de cajón')).reduce((a, p) => a + (2 * (p.l + p.a) * p.q) / 120, 0))
+  return { screws, tornillos, angulos, tapas, clavos }
 }
 
 function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
@@ -2436,23 +2803,13 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   const edge = { d: raw.d * 1.1, g: raw.g * 1.1 }
   const hw = built.hw
   const pares = Object.values(hw.corr).reduce((a, n) => a + n, 0)
-  // Anexo A4, tornillos por tipo: 4×50 en la estructura (4 por pieza que se une, +10 %), 4×30 en correderas (6 por lado)
-  // y jaladeras (2), 3.5×17 en bisagras (4) y fondos de cajón (6).
-  const fronts = /^(Puerta|Tapa|Hoja|Cabecera|Panel)/
-  const struct = built.pieces.filter((p) => !p.mdf && !fronts.test(p.n)).reduce((a, p) => a + p.q, 0)
-  const drawerBacks = built.pieces.filter((p) => p.n.startsWith('Fondo de cajón')).reduce((a, p) => a + p.q, 0)
-  const screws = { t50: Math.ceil(struct * 4 * 1.1), t30: 12 * pares + 2 * hw.jal, t17: 4 * hw.bis + 6 * drawerBacks }
-  const tornillos = screws.t50 + screws.t30 + screws.t17
-  // Ángulo de plástico doble 40×20: dos por cada repisa, base, techo o división.
-  const angulos = 2 * built.pieces.filter((p) => /^(Repisa|Base|Techo|División|Vertical|Entrepaño|Maletero)/.test(p.n)).reduce((a, p) => a + p.q, 0)
+  const { screws, tornillos, angulos, tapas, clavos } = fasteners(built.pieces, hw)
   // Tubo ovalado de 1" en tramos de 3 m.
   const tramos = Math.ceil(hw.tubo / 3 - 1e-9)
   const n = Math.max(1, int(s.opts.iguales))
   const [W] = t.dims({ ...defaultValues(t), ...s.values })
   // Anexo A4: tapa tornillos en lo que queda a la vista (aprox. la mitad), un clavo cada 12 cm del perímetro de los fondos
   // (no en los fondos de cajón) y 4 deslizadores por mueble que va al piso sin patas.
-  const tapas = Math.ceil(tornillos / 2)
-  const clavos = Math.ceil(built.pieces.filter((p) => p.mdf && !p.n.startsWith('Fondo de cajón')).reduce((a, p) => a + (2 * (p.l + p.a) * p.q) / 120, 0))
   const apoyo = s.opts.apoyo ?? 'normal'
   const especiales = apoyo !== 'normal' ? 4 * n : 0
   const deslizadores = apoyo === 'normal' && t.piso && hw.pata === 0 ? 4 * n : 0

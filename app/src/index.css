@@ -1927,3 +1927,14 @@ div.lib-draw { display: grid; place-items: center; }
 .lib-row-acts { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; margin-top: .25rem; }
 .lib-qty { display: flex; align-items: center; gap: .25rem; margin-right: auto; }
 .lib-qty span { min-width: 1.6rem; text-align: center; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+/* Taller: letra de cada pieza, dónde va, mapa de piezas y conteo de material. */
+.piece-code { display: inline-grid; place-items: center; min-width: 1.7rem; padding: .05rem .35rem; border-radius: 8px; background: var(--ink); color: var(--card); font-weight: 800; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.cut-where { margin: .55rem auto 0; max-width: 34rem; text-align: left; background: var(--fill); border-radius: 12px; padding: .55rem .75rem; font-size: .95rem; }
+.table-scroll { overflow-x: auto; }
+.piece-map { width: 100%; border-collapse: collapse; font-size: .92rem; }
+.piece-map th, .piece-map td { text-align: left; vertical-align: top; padding: .45rem .5rem .45rem 0; border-bottom: 1px solid var(--line); }
+.piece-map th { font-size: .78rem; color: var(--muted); font-weight: 600; }
+.piece-map tr:last-child td { border-bottom: 0; }
+.mat-block { padding: .2rem 0 .8rem; border-bottom: 1px solid var(--line); margin-bottom: .8rem; }
+.tabs-tight .tab-btn { padding-inline: .2rem; font-size: .84rem; letter-spacing: -.01em; }

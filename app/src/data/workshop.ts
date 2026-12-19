@@ -4,8 +4,9 @@ import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, sheetOf, TE
 import { updateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, DEFAULT_SPECS } from './cutlist'
-import { optimize, type Cut } from './cutOptimizer'
+import { optimize, usefulOffcuts, type Cut } from './cutOptimizer'
 import { nido } from './nido'
+import { pieceCodes } from './standards'
 import { formCut, tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import type { Business, Quote, QuoteJob, QuoterSnapshot } from './types'
 
@@ -61,6 +62,7 @@ const GUESS: [RegExp, string][] = [
   [/zapatera/, 'zapatera'], [/tocador/, 'tocador'], [/escritorio/, 'escritorio'], [/panel/, 'panel_tv'], [/centro de entretenimiento/, 'centro_tv'],
   [/tv|tele|pantalla/, 'tv'], [/recepcion/, 'recepcion'], [/mostrador/, 'mostrador'], [/barra|desayunador/, 'barra'], [/mesa de centro/, 'mesa_centro'],
   [/consola|recibidor/, 'consola'], [/carrito/, 'carrito'], [/microondas/, 'portamicro'], [/vanity.*maquillaje|maquillaje/, 'vanity_maquillaje'], [/(vanity|lavabo|bano).*flotad/, 'vanity_flotado'], [/vanity|lavabo|bano/, 'vanity'], [/planchador/, 'planchador'],
+  [/cafetera|coffee/, 'coffee_bar'], [/gamer/, 'escritorio_gamer'], [/cambiador/, 'cambiador'], [/manicure|unas/, 'mesa_manicure'], [/barber|estetica/, 'estacion_barberia'], [/cava|botellero/, 'cava'], [/basura/, 'bote_basura'],
   [/esquinero/, 'esquinero_repisas'], [/repisa/, 'repisa'], [/cubo/, 'cubo'], [/multiusos/, 'multiusos8'], [/puerta/, 'puerta_mueble'],
 ]
 const tplState = (key: string, cfg: QuoterConfig, v: Record<string, number> = {}, n = 1): BaseState | undefined => {
@@ -74,10 +76,21 @@ const tplState = (key: string, cfg: QuoterConfig, v: Record<string, number> = {}
  * Despiece estándar para una obra que no trae medidas: por metro lineal sale del tipo de mueble con sus metros;
  * si no, del nombre («closet», «buró»…) con las medidas normales de ese mueble. Es para revisarlo y guardarlo.
  */
-export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterConfig): { pieces: BPiece[]; from: string } | undefined {
+export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterConfig): { pieces: BPiece[]; from: string; hw: Hardware; puertas: number; cajones: number; notes: string[] } | undefined {
   const pieces: BPiece[] = []
   const from: string[] = []
-  const base = (st: BaseState | undefined, name: string) => { if (!st) return; try { pieces.push(...calcBase(st, cfg).built.pieces); from.push(name) } catch { /* medidas fuera de rango: sin propuesta */ } }
+  // Los herrajes, puertas, cajones y notas del mueble propuesto también cuentan (para la lista de material y el armado).
+  const more = { hw: { bis: 0, corr: {} as Record<number, number>, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 }, puertas: 0, cajones: 0, notes: [] as string[] }
+  const base = (st: BaseState | undefined, name: string) => {
+    if (!st) return
+    try {
+      const b = calcBase(st, cfg).built
+      pieces.push(...b.pieces); from.push(name)
+      more.puertas += b.puertas; more.cajones += b.cajones; more.notes.push(...b.notes)
+      for (const k of ['bis', 'jal', 'pata', 'sop', 'tubo', 'riel', 'piston'] as const) more.hw[k] += b.hw[k]
+      for (const [l, n] of Object.entries(b.hw.corr)) more.hw.corr[+l] = (more.hw.corr[+l] ?? 0) + n
+    } catch { /* medidas fuera de rango: sin propuesta */ }
+  }
   const form = (f: Pick<QuoterForm, 'type' | 'q' | 'med' | 'simple' | 'base'>) => {
     if (f.base || f.med) return
     const kind = MEASURED_KIND[f.type]
@@ -97,7 +110,7 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
       base(tplState(hit[1], cfg), TEMPLATES.find((t) => t.key === hit[1])?.name ?? hit[1])
     }
   }
-  return pieces.length ? { pieces, from: from.join(' + ') } : undefined
+  return pieces.length ? { pieces, from: from.join(' + '), ...more } : undefined
 }
 
 /** Todas las piezas y herrajes de la cotización (Bases y despiece de Cotizar). */
@@ -106,7 +119,7 @@ export function shopData(q: Quote | undefined, business: Business, job: QuoteJob
   if (job?.pieces?.length) return { ...out, pieces: job.pieces, source: 'guardado' }
   if (out.pieces.length) return { ...out, source: 'medidas' }
   const guess = proposePieces(q, title, quoterSettings(business).cfg)
-  return guess ? { ...out, pieces: guess.pieces, source: 'propuesto', from: guess.from } : out
+  return guess ? { ...out, pieces: guess.pieces, hw: guess.hw, puertas: guess.puertas, cajones: guess.cajones, notes: guess.notes, source: 'propuesto', from: guess.from } : out
 }
 
 function computedShop(q: Quote | undefined, business: Business): ShopData {
@@ -187,7 +200,7 @@ export type CutStep = { no: number; name: string; l: number; a: number; edges: s
 export type OrderCut = Cut & { stage: 1 | 2; sec?: string }
 /** Pedazo de hoja que sale al seccionar (A, B, C…), medido desde la orilla izquierda y de arriba de la hoja. */
 export type CutSection = { label: string; x: number; y: number; w: number; h: number; nos: number[] }
-export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[]; /** Árbol de cortes de cada sección (falta si no salió en guillotina). */ roots?: CutRoot[] }
+export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Retazos que sobran de esta hoja y vale la pena guardar (mm, de mayor a menor). */ rest?: { l: number; a: number }[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[]; /** Árbol de cortes de cada sección (falta si no salió en guillotina). */ roots?: CutRoot[] }
 /** Arriba de este largo (mm) la hoja no cabe completa en la sierra de mesa: primero se secciona con la circular. */
 export const SECTION_OVER = 1500
 
@@ -385,7 +398,7 @@ export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob
       const out: CutSheet[] = lay.sheets.map((s, i) => {
         const l = s.size?.l ?? spec.l, a = s.size?.a ?? spec.a
         const steps = [...s.placed].sort((m, n) => n.w * n.h - m.w * m.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h }))
-        return { kind, index: s.size ? ++off : ++whole, l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? []) }
+        return { kind, index: s.size ? ++off : ++whole, l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, rest: usefulOffcuts(s.free).map((f) => ({ l: f.w, a: f.h })), ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? []) }
       })
       const inStock = out.filter((s) => s.offcut).reduce((t, s) => t + s.steps.reduce((u, p) => u + p.w * p.h, 0), 0)
       const score = [lay.tooBig.length, whole, -inStock, measurePlan(out, kind).groups.length]
@@ -492,10 +505,12 @@ export function drillPlans(pieces: BPiece[]): DrillPlan[] {
 export type AssemblyStep = { title: string; text: string; pieces: string[]; hardware: string[] }
 
 export function assemblySteps(d: ShopData): AssemblyStep[] {
+  // Cada pieza con su letra y su medida, para que no se confundan dos del mismo nombre.
+  const code = pieceCodes(d.pieces)
   const group = (re: RegExp) => {
-    const m = new Map<string, number>()
-    for (const p of d.pieces) if (re.test(p.n)) m.set(p.n, (m.get(p.n) ?? 0) + p.q)
-    return [...m].map(([n, q]) => `${q} × ${n}`)
+    const m = new Map<string, { q: number; t: string }>()
+    for (const p of d.pieces) if (re.test(p.n)) { const k = `${p.n}|${p.l}|${p.a}`; const cur = m.get(k); if (cur) cur.q += p.q; else m.set(k, { q: p.q, t: `${p.n} de ${p.l} × ${p.a}` }) }
+    return [...m.entries()].map(([k, x]) => { const [n, l, a] = k.split('|'); return `${code(n, +l, +a)} · ${x.q} × ${x.t}` })
   }
   const steps: AssemblyStep[] = []
   const add = (title: string, text: string, pieces: string[] = [], hardware: string[] = [], always = false) => { if (always || pieces.length || hardware.length) steps.push({ title, text, pieces, hardware }) }

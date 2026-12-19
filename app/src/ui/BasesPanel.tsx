@@ -248,6 +248,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         <summary><h2>Lo que lleva <small className="muted">· material y herrajes</small></h2></summary>
         <ul className="fixed-paid">
           <li>{r.board.sheets.length} hoja{r.board.sheets.length === 1 ? '' : 's'} de {cfg.hojaL}×{cfg.hojaA}{r.board.sheets.length ? ` · aprovechamiento ${Math.round(r.board.sheets.reduce((a, s) => a + s.usedPct, 0) / r.board.sheets.length)} %` : ''}</li>
+          {r.board.sheets.length > 0 && (() => { const total = (r.board.sheets.length * cfg.hojaL * cfg.hojaA) / 1e6; const sobra = Math.max(0, total - r.m2); return <li>Sobran {sobra.toFixed(2)} m² de tablero ({Math.round((sobra / total) * 100)} % de lo que se abre): se quedan como retazo en el taller</li> })()}
           {r.mdf.sheets.length > 0 && <li>{r.mdf.sheets.length} hoja{r.mdf.sheets.length === 1 ? '' : 's'} de fondo de 3 mm</li>}
           <li>Canto delgado: {r.edge.d.toFixed(1)} m · canto grueso: {r.edge.g.toFixed(1)} m <small className="muted">(con 10 % de desperdicio)</small></li>
           {hardwareList(r.built.hw, r.tornillos, state.opts.suave, r, state.opts.pushOpen).map((h) => <li key={h}>{h}</li>)}

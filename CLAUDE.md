@@ -79,16 +79,16 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 7d692a7 Gola, shaker y corredera oculta también en Bases, Diseñar en 3D y Cocina 3D; medidas del estilo en Mis costos
+- 42168a3 Biblioteca de módulos en el Cotizador: colecciones, gola, shaker, corredera oculta y proyecto con despiece de todo
+- 6c25219 Actualiza el bloque de recuperación de sesión en CLAUDE.md
 - 39a8a0e Varias fotos de referencia por encargo; solo la primera sale en chico
 - 4ac7097 Horas del equipo: entrada y salida, tarifa por hora y pago de la semana
-- ef3d5fd Foto de referencia del mueble en obras, ventas y cotizaciones
-- 17503c2 Obras más limpia: resumen en una franja y calendario en su pestaña Fechas
-- 083f93a Merge branch 'ccr-7a4e6d58-c3itnk' of https://github.com/taviof2-glitch/Videos into ccr-7a4e6d58-c3itnk
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-19 03:53:50 UTC
+**Hook generated:** 2026-12-19 06:57:39 UTC
 <!-- post-compact-recovery-end -->
