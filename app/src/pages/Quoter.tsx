@@ -20,6 +20,8 @@ import PicnicFields from '../ui/PicnicPanel'
 import NidoFields from '../ui/NidoFields'
 import TapizFields from '../ui/TapizFields'
 import TarimaFields from '../ui/TarimaFields'
+import AnuncioFields from '../ui/AnuncioFields'
+import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, type AnuncioSpec } from '../data/anuncio'
 import { DEFAULT_TARIMA, TARIMA_PRICES, type TarimaSpec } from '../data/tarima'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES, type TapizSpec } from '../data/tapiz'
 import { DEFAULT_BASE, NIDO_MATERIAL, type NidoMaterial, type NidoSpec } from '../data/nido'
@@ -36,7 +38,7 @@ import { getContact, listContacts } from '../data/contacts'
 import { DEFAULT_SPECS, type CutSpec } from '../data/cutlist'
 import { dayKey } from '../data/dates'
 import { formatMoney } from '../data/money'
-import { costsFor, DOOR_KEY, DOOR_STD, doorFijo, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, TABLAS_KEY, DEFAULT_TABLAS, tablasCalc, type TablasSpec, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BUILTIN_MEASURED, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, unitName, lineOf, type QLine, type QuoterForm } from '../data/quoter'
+import { costsFor, DOOR_KEY, DOOR_STD, doorFijo, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, TABLAS_KEY, DEFAULT_TABLAS, tablasCalc, type TablasSpec, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BUILTIN_MEASURED, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, unitName, lineOf, type QLine, type QuoterForm } from '../data/quoter'
 import { pricesAgeDays, suggestAdvance, withMyPrice } from '../data/quoter'
 import { getQuote, listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
@@ -174,10 +176,14 @@ export default function Quoter({ business }: { business: Business }) {
   const isRecep = hasRecep && f.type === RECEPTION_KEY
   const isPicnic = !(PICNIC_KEY in types) && f.type === PICNIC_KEY
   const isNido = !(NIDO_KEY in types) && f.type === NIDO_KEY
+  // Precios del anuncio guardados en este teléfono (texto y medidas no).
+  const [anuncioS, setAnuncioRaw] = useState<AnuncioSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-anuncio') ?? '{}') as Partial<AnuncioSpec>; return { ...DEFAULT_ANUNCIO, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in ANUNCIO_PRICES)), ...pick<Partial<AnuncioSpec>>(d0, 'anuncio', {}) } } catch { return DEFAULT_ANUNCIO } })
+  const setAnuncio = (t: AnuncioSpec) => { setAnuncioRaw(t); try { localStorage.setItem('houselite-anuncio', JSON.stringify(Object.fromEntries(Object.keys(ANUNCIO_PRICES).map((k) => [k, t[k as keyof AnuncioSpec]])))) } catch { /* sin espacio */ } }
+  const isAnuncio = !(ANUNCIO_KEY in types) && f.type === ANUNCIO_KEY
   const isTapiz0 = !(TAPIZ_KEY in types) && f.type === TAPIZ_KEY
   const isTarima = !(TARIMA_KEY in types) && f.type === TARIMA_KEY
   // Los de tarima se portan igual que los tapizados: sin herrajes, fondo, material ni laca.
-  const isTapiz = isTapiz0 || isTarima
+  const isTapiz = isTapiz0 || isTarima || isAnuncio
   const hasBoard = !(BOARD_KEY in types)
   const isBoard = hasBoard && f.type === BOARD_KEY
   const isTablas = !(TABLAS_KEY in types) && f.type === TABLAS_KEY
@@ -193,7 +199,7 @@ export default function Quoter({ business }: { business: Business }) {
   const isMed = !!medKind && (byMed || builtin)
   const [sinFondo, setSinFondo] = useState(() => pick(d0, 'sinFondo', false))
   const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
-  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isTablas && { tablas: tablasS }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz0 && { tapiz: tapizS }), ...(isTarima && { tarima: tarimaS }), type: f.type in types || isDesk || isSimple || isBoard || isTablas || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(doorSpec && { door: doorSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
+  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isTablas && { tablas: tablasS }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz0 && { tapiz: tapizS }), ...(isTarima && { tarima: tarimaS }), ...(isAnuncio && { anuncio: anuncioS }), type: f.type in types || isDesk || isSimple || isBoard || isTablas || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(doorSpec && { door: doorSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
   const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(deskSpec.retorno && { retorno: deskSpec.retorno }), ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   // Se recalcula con cualquier cambio del trabajo (todo lo que va en `form`), así ninguna opción nueva se queda sin mover el precio.
@@ -222,12 +228,12 @@ export default function Quoter({ business }: { business: Business }) {
 
   // Guarda el borrador cada vez que cambia algo.
   useEffect(() => {
-    const draft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablas: tablasS, recep, nido: nidoS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo }
+    const draft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablas: tablasS, recep, nido: nidoS, anuncio: anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo }
     const sig = JSON.stringify(draft)
     if (cleanTick !== seenTick.current) { seenTick.current = cleanTick; savedSig.current = sig }
     clean.current = !!quoteId && sig === savedSig.current
     saveQuoterDraft(business.id, { ...draft, tab: tab === 'costos' ? 'cotizar' : tab, clean: clean.current })
-  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablasS, recep, nidoS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, cleanTick])
+  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablasS, recep, nidoS, anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, cleanTick])
 
   // Abrir una cotización guardada (?q=id) para verla o cambiarla.
   // El cotizador se queda abierto aunque estés en otra pestaña: solo lee la dirección cuando de verdad estás aquí.
@@ -273,6 +279,7 @@ export default function Quoter({ business }: { business: Business }) {
       if (s.nido) setNido(s.nido)
       if (s.tapiz) setTapizRaw(s.tapiz)
       if (s.tarima) setTarimaRaw(s.tarima)
+      if (s.anuncio) setAnuncioRaw(s.anuncio)
       setDoor(s.door ? { ancho: s.door.ancho ? String(s.door.ancho) : '', alto: s.door.alto ? String(s.door.alto) : '' } : { ancho: '', alto: '' })
       if (s.desk) setDesk({ largo: String(s.desk.largo), fondo: String(s.desk.fondo), alto: String(s.desk.alto), cajones: String(s.desk.cajones), enL: !!s.desk.retorno, retorno: String(s.desk.retorno || 120) })
       const c = await getContact(q.contactId)
@@ -297,6 +304,7 @@ export default function Quoter({ business }: { business: Business }) {
   function newQuote() {
     setF({ type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' })
     setSinFondo(false)
+    setAnuncioRaw((a) => ({ ...a, texto: '', texto2: '', logo: false }))
     setMine(undefined)
     setCutPrefs(undefined)
     setWithSketch(false)
@@ -373,6 +381,7 @@ export default function Quoter({ business }: { business: Business }) {
     if (m.nido) setNido(m.nido)
     if (m.tapiz) setTapizRaw(m.tapiz)
     if (m.tarima) setTarimaRaw(m.tarima)
+    if (m.anuncio) setAnuncioRaw(m.anuncio)
     setDoor(m.door ? { ancho: m.door.ancho ? String(m.door.ancho) : '', alto: m.door.alto ? String(m.door.alto) : '' } : { ancho: '', alto: '' })
     if (m.desk) setDesk({ largo: String(m.desk.largo), fondo: String(m.desk.fondo), alto: String(m.desk.alto), cajones: String(m.desk.cajones), enL: !!m.desk.retorno, retorno: String(m.desk.retorno || 120) })
     setDesc(s.desc ?? '')
@@ -382,7 +391,7 @@ export default function Quoter({ business }: { business: Business }) {
     setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
   // La barra / desayunador se cotiza con su mueble de Bases (cubierta de 60, base a elegir y repisero).
-  const pickType = (v: string) => { if (v === 'barra') return openBase('barra'); if (v.startsWith('srv:')) { const sv = serviceOf(v.slice(4)); setServ({ key: sv.key, values: serviceDefaults(sv) }); setBasesKey((k) => k + 1); setTab('servicios'); return } const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY || v === TABLAS_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; const carried = !!(baseSnap || servSnap || partsSnap); setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }), ...(carried && { xmat: '0', xhrs: '0', q: '1' }) }); if (carried) { setBaseSnap(undefined); setServSnap(undefined); setPartsSnap(undefined); setDesc(''); setInlineRaw({}); setMsg(undefined) } if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
+  const pickType = (v: string) => { if (v === 'barra') return openBase('barra'); if (v.startsWith('srv:')) { const sv = serviceOf(v.slice(4)); setServ({ key: sv.key, values: serviceDefaults(sv) }); setBasesKey((k) => k + 1); setTab('servicios'); return } const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY || v === ANUNCIO_KEY || v === TABLAS_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; const carried = !!(baseSnap || servSnap || partsSnap); setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }), ...(carried && { xmat: '0', xhrs: '0', q: '1' }) }); if (carried) { setBaseSnap(undefined); setServSnap(undefined); setPartsSnap(undefined); setDesc(''); setInlineRaw({}); setMsg(undefined) } if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
   // Muebles de Bases que se eligen desde aquí: se cotizan aquí mismo con su despiece exacto (medidas bajo el selector).
   const applyBase = (st: BaseState, more: Partial<typeof f> = {}) => { const br = calcBase(st, cfg); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined); setDesc(baseTitle(st)); setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: st.opts.suave, ...more }) }
   const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; if (NOT_INLINE.includes(key)) { setBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }); setBasesKey((n) => n + 1); setTab('bases'); return } applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, t.ref ? { km: '0' } : {}); setInlineRaw({}); setDelivery('1 a 2 semanas'); setMsg({ ok: true, text: t.ref ? `Listo: «${t.name}» con tu precio de referencia ($${t.ref.pesos.toLocaleString('es-MX')}), sin flete. Cambia medidas o cajones y el precio se ajusta en proporción.` : `Listo: «${t.name}» ya tiene precio. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
@@ -401,12 +410,13 @@ export default function Quoter({ business }: { business: Business }) {
     ...(!(TABLAS_KEY in types) ? [{ v: TABLAS_KEY, n: 'Tablas de melamina a la medida', g: 'Cortes y tablas', tag: 'Por m², con canto', alias: 'despiece lista cortes repisas piezas sueltas' }] : []),
     ...(hasBoard ? [{ v: BOARD_KEY, n: 'Tabla de picar', g: 'Madera y tapizados', tag: 'Madera maciza, por cm²', alias: 'quesos servir parota' }] : []),
     ...(!(PICNIC_KEY in types) ? [{ v: PICNIC_KEY, n: 'Mesa de picnic de madera', g: 'Madera y tapizados', tag: 'Por personas', alias: 'jardin banca' }] : []),
+    ...(!(ANUNCIO_KEY in types) ? [{ v: ANUNCIO_KEY, n: 'Anuncios y logos con luz LED', g: 'Anuncios', tag: 'Por pieza', alias: 'letrero letras 3d rotulo neon caja de luz acrilico logo led anuncio luminoso' }] : []),
     ...(!(TARIMA_KEY in types) ? [{ v: TARIMA_KEY, n: 'Muebles de tarima (bancas, mesas, jardineras)', g: 'Madera y tapizados', tag: 'Por pieza', alias: 'pallet palet' }] : []),
     ...(!(TAPIZ_KEY in types) ? [{ v: TAPIZ_KEY, n: 'Sillas, bancas, sillones y cabeceras tapizadas', g: 'Madera y tapizados', tag: 'Madera sólida y tela', alias: 'sofa sala comedor' }] : []),
     { v: 'srv:espejo', n: 'Espejo a la medida', g: 'Otros trabajos', tag: 'Por cm²', alias: 'vidrio luna cristal baño tocador' },
     ...TEMPLATES.filter((x) => !BASE_DUPES.includes(x.key)).map((x) => ({ v: `base:${x.key}`, n: x.name, g: x.group as string, tag: 'Con despiece exacto', alias: PICK_ALIAS[x.key] })),
   ]
-  const pickOrder = ['Lo que más cotizas', ...GROUPS, 'Cortes y tablas', 'Madera y tapizados', 'Otros trabajos'] as string[]
+  const pickOrder = ['Lo que más cotizas', ...GROUPS, 'Cortes y tablas', 'Madera y tapizados', 'Anuncios', 'Otros trabajos'] as string[]
   // Arriba, lo que más ha cotizado (de sus cotizaciones guardadas).
   const usedCount = new Map<string, number>()
   for (const q of saved) if (q.quoter) { const k = learnKey(q.quoter); usedCount.set(k, (usedCount.get(k) ?? 0) + 1) }
@@ -580,6 +590,7 @@ export default function Quoter({ business }: { business: Business }) {
               </fieldset>
             )}
             {isNido && <NidoFields spec={nidoS} onChange={setNido} cfg={cfg} />}
+            {isAnuncio && <AnuncioFields spec={anuncioS} onChange={setAnuncio} currency={business.currency} showCosts={canSeeCosts} />}
             {isTarima && <TarimaFields spec={tarimaS} onChange={setTarima} cfg={cfg} currency={business.currency} showCosts={canSeeCosts} />}
             {isTapiz0 && <TapizFields spec={tapizS} onChange={setTapiz} cfg={cfg} currency={business.currency} showCosts={canSeeCosts} />}
             {isPicnic && <PicnicFields spec={pic} onChange={setPic} currency={business.currency} showCosts={canSeeCosts} />}

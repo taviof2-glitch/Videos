@@ -587,6 +587,8 @@ export interface QuoterSnapshot {
   tapiz?: import('./tapiz').TapizSpec
   /** Mueble de madera de tarima. */
   tarima?: import('./tarima').TarimaSpec
+  /** Anuncio o logo con LED. */
+  anuncio?: import('./anuncio').AnuncioSpec
   /** Otros productos de la misma cotización. */
   lines?: import('./quoter').QLine[]
   /** No lleva fondo trasero. */

@@ -8,7 +8,8 @@ import { bestPrice, listMaterials } from './materials'
 import { matchMaterial } from './materialUse'
 import { listQuotes } from './quotes'
 import { tarimaItems } from './tarima'
-import { jobOf, quoterSettings, RECEPTION_KEY, receptionState, TAPIZ_KEY, TARIMA_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import { anuncioItems } from './anuncio'
+import { jobOf, quoterSettings, RECEPTION_KEY, receptionState, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import { tapiz, type TapizSpec } from './tapiz'
 import type { Business, Quote, WorkMaterial } from './types'
 
@@ -71,6 +72,8 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
   for (const l of s.lines ?? []) if (l.form.type === TAPIZ_KEY && l.form.tapiz) items.push(...tapizItems(l.form.tapiz, cfg, l.q || 1))
   if (s.type === TARIMA_KEY && s.tarima) items.push(...tarimaItems(s.tarima, cfg, s.q || 1))
   for (const l of s.lines ?? []) if (l.form.type === TARIMA_KEY && l.form.tarima) items.push(...tarimaItems(l.form.tarima, cfg, l.q || 1))
+  if (s.type === ANUNCIO_KEY && s.anuncio) items.push(...anuncioItems(s.anuncio, s.q || 1))
+  for (const l of s.lines ?? []) if (l.form.type === ANUNCIO_KEY && l.form.anuncio) items.push(...anuncioItems(l.form.anuncio, l.q || 1))
   if (!items.length) {
     const t = jobOf(types, s as unknown as QuoterForm, cfg)
     const n = Math.max(0, s.q || 0)

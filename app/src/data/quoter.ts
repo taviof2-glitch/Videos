@@ -4,6 +4,7 @@ import { DEFAULT_PICNIC, picnic, picnicSummary } from './picnic'
 import { DEFAULT_NIDO, nido, nidoSummary } from './nido'
 import { DEFAULT_TAPIZ, tapiz, tapizName, tapizSummary } from './tapiz'
 import { DEFAULT_TARIMA, tarima, tarimaName, tarimaSummary } from './tarima'
+import { DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary } from './anuncio'
 import { createContact, listContacts } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
 import { calcBase, defaultOpts, defaultValues, templateOf } from './bases'
@@ -307,6 +308,8 @@ export const NIDO_KEY = 'base_nido'
 export const TAPIZ_KEY = 'tapizado'
 /** Muebles de madera de tarima (bancas, sillón, mesas, jardinera, cabecera). */
 export const TARIMA_KEY = 'tarima'
+/** Anuncios y logos con luz LED (placa con luz, letras 3D, caja de luz, neón). */
+export const ANUNCIO_KEY = 'anuncio'
 export type ReceptionSpec = { largo: number; alto: number; fondo: number; retorno: number; cajoneras: number; cajones: number; led: number; lambrin: boolean }
 export const DEFAULT_RECEPTION: ReceptionSpec = { largo: 240, alto: 110, fondo: 60, retorno: 0, cajoneras: 1, cajones: 3, led: 1, lambrin: true }
 export const LED_LABEL = ['Sin luz', 'Abajo del frente', 'Abajo del frente y bajo la cubierta alta']
@@ -503,9 +506,10 @@ export function anchoredJob(spec: CutSpec, cfg: QuoterConfig, base: JobType | un
 }
 
 /** El trabajo que se cotiza: uno de la lista (por metro o por medidas) o el escritorio a la medida. */
-export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple' | 'tapiz' | 'tarima'> & Partial<Pick<QuoterForm, 'suave' | 'sinFondo'>>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
+export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple' | 'tapiz' | 'tarima' | 'anuncio'> & Partial<Pick<QuoterForm, 'suave' | 'sinFondo'>>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
   if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) return { n: 'Barra de recepción', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === TAPIZ_KEY && !types[TAPIZ_KEY]) return { n: tapizName(f.tapiz ?? DEFAULT_TAPIZ), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
+  if (f.type === ANUNCIO_KEY && !types[ANUNCIO_KEY]) return { n: anuncioName(f.anuncio ?? DEFAULT_ANUNCIO), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === TARIMA_KEY && !types[TARIMA_KEY]) return { n: tarimaName(f.tarima ?? DEFAULT_TARIMA), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === NIDO_KEY && !types[NIDO_KEY]) return { n: 'Base de cama', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === PICNIC_KEY && !types[PICNIC_KEY]) return { n: 'Mesa de picnic', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
@@ -558,6 +562,8 @@ export type QuoterForm = {
   tapiz?: import('./tapiz').TapizSpec
   /** Mueble de madera de tarima. */
   tarima?: import('./tarima').TarimaSpec
+  /** Anuncio o logo con LED. */
+  anuncio?: import('./anuncio').AnuncioSpec
   /** Medidas del mueble, si se cotiza por medidas. */
   med?: CutSpec
   /** Mueble de la pestaña Bases que se pasó al cotizador. */
@@ -616,6 +622,14 @@ export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f:
   if (f.type === TAPIZ_KEY && !types[TAPIZ_KEY]) {
     // Madera, tela, espuma, triplay, botones, barniz y horas de cada pieza, por la cantidad.
     const b = tapiz(f.tapiz ?? DEFAULT_TAPIZ, cfg)
+    const ok = 'horas' in b
+    const q = Math.max(1, Math.round(f.q || 1))
+    const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: false, pint: false, cub: false, xmat: (ok ? b.materialPesos : 0) * q + Math.max(0, f.xmat || 0), xhrs: (ok ? b.horas : 0) * q + Math.max(0, f.xhrs || 0) }, [])
+    return { ...r, perUnitCents: Math.round(r.priceCents / q) }
+  }
+  if (f.type === ANUNCIO_KEY && !types[ANUNCIO_KEY]) {
+    // Acrílico, PVC, corte, LED, fuentes y horas de cada anuncio, por la cantidad.
+    const b = anuncio(f.anuncio ?? DEFAULT_ANUNCIO)
     const ok = 'horas' in b
     const q = Math.max(1, Math.round(f.q || 1))
     const r = calcJob(cfg, DEFAULT_TYPES.otro, { type: 'otro', q: 1, km: f.km, suave: false, pint: false, cub: false, xmat: (ok ? b.materialPesos : 0) * q + Math.max(0, f.xmat || 0), xhrs: (ok ? b.horas : 0) * q + Math.max(0, f.xhrs || 0) }, [])
@@ -752,7 +766,7 @@ export type MessageExtras = { customer: string; description: string; delivery: s
 
 /** Las medidas y opciones de lo que se cotiza, en palabras (para el mensaje y la cotización). */
 export function jobSummary(types: Record<string, JobType>, f: QuoterForm): string {
-  return f.type === TARIMA_KEY && f.tarima ? tarimaSummary(f.tarima) : f.type === TAPIZ_KEY && f.tapiz ? tapizSummary(f.tapiz) : f.type === NIDO_KEY && f.nido ? nidoSummary(f.nido) : f.type === PICNIC_KEY && f.picnic ? picnicSummary(f.picnic) : f.type === RECEPTION_KEY && f.recep ? receptionSummary(f.recep) : f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === TABLAS_KEY && f.tablas ? tablasSummary(f.tablas) : f.type === DOOR_KEY && f.door ? doorSummary(f.door) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
+  return f.type === ANUNCIO_KEY && f.anuncio ? anuncioSummary(f.anuncio) : f.type === TARIMA_KEY && f.tarima ? tarimaSummary(f.tarima) : f.type === TAPIZ_KEY && f.tapiz ? tapizSummary(f.tapiz) : f.type === NIDO_KEY && f.nido ? nidoSummary(f.nido) : f.type === PICNIC_KEY && f.picnic ? picnicSummary(f.picnic) : f.type === RECEPTION_KEY && f.recep ? receptionSummary(f.recep) : f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === TABLAS_KEY && f.tablas ? tablasSummary(f.tablas) : f.type === DOOR_KEY && f.door ? doorSummary(f.door) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
 }
 
 /** Otro producto de la misma cotización: lo que se armó en el cotizador, con su precio ya calculado. */
@@ -859,7 +873,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const taxRate = x.iva ? x.ivaRate : 0
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
+  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
   // Un mueble de Bases se llama como el mueble (Buró, Cómoda…), no «Otro a la medida».
   const tn = f.type === 'otro' && f.base ? templateOf(f.base.key).name : t.n
   const input = {
