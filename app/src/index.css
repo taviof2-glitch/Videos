@@ -1880,3 +1880,9 @@ button.link, a.link { padding-block: .6rem; }
 .att-shift .grow { flex: 1; min-width: 0; }
 .att-shift strong { flex: none; font-variant-numeric: tabular-nums; }
 .att-times { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+
+.ref-strip { display: flex; gap: .4rem; overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
+.ref-strip button { flex: none; padding: 0; border: 2px solid transparent; border-radius: 12px; overflow: hidden; background: var(--inset); cursor: pointer; width: 52px; height: 52px; }
+.ref-strip button.on { border-color: var(--brand); }
+.ref-strip img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ref-acts { flex-wrap: wrap; }
