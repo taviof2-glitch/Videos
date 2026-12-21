@@ -83,3 +83,25 @@ export function deliveryLoad(business: Business, jobs: JobItem[], today: string,
   const available = workDaysUntil(today, date) * perDay
   return { neededHours: Math.round(needed), availableHours: available, over: needed > available + 0.5, others: Math.max(0, due.length - 1) }
 }
+
+const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+/** «del 12 al 17 de enero» · «del 29 de enero al 3 de febrero» (con el año si no es el de hoy). */
+export function rangeText(from: string, to: string, today: string): string {
+  const d = (k: string) => Number(k.slice(8, 10)), m = (k: string) => MES[Number(k.slice(5, 7)) - 1]
+  const y = to.slice(0, 4) !== today.slice(0, 4) ? ` de ${to.slice(0, 4)}` : ''
+  if (from === to) return `el ${d(to)} de ${m(to)}${y}`
+  return from.slice(0, 7) === to.slice(0, 7) ? `del ${d(from)} al ${d(to)} de ${m(to)}${y}` : `del ${d(from)} de ${m(from)} al ${d(to)} de ${m(to)}${y}`
+}
+
+export type DeliveryWindow = { from: string; to: string; text: string; backlogHours: number; backlogDays: number; hours: number }
+/**
+ * Entrega de un trabajo nuevo de `hours` horas si lo aceptan hoy: va después de lo que ya hay en el taller.
+ * Se da un rango: la fecha que sale de las horas y unos días de colchón (la cuarta parte del plazo, de 2 a 6 días de trabajo).
+ */
+export function deliveryWindow(business: Business, jobs: JobItem[], today: string, hours: number): DeliveryWindow {
+  const h = hours > 0 && Number.isFinite(hours) ? hours : DEFAULT_JOB_HOURS
+  const cap = capacity(business, jobs.filter((j) => j.job.stage !== 'liquidado'), today, h)
+  const days = workDaysUntil(today, cap.nextDelivery)
+  const to = addWorkDays(cap.nextDelivery, Math.min(6, Math.max(2, Math.round(days * 0.25))))
+  return { from: cap.nextDelivery, to, text: rangeText(cap.nextDelivery, to, today), backlogHours: cap.backlogHours, backlogDays: cap.backlogDays, hours: Math.round(h) }
+}

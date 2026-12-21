@@ -12,6 +12,7 @@ import QuoteCoach from '../ui/QuoteCoach'
 import { realExtraCents, realLearning, winLearning } from '../data/quoteCoach'
 import { cutHabits, forgetPrompt, learnKey, learnedFor, learnPrices, parseSuggestions, type Suggestion } from '../data/priceLearning'
 import { listJobs } from '../data/jobs'
+import { deliveryWindow } from '../data/capacity'
 import { askAssistant } from '../sync/assistant'
 import { formPieces } from '../data/workshop'
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
@@ -124,6 +125,8 @@ export default function Quoter({ business }: { business: Business }) {
   const [phone, setPhone] = useState(() => pick(d0, 'phone', ''))
   const [desc, setDesc] = useState(() => pick(d0, 'desc', ''))
   const [delivery, setDelivery] = useState(() => pick(d0, 'delivery', '2 a 3 semanas'))
+  // La entrega se pone sola según el trabajo del taller hasta que el dueño la escribe a mano.
+  const [autoDel, setAutoDel] = useState(() => pick(d0, 'autoDel', true))
   const [iva, setIva] = useState(() => pick(d0, 'iva', false))
   const [quoteId, setQuoteId] = useState<string | undefined>(() => pick(d0, 'quoteId', undefined))
   // Pestaña Bases: el mueble que se está armando y el que se pasó al cotizador (se guarda con la cotización).
@@ -220,6 +223,10 @@ export default function Quoter({ business }: { business: Business }) {
   const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   // El despiece de lo que se está cotizando (todo lo que tenga piezas de tablero), para verlo y mandarlo a Cortes.
   const shop = useMemo(() => formPieces(business, form, lines, cutPrefs, type.n), [business, JSON.stringify(form), lines, cutPrefs, type.n]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Entrega según la carga del taller: las horas de esta cotización van después de lo que ya hay en Obras.
+  const quoteHours = r.hours + project.reduce((a, e) => a + e.result.hours, 0) + lines.reduce((a, l) => a + l.hours, 0)
+  const win = useMemo(() => (jobsAll ? deliveryWindow(business, jobsAll.filter((j) => j.id !== quoteId), today, quoteHours) : undefined), [business, jobsAll, quoteId, today, quoteHours])
+  useEffect(() => { if (autoDel && win && delivery !== win.text) setDelivery(win.text) }, [autoDel, win, delivery])
   const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project, lines }
   const text = quoteMessage(business, costsFor(cfg, over, form.type), types, form, r, extras)
   const total = iva ? Math.round(price * (1 + IVA_RATE / 100)) : price
@@ -228,12 +235,12 @@ export default function Quoter({ business }: { business: Business }) {
 
   // Guarda el borrador cada vez que cambia algo.
   useEffect(() => {
-    const draft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablas: tablasS, recep, nido: nidoS, anuncio: anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo }
+    const draft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablas: tablasS, recep, nido: nidoS, anuncio: anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo }
     const sig = JSON.stringify(draft)
     if (cleanTick !== seenTick.current) { seenTick.current = cleanTick; savedSig.current = sig }
     clean.current = !!quoteId && sig === savedSig.current
     saveQuoterDraft(business.id, { ...draft, tab: tab === 'costos' ? 'cotizar' : tab, clean: clean.current })
-  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, iva, quoteId, board, tablasS, recep, nidoS, anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, cleanTick])
+  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablasS, recep, nidoS, anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, cleanTick])
 
   // Abrir una cotización guardada (?q=id) para verla o cambiarla.
   // El cotizador se queda abierto aunque estés en otra pestaña: solo lee la dirección cuando de verdad estás aquí.
@@ -287,6 +294,7 @@ export default function Quoter({ business }: { business: Business }) {
       setPhone(c?.phone ?? '')
       setDesc(s.desc)
       setDelivery(s.delivery)
+      setAutoDel(false)
       setIva(s.iva)
       setQuoteId(q.id)
       setCleanTick((n) => n + 1)
@@ -328,6 +336,7 @@ export default function Quoter({ business }: { business: Business }) {
     setDesk({ largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones), enL: false, retorno: '120' })
     setDoor({ ancho: '', alto: '' })
     setDelivery('2 a 3 semanas')
+    setAutoDel(true)
     setBoard(DEFAULT_BOARD)
     setTablas(DEFAULT_TABLAS)
     setRecep(DEFAULT_RECEPTION)
@@ -846,7 +855,10 @@ export default function Quoter({ business }: { business: Business }) {
             <div className="two">
               <label>
                 Entrega aprox.
-                <input value={delivery} onChange={(e) => setDelivery(e.target.value)} />
+                <input value={delivery} onChange={(e) => { setDelivery(e.target.value); setAutoDel(false) }} />
+                {win && (autoDel
+                  ? <small className="muted">Se puso sola: tienes {win.backlogHours} h de trabajo en el taller (≈ {win.backlogDays} días) y esto lleva {win.hours} h más. Si la cambias a mano, se queda la tuya.</small>
+                  : <button type="button" className="btn ghost small" onClick={() => setAutoDel(true)}>Poner la del taller: {win.text}</button>)}
               </label>
               <label>
                 Descripción para el cliente
