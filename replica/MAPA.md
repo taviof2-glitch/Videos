@@ -11,22 +11,23 @@ Ya no hace falta el paso 3: Vercel publica producción solo al hacer push a `ccr
 3. Deploy: `POST https://api.vercel.com/v13/deployments?teamId=team_XJBTmEDSPoN4lS49XMb1d62O` con
    `{"name":"conta-app","project":"conta-app","target":"production","gitSource":{"type":"github","repoId":1468031099,"ref":"ccr-7a4e6d58-c3itnk","sha":"<HEAD>"}}`
    y esperar `readyState=READY` en `/v13/deployments/<id>`. Producción: https://conta-app-pi.vercel.app
-4. Las notificaciones de Vercel en el PR #7 son rutina: contestar en una línea.
+4. Abrir producción muchas veces con un navegador automático hace que Vercel conteste 403 (`x-vercel-challenge-token`): es su protección contra robots, no un error de la app. Comprobar con curl.
+5. Las notificaciones de Vercel en el PR #7 son rutina: contestar en una línea.
 
 ## Supabase (proyecto `opgiubxgxmzyjatexfzg`)
-- SQL: `POST https://api.supabase.com/v1/projects/opgiubxgxmzyjatexfzg/database/query` con `{"query": "..."}` (el proxy pone la llave).
+- SQL: `POST https://api.supabase.com/v1/projects/opgiubxgxmzyjatexfzg/database/query` con `{"query": "..."}` (el proxy pone la llave; si contesta «Invalid access token», usar el conector de Supabase).
 - Tras crear funciones RPC: `notify pgrst, 'reload schema';`.
 - Datos de la app: tabla `sync_row (business_id, tbl, id, data jsonb, deleted_at)`. Una tabla nueva de Dexie debe ir en
   `sync_table_kind()` (última versión en `0009_appointments.sql`), en `src/sync/tables.ts` (ROW_TABLES) y en `BACKUP_TABLES`.
-- `0020_keep_online_accept.sql` (**falta aplicarla**): `sync_apply_row` conserva lo que el cliente aceptó en línea, `public_accept_quote` rechaza vencidas y `public_quote` manda siempre `optionApplied` (true o false; mientras no se aplique, `/c` muestra el total guardado si no puede saber si la opción ya está puesta). Las pruebas `*.pg.test.ts` ya la cargan.
-- `0021_hardening.sql` (**falta aplicarla**): `public_lead` pide la llave del servidor (`DIGEST_KEY`) y la IP real, y limita por teléfono; tope de pedidos por hora en `place_order`; `push_subscribe` solo acepta servidores de avisos conocidos; `push_digest_data` ya no manda fotos ni firmas; `sync_pull` corta la página por peso. `api/cotiza.ts` usa la firma nueva y cae a la vieja mientras no esté aplicada. Páginas públicas (`/c`, `/s`, `/g`, `/cotiza`) llevan CSP con nonce (`pageCsp`, `safeImg`, `safeCurrency` en `api/_auth.ts`).
+- `0020_keep_online_accept.sql` (aplicada el 2026-12-22): `sync_apply_row` conserva lo que el cliente aceptó en línea, `public_accept_quote` rechaza vencidas y `public_quote` manda siempre `optionApplied` (true o false; mientras no se aplique, `/c` muestra el total guardado si no puede saber si la opción ya está puesta). Las pruebas `*.pg.test.ts` ya la cargan.
+- `0021_hardening.sql` (aplicada el 2026-12-22): `public_lead` pide la llave del servidor (`DIGEST_KEY`) y la IP real, y limita por teléfono; tope de pedidos por hora en `place_order`; `push_subscribe` solo acepta servidores de avisos conocidos; `push_digest_data` ya no manda fotos ni firmas; `sync_pull` corta la página por peso. `api/cotiza.ts` usa la firma nueva y cae a la vieja mientras no esté aplicada. Páginas públicas (`/c`, `/s`, `/g`, `/cotiza`) llevan CSP con nonce (`pageCsp`, `safeImg`, `safeCurrency` en `api/_auth.ts`).
 - Subida por peso: `sync/engine.ts` manda grupos de hasta 800 mil caracteres y, si el servidor rechaza un grupo, lo parte hasta aislar la fila mala y sube lo demás. `sync/net.ts`: `fetchWithTimeout` para toda llamada a `/api/*` y al servidor. PINs: `disableTeam` (Quitar PINs) y `resetOwnerPin` («Olvidé mi PIN» en `UserGate`, se comprueba con la contraseña de la cuenta) en `data/team.ts`.
 - Una vuelta de sincronización baja, sube y vuelve a bajar (`syncData`). La subida inicial (`UPLOAD_ORDER`) lleva todas las tablas; solo corre la primera vez (`connectBusiness`).
 - Migraciones en `app/supabase/migrations/` (0001…0017; 0014 = cotizador en línea y respaldos `business_backup`; 0015 = txn de 8 días para el resumen del domingo; 0016 = galería con foto de antes). Aplicarlas a mano con la API de arriba.
 
 ## Secretos en Vercel (nunca pedirlos por chat; generarlos y subirlos con curl sin imprimirlos)
 `ANTHROPIC_API_KEY`, `VAPID_PUBLIC_KEY/PRIVATE_KEY/SUBJECT` (avisos push), `DIGEST_KEY` (hash en tabla `digest_key`),
-`ALLOWED_BUSINESS_IDS` (ids de negocio separados por coma que pueden usar `/api/*`, ver `api/_auth.ts`; **aún sin poner**: sin ella pasa cualquier cuenta con negocio),
+`ALLOWED_BUSINESS_IDS` (ids de negocio separados por coma que pueden usar `/api/*`, ver `api/_auth.ts`; puesta el 2026-12-22 con el negocio de House Lite; sin ella pasa cualquier cuenta con negocio, y un negocio nuevo hay que agregarlo ahí),
 `CRON_SECRET` (cron 8:00 = `0 14 * * *` UTC en `vercel.json`), `FACTURAPI_KEY` (opcional, aún sin poner).
 Node `fetch` no pasa por el proxy: para APIs externas usar `curl`.
 
