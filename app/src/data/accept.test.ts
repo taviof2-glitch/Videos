@@ -43,6 +43,15 @@ describe('me la aceptaron', () => {
     expect((await getQuote(q.id))!.job).toMatchObject({ deliveryDate: '2027-01-15' })
     expect(await listJobs(biz)).toHaveLength(1)
   })
+  it('sin anticipo: pasa a obra sin venta, se debe todo, y el dinero se anota después', async () => {
+    const q = await make()
+    await startJob(q.id, { deliveryDate: '2027-01-20' })
+    const got = await getQuote(q.id)
+    expect(got).toMatchObject({ status: 'accepted', job: { deliveryDate: '2027-01-20' } }); expect(got!.transactionId).toBeUndefined()
+    expect((await listJobs(biz)).map((j) => j.balanceCents)).toEqual([1000000])
+    expect(await acceptQuote(q.id, { paidCents: 200000, method: 'cash' })).toMatchObject({ restCents: 800000 })
+    expect((await listJobs(biz)).map((j) => j.balanceCents)).toEqual([800000])
+  })
   it('sin dinero o con más que el total no hace nada', async () => {
     const q = await make()
     await expect(acceptQuote(q.id, { paidCents: 0, method: 'cash' })).rejects.toThrow('cuánto dio')
