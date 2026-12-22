@@ -1,18 +1,21 @@
 import ZoneChips from '../ui/ZoneChips'
 import StepBar from '../ui/StepBar'
+import PriceCard from '../ui/PriceCard'
 import { haptic } from '../ui/celebrate'
 import QuoterAddOns from '../ui/QuoterAddOns'
 import ToCutsButton from '../ui/ToCuts'
 import Library from '../ui/Library'
 import MyPrice from '../ui/MyPrice'
 import Plan2D from '../ui/Plan2D'
-import FurniturePicker, { type PickItem } from '../ui/FurniturePicker'
+import FurniturePicker from '../ui/FurniturePicker'
+import type { PickItem } from '../ui/pickSearch'
+import { useWide } from '../ui/useWide'
 import CutTeach from '../ui/CutTeach'
 import QuoteCoach from '../ui/QuoteCoach'
 import { realExtraCents, realLearning, winLearning } from '../data/quoteCoach'
 import { cutHabits, forgetPrompt, learnKey, learnedFor, learnPrices, parseSuggestions, type Suggestion } from '../data/priceLearning'
 import { listJobs } from '../data/jobs'
-import { deliveryWindow } from '../data/capacity'
+import { deliveryWindow, windowWhy } from '../data/capacity'
 import { askAssistant } from '../sync/assistant'
 import { formPieces } from '../data/workshop'
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
@@ -22,9 +25,9 @@ import NidoFields from '../ui/NidoFields'
 import TapizFields from '../ui/TapizFields'
 import TarimaFields from '../ui/TarimaFields'
 import AnuncioFields from '../ui/AnuncioFields'
-import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, type AnuncioSpec } from '../data/anuncio'
-import { DEFAULT_TARIMA, TARIMA_PRICES, type TarimaSpec } from '../data/tarima'
-import { DEFAULT_TAPIZ, TAPIZ_PRICES, type TapizSpec } from '../data/tapiz'
+import { DEFAULT_ANUNCIO, type AnuncioSpec } from '../data/anuncio'
+import { DEFAULT_TARIMA, type TarimaSpec } from '../data/tarima'
+import { DEFAULT_TAPIZ, type TapizSpec } from '../data/tapiz'
 import { DEFAULT_BASE, NIDO_MATERIAL, type NidoMaterial, type NidoSpec } from '../data/nido'
 import { listTemplates, removeTemplate, saveTemplate } from '../data/quoteTemplates'
 import Hint from '../ui/Hint'
@@ -39,8 +42,10 @@ import { getContact, listContacts } from '../data/contacts'
 import { DEFAULT_SPECS, type CutSpec } from '../data/cutlist'
 import { dayKey } from '../data/dates'
 import { formatMoney } from '../data/money'
-import { costsFor, DOOR_KEY, DOOR_STD, doorFijo, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, TABLAS_KEY, DEFAULT_TABLAS, tablasCalc, type TablasSpec, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BUILTIN_MEASURED, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, unitName, lineOf, type QLine, type QuoterForm } from '../data/quoter'
-import { pricesAgeDays, suggestAdvance, withMyPrice } from '../data/quoter'
+import { readNumber } from '../data/number'
+import { costsFor, DOOR_KEY, DOOR_STD, doorFijo, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, TABLAS_KEY, DEFAULT_TABLAS, tablasCalc, type TablasSpec, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BUILTIN_MEASURED, MEASURED_KIND, medSummary, DEFAULT_DESK, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, qtyText, unitName, lineOf, displayName, displayQty, type QLine, type QuoterForm } from '../data/quoter'
+import { stableKey } from '../data/stableKey'
+import { fillSpecs, heldKeyOf, itemKey, linesWithKm, localToUpload, mergeLocalExtras, pricesAgeDays, pricesTouched, projectLines, saveQuoterExtras, savedPrice, todayBase, todayParts, suggestAdvance, withMyPrice, type QuoterExtras } from '../data/quoter'
 import { getQuote, listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
@@ -49,11 +54,12 @@ import CutListPanel from '../ui/CutListPanel'
 import Sketch from '../ui/Sketch'
 import { simpleClosetSketch } from '../data/sketch'
 import { isVanity, vanitySketch } from '../data/vanity-sketch'
-import { loadQuoterDraft, pick, saveQuoterDraft } from '../ui/quoterDraft'
+import { clearLocalPrices, F0, loadQuoterDraft, localPrices, nextF, pick, saveQuoterDraft, wholeQty, type QuoterF, startSpec } from '../ui/quoterDraft'
+import LiveNum from '../ui/LiveNum'
 import MedFields, { medForm, medSpec as toMedSpec, type MedForm } from '../ui/MedFields'
 import QuoteBadge from '../ui/QuoteBadge'
 import BasesPanel from '../ui/BasesPanel'
-import { fieldMm, fieldShown, edgeText, baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, templateOf, TEMPLATES, type BaseState } from '../data/bases'
+import { fieldCount, fieldIssues, MAX_COUNT, MAX_IGUALES, fieldMm, fieldShown, fieldWide, edgeText, baseTitle, calcBase, defaultOpts, defaultValues, GROUPS, initialBase, templateOf, TEMPLATES, type BaseState } from '../data/bases'
 import { DESIGN_KEY } from '../data/design'
 import { DEFAULT_KITCHEN } from '../data/kitchen'
 import ServicesPanel from '../ui/ServicesPanel'
@@ -63,7 +69,7 @@ import Costs from './QuoterCosts'
 const IVA_RATE = 16
 /** Cantos para las tablas sueltas (largo 1, largo 2, ancho 1, ancho 2). */
 const TABLA_EDGES: [string, string][] = [['----', 'Sin canto'], ['D---', '1 largo'], ['DD--', '2 largos'], ['D-D-', '1 largo y 1 ancho'], ['DDD-', '2 largos y 1 ancho'], ['DDDD', '4 lados'], ['G---', '1 largo grueso'], ['GG--', '2 largos grueso'], ['GGGG', '4 lados grueso']]
-const num = (s: string) => Math.max(0, parseFloat(s) || 0)
+const num = (s: string) => Math.max(0, readNumber(s) ?? (parseFloat(s) || 0))
 type Tab = 'cotizar' | 'biblioteca' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas' | 'aprendido'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
@@ -106,7 +112,7 @@ export default function Quoter({ business }: { business: Business }) {
   const clean = useRef(false)
   const [tab, setTab] = useState<Tab>(() => (params.get('costos') ? 'costos' : (['cotizar', 'biblioteca', 'bases', 'servicios', 'despiece', 'guardadas'] as Tab[]).find((t) => t === d0.tab) ?? 'cotizar'))
 
-  const [f, setF] = useState(() => pick(d0, 'f', { type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' }))
+  const [f, setF] = useState<QuoterF>(() => pick(d0, 'f', { ...F0, type: DEFAULT_FORM.type, km: String(DEFAULT_FORM.km) }))
   const [simple, setSimple] = useState(() => pick(d0, 'simple', Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>))
   const [desk, setDesk] = useState(() => pick(d0, 'desk', { largo: String(DEFAULT_DESK.largo), fondo: String(DEFAULT_DESK.fondo), alto: String(DEFAULT_DESK.alto), cajones: String(DEFAULT_DESK.cajones), enL: false, retorno: '120' }))
   const [door, setDoor] = useState(() => pick(d0, 'door', { ancho: '', alto: '' }))
@@ -121,6 +127,13 @@ export default function Quoter({ business }: { business: Business }) {
   const [sumMore, setSumMore] = useState(() => pick(d0, 'sumMore', true))
   // Otros productos ya armados en esta misma cotización (el que se está armando es uno más).
   const [lines, setLines] = useState<QLine[]>(() => pick(d0, 'lines', []))
+  // La cotización lleva solo lo ya agregado mientras el formulario siga igual que cuando se agregó (su huella); '*' = tomar la huella al pintar.
+  const [soloKey, setSoloKeyRaw] = useState<string | null>(() => { const k = pick<string | null>(d0, 'soloKey', null); try { return k?.startsWith('{') ? itemKey(JSON.parse(k) as QuoterForm) : k } catch { return null } })
+  // Mover un precio después de «Agregar otro producto» es armar otro mueble; si se regresa como estaba, vuelve a ser el mismo.
+  const [soloMoved, setSoloMoved] = useState<{ k: keyof QuoterExtras; from: object } | undefined>(() => pick(d0, 'soloMoved', undefined))
+  const setSoloKey = (k: string | null) => { setSoloKeyRaw(k); setSoloMoved(undefined) }
+  // Precio con que está guardada la cotización abierta: se respeta mientras no cambie nada de lo cotizado (su huella).
+  const [held, setHeld] = useState<{ key: string; cents: number } | undefined>(() => pick(d0, 'held', undefined))
   const [customer, setCustomer] = useState(() => pick(d0, 'customer', ''))
   const [phone, setPhone] = useState(() => pick(d0, 'phone', ''))
   const [desc, setDesc] = useState(() => pick(d0, 'desc', ''))
@@ -133,19 +146,42 @@ export default function Quoter({ business }: { business: Business }) {
   const [board, setBoard] = useState<BoardSpec>(() => pick(d0, 'board', DEFAULT_BOARD))
   const [tablasS, setTablas] = useState<TablasSpec>(() => pick(d0, 'tablas', DEFAULT_TABLAS))
   const [recep, setRecep] = useState<ReceptionSpec>(() => pick(d0, 'recep', DEFAULT_RECEPTION))
-  // Los precios de la madera de la mesa de picnic se recuerdan en este teléfono.
-  const [pic, setPicRaw] = useState<PicnicSpec>(() => { try { return { ...DEFAULT_PICNIC, ...JSON.parse(localStorage.getItem('houselite-picnic') ?? '{}') } } catch { return DEFAULT_PICNIC } })
+  // Precios de picnic, tapizados, tarima y anuncios: viven en el negocio, así los dos teléfonos cotizan igual y entran al
+  // respaldo. Lo que antes quedó guardado solo en este teléfono se sube una vez, precio por precio, y hasta entonces se borra de aquí.
+  const [px0] = useState<QuoterExtras>(() => {
+    const has = business.quoter?.extras, up = localToUpload(has, localPrices() ?? {})
+    return { picnic: { ...has?.picnic, ...up.picnic }, tapiz: { ...has?.tapiz, ...up.tapiz }, tarima: { ...has?.tarima, ...up.tarima }, anuncio: { ...has?.anuncio, ...up.anuncio } }
+  })
+  useEffect(() => {
+    const local = localPrices()
+    if (local) void mergeLocalExtras(business.id, local).then(clearLocalPrices, () => undefined)
+  }, [business.id])
+  // Solo se guarda el precio que se tocó: abrir una cotización vieja y moverle una medida no regresa los precios de entonces.
+  // Se espera a que termine de escribir: a medio número («4» de «45») no es un precio.
+  const typing = useRef<Partial<Record<keyof QuoterExtras, { prev: object; timer: ReturnType<typeof setTimeout> }>>>({})
+  const keepPrices = (k: keyof QuoterExtras, prev: object, next: object) => {
+    if (soloKey && Object.keys(pricesTouched(k, prev, next)).length) {
+      const from = soloMoved?.k === k ? soloMoved.from : prev
+      setSoloMoved(Object.keys(pricesTouched(k, from, next)).length ? { k, from } : undefined)
+    }
+    const was = typing.current[k]
+    clearTimeout(was?.timer)
+    const from = was?.prev ?? prev
+    typing.current[k] = { prev: from, timer: setTimeout(() => { delete typing.current[k]; void saveQuoterExtras(business.id, pricesTouched(k, from, next)) }, 900) }
+  }
+  const wide = useWide()
+  // Medidas y opciones van en el borrador (sobreviven a recargar); los precios son los del negocio, menos en una cotización ya guardada.
+  const [pic, setPicRaw] = useState<PicnicSpec>(() => startSpec(d0, 'picnic', DEFAULT_PICNIC, px0.picnic))
+  const setPic = (p: PicnicSpec) => { setPicRaw(p); keepPrices('picnic', pic, p) }
   const [nidoS, setNido] = useState<NidoSpec>(() => pick(d0, 'nido', DEFAULT_BASE))
-  // Los precios de tela, espuma y madera de los tapizados se recuerdan en este teléfono (las medidas no).
-  const [tapizS, setTapizRaw] = useState<TapizSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tapiz2') ?? '{}') as Partial<TapizSpec>; return { ...DEFAULT_TAPIZ, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TAPIZ_PRICES)) } } catch { return DEFAULT_TAPIZ } })
-  const setTapiz = (t: TapizSpec) => { setTapizRaw(t); try { localStorage.setItem('houselite-tapiz2', JSON.stringify(Object.fromEntries(Object.keys(TAPIZ_PRICES).map((k) => [k, t[k as keyof TapizSpec]])))) } catch { /* sin espacio */ } }
-  // Lo que cuesta la tarima y sus horas se recuerdan en este teléfono (las medidas no).
-  const [tarimaS, setTarimaRaw] = useState<TarimaSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-tarima') ?? '{}') as Partial<TarimaSpec>; return { ...DEFAULT_TARIMA, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in TARIMA_PRICES)) } } catch { return DEFAULT_TARIMA } })
-  const setTarima = (t: TarimaSpec) => { setTarimaRaw(t); try { localStorage.setItem('houselite-tarima', JSON.stringify(Object.fromEntries(Object.keys(TARIMA_PRICES).map((k) => [k, t[k as keyof TarimaSpec]])))) } catch { /* sin espacio */ } }
-  const setPic = (p: PicnicSpec) => { setPicRaw(p); try { localStorage.setItem('houselite-picnic', JSON.stringify(p)) } catch { /* sin espacio */ } }
+  const [tapizS, setTapizRaw] = useState<TapizSpec>(() => startSpec(d0, 'tapiz', DEFAULT_TAPIZ, px0.tapiz))
+  const setTapiz = (t: TapizSpec) => { setTapizRaw(t); keepPrices('tapiz', tapizS, t) }
+  const [tarimaS, setTarimaRaw] = useState<TarimaSpec>(() => startSpec(d0, 'tarima', DEFAULT_TARIMA, px0.tarima))
+  const setTarima = (t: TarimaSpec) => { setTarimaRaw(t); keepPrices('tarima', tarimaS, t) }
+  const [anuncioS, setAnuncioRaw] = useState<AnuncioSpec>(() => startSpec(d0, 'anuncio', DEFAULT_ANUNCIO, px0.anuncio))
+  const setAnuncio = (t: AnuncioSpec) => { setAnuncioRaw(t); keepPrices('anuncio', anuncioS, t) }
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
-  const [inlineRaw, setInlineRaw] = useState<Record<string, string>>(() => pick(d0, 'inlineRaw', {}))
   const [photoMsg, setPhotoMsg] = useState<string>()
   const [base, setBase] = useState<BaseState>(() => pick<BaseState | undefined>(d0, 'base', undefined) ?? initialBase(cfg))
   const [baseSnap, setBaseSnap] = useState<BaseState | undefined>(() => pick(d0, 'baseSnap', undefined))
@@ -160,7 +196,8 @@ export default function Quoter({ business }: { business: Business }) {
   const [costsOpen, setCostsOpen] = useState(false)
   if (tab === 'costos' && !costsOpen) setCostsOpen(true)
   // «Mi precio»: lo que el dueño cobraría por el mueble que arma (vale mientras no cambie de mueble).
-  const [mine, setMine] = useState<{ key: string; cents: number; extras: Suggestion[] } | undefined>(() => pick(d0, 'mine', undefined))
+  // Guarda también el sugerido de ese momento: si después cambia lo que se cotiza, se avisa junto al precio.
+  const [mine, setMine] = useState<{ key: string; cents: number; extras: Suggestion[]; sugCents?: number } | undefined>(() => pick(d0, 'mine', undefined))
   // «Mis muebles de siempre»: plantillas guardadas en el negocio.
   const templates = listTemplates(business)
   const [tplName, setTplName] = useState<string>()
@@ -179,9 +216,6 @@ export default function Quoter({ business }: { business: Business }) {
   const isRecep = hasRecep && f.type === RECEPTION_KEY
   const isPicnic = !(PICNIC_KEY in types) && f.type === PICNIC_KEY
   const isNido = !(NIDO_KEY in types) && f.type === NIDO_KEY
-  // Precios del anuncio guardados en este teléfono (texto y medidas no).
-  const [anuncioS, setAnuncioRaw] = useState<AnuncioSpec>(() => { try { const p = JSON.parse(localStorage.getItem('houselite-anuncio') ?? '{}') as Partial<AnuncioSpec>; return { ...DEFAULT_ANUNCIO, ...Object.fromEntries(Object.entries(p).filter(([k]) => k in ANUNCIO_PRICES)), ...pick<Partial<AnuncioSpec>>(d0, 'anuncio', {}) } } catch { return DEFAULT_ANUNCIO } })
-  const setAnuncio = (t: AnuncioSpec) => { setAnuncioRaw(t); try { localStorage.setItem('houselite-anuncio', JSON.stringify(Object.fromEntries(Object.keys(ANUNCIO_PRICES).map((k) => [k, t[k as keyof AnuncioSpec]])))) } catch { /* sin espacio */ } }
   const isAnuncio = !(ANUNCIO_KEY in types) && f.type === ANUNCIO_KEY
   const isTapiz0 = !(TAPIZ_KEY in types) && f.type === TAPIZ_KEY
   const isTarima = !(TARIMA_KEY in types) && f.type === TARIMA_KEY
@@ -202,45 +236,68 @@ export default function Quoter({ business }: { business: Business }) {
   const isMed = !!medKind && (byMed || builtin)
   const [sinFondo, setSinFondo] = useState(() => pick(d0, 'sinFondo', false))
   const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
-  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isTablas && { tablas: tablasS }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz0 && { tapiz: tapizS }), ...(isTarima && { tarima: tarimaS }), ...(isAnuncio && { anuncio: anuncioS }), type: f.type in types || isDesk || isSimple || isBoard || isTablas || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: num(f.q), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(doorSpec && { door: doorSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
+  const form: QuoterForm = { ...(sinFondo && { sinFondo: true }), ...(isBoard && { board }), ...(isTablas && { tablas: tablasS }), ...(isRecep && { recep }), ...(isPicnic && { picnic: pic }), ...(isNido && { nido: nidoS }), ...(isTapiz0 && { tapiz: tapizS }), ...(isTarima && { tarima: tarimaS }), ...(isAnuncio && { anuncio: anuncioS }), type: f.type in types || isDesk || isSimple || isBoard || isTablas || isRecep || isPicnic || isNido || isTapiz || builtin ? f.type : Object.keys(types)[0], q: wholeQty(f.type in types ? types[f.type].u : 'piezas', num(f.q)), km: num(f.km), suave: f.suave, pint: f.pint, cub: f.cub, xmat: num(f.xmat), xhrs: num(f.xhrs), ...(mat && mats.some((m) => m.n === mat) && { mat }), ...(isDesk && { desk: deskSpec }), ...(doorSpec && { door: doorSpec }), ...(isSimple && { simple: simpleSpec }), ...(isMed && { med: medSpec }), ...(f.type === 'otro' && baseSnap && { base: baseSnap }), ...(f.type === 'otro' && servSnap && { serv: servSnap }), ...(f.type === 'otro' && partsSnap && { parts: partsSnap }) }
   const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(deskSpec.retorno && { retorno: deskSpec.retorno }), ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   // Se recalcula con cualquier cambio del trabajo (todo lo que va en `form`), así ninguna opción nueva se queda sin mover el precio.
-  const formKey = JSON.stringify(form)
-  const r0 = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, formKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const formKey = stableKey(form)
+  const rToday = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, formKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
+  const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
+  const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, moreSpecs, mats, over) : []), [cfg, types, mats, over, formKey, sumMore, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Una cotización guardada conserva su precio aunque hayan cambiado los costos, hasta que se cambie el mueble o se pida el de hoy.
+  const heldKey = heldKeyOf(form, sumMore, moreSpecs)
+  if (held?.key === '*') setHeld({ ...held, key: heldKey })
+  const heldCents = quoteId && held && (held.key === '*' || held.key === heldKey) ? held.cents - project.reduce((a, e) => a + e.result.priceCents, 0) : undefined
+  const r0 = withMyPrice(rToday, form.q, heldCents)
   const myKey = learnKey(form)
   const my = mine?.key === myKey ? mine : undefined
   const r = withMyPrice(r0, form.q, my?.cents)
+  const soloNow = itemKey(form)
+  const solo = lines.length > 0 && !soloMoved && (soloKey === '*' || soloKey === soloNow)
+  // Falta un dato de lo que se está armando: el precio no vale, y no se guarda ni se manda hasta ponerlo.
+  // En los muebles con despiece, una medida vacía o mucho más chica de lo normal tampoco se cotiza.
+  const inlineIssues = f.type === 'otro' && baseSnap && !NOT_INLINE.includes(baseSnap.key) ? fieldIssues(baseSnap) : {}
+  const miss = solo ? undefined : Object.values(inlineIssues).find((x) => x.level === 'error')?.text ?? r0.error
+  // El formulario sigue como recién abierto: nadie pidió ese mueble (un paquete agregado así va solo).
+  const pristine = !quoteId && !my && f.type === DEFAULT_FORM.type && byMed && !sinFondo && !mat && !cutPrefs?.more?.length && (Object.keys(F0) as (keyof typeof F0)[]).every((k) => f[k] === F0[k]) && stableKey(med) === stableKey(medForm(DEFAULT_SPECS[MEASURED_KIND[DEFAULT_FORM.type] ?? 'bajo']))
+  if (soloKey === '*') setSoloKey(soloNow)
+  const shownName = displayName(types, form, cfg)
+  const linesPrice = lines.reduce((a, l) => a + l.priceCents, 0)
   const habit = useMemo(() => learnedFor(learnPrices(saved.filter((q) => q.id !== quoteId)), myKey), [saved, quoteId, myKey])
   const jobsAll = useLiveQuery(() => listJobs(business.id), [business.id])
   const realRow = useMemo(() => realLearning(business, jobsAll ?? []).find((x) => x.key === myKey), [business, jobsAll, myKey])
   const realExtra = realExtraCents(realRow, r0, cfg.margen)
   const winRow = useMemo(() => winLearning(saved).find((x) => x.key === myKey), [saved, myKey])
   const cutHabit = useMemo(() => cutHabits(business, jobsAll ?? []).find((c) => c.key === myKey), [business, jobsAll, myKey])
-  // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
-  const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
-  const project = useMemo(() => (sumMore ? projectExtras(cfg, types, form, sinFondo ? moreSpecs.map((s) => ({ ...s, sinFondo: true })) : moreSpecs, mats, over) : []), [cfg, types, mats, over, formKey, sumMore, JSON.stringify(moreSpecs)]) // eslint-disable-line react-hooks/exhaustive-deps
-  const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
+  const price = (solo ? 0 : r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0)) + linesPrice
   // El despiece de lo que se está cotizando (todo lo que tenga piezas de tablero), para verlo y mandarlo a Cortes.
-  const shop = useMemo(() => formPieces(business, form, lines, cutPrefs, type.n), [business, JSON.stringify(form), lines, cutPrefs, type.n]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shop = useMemo(() => formPieces(business, solo ? { ...DEFAULT_FORM, type: 'otro', q: 1, km: 0, cub: false } : form, lines, solo ? undefined : cutPrefs, solo ? lines[0].name : type.n), [business, formKey, solo, lines, cutPrefs, type.n]) // eslint-disable-line react-hooks/exhaustive-deps
   // Entrega según la carga del taller: las horas de esta cotización van después de lo que ya hay en Obras.
-  const quoteHours = r.hours + project.reduce((a, e) => a + e.result.hours, 0) + lines.reduce((a, l) => a + l.hours, 0)
-  const win = useMemo(() => (jobsAll ? deliveryWindow(business, jobsAll.filter((j) => j.id !== quoteId), today, quoteHours) : undefined), [business, jobsAll, quoteId, today, quoteHours])
+  const quoteHours = (solo ? 0 : r.hours + project.reduce((a, e) => a + e.result.hours, 0)) + lines.reduce((a, l) => a + l.hours, 0)
+  const allQuotes = useLiveQuery(() => listQuotes(business.id), [business.id])
+  const win = useMemo(() => (jobsAll && allQuotes ? deliveryWindow(business, jobsAll, today, quoteHours, allQuotes, quoteId) : undefined), [business, jobsAll, allQuotes, quoteId, today, quoteHours])
   useEffect(() => { if (autoDel && win && delivery !== win.text) setDelivery(win.text) }, [autoDel, win, delivery])
-  const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project, lines }
+  const extras = { customer, description: desc, delivery, iva, ivaRate: IVA_RATE, project, lines, soloLineas: solo }
   const text = quoteMessage(business, costsFor(cfg, over, form.type), types, form, r, extras)
   const total = iva ? Math.round(price * (1 + IVA_RATE / 100)) : price
-  const adv = suggestAdvance(total, cfg.anticipo, r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0))
+  // «Mi precio» se puso para otra cantidad o medidas: se avisa junto al precio (ajustado en proporción, a $50 cerrados).
+  const drift = !solo && !!my?.sugCents && my.sugCents !== r0.priceCents
+  const driftCents = my?.sugCents ? Math.max(5000, Math.round((my.cents * r0.priceCents) / my.sugCents / 5000) * 5000) : 0
+  // Tu propio precio quedó por debajo de lo que te cuesta: se ve sin abrir nada.
+  const under = canSeeCosts && !solo && !!my && r.priceCents < r.costCents
+  const adv = suggestAdvance(total, cfg.anticipo, solo ? 0 : r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0))
   const advance = adv.cents
 
   // Guarda el borrador cada vez que cambia algo.
   useEffect(() => {
-    const draft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablas: tablasS, recep, nido: nidoS, anuncio: anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo }
-    const sig = JSON.stringify(draft)
+    const draft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablas: tablasS, recep, picnic: pic, nido: nidoS, tapiz: tapizS, tarima: tarimaS, anuncio: anuncioS, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, soloKey, soloMoved, held }
+    // La entrega que se pone sola se mueve con la carga del taller: eso no cuenta como un cambio del dueño.
+    const sig = stableKey(autoDel ? { ...draft, delivery: '' } : draft)
     if (cleanTick !== seenTick.current) { seenTick.current = cleanTick; savedSig.current = sig }
     clean.current = !!quoteId && sig === savedSig.current
     saveQuoterDraft(business.id, { ...draft, tab: tab === 'costos' ? 'cotizar' : tab, clean: clean.current })
-  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablasS, recep, nidoS, anuncioS, inlineRaw, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, cleanTick])
+  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablasS, recep, pic, nidoS, tapizS, tarimaS, anuncioS, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, soloKey, soloMoved, held, cleanTick])
 
   // Abrir una cotización guardada (?q=id) para verla o cambiarla.
   // El cotizador se queda abierto aunque estés en otra pestaña: solo lee la dirección cuando de verdad estás aquí.
@@ -250,7 +307,14 @@ export default function Quoter({ business }: { business: Business }) {
   // Al regresar al cotizador: si lo último fue una cotización guardada que no tocaste, empieza una nueva.
   const wasHere = useRef(here)
   useEffect(() => {
-    if (here && !wasHere.current && clean.current && !params.get('q')) newQuote()
+    if (here && !wasHere.current && !params.get('q')) {
+      if (clean.current) newQuote()
+      // Lo que se está armando toma los precios de hoy (pudieron cambiar en el otro teléfono); lo guardado se respeta.
+      else if (!quoteId && business.quoter?.extras) {
+        const px = business.quoter.extras
+        setPicRaw((s) => ({ ...s, ...px.picnic })); setTapizRaw((s) => ({ ...s, ...px.tapiz })); setTarimaRaw((s) => ({ ...s, ...px.tarima })); setAnuncioRaw((s) => ({ ...s, ...px.anuncio }))
+      }
+    }
     wasHere.current = here
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [here])
@@ -268,33 +332,28 @@ export default function Quoter({ business }: { business: Business }) {
       const q = await getQuote(openId)
       if (!q?.quoter) return
       const s = q.quoter
-      setF({ type: s.type, q: String(s.q), km: String(s.km), suave: s.suave, pint: s.pint, cub: s.cub, xmat: String(s.xmat), xhrs: String(s.xhrs) })
+      const c = await getContact(q.contactId)
+      // Material y horas del mueble como salen hoy (más sus extras); el precio guardado se respeta aparte (`held`).
+      const now = s.base ? { ...todayBase(cfg, { ...s, base: s.base }, over), parts: undefined } : s.parts?.length ? todayParts(cfg, { ...s, parts: s.parts }, over) : { xmat: s.xmat, xhrs: s.xhrs, parts: undefined }
+      const was = savedPrice(business, q)
+      // La de puras líneas trae el flete en sus productos: se enseña la distancia con que se hicieron.
+      const km = s.soloLineas ? Math.max(s.km, ...(s.lines ?? []).map((l) => l.form.km || 0)) : s.km
+      setF({ type: s.type, q: String(s.q), km: String(km), suave: s.suave, pint: s.pint, cub: s.cub, xmat: String(now.xmat), xhrs: String(now.xhrs) })
       setSinFondo(!!s.sinFondo)
-      setMine(s.mine ? { key: learnKey(s), cents: s.mine.cents, extras: s.mine.extras ?? [] } : undefined)
+      setMine(s.mine ? { key: learnKey(s), cents: was?.mainCents ?? s.mine.cents, extras: s.mine.extras ?? [], sugCents: s.mine.sugCents } : undefined)
       setWithSketch(!!s.sketch)
       setMat(s.mat ?? '')
       setSumMore(s.sumMore !== false)
       setLines(s.lines ?? [])
       setCutPrefs(s.cut ? { grosor: s.cut.spec.grosor, girar: s.cut.girar, more: s.cut.more } : undefined)
-      if (s.med) setMed(medForm(s.med))
+      restoreSpecs(s)
       setByMed(!!s.med || !(s.type in MEASURED_KIND))
-      if (s.simple) setSimple(Object.fromEntries(Object.entries(s.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
-      if (s.board) setBoard(s.board)
-      if (s.tablas) setTablas(s.tablas)
-      if (s.recep) setRecep(s.recep)
-      if (s.picnic) setPicRaw(s.picnic)
-      if (s.nido) setNido(s.nido)
-      if (s.tapiz) setTapizRaw(s.tapiz)
-      if (s.tarima) setTarimaRaw(s.tarima)
-      if (s.anuncio) setAnuncioRaw(s.anuncio)
-      setDoor(s.door ? { ancho: s.door.ancho ? String(s.door.ancho) : '', alto: s.door.alto ? String(s.door.alto) : '' } : { ancho: '', alto: '' })
-      if (s.desk) setDesk({ largo: String(s.desk.largo), fondo: String(s.desk.fondo), alto: String(s.desk.alto), cajones: String(s.desk.cajones), enL: !!s.desk.retorno, retorno: String(s.desk.retorno || 120) })
-      const c = await getContact(q.contactId)
       setCustomer(c?.name ?? '')
       setPhone(c?.phone ?? '')
       setDesc(s.desc)
       setDelivery(s.delivery)
-      setAutoDel(false)
+      // Si la entrega se puso sola, sigue al día con la carga del taller; si la escribió el dueño, se respeta.
+      setAutoDel(!!s.deliveryAuto)
       setIva(s.iva)
       setQuoteId(q.id)
       setCleanTick((n) => n + 1)
@@ -303,16 +362,37 @@ export default function Quoter({ business }: { business: Business }) {
       if (s.base) setBase(s.base)
       setServSnap(s.serv)
       if (s.serv) setServ(s.serv)
-      setPartsSnap(s.parts)
-      setParts(s.parts ?? [])
-      setTab(s.parts?.length || s.serv ? 'servicios' : s.base ? 'bases' : 'cotizar')
+      setPartsSnap(now.parts)
+      setParts(now.parts ?? [])
+      setSoloKey(s.soloLineas ? '*' : null)
+      // Con «Mi precio» el total ya es el del dueño: lo que se respeta es el sugerido de entonces.
+      setHeld(!was ? undefined : !s.mine ? { key: '*', cents: was.cents } : s.mine.sugCents ? { key: '*', cents: s.mine.sugCents + was.projectCents } : undefined)
+      setTab(s.parts?.length || s.serv ? 'servicios' : s.base && NOT_INLINE.includes(s.base.key) ? 'bases' : 'cotizar')
     })()
   }, [openId])
 
+  /** Pone en pantalla las medidas y opciones de un mueble guardado (cotización o «mueble de siempre»), sea del tipo que sea. */
+  function restoreSpecs(saved: Pick<QuoterForm, 'med' | 'simple' | 'board' | 'tablas' | 'recep' | 'picnic' | 'nido' | 'tapiz' | 'tarima' | 'anuncio' | 'door' | 'desk'>) {
+    const m = fillSpecs(saved)
+    if (m.med) setMed(medForm(m.med))
+    if (m.simple) setSimple(Object.fromEntries(Object.entries(m.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
+    if (m.board) setBoard(m.board)
+    if (m.tablas) setTablas(m.tablas)
+    if (m.recep) setRecep(m.recep)
+    if (m.picnic) setPicRaw(m.picnic)
+    if (m.nido) setNido(m.nido)
+    if (m.tapiz) setTapizRaw(m.tapiz)
+    if (m.tarima) setTarimaRaw(m.tarima)
+    if (m.anuncio) setAnuncioRaw(m.anuncio)
+    setDoor(m.door ? { ancho: m.door.ancho ? String(m.door.ancho) : '', alto: m.door.alto ? String(m.door.alto) : '' } : { ancho: '', alto: '' })
+    if (m.desk) setDesk({ largo: String(m.desk.largo), fondo: String(m.desk.fondo), alto: String(m.desk.alto), cajones: String(m.desk.cajones), enL: !!m.desk.retorno, retorno: String(m.desk.retorno || 120) })
+  }
+
   function newQuote() {
-    setF({ type: DEFAULT_FORM.type, q: '1', km: String(DEFAULT_FORM.km), suave: true, pint: false, cub: true, xmat: '0', xhrs: '0' })
+    setF({ ...F0, type: DEFAULT_FORM.type, km: String(DEFAULT_FORM.km) })
     setSinFondo(false)
-    setAnuncioRaw((a) => ({ ...a, texto: '', texto2: '', logo: false }))
+    setSoloKey(null)
+    setHeld(undefined)
     setMine(undefined)
     setCutPrefs(undefined)
     setWithSketch(false)
@@ -341,19 +421,41 @@ export default function Quoter({ business }: { business: Business }) {
     setTablas(DEFAULT_TABLAS)
     setRecep(DEFAULT_RECEPTION)
     setNido(DEFAULT_BASE)
-    setInlineRaw({})
+    // Medidas de fábrica con los precios del negocio.
+    const px = business.quoter?.extras ?? px0
+    setPicRaw({ ...DEFAULT_PICNIC, ...px.picnic })
+    setTapizRaw({ ...DEFAULT_TAPIZ, ...px.tapiz })
+    setTarimaRaw({ ...DEFAULT_TARIMA, ...px.tarima })
+    setAnuncioRaw({ ...DEFAULT_ANUNCIO, ...px.anuncio })
     setBase(initialBase(cfg))
     setBasesKey((n) => n + 1)
     setTab('cotizar')
     if (openId) setParams({}, { replace: true })
   }
 
+  /** Cambia la distancia. Si la cotización lleva solo productos ya agregados, se mueve su flete (sin agregar otro mueble). */
+  function changeKm(km: string) {
+    setF({ ...f, km })
+    if (solo && num(km) > 0) setLines(linesWithKm(cfg, types, lines, num(km), mats, over))
+  }
+
+  /** Pasa a la lista lo que está en pantalla, con los demás muebles de su proyecto, y deja de cobrarlo aparte. */
+  function addCurrent() {
+    const more = projectLines(cfg, types, form, project, mats, over)
+    setLines([...lines, { ...lineOf(cfg, types, form, mats, over), priceCents: r.priceCents }, ...more])
+    if (more.length && cutPrefs) setCutPrefs({ ...cutPrefs, more: [] })
+    setSoloKey(soloNow)
+    setMsg({ ok: true, text: more.length ? `${shownName} y ${more.length === 1 ? 'el otro mueble' : `los otros ${more.length} muebles`} del proyecto quedaron en la cotización (${money(r.priceCents + more.reduce((a, l) => a + l.priceCents, 0))}). Ahora elige arriba el siguiente producto.` : `${shownName} quedó en la cotización (${money(r.priceCents)}). Ahora elige arriba el siguiente producto.` })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   async function save() {
     setBusy(true)
     setMsg(undefined)
     try {
-      const q = await saveQuoterQuote(business, form, { ...extras, phone, quoteId, cutPrefs, sketch: withSketch, sumMore, myPriceCents: my?.cents, myExtras: my?.extras })
+      const q = await saveQuoterQuote(business, form, { ...extras, phone, quoteId, cutPrefs, sketch: withSketch, sumMore, myPriceCents: my?.cents, myExtras: my?.extras, heldCents, ...(autoDel && win && delivery === win.text && { deliveryWin: win }) })
       setQuoteId(q.id)
+      setHeld(solo ? undefined : { key: heldKey, cents: r0.priceCents + project.reduce((n, e) => n + e.result.priceCents, 0) })
       haptic()
       setCleanTick((n) => n + 1)
       setMsg({ ok: true, text: `${quoteId ? 'Cotización actualizada.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
@@ -376,44 +478,49 @@ export default function Quoter({ business }: { business: Business }) {
   const topBar = Math.max(1, ...bars.map(([, v]) => v))
 
   const applyTemplate = (state: unknown) => {
-    const s = state as { form: QuoterForm; desc?: string; delivery?: string; byMed?: boolean }
+    const s = state as { form: QuoterForm; desc?: string; byMed?: boolean }
     const m = s.form
     setF({ type: m.type, q: String(m.q), km: f.km, suave: m.suave, pint: m.pint, cub: m.cub, xmat: String(m.xmat), xhrs: String(m.xhrs) })
     setSinFondo(!!m.sinFondo)
     setMat(m.mat ?? '')
-    if (m.med) setMed(medForm(m.med))
+    restoreSpecs(m)
     setByMed(s.byMed ?? (!!m.med || !(m.type in MEASURED_KIND)))
-    if (m.simple) setSimple(Object.fromEntries(Object.entries(m.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
-    if (m.board) setBoard(m.board)
-    if (m.recep) setRecep(m.recep)
-    if (m.picnic) setPicRaw(m.picnic)
-    if (m.nido) setNido(m.nido)
-    if (m.tapiz) setTapizRaw(m.tapiz)
-    if (m.tarima) setTarimaRaw(m.tarima)
-    if (m.anuncio) setAnuncioRaw(m.anuncio)
-    setDoor(m.door ? { ancho: m.door.ancho ? String(m.door.ancho) : '', alto: m.door.alto ? String(m.door.alto) : '' } : { ancho: '', alto: '' })
-    if (m.desk) setDesk({ largo: String(m.desk.largo), fondo: String(m.desk.fondo), alto: String(m.desk.alto), cajones: String(m.desk.cajones), enL: !!m.desk.retorno, retorno: String(m.desk.retorno || 120) })
+    // Un mueble de siempre es de los rápidos: nada de un mueble de Bases o servicio anterior se queda pegado.
+    setBaseSnap(undefined); setServSnap(undefined); setPartsSnap(undefined)
     setDesc(s.desc ?? '')
-    if (s.delivery) setDelivery(s.delivery)
     setQuoteId(undefined)
     setLines([])
+    setSoloKey(null)
+    setHeld(undefined)
     setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
   // La barra / desayunador se cotiza con su mueble de Bases (cubierta de 60, base a elegir y repisero).
-  const pickType = (v: string) => { if (v === 'barra') return openBase('barra'); if (v.startsWith('srv:')) { const sv = serviceOf(v.slice(4)); setServ({ key: sv.key, values: serviceDefaults(sv) }); setBasesKey((k) => k + 1); setTab('servicios'); return } const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY || v === ANUNCIO_KEY || v === TABLAS_KEY; const kind = desk ? undefined : MEASURED_KIND[v]; const t = desk || !(v in types) ? { u: 'piezas' } : types[v]; const carried = !!(baseSnap || servSnap || partsSnap); setF({ ...f, type: v, ...((desk || (kind && byMed)) && { q: '1' }), ...(carried && { xmat: '0', xhrs: '0', q: '1' }) }); if (carried) { setBaseSnap(undefined); setServSnap(undefined); setPartsSnap(undefined); setDesc(''); setInlineRaw({}); setMsg(undefined) } if (kind) setMed(medForm(DEFAULT_SPECS[kind])); setDelivery(t.u === 'm²' ? '1 semana' : t.u === 'piezas' ? '1 a 2 semanas' : '2 a 3 semanas') }
+  const pickType = (v: string) => {
+    if (v === 'barra') return openBase('barra')
+    if (v.startsWith('srv:')) { const sv = serviceOf(v.slice(4)); setServ({ key: sv.key, values: serviceDefaults(sv) }); setBasesKey((k) => k + 1); setTab('servicios'); return }
+    const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY || v === ANUNCIO_KEY || v === TABLAS_KEY
+    const kind = desk ? undefined : MEASURED_KIND[v]
+    // Mueble nuevo = opciones como recién abierto: nada del anterior (cubierta, pintado, fondo, extras, cantidad) se arrastra.
+    setF(nextF(f, v))
+    setSinFondo(false)
+    setSoloKey(null)
+    if (baseSnap || servSnap || partsSnap) { setBaseSnap(undefined); setServSnap(undefined); setPartsSnap(undefined); setDesc(''); setMsg(undefined) }
+    if (kind) setMed(medForm(DEFAULT_SPECS[kind]))
+  }
   // Muebles de Bases que se eligen desde aquí: se cotizan aquí mismo con su despiece exacto (medidas bajo el selector).
-  const applyBase = (st: BaseState, more: Partial<typeof f> = {}) => { const br = calcBase(st, cfg); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined); setDesc(baseTitle(st)); setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: st.opts.suave, ...more }) }
-  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; if (NOT_INLINE.includes(key)) { setBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }); setBasesKey((n) => n + 1); setTab('bases'); return } applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, t.ref ? { km: '0' } : {}); setInlineRaw({}); setDelivery('1 a 2 semanas'); setMsg({ ok: true, text: t.ref ? `Listo: «${t.name}» con tu precio de referencia ($${t.ref.pesos.toLocaleString('es-MX')}), sin flete. Cambia medidas o cajones y el precio se ajusta en proporción.` : `Listo: «${t.name}» ya tiene precio. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
+  // El nombre y las medidas (en cm) ya salen solos en el mensaje: la descripción queda libre para lo que escriba el dueño.
+  const applyBase = (st: BaseState, more: Partial<typeof f> = {}) => { const br = calcBase(st, cfg); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined); setDesc((d) => (baseSnap && d === baseTitle(baseSnap) ? '' : d)); setSinFondo(false); setSoloKey(null); setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: st.opts.suave, ...more }) }
+  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; if (NOT_INLINE.includes(key)) { setBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }); setBasesKey((n) => n + 1); setTab('bases'); return } applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, t.ref ? { km: '0' } : {}); setDesc(''); setMsg({ ok: true, text: t.ref ? `Listo: «${t.name}» con tu precio de referencia ($${t.ref.pesos.toLocaleString('es-MX')}), sin flete. Cambia medidas o cajones y el precio se ajusta en proporción.` : `Listo: «${t.name}» ya tiene precio. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
   // El mueble de Bases que se cotiza aquí mismo (sin salir de Cotizar): sus medidas salen bajo el selector.
   const inlineInfo = (() => { if (!(f.type === 'otro' && baseSnap) || NOT_INLINE.includes(baseSnap.key)) return ''; try { const br = calcBase(baseSnap, cfg); const n = br.board.sheets.length; return `${Math.round(br.m2 * 100) / 100} m² de tablero en piezas · ${n} hoja${n === 1 ? '' : 's'}${br.precio != null && !templateOf(baseSnap.key).lista && !templateOf(baseSnap.key).ref ? ` · a $${cfg.m2Precio.toLocaleString('es-MX')} el m², más herrajes y trabajo que pasen del ${cfg.m2Herr} %` : br.precio != null ? ' · precio amarrado a tu precio de lista' : ''}` } catch { return '' } })()
   const inlineT = f.type === 'otro' && baseSnap && !NOT_INLINE.includes(baseSnap.key) ? TEMPLATES.find((x) => x.key === baseSnap.key) : undefined
   // Todo lo que se puede cotizar, por familias y con su dibujo (lo rápido y lo de despiece exacto juntos, para encontrarlo a la primera).
-  const famOf = (k: string, n: string) => { const x = `${k} ${n}`; return /cocina|alacena/i.test(x) ? 'Cocinas' : /closet|ropero|vestidor/i.test(x) ? 'Closets y roperos' : /tv/i.test(x) ? 'Muebles de TV' : /barra|isla|mostrador/i.test(x) ? 'Barras e islas' : /puerta/i.test(x) ? 'Puertas' : /escritorio/i.test(x) ? 'Escritorios' : /librero|repisa/i.test(x) ? 'Repisas y libreros' : /cama|bur[oó]/i.test(x) ? 'Recámaras y burós' : /ba[ñn]o/i.test(x) ? 'Baños' : 'Otros trabajos' }
+  const famOf = (k: string, n: string) => { const x = `${k} ${n}`; return /cocina|alacena/i.test(x) ? 'Cocinas' : /cl[oó]set|ropero|vestidor/i.test(x) ? 'Clósets y roperos' : /tv/i.test(x) ? 'Muebles de TV' : /barra|isla|mostrador/i.test(x) ? 'Barras e islas' : /puerta/i.test(x) ? 'Puertas' : /escritorio/i.test(x) ? 'Escritorios' : /librero|repisa/i.test(x) ? 'Repisas y libreros' : /cama|bur[oó]/i.test(x) ? 'Recámaras y burós' : /ba[ñn]o/i.test(x) ? 'Baños' : 'Otros trabajos' }
   const pickAll: PickItem[] = [
     ...Object.entries(types).map(([k, t]) => ({ v: k, n: t.n, g: famOf(k, t.n), tag: k in MEASURED_KIND ? 'Rápido: por medidas o por metro' : `Rápido: por ${unitName(t.u)}`, alias: PICK_ALIAS[k] })),
     ...(hasDesk ? [{ v: DESK_KEY, n: 'Escritorio a la medida', g: 'Escritorios', tag: 'Rápido: por medidas' }] : []),
     ...Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, n]) => ({ v: k, n, g: famOf(k, n), tag: 'Rápido: por medidas' })),
-    ...(hasSimple ? [{ v: SIMPLE_KEY, n: 'Closet sencillo abierto (con tubos)', g: 'Closets y roperos', tag: 'Rápido: por medidas', alias: 'ropero armario' }] : []),
+    ...(hasSimple ? [{ v: SIMPLE_KEY, n: 'Clóset sencillo abierto (con tubos)', g: 'Clósets y roperos', tag: 'Rápido: por medidas', alias: 'ropero armario' }] : []),
     ...(hasRecep ? [{ v: RECEPTION_KEY, n: 'Barra de recepción (recta o en L)', g: 'Mostradores', tag: 'Con LED y lambrín a elegir', alias: 'mostrador recibidor negocio' }] : []),
     ...(!(NIDO_KEY in types) ? [{ v: NIDO_KEY, n: 'Base de cama (sencilla, con cajones o cama extra)', g: 'Recámaras y burós', tag: 'Por tamaño de colchón', alias: 'nido canguro' }] : []),
     ...(!(TABLAS_KEY in types) ? [{ v: TABLAS_KEY, n: 'Tablas de melamina a la medida', g: 'Cortes y tablas', tag: 'Por m², con canto', alias: 'despiece lista cortes repisas piezas sueltas' }] : []),
@@ -435,6 +542,25 @@ export default function Quoter({ business }: { business: Business }) {
   const compareOpts = (isNido
                     ? (Object.keys(NIDO_MATERIAL) as NidoMaterial[]).map((m) => ({ key: m, name: NIDO_MATERIAL[m], on: (nidoS.material ?? 'melamina') === m, cents: calcQuote(cfg, types, { ...form, nido: { ...nidoS, material: m } }, mats, over).priceCents, pick: () => setNido({ ...nidoS, material: m }) }))
                     : ['', ...mats.map((m) => m.n)].map((n) => ({ key: n, name: n || 'Melamina de siempre', on: (form.mat ?? '') === n, cents: calcQuote(cfg, types, { ...form, mat: n || undefined, ...(/mdf/i.test(n) && { pint: true }) }, mats, over).priceCents, pick: () => { setMat(n); if (/mdf/i.test(n) && !f.pint) setF({ ...f, pint: true }) } })))
+
+  // Cada opción se manda como el total completo de la cotización con ese material (los demás productos, IVA y «Mi precio» incluidos); primero la que ya está cotizada.
+  const onCents = compareOpts.find((o) => o.on)?.cents ?? r0.priceCents
+  const optionTotals = [...compareOpts].sort((x, y) => Number(y.on) - Number(x.on) || x.cents - y.cents).slice(0, 4).map((o) => { const sub = price + (o.on ? 0 : o.cents - onCents); return { name: o.name, priceCents: iva ? Math.round(sub * (1 + IVA_RATE / 100)) : sub, desc: '' } })
+
+  /** Se cuenta entero (piezas o juegos), no por metro. */
+  const counted = ['pieza', 'juego'].includes(unitName(type.u))
+  const priceCard = (
+    <PriceCard foot={<StepBar />} short={<><strong className={under ? 'quoter-big under' : 'quoter-big'}>{miss ? '—' : money(total)}</strong><small className={miss ? 'quoter-miss' : under ? 'quoter-under' : 'muted'}>{miss ?? (under ? 'Debajo de tu costo' : `${Math.round(quoteHours)} h de trabajo`)}</small></>}>
+      <small className="muted">{my && !solo ? (quoteId ? 'Cotización guardada · tu precio' : 'Tu precio') : quoteId ? 'Cotización guardada · precio sugerido' : 'Precio sugerido'}</small>
+      <strong className={under ? 'quoter-big under' : 'quoter-big'}>{miss ? '—' : money(total)}</strong>
+      {miss && <small className="quoter-miss" role="alert">{miss}</small>}
+      {under && !miss && <small className="quoter-under">Debajo de tu costo ({money(r.costCents)})</small>}
+      {!miss && <small className="muted">
+        {iva ? `${money(price)} + IVA ${IVA_RATE} % · ` : ''}
+        {solo ? (lines.length > 1 ? `${lines.length} productos · ` : '') : lines.length ? `${lines.length + 1 + project.length} productos · ` : project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(quoteHours)} h de trabajo
+      </small>}
+    </PriceCard>
+  )
 
   return (
     <>
@@ -461,12 +587,12 @@ export default function Quoter({ business }: { business: Business }) {
           if (i.kind === 'base' && i.state.key === 'recepcion' && hasRecep) {
             const v = i.state.values
             setRecep({ largo: (v.ancho || 2400) / 10, alto: (v.alto || 1100) / 10, fondo: (v.fondo || 600) / 10, retorno: (v.retorno || 0) / 10, cajoneras: v.cajoneras ?? 1, cajones: v.cajones || 3, led: v.led ?? 1, lambrin: v.lambrin !== 0 })
-            setF({ ...f, type: RECEPTION_KEY, q: '1' }); setTab('cotizar')
+            setF(nextF(f, RECEPTION_KEY)); setSinFondo(false); setSoloKey(null); setTab('cotizar')
           } else if (i.kind === 'base') { setBase(i.state); setBasesKey((k) => k + 1); setTab('bases') }
-          else if (i.kind === 'tablas') { setTablas(i.tablas); setF({ ...f, type: TABLAS_KEY, q: '1' }); setTab('cotizar') }
-          else if (i.kind === 'board') { setBoard(i.board); setF({ ...f, type: BOARD_KEY, q: String(i.q) }); setTab('cotizar') }
+          else if (i.kind === 'tablas') { setTablas(i.tablas); setF(nextF(f, TABLAS_KEY)); setSinFondo(false); setSoloKey(null); setTab('cotizar') }
+          else if (i.kind === 'board') { setBoard(i.board); setF({ ...nextF(f, BOARD_KEY), q: String(i.q) }); setSinFondo(false); setSoloKey(null); setTab('cotizar') }
           else if (i.kind === 'cotizar') {
-            setF({ ...f, type: i.type, q: String(i.q) })
+            setF({ ...nextF(f, i.type), q: String(i.q) }); setSinFondo(false); setSoloKey(null)
             if (i.med) { setMed(medForm(i.med)); setByMed(true) }
             if (i.desk) setDesk({ largo: String(i.desk.largo), fondo: String(i.desk.fondo), alto: String(i.desk.alto), cajones: String(i.desk.cajones), enL: !!i.desk.retorno, retorno: String(i.desk.retorno || 120) })
             if (i.simple) setSimple(Object.fromEntries(Object.entries(i.simple).map(([k, v]) => [k, String(v)])) as Record<keyof typeof DEFAULT_SIMPLE, string>)
@@ -478,15 +604,28 @@ export default function Quoter({ business }: { business: Business }) {
       {photoMsg && <p className="note-box" role="status">{photoMsg}</p>}
       {tab === 'cotizar' && (
         <>
-          <section className="card quoter-price" aria-live="polite">
-            <small className="muted">{my ? (quoteId ? 'Cotización guardada · tu precio' : 'Tu precio') : quoteId ? 'Cotización guardada · precio sugerido' : 'Precio sugerido'}</small>
-            <strong className="quoter-big">{money(total)}</strong>
-            <small className="muted">
-              {iva ? `${money(price)} + IVA ${IVA_RATE} % · ` : ''}
-              {lines.length ? `${lines.length + 1 + project.length} productos · ` : project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(r.hours + project.reduce((a, e) => a + e.result.hours, 0) + lines.reduce((a, l) => a + l.hours, 0))} h de trabajo
-            </small>
-            <StepBar />
-          </section>
+          <div className="quoter-cols">
+          {!wide && priceCard}
+          <div className="quoter-main">
+          {!solo && r0.warn && <p className="notice warn" role="status">{r0.warn}</p>}
+          {!solo && !my && heldCents !== undefined && rToday.priceCents !== r0.priceCents && !miss && (
+            <div className="note-box warn price-drift" role="status">
+              <p>Se respeta el precio que ya le diste al cliente ({money(r0.priceCents)}). Calculado hoy sale en <strong>{money(rToday.priceCents)}</strong>.</p>
+              <div className="price-drift-btns">
+                <button type="button" className="btn ghost small" onClick={() => setHeld(undefined)}>Usar el de hoy</button>
+              </div>
+            </div>
+          )}
+          {drift && my && (
+            <div className="note-box warn price-drift" role="status">
+              <span>Tu precio ({money(my.cents)}) era para lo de antes. Ahora lo sugerido es <strong>{money(r0.priceCents)}</strong>.</span>
+              <div className="price-drift-btns">
+                <button type="button" className="btn ghost small" onClick={() => setMine({ ...my, cents: driftCents, sugCents: r0.priceCents })}>{driftCents >= my.cents ? 'Subirlo' : 'Bajarlo'} igual: {money(driftCents)}</button>
+                <button type="button" className="btn ghost small" onClick={() => setMine(undefined)}>Usar el sugerido</button>
+                <button type="button" className="btn ghost small" onClick={() => setMine({ ...my, sugCents: r0.priceCents })}>Dejar {money(my.cents)}</button>
+              </div>
+            </div>
+          )}
           {canSeeCosts && pricesAgeDays(business) === undefined && (
             <p className="note-box warn" role="note">Estos precios salen con costos de ejemplo. Pon lo que tú pagas por hoja, herrajes y hora para que tu ganancia sea real. <button type="button" className="link" onClick={() => setTab('costos')}>Abrir «Mis costos»</button></p>
           )}
@@ -507,28 +646,30 @@ export default function Quoter({ business }: { business: Business }) {
             <h2 className="step-h" id="paso-2"><b>2</b>Medidas y opciones</h2>
             {inlineT && baseSnap && (
               <>
-                <div className="two">
+                <div className="two fields">
                   {inlineT.fields.filter((fd) => fieldShown(fd, baseSnap.values)).map((fd) => (
-                    <label key={fd.k}>
+                    <label key={fd.k} className={fieldWide(fd) ? 'wide' : undefined}>
                       <span>{fd.label}{fieldMm(fd) && <small className="muted"> (mm)</small>}</span>
                       {fd.choices ? (
                         <select value={baseSnap.values[fd.k] ?? fd.def} onChange={(e) => applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: Number(e.target.value) } })}>
                           {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                         </select>
                       ) : (
-                        <input value={inlineRaw[fd.k] ?? String(baseSnap.values[fd.k] ?? fd.def)} inputMode="numeric" onChange={(e) => { setInlineRaw({ ...inlineRaw, [fd.k]: e.target.value }); const n = parseFloat(e.target.value.replace(',', '.')); applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: Number.isFinite(n) ? n : 0 } }) }} />
+                        <LiveNum value={baseSnap.values[fd.k] ?? fd.def} inputMode="numeric" aria-invalid={inlineIssues[fd.k]?.level === 'error' || undefined} onChange={(n) => applyBase({ ...baseSnap, values: { ...baseSnap.values, [fd.k]: fieldCount(fd) ? Math.min(n, fd.max ?? MAX_COUNT) : n } })} />
                       )}
-                      {!fd.choices && fieldMm(fd) && (baseSnap.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(baseSnap.values[fd.k] ?? fd.def) / 10} cm</small>}
+                      {inlineIssues[fd.k]
+                        ? <small className={`hint ${inlineIssues[fd.k].level === 'error' ? 'error' : 'field-warn'}`} role={inlineIssues[fd.k].level === 'error' ? 'alert' : 'note'}>{inlineIssues[fd.k].text}</small>
+                        : !fd.choices && fieldMm(fd) && (baseSnap.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(baseSnap.values[fd.k] ?? fd.def) / 10} cm</small>}
                     </label>
                   ))}
                   <label>
                     ¿Cuántos iguales?
-                    <input value={inlineRaw.__n ?? String(baseSnap.opts.iguales || 1)} inputMode="numeric" onChange={(e) => { setInlineRaw({ ...inlineRaw, __n: e.target.value }); applyBase({ ...baseSnap, opts: { ...baseSnap.opts, iguales: Math.max(1, parseInt(e.target.value) || 1) } }) }} />
+                    <LiveNum value={baseSnap.opts.iguales || 1} inputMode="numeric" onChange={(n) => applyBase({ ...baseSnap, opts: { ...baseSnap.opts, iguales: Math.max(1, Math.min(MAX_IGUALES, Math.round(n) || 1)) } })} />
                   </label>
                 </div>
                 {!!inlineT.presets?.length && (
                   <div className="chips wrap" role="group" aria-label="Medidas comunes">
-                    {inlineT.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { setInlineRaw({}); applyBase({ ...baseSnap, values: { ...baseSnap.values, ...ps.v } }) }}>{ps.name}</button>)}
+                    {inlineT.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => applyBase({ ...baseSnap, values: { ...baseSnap.values, ...ps.v } })}>{ps.name}</button>)}
                   </div>
                 )}
                 {inlineInfo && <small className="muted">{inlineInfo}</small>}
@@ -648,7 +789,7 @@ export default function Quoter({ business }: { business: Business }) {
             )}
             {isSimple && simpleSpec.ancho > 0 && simpleSpec.alto > 0 && (
               <>
-                <Sketch drawing={{ title: `Closet sencillo abierto ${simpleSummary(simpleSpec)}`, sketch: simpleClosetSketch(simpleSpec) }} />
+                <Sketch drawing={{ title: `Clóset sencillo abierto ${simpleSummary(simpleSpec)}`, sketch: simpleClosetSketch(simpleSpec) }} />
                 <label className="check"><input type="checkbox" checked={withSketch} onChange={(e) => setWithSketch(e.target.checked)} /><span>Incluir el boceto en la cotización (imagen y PDF)</span></label>
               </>
             )}
@@ -687,27 +828,27 @@ export default function Quoter({ business }: { business: Business }) {
             <div className="two">
               {!inlineT && <label>
                 Cantidad <small className="muted">({type.u})</small>
-                <input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} inputMode="decimal" />
+                <input value={f.q} onChange={(e) => setF({ ...f, q: counted ? e.target.value.replace(/[.,].*$/, '') : e.target.value })} inputMode={counted ? 'numeric' : 'decimal'} />
               </label>}
               {!isBoard && <label>
                 Distancia a la obra <small className="muted">(km, ida)</small>
-                <input value={f.km} onChange={(e) => setF({ ...f, km: e.target.value })} inputMode="decimal" />
+                <input value={f.km} onChange={(e) => changeKm(e.target.value)} onBlur={() => { if (solo && !(num(f.km) > 0) && lines.some((l) => l.form.km > 0)) setLines(linesWithKm(cfg, types, lines, 0, mats, over)) }} inputMode="decimal" />
               </label>}
             </div>
-            {!isBoard && <ZoneChips business={business} km={f.km} onPick={(km) => setF({ ...f, km: String(km) })} />}
+            {!isBoard && <ZoneChips business={business} km={f.km} onPick={(km) => changeKm(String(km))} />}
             {!isBoard && !isTablas && !isPicnic && !isTapiz && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
             {!isBoard && !isTablas && !isRecep && !isPicnic && !isNido && !isTapiz && f.type !== 'otro' && <label className="check"><input type="checkbox" checked={!sinFondo} onChange={(e) => setSinFondo(!e.target.checked)} /><span>Lleva fondo trasero</span></label>}
             {mats.length > 0 && !isBoard && !isRecep && !isPicnic && !isNido && !isTapiz && (
               <label>
-                Material
+                <span>Material <small className="muted">(precio de la hoja)</small></span>
                 <select value={form.mat ?? ''} onChange={(e) => { setMat(e.target.value); if (/mdf/i.test(e.target.value) && !f.pint) setF({ ...f, pint: true }) }}>
-                  <option value="">Melamina de siempre ({money(cfg.hoja * 100)} la hoja)</option>
-                  {mats.map((m) => <option key={m.n} value={m.n}>{m.n} ({money(m.hoja * 100)} la hoja)</option>)}
+                  <option value="">Melamina de siempre · {money(cfg.hoja * 100)}</option>
+                  {mats.map((m) => <option key={m.n} value={m.n}>{m.n} · {money(m.hoja * 100)}</option>)}
                 </select>
               </label>
             )}
             {((mats.length > 0 && !isBoard && !isRecep && !isPicnic && !isNido && !isTapiz && form.type !== 'otro') || isNido) && (
-              <details className="mini-fold compare">
+              <details className="mini-fold">
                 <summary>Comparar materiales</summary>
                 <ul className="compare-list">
                   {compareOpts.map((o, _i, all) => {
@@ -716,8 +857,8 @@ export default function Quoter({ business }: { business: Business }) {
                   })}
                 </ul>
                 <small className="muted">El mismo mueble en cada material. Toca uno para dejarlo puesto.</small>
-                {quoteId
-                  ? <button type="button" className="btn ghost small" onClick={() => void saveOptions(quoteId, [...compareOpts].sort((x, y) => x.cents - y.cents).slice(0, 4).map((o) => ({ name: o.name, priceCents: o.cents, desc: '' }))).then(() => setMsg({ ok: true, text: 'Listo: la cotización ya lleva estas opciones con su precio.' }), (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Mandar estas opciones en la cotización</button>
+                {solo ? null : quoteId
+                  ? <button type="button" className="btn ghost small" onClick={() => void saveOptions(quoteId, optionTotals).then(() => setMsg({ ok: true, text: 'Listo: la cotización ya lleva estas opciones con su precio.' }), (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Mandar estas opciones en la cotización</button>
                   : <small className="muted">Guarda la cotización y aquí mismo podrás mandarle estas opciones al cliente.</small>}
               </details>
             )}
@@ -765,44 +906,48 @@ export default function Quoter({ business }: { business: Business }) {
                 <input value={f.xhrs} onChange={(e) => setF({ ...f, xhrs: e.target.value })} inputMode="decimal" />
               </label>
             </div></details>}
-            <button type="button" className="btn" disabled={!(form.q > 0) || r.priceCents <= 0} onClick={() => { setLines([...lines, lineOf(cfg, types, form, mats, over)]); setMsg({ ok: true, text: `${type.n} quedó en la cotización (${money(r.priceCents)}). Ahora elige arriba el siguiente producto.` }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>＋ Agregar otro producto a esta cotización</button>
+            <button type="button" className="btn ghost" disabled={!!r0.error || !(form.q > 0) || r.priceCents <= 0} onClick={addCurrent}>{solo ? '＋ Agregar otro igual a esta cotización' : '＋ Agregar otro producto a esta cotización'}</button>
           </section>
 
-          <QuoterAddOns cfg={cfg} types={types} mats={mats} over={over} money={money} onAdd={(more, what) => { setLines([...lines, ...more]); setMsg({ ok: true, text: `Agregaste ${what} a la cotización.` }) }} />
+          <QuoterAddOns cfg={cfg} types={types} mats={mats} over={over} money={money} onAdd={(more, what, pack) => { setLines([...lines, ...more]); if (solo || (pack && !lines.length && pristine)) setSoloKey(soloNow); setMsg({ ok: true, text: `Agregaste ${what} a la cotización.` }) }} />
 
           {lines.length > 0 && (
             <section className="card">
               <h2>Productos de esta cotización</h2>
               <ol className="moves quoter-lines">
-                {lines.map((l, i) => <li key={i}><span>{i + 1}. {l.name} · {l.q} {l.q === 1 ? unitName(l.u) : l.u}{l.detail ? <><br /><small className="muted">{l.detail}</small></> : null}</span><span className="row-end"><strong>{money(l.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setLines(lines.filter((_, j) => j !== i)); setMsg({ ok: true, text: `Quitaste ${l.name.toLowerCase()} de la cotización.` }) }} aria-label={`Quitar ${l.name}`}>Quitar</button></span></li>)}
-                <li><span><strong>{lines.length + 1}. El que estás armando abajo:</strong> {type.n} · {form.q} {form.q === 1 ? unitName(type.u) : type.u}</span><strong>{money(r.priceCents)}</strong></li>
+                {lines.map((l, i) => <li key={i}><span>{i + 1}. {l.name} · {qtyText(l.q, l.u)}{l.detail ? <><br /><small className="muted">{l.detail}</small></> : null}</span><span className="row-end"><strong className="money">{money(l.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setLines(lines.filter((_, j) => j !== i)); setMsg({ ok: true, text: `Quitaste ${l.name.toLowerCase()} de la cotización.` }) }} aria-label={`Quitar ${l.name}`}>Quitar</button></span></li>)}
+                {!solo && <li><span><strong>{lines.length + 1}. El que estás armando:</strong> {shownName} · {qtyText(displayQty(form), type.u)}</span><span className="row-end"><strong className="money">{money(r.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setSoloKey(soloNow); setMsg({ ok: true, text: `Quitaste ${shownName.toLowerCase()}: la cotización lleva solo lo de la lista.` }) }} aria-label={`Quitar ${shownName}`}>Quitar</button></span></li>}
               </ol>
-              <small className="muted">El precio de arriba ya es la suma de todos. El mensaje y la cotización guardada llevan cada producto con su precio.</small>
+              {solo && <button type="button" className="btn ghost" onClick={() => { setMsg({ ok: true, text: 'Elige arriba el siguiente producto.' }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>＋ Armar otro producto</button>}
+              <small className="muted">{solo ? 'La cotización lleva solo estos productos. Para sumar otro, elige el mueble arriba o cambia sus medidas.' : 'El precio de arriba ya es la suma de todos. El mensaje y la cotización guardada llevan cada producto con su precio.'}</small>
             </section>
           )}
 
           {shop.pieces.length > 0 && (
-            <section className="card quoter-cut-card">
+            <section className="card">
               <details className="quoter-cut">
                 <summary><Scissors className="i-inline" aria-hidden /> Despiece: {shop.pieces.reduce((a, p) => a + p.q, 0)} piezas{shop.source === 'propuesto' ? ` (sale de «${shop.from}», revísalo)` : ''}</summary>
                 <ul className="quoter-cut-list">
                   {shop.pieces.map((p, i) => <li key={i}><span>{p.q} × {p.n}</span><span className="num">{Math.round(p.l)} × {Math.round(p.a)} mm{p.e && /[^-]/.test(p.e) ? ` · ${edgeText(p.e)}` : ''}</span></li>)}
                 </ul>
               </details>
-              <ToCutsButton pieces={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn ghost small" />
+              <ToCutsButton pieces={shop.pieces} title={`${solo ? lines[0].name : shownName}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn ghost small" />
             </section>
           )}
 
+          </div>
+          <div className="quoter-side">
+          {wide && priceCard}
           <h2 className="step-h out" id="paso-3"><b>3</b>Revisa el precio</h2>
-          <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} real={realRow} realExtra={realExtra} winTip={winRow?.tip} money={money}
-            onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex } : undefined)}
-            ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: form.base ? templateOf(form.base.key).name : type.n, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
-            <CutTeach businessId={business.id} learnKey={myKey} calc={shop.pieces} title={`${type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} />
-          </MyPrice>
+          {!solo && <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} real={realRow} realExtra={realExtra} winTip={winRow?.tip} money={money}
+            onChange={(c, ex) => setMine(c ? { key: myKey, cents: c, extras: ex, sugCents: r0.priceCents } : undefined)}
+            ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: shownName, detail: desc.trim(), pieces: shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
+            <CutTeach businessId={business.id} learnKey={myKey} calc={shop.pieces} title={`${shownName}${customer.trim() ? ` · ${customer.trim()}` : ''}`} />
+          </MyPrice>}
 
           <section className="card">
             <div className="kv"><span>Anticipo para iniciar ({adv.coversMaterial ? 'cubre el material' : `${cfg.anticipo} %`})</span><strong>{money(advance)}</strong></div>
-            {canSeeCosts && !isBoard && (
+            {canSeeCosts && !isBoard && !solo && (
               <>
                 <details className="mini-fold"><summary>Cómo se arma el precio</summary>
                 <ul className="ranking quoter-bars" aria-label="De qué se compone el precio">
@@ -852,35 +997,35 @@ export default function Quoter({ business }: { business: Business }) {
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="378 123 4567" />
               </label>
             </div>
-            <div className="two">
-              <label>
-                Entrega aprox.
-                <input value={delivery} onChange={(e) => { setDelivery(e.target.value); setAutoDel(false) }} />
-                {win && (autoDel
-                  ? <small className="muted">Se puso sola: tienes {win.backlogHours} h de trabajo en el taller (≈ {win.backlogDays} días) y esto lleva {win.hours} h más. Si la cambias a mano, se queda la tuya.</small>
-                  : <button type="button" className="btn ghost small" onClick={() => setAutoDel(true)}>Poner la del taller: {win.text}</button>)}
-              </label>
-              <label>
-                Descripción para el cliente
-                <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Ej. color nogal, 6 puertas" />
-              </label>
-            </div>
+            <label>
+              Entrega aprox.
+              <input value={delivery} onChange={(e) => { setDelivery(e.target.value); setAutoDel(false) }} />
+              {win && autoDel && <small className="hint">Se puso sola: {windowWhy(win)}. Si la cambias, se queda la tuya.</small>}
+            </label>
+            {win && !autoDel && <button type="button" className="btn ghost small" onClick={() => setAutoDel(true)}>Poner la del taller: {win.text}</button>}
+            <label>
+              Descripción para el cliente
+              <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Ej. color nogal, 6 puertas" />
+            </label>
             <label className="check"><input type="checkbox" checked={iva} onChange={(e) => setIva(e.target.checked)} /><span>Sumar IVA ({IVA_RATE} %) al precio</span></label>
           </section>
 
+          {miss && <p className="notice bad" role="status">Para guardarla o mandarla falta un dato: {miss}</p>}
           <div className="quoter-actions">
-            <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar cotización'}</button>
+            <button type="button" className="btn primary" disabled={busy || !!miss} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar cotización'}</button>
             {form.type !== 'otro' && (tplName === undefined
               ? <button type="button" className="link tpl-save" onClick={() => setTplName('')}>★ Guardar como «mueble de siempre»</button>
               : (
                 <div className="tpl-new">
                   <input autoFocus value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Nombre, ej. Closet 2.40 con puertas" maxLength={60} />
-                  <button type="button" className="btn small primary" disabled={!tplName.trim()} onClick={() => void saveTemplate(business, tplName, { form, desc, delivery, byMed }).then(() => { setTplName(undefined); setMsg({ ok: true, text: 'Guardado en «Mis muebles de siempre»: lo encuentras arriba.' }) }, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Guardar</button>
+                  <button type="button" className="btn small primary" disabled={!tplName.trim()} onClick={() => void saveTemplate(business, tplName, { form, desc, byMed }).then(() => { setTplName(undefined); setMsg({ ok: true, text: 'Guardado en «Mis muebles de siempre»: lo encuentras arriba.' }) }, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Guardar</button>
                   <button type="button" className="btn small ghost" onClick={() => setTplName(undefined)}>Cancelar</button>
                 </div>
               ))}
-            <a className="btn sale" href={whatsappLink(text, phone, business.country)} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
-            <button type="button" className="btn ghost" onClick={() => void copy()}>Copiar texto</button>
+            {miss
+              ? <button type="button" className="btn sale" disabled>Enviar por WhatsApp</button>
+              : <a className="btn sale" href={whatsappLink(text, phone, business.country)} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>}
+            <button type="button" className="btn ghost" disabled={!!miss} onClick={() => void copy()}>Copiar texto</button>
           </div>
           {msg && <p className={msg.ok ? 'success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
           {quoteId && (
@@ -889,16 +1034,18 @@ export default function Quoter({ business }: { business: Business }) {
               <button type="button" className="btn ghost" onClick={newQuote}>Nueva cotización</button>
             </div>
           )}
+          </div>
+          </div>
         </>
       )}
 
       {tab === 'biblioteca' && (
-        <Library business={business} cfg={cfg} types={types} mats={mats} over={over} money={money}
+        <Library business={business} cfg={cfg} types={types} mats={mats} over={over} km={num(f.km)} money={money}
           onOpenBase={(st) => { setBase(st); setBasesKey((n) => n + 1); setTab('bases') }}
           onQuote={(states, more) => {
             if (!states.length) return
-            applyBase(states[0], { km: '0' })
-            setInlineRaw({})
+            // El primer módulo queda como el mueble principal, con los km del formulario: el flete se cobra una vez.
+            applyBase(states[0])
             if (states.length > 1) setLines([...lines, ...more.slice(1)])
             setTab('cotizar')
             setMsg({ ok: true, text: states.length > 1 ? `Listo: los ${states.length} módulos del proyecto ya están en la cotización. Escribe el cliente y guárdala.` : 'Listo: el módulo ya tiene precio. Escribe el cliente y guárdala.' })
@@ -912,7 +1059,10 @@ export default function Quoter({ business }: { business: Business }) {
           onAdd={(s, br) => setParts([...parts, { id: crypto.randomUUID(), name: baseTitle(s), material: br.material, hours: br.hours, base: s }])}
           onPass={(s, br) => {
             setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: s.opts.suave })
-            setDesc(baseTitle(s))
+            setSinFondo(false)
+            setSoloKey(null)
+            // La cocina del asistente y el diseño libre no tienen medidas fijas: ahí la descripción lleva su resumen.
+            setDesc(NOT_INLINE.includes(s.key) ? baseTitle(s) : '')
             setBaseSnap(s)
             setServSnap(undefined)
             setPartsSnap(undefined)
@@ -930,7 +1080,9 @@ export default function Quoter({ business }: { business: Business }) {
           onGoCosts={canSeeCosts ? () => setTab('costos') : undefined}
           onPass={(s, sr) => {
             setF({ ...f, type: 'otro', q: '1', xmat: String(sr.material), xhrs: String(sr.hours), pint: false, cub: false })
-            setDesc(serviceTitle(s))
+            setSinFondo(false)
+            setSoloKey(null)
+            setDesc('')
             setServSnap(s)
             setBaseSnap(undefined)
             setPartsSnap(undefined)
@@ -941,6 +1093,8 @@ export default function Quoter({ business }: { business: Business }) {
             const mat = parts.reduce((a, p) => a + p.material, 0)
             const hrs = parts.reduce((a, p) => a + p.hours, 0)
             setF({ ...f, type: 'otro', q: '1', xmat: String(mat), xhrs: String(hrs), pint: false, cub: false })
+            setSinFondo(false)
+            setSoloKey(null)
             setDesc(parts.map((p) => p.name).join('; '))
             setPartsSnap(parts)
             setBaseSnap(undefined)
@@ -956,13 +1110,13 @@ export default function Quoter({ business }: { business: Business }) {
           {quoteId && cutSpecNow && <p className="muted">Este despiece se guarda con la cotización de {customer || 'este cliente'}. Si cambias el grosor, la veta o alguna medida aquí, toca «Guardar despiece en la cotización».</p>}
           {!cutSpecNow && shop.pieces.length > 0 ? (
             <section className="card">
-              <h2><Scissors className="i-inline" aria-hidden /> Despiece de {form.base ? templateOf(form.base.key).name : type.n}</h2>
+              <h2><Scissors className="i-inline" aria-hidden /> Despiece de {solo ? lines[0].name : shownName}</h2>
               <p className="muted">{shop.pieces.reduce((a, x) => a + x.q, 0)} piezas, en milímetros. Es el mueble que tienes puesto en «Cotizar».</p>
               <table className="cut-table edge-last fit"><thead><tr><th>Cant.</th><th>Pieza</th><th>Largo</th><th>Ancho</th><th>Canto</th></tr></thead><tbody>
                 {shop.pieces.map((x, i) => <tr key={i}><td>{x.q}</td><td>{x.n}{x.mdf ? ' · MDF 3 mm' : ''}</td><td>{Math.round(x.l)}</td><td>{Math.round(x.a)}</td><td>{x.e && /[^-]/.test(x.e) ? edgeText(x.e) : '—'}</td></tr>)}
               </tbody></table>
               <div className="quoter-actions">
-                <ToCutsButton pieces={shop.pieces} title={`${form.base ? templateOf(form.base.key).name : type.n}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn primary" />
+                <ToCutsButton pieces={shop.pieces} title={`${solo ? lines[0].name : shownName}${customer.trim() ? ` · ${customer.trim()}` : ''}`} className="btn primary" />
                 {form.base && <button type="button" className="btn ghost" onClick={() => { setBasesKey((n) => n + 1); setTab('bases') }}>Ver acomodo en hojas, plano y 3D</button>}
               </div>
               <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">«Pasar al despiece» abre la Lista de cortes con estas piezas: ahí acomodas las hojas, cambias cantos y sacas el archivo para SketchCut o tu proveedor.</small></details>
@@ -972,7 +1126,7 @@ export default function Quoter({ business }: { business: Business }) {
             initial={cutSpecNow ? { ...cutSpecNow, ...(cutPrefs && { grosor: cutPrefs.grosor }) } : undefined}
             initialMore={cutPrefs?.more}
             initialGirar={cutPrefs?.girar}
-            onSpecs={(specs, girar) => { const next = { grosor: specs[0].grosor, girar, more: specs.slice(1) }; if (JSON.stringify(next) !== JSON.stringify(cutPrefs ?? { grosor: 15, girar: true, more: [] })) setCutPrefs(next) }}
+            onSpecs={(specs, girar) => { const next = { grosor: specs[0].grosor, girar, more: specs.slice(1) }; if (stableKey(next) !== stableKey(cutPrefs ?? { grosor: 15, girar: true, more: [] })) setCutPrefs(next) }}
             onSave={quoteId ? async (specs, girar) => { await saveQuoteCut(quoteId, specs, girar); setCutPrefs({ grosor: specs[0].grosor, girar, more: specs.slice(1) }) } : undefined}
           />}
         </>
@@ -985,7 +1139,7 @@ export default function Quoter({ business }: { business: Business }) {
         <section className="card">
           <h2>Cotizaciones del cotizador</h2>
           {saved.length === 0 ? (
-            <p className="muted">Todavía no guardas ninguna. Cuando cotices, toca «Guardar cotización»: también aparece en Cotizaciones.</p>
+            <p className="empty-line">Todavía no guardas ninguna. Cuando cotices, toca «Guardar cotización»: también aparece en Cotizaciones.</p>
           ) : (
             <ul className="quoter-saved">
               {saved.map((q) => (
@@ -994,7 +1148,7 @@ export default function Quoter({ business }: { business: Business }) {
                     <strong>{names?.get(q.contactId) ?? 'Cliente'}</strong>
                     <strong>{money(q.totalCents)}</strong>
                   </div>
-                  <small className="muted">{q.title} · {q.quoter!.desk ? deskSummary(q.quoter!.desk) : q.quoter!.med ? medSummary(q.quoter!.med) : `${q.quoter!.q} ${types[q.quoter!.type]?.u ?? ''}`}</small>
+                  <small className="muted">{q.title} · {q.quoter!.soloLineas ? `${q.quoter!.lines?.length ?? 0} productos` : q.quoter!.desk ? deskSummary(q.quoter!.desk) : q.quoter!.med ? medSummary(q.quoter!.med) : qtyText(displayQty(q.quoter!), jobOf(types, q.quoter!, cfg)?.u ?? 'piezas')}</small>
                   <div className="row-between">
                     <QuoteBadge quote={q} today={today} />
                     <span className="quick">

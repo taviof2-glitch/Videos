@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Copy, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { Business } from '../data/types'
-import { baseTitle, calcBase, defaultValues, edgeText, fieldMm, fieldShown, golaFits, hardwareList, templateOf, type BaseState, type FrontPart } from '../data/bases'
+import { MAX_IGUALES, baseTitle, calcBaseOnce, clampCount, defaultValues, edgeText, fieldCount, fieldIssues, fieldMm, fieldShown, fieldWide, golaFits, hardwareList, templateOf, type BaseResult, type BaseState, type FrontPart } from '../data/bases'
 import { toeOf } from '../data/front'
+import { readNumber } from '../data/number'
 import { COLLECTIONS, dimsText, itemsOf, loadProject, moduleLine, projectTotals, restyle, saveProject, searchItems, styleText, type LibItem, type ProjMod, type Style } from '../data/library'
 import type { JobOverrides, JobType, Mat, QLine, QuoterConfig } from '../data/quoter'
 import ToCutsButton from './ToCuts'
@@ -13,6 +14,8 @@ type Props = {
   types: Record<string, JobType>
   mats: Mat[]
   over: JobOverrides
+  /** Kilómetros al cliente (del formulario de Cotizar): el flete del proyecto. */
+  km: number
   money: (cents: number) => string
   /** Manda los módulos a la cotización: el primero queda como el mueble principal y los demás como productos. */
   onQuote: (states: BaseState[], lines: QLine[]) => void
@@ -28,7 +31,7 @@ export function FrontDraw({ state, cfg, big = false }: { state: BaseState; cfg: 
     try {
       const t = templateOf(state.key)
       const [W, H] = t.dims({ ...defaultValues(t), ...state.values })
-      const b = calcBase({ ...state, opts: { ...state.opts, iguales: 1 } }, cfg).built
+      const b = calcBaseOnce(state, cfg).built
       return { W, H, front: b.front ?? [], toe: toeOf(b.pieces) }
     } catch { return undefined }
   }, [state, cfg])
@@ -70,7 +73,7 @@ function Seg<T extends string>({ label, value, options, onChange }: { label: str
   )
 }
 
-export default function Library({ business, cfg, types, mats, over, money, onQuote, onOpenBase }: Props) {
+export default function Library({ business, cfg, types, mats, over, km, money, onQuote, onOpenBase }: Props) {
   const [col, setCol] = useState(COLLECTIONS[0].key)
   const [q, setQ] = useState('')
   const [mods, setMods] = useState<ProjMod[]>(() => loadProject(business.id))
@@ -86,47 +89,58 @@ export default function Library({ business, cfg, types, mats, over, money, onQuo
   const items = useMemo(() => (q.trim() ? searchItems(q, cfg) : itemsOf(collection, cfg)), [q, collection, cfg])
   const priceOf = (s: BaseState) => { try { return moduleLine(s, cfg, types, mats, over).priceCents } catch { return 0 } }
   const prices = useMemo(() => new Map(items.map((it) => [it.id, priceOf(it.state)])), [items, cfg, types, mats, over]) // eslint-disable-line react-hooks/exhaustive-deps
-  const totals = useMemo(() => { try { return mods.length ? projectTotals(mods, cfg, types, mats, over) : undefined } catch { return undefined } }, [mods, cfg, types, mats, over])
+  const totals = useMemo(() => { try { return mods.length ? projectTotals(mods, cfg, types, mats, over, km) : undefined } catch { return undefined } }, [mods, cfg, types, mats, over, km])
   const count = mods.reduce((a, m) => a + Math.max(1, m.state.opts.iguales || 1), 0)
 
   const open = (it: LibItem) => { setRaw({}); setNote(''); setEdit({ state: structuredClone(it.state) }) }
   const put = (state: BaseState) => setEdit((e) => (e ? { ...e, state } : e))
-  const setQty = (id: string, n: number) => setMods(mods.map((m) => (m.id === id ? { ...m, state: { ...m.state, opts: { ...m.state.opts, iguales: Math.max(1, n) } } } : m)))
+  const setQty = (id: string, n: number) => setMods(mods.map((m) => (m.id === id ? { ...m, state: { ...m.state, opts: { ...m.state.opts, iguales: Math.max(1, Math.min(MAX_IGUALES, n)) } } } : m)))
   const all = (st: Style) => setMods(mods.map((m) => ({ ...m, state: restyle(m.state, st) })))
 
   // ——— Un módulo abierto: medidas, estilo, precio y despiece ———
   if (edit) {
     const s = edit.state
     const t = templateOf(s.key)
-    let r: ReturnType<typeof calcBase> | undefined
-    try { r = calcBase(s, cfg) } catch { r = undefined }
+    let r: BaseResult | undefined
+    try { r = calcBaseOnce(s, cfg) } catch { r = undefined }
     const line = r ? moduleLine(s, cfg, types, mats, over) : undefined
     const pcs = r ? r.built.pieces.reduce((a, p) => a + p.q, 0) : 0
     const abre = s.opts.gola ? 'gola' : s.opts.pushOpen ? 'push' : 'jaladera'
     const hasFronts = !!r && r.built.puertas + r.built.cajones > 0
+    const issues = fieldIssues(s, raw)
+    const firstError = Object.values(issues).find((x) => x.level === 'error')
+    const setField = (k: string, text: string) => {
+      setRaw({ ...raw, [k]: text })
+      const fd = t.fields.find((x) => x.k === k)
+      const n = readNumber(text) ?? 0
+      put({ ...s, values: { ...s.values, [k]: fd && fieldCount(fd) ? clampCount(fd, n) : n } })
+    }
     return (
       <>
         <section className="card lib-edit">
           <button type="button" className="link" onClick={() => setEdit(null)}>← {edit.id ? 'Volver al proyecto' : 'Volver a la biblioteca'}</button>
           <h3>{baseTitle(s)}</h3>
           <FrontDraw state={s} cfg={cfg} big />
-          <div className="two">
+          <div className="two fields">
             {t.fields.filter((fd) => fieldShown(fd, s.values)).map((fd) => (
-              <label key={fd.k}>
+              <label key={fd.k} className={fieldWide(fd) ? 'wide' : undefined}>
                 <span>{fd.label}{fieldMm(fd) && <small className="muted"> (mm)</small>}</span>
                 {fd.choices ? (
                   <select value={s.values[fd.k] ?? fd.def} onChange={(e) => put({ ...s, values: { ...s.values, [fd.k]: Number(e.target.value) } })}>
                     {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 ) : (
-                  <input value={raw[fd.k] ?? String(s.values[fd.k] ?? fd.def)} inputMode="numeric" onChange={(e) => { setRaw({ ...raw, [fd.k]: e.target.value }); const n = parseFloat(e.target.value.replace(',', '.')); put({ ...s, values: { ...s.values, [fd.k]: Number.isFinite(n) ? n : 0 } }) }} />
+                  <input value={raw[fd.k] ?? String(s.values[fd.k] ?? fd.def)} inputMode="numeric" aria-invalid={issues[fd.k]?.level === 'error' || undefined} onChange={(e) => setField(fd.k, e.target.value)}
+                    onBlur={() => { if (raw[fd.k] !== undefined && readNumber(raw[fd.k]) !== null) setRaw(({ [fd.k]: _done, ...rest }) => rest) }} />
                 )}
-                {!fd.choices && fieldMm(fd) && (s.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(s.values[fd.k] ?? fd.def) / 10} cm</small>}
+                {issues[fd.k]
+                  ? <small className={`hint ${issues[fd.k].level === 'error' ? 'error' : 'field-warn'}`} role={issues[fd.k].level === 'error' ? 'alert' : 'note'}>{issues[fd.k].text}</small>
+                  : !fd.choices && fieldMm(fd) && (s.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(s.values[fd.k] ?? fd.def) / 10} cm</small>}
               </label>
             ))}
             <label>
               ¿Cuántos iguales?
-              <input value={raw.__n ?? String(s.opts.iguales || 1)} inputMode="numeric" onChange={(e) => { setRaw({ ...raw, __n: e.target.value }); put({ ...s, opts: { ...s.opts, iguales: Math.max(1, parseInt(e.target.value) || 1) } }) }} />
+              <input value={raw.__n ?? String(s.opts.iguales || 1)} inputMode="numeric" onChange={(e) => { setRaw({ ...raw, __n: e.target.value }); put({ ...s, opts: { ...s.opts, iguales: Math.max(1, Math.min(MAX_IGUALES, parseInt(e.target.value) || 1)) } }) }} onBlur={() => setRaw(({ __n: _n, ...rest }) => rest)} />
             </label>
           </div>
           {!!t.presets?.length && (
@@ -150,12 +164,12 @@ export default function Library({ business, cfg, types, mats, over, money, onQuo
           <section className="card" aria-live="polite">
             <div className="row-between">
               <div>
-                <small className="muted">Precio de este módulo</small>
-                <strong className="lib-price">{money(line.priceCents)}</strong>
+                <small className="muted">Precio de este módulo{km > 0 ? ' · sin flete' : ''}</small>
+                <strong className="lib-price">{firstError ? 'Faltan medidas' : money(line.priceCents)}</strong>
               </div>
               <small className="muted lib-facts">{Math.round(r.m2 * 100) / 100} m² · {pcs} piezas<br />{r.board.sheets.length} {r.board.sheets.length === 1 ? 'hoja' : 'hojas'} si se corta solo</small>
             </div>
-            {r.board.tooBig.length > 0 && <p className="note-box warn" role="note">Hay piezas que no caben en la hoja. Revisa las medidas.</p>}
+            {r.board.tooBig.length + r.mdf.tooBig.length > 0 && <p className="notice bad" role="alert">No caben en la hoja: {[...r.board.tooBig, ...r.mdf.tooBig].map((i) => `${r.built.pieces[i].n} (${r.built.pieces[i].l}×${r.built.pieces[i].a})`).join(', ')}. Pártelas en dos o cambia la medida.</p>}
             <details className="mini-fold">
               <summary>Despiece: {pcs} piezas</summary>
               <div className="scroll">
@@ -176,18 +190,19 @@ export default function Library({ business, cfg, types, mats, over, money, onQuo
               </ul>
             </details>
             {note && <p className="note-box" role="status">{note}</p>}
+            {firstError && <p className="notice bad" role="alert">Corrige las medidas marcadas en rojo. {firstError.text}</p>}
             <div className="lib-acts">
-              <button type="button" className="btn primary" onClick={() => {
+              <button type="button" className="btn primary" disabled={!!firstError} onClick={() => {
                 if (edit.id) { setMods(mods.map((m) => (m.id === edit.id ? { ...m, state: s } : m))); setEdit(null); setView('proyecto') }
                 else { setMods([...mods, { id: uid(), state: s }]); setNote('Listo: quedó en tu proyecto. Puedes cambiarle la medida y agregarlo otra vez, o volver por más módulos.') }
               }}>{edit.id ? 'Guardar cambios' : <><Plus aria-hidden /> Agregar al proyecto</>}</button>
-              {!edit.id && <button type="button" className="btn ghost" onClick={() => onQuote([s], [])}>Cotizar solo este</button>}
+              {!edit.id && <button type="button" className="btn ghost" disabled={!!firstError} onClick={() => onQuote([s], [])}>Cotizar solo este</button>}
               <ToCutsButton pieces={r.built.pieces} title={baseTitle(s)} />
               <button type="button" className="btn ghost" onClick={() => onOpenBase(s)}>Ver plano, 3D y acomodo en hojas</button>
             </div>
           </section>
         ) : <p className="note-box warn" role="note">Con esas medidas no se puede armar. Revisa los números.</p>}
-        {mods.length > 0 && !edit.id && <button type="button" className="btn dark lib-bar" onClick={() => { setEdit(null); setView('proyecto') }}>Ver proyecto: {count} {count === 1 ? 'módulo' : 'módulos'} · {money(totals?.priceCents ?? 0)}</button>}
+        {mods.length > 0 && !edit.id && <button type="button" className="btn dark lib-bar" onClick={() => { setEdit(null); setView('proyecto') }}>Ver proyecto: {count} {count === 1 ? 'módulo' : 'módulos'} · {money(totals?.totalCents ?? 0)}</button>}
       </>
     )
   }
@@ -200,7 +215,7 @@ export default function Library({ business, cfg, types, mats, over, money, onQuo
         <section className="card">
           <button type="button" className="link" onClick={() => setView('lista')}>← Agregar más módulos</button>
           <h3>Tu proyecto</h3>
-          {mods.length === 0 && <p className="muted">Todavía no hay módulos. Vuelve a la biblioteca y agrega los que lleva el trabajo.</p>}
+          {mods.length === 0 && <p className="empty-line">Todavía no hay módulos. Vuelve a la biblioteca y agrega los que lleva el trabajo.</p>}
           <ul className="lib-proj">
             {mods.map((m, i) => (
               <li key={m.id}>
@@ -243,8 +258,10 @@ export default function Library({ business, cfg, types, mats, over, money, onQuo
 
             <section className="card" aria-live="polite">
               <small className="muted">Total del proyecto · {count} {count === 1 ? 'módulo' : 'módulos'}</small>
-              <strong className="lib-price">{money(totals.priceCents)}</strong>
+              <strong className="lib-price">{money(totals.totalCents)}</strong>
               <ul className="lib-list">
+                {totals.fleteCents > 0 && <li>Módulos: <span className="money">{money(totals.priceCents)}</span></li>}
+                {totals.fleteCents > 0 && <li>Flete ({km} km), una sola vez: <span className="money">{money(totals.fleteCents)}</span></li>}
                 <li>{Math.round(totals.m2 * 100) / 100} m² de tablero en {pcs} piezas</li>
                 <li>{totals.board.sheets.length} {totals.board.sheets.length === 1 ? 'hoja' : 'hojas'} de tablero y {totals.mdf.sheets.length} de fondo, cortando todo junto</li>
                 <li>Canto: {Math.ceil(totals.edge.d)} m delgado y {Math.ceil(totals.edge.g)} m grueso</li>
@@ -292,9 +309,10 @@ export default function Library({ business, cfg, types, mats, over, money, onQuo
             <div className="chips" role="tablist" aria-label="Colecciones">
               {COLLECTIONS.map((c) => <button key={c.key} type="button" role="tab" aria-selected={c.key === col} className={`chip ${c.key === col ? 'on' : ''}`} onClick={() => setCol(c.key)}>{c.name}</button>)}
             </div>
-            {collection.hint && <small className="muted">{collection.hint}</small>}
+            {collection.hint && <small className="muted lib-note">{collection.hint}</small>}
           </>
         )}
+        {km > 0 && <small className="muted lib-note">Precios por módulo, sin flete. El flete se suma una sola vez al cotizar.</small>}
       </section>
       {items.length === 0 && <p className="muted lib-empty">No encontré ese módulo. Prueba con otra palabra.</p>}
       <ul className="lib-grid">
@@ -309,7 +327,7 @@ export default function Library({ business, cfg, types, mats, over, money, onQuo
           </li>
         ))}
       </ul>
-      {mods.length > 0 && <button type="button" className="btn dark lib-bar" onClick={() => setView('proyecto')}>Ver proyecto: {count} {count === 1 ? 'módulo' : 'módulos'} · {money(totals?.priceCents ?? 0)}</button>}
+      {mods.length > 0 && <button type="button" className="btn dark lib-bar" onClick={() => setView('proyecto')}>Ver proyecto: {count} {count === 1 ? 'módulo' : 'módulos'} · {money(totals?.totalCents ?? 0)}</button>}
     </>
   )
 }

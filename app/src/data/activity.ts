@@ -1,4 +1,5 @@
 // Últimos cambios: qué se anotó, cambió o borró, cuándo y (si hay empleados con PIN) quién lo registró.
+import { formatDayLong } from './dates'
 import { db } from './db'
 import { formatMoney } from './money'
 
@@ -24,7 +25,7 @@ export async function recentChanges(businessId: string, currency: string, days =
     ...txns.map((t) => row(t, `${t.type === 'sale' ? 'Venta' : 'Gasto'} de ${formatMoney(t.amountCents, currency)}${t.concept ? ` · ${t.concept}` : ''}`)),
     ...quotes.map((q) => row(q, `Cotización #${q.number}${q.title ? ` · ${q.title}` : ''}`)),
     ...contacts.map((c) => row(c, `${c.type === 'supplier' ? 'Proveedor' : 'Cliente'} ${c.name}`)),
-    ...appts.map((a) => row(a, `Cita del ${a.date}${a.title ? ` · ${a.title}` : ''}`)),
+    ...appts.map((a) => row(a, `Cita del ${formatDayLong(a.date)}${a.title ? ` · ${a.title}` : ''}`)),
   ]
   return out.filter((c) => c.at >= since).sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit)
 }

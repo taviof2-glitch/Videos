@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Wand2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, TriangleAlert, Wand2 } from 'lucide-react'
 import { hoursAssumed, jobLeftHours } from '../data/capacity'
 import { listContacts } from '../data/contacts'
 import { addDays, dayKey, formatDay, weekdayShort, weekStart } from '../data/dates'
@@ -9,12 +9,13 @@ import { isLate, listJobs, STAGE_LABEL } from '../data/jobs'
 import type { Business } from '../data/types'
 import { addWait, listWait, removeWait } from '../data/crm'
 import { whatsappLink } from '../data/reminder'
-import { autoPlan, hoursPerDay, isPlannable, planByDay, planHorizon, planWeekDays, savePlan, togglePlanDay } from '../data/weekPlan'
+import { autoPlan, hoursPerDay, isPlannable, planByDay, planHorizon, planStart, planWeekDays, savePlan, togglePlanDay } from '../data/weekPlan'
 
 /** Plan de la semana en el taller: qué obra se trabaja cada día, con aviso si un día queda sobrecargado. */
 export default function WeekPlan({ business }: { business: Business }) {
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
-  const [anchor, setAnchor] = useState(today)
+  const [start] = useState(() => planStart(today))
+  const [anchor, setAnchor] = useState(start)
   const [msg, setMsg] = useState('')
   const days = planWeekDays(anchor)
   const data = useLiveQuery(async () => {
@@ -27,7 +28,9 @@ export default function WeekPlan({ business }: { business: Business }) {
   const cap = hoursPerDay(business)
   const name = (j: (typeof jobs)[number]) => [names.get(j.contactId ?? ''), j.title].filter(Boolean).join(' · ')
   const unplanned = jobs.filter((j) => !(j.job.planDays ?? []).some((d) => d >= today))
-  const thisWeek = weekStart(anchor) === weekStart(today)
+  const week = weekStart(anchor)
+  const title = week === weekStart(today) ? 'Esta semana' : week === addDays(weekStart(today), 7) ? 'Semana que viene' : `${formatDay(days[0])} – ${formatDay(days[5])}`
+  const seen = week === weekStart(today) ? 'esta semana' : 'esa semana'
 
   async function auto() {
     // Desde esta semana hacia adelante: lo que no cabe se pasa a las semanas siguientes, sin repetir obras.
@@ -35,24 +38,24 @@ export default function WeekPlan({ business }: { business: Business }) {
     const next = autoPlan(business, jobs, all, today)
     await savePlan(jobs, all, next)
     const last = [...next.values()].flat().sort().pop()
-    setMsg(!last ? 'No queda nada por acomodar desde esta semana: todo ya está planeado antes.'
-      : last > days[5] ? `Listo: acomodé las obras por fecha de entrega. No todo cabe en esta semana: el trabajo sigue hasta el ${formatDay(last)}. Pasa a la semana siguiente para verlo.`
-      : 'Listo: acomodé las obras por fecha de entrega y todo cabe en esta semana. Ajusta los días que quieras.')
+    setMsg(!last ? `No queda nada por acomodar desde ${seen}: todo ya está planeado antes.`
+      : last > days[5] ? `Listo: acomodé las obras por fecha de entrega. No todo cabe en ${seen}: el trabajo sigue hasta el ${formatDay(last)}. Pasa a la semana siguiente para verlo.`
+      : `Listo: acomodé las obras por fecha de entrega y todo cabe en ${seen}. Ajusta los días que quieras.`)
   }
 
   return (
     <>
       <h1>Plan de la semana</h1>
-      <p className="muted">Qué obra se trabaja cada día en el taller. Las horas que le faltan a cada obra se reparten entre sus días; el taller trabaja {cap} h al día (se cambia en el Cotizador).</p>
+      <p className="muted">Qué obra se trabaja cada día en el taller. Las horas que le faltan a cada obra se reparten entre sus días; el taller trabaja {cap} h al día (se cambia en <Link to="/cotizador?costos=1">Mis costos</Link>).</p>
       <div className="row-between period-nav">
         <button type="button" className="btn ghost small" aria-label="Semana anterior" onClick={() => setAnchor(addDays(anchor, -7))}><ChevronLeft aria-hidden /></button>
-        <strong className="grow">{thisWeek ? 'Esta semana' : `${formatDay(days[0])} – ${formatDay(days[5])}`}</strong>
-        {!thisWeek && <button type="button" className="link" onClick={() => setAnchor(today)}>Hoy</button>}
+        <strong className="grow">{title}</strong>
+        {week !== weekStart(start) && <button type="button" className="link" onClick={() => setAnchor(start)}>Hoy</button>}
         <button type="button" className="btn ghost small" aria-label="Semana siguiente" onClick={() => setAnchor(addDays(anchor, 7))}><ChevronRight aria-hidden /></button>
       </div>
-      {jobs.length > 0 && days[5] >= today && <button type="button" className="btn primary" onClick={() => void auto()}><Wand2 aria-hidden /> Acomodar solo desde esta semana</button>}
+      {jobs.length > 0 && days[5] >= today && <button type="button" className="btn primary" onClick={() => void auto()}><Wand2 aria-hidden /> Acomodar solo desde {seen}</button>}
       {msg && <p className="success" role="status">{msg}</p>}
-      {plan.some((d) => d.over) && <p className="note-box bad">⚠️ {plan.filter((d) => d.over).map((d) => `${weekdayShort(d.day)} ${formatDay(d.day)}`).join(', ')}: más trabajo del que cabe en {cap} h. Mueve alguna obra a otro día o avisa al cliente.</p>}
+      {plan.some((d) => d.over) && <p className="note-box bad"><TriangleAlert className="i-inline" aria-hidden /> {plan.filter((d) => d.over).map((d) => `${weekdayShort(d.day)} ${formatDay(d.day)}`).join(', ')}: más trabajo del que cabe en {cap} h. Mueve alguna obra a otro día o avisa al cliente.</p>}
 
       {plan.some((d) => d.day < today) && plan.some((d) => d.day >= today) && <small className="muted">Los días que ya pasaron no se muestran.</small>}
       {days[5] >= today && days[4] < today && <button type="button" className="btn ghost small" onClick={() => setAnchor(addDays(anchor, 7))}>Planear la próxima semana →</button>}
@@ -76,7 +79,7 @@ export default function WeekPlan({ business }: { business: Business }) {
 
       <section className="card">
         <h2>Obras en el taller</h2>
-        {jobs.length === 0 ? <p className="muted">No hay obras activas. Pasa una cotización a obra para planearla.</p> : (
+        {jobs.length === 0 ? <p className="empty-line">No hay obras activas. Pasa una cotización a obra para planearla.</p> : (
           <ul className="moves">
             {jobs.map((j) => (
               <li key={j.id} style={{ display: 'grid', gap: 6 }}>
@@ -94,7 +97,7 @@ export default function WeekPlan({ business }: { business: Business }) {
             ))}
           </ul>
         )}
-        {unplanned.length > 0 && <small className="muted">{unplanned.length === 1 ? '1 obra sin días planeados' : `${unplanned.length} obras sin días planeados`}. Toca los días o usa «Acomodar solo».</small>}
+        {unplanned.length > 0 && <p className="muted">{unplanned.length === 1 ? '1 obra sin días planeados' : `${unplanned.length} obras sin días planeados`}. Toca los días o usa «Acomodar solo».</p>}
         <Link to="/obras" className="btn ghost small">Ver obras</Link>
       </section>
     </>

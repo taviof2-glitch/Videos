@@ -4,7 +4,7 @@ import { buildCatalog, catalogFileName, catalogIssues, parseCatalog, shortId } f
 import { createContact } from './contacts'
 import { db } from './db'
 import { buildOrderMessage, decodeOrderCode, encodeOrderCode, findOrderCode, type OrderCodePayload } from './orderCode'
-import { cancelOrder, createOrder, getOrder, getOrderItems, listOrders, orderDraftFromMessage, payOrder, reopenOrder, setOrderStatus, updateOrder } from './orders'
+import { cancelOrder, createOrder, getOrder, getOrderItems, listOrders, orderDraftFromMessage, payOrder, reopenOrder, setOrderStatus, shortOf, updateOrder, webCustomer } from './orders'
 import { createProduct, getProduct, stockFromMovements } from './products'
 import { getItems, getTransaction, updateSale, voidTransaction } from './transactions'
 import type { Business } from './types'
@@ -35,6 +35,14 @@ describe('código de pedido', () => {
     expect(msg).not.toContain('Notas:')
     expect(findOrderCode(msg)).toBe(code)
     expect(decodeOrderCode(`  ${msg}\n\n(reenviado)  `)).toMatchObject({ ok: true })
+  })
+
+  it('lo que no tiene precio va «a consultar», no en $0.00', () => {
+    const base = { businessName: 'Carpintería López', customer: '', notes: '', code: 'X', money: (c: number) => `$${c / 100}` }
+    const mixed = buildOrderMessage({ ...base, lines: [{ quantity: 1, name: 'Librero', totalCents: 700000 }, { quantity: 1, name: 'Cocina', totalCents: 0 }], totalCents: 700000 })
+    expect(mixed).toContain('1 × Cocina — precio a consultar')
+    expect(mixed).toContain('Total: $7000 más lo que está por consultar')
+    expect(buildOrderMessage({ ...base, lines: [{ quantity: 1, name: 'Cocina', totalCents: 0 }], totalCents: 0 })).toContain('Total: por consultar')
   })
 
   it('detecta códigos cortados, alterados o que no son de pedido', () => {
@@ -105,6 +113,26 @@ describe('pedidos', () => {
     await expect(updateOrder(o.id, { items: [line(silla.id, 1, 1)] })).resolves.toBeTruthy()
     await cancelOrder(o.id)
     await expect(updateOrder(o.id, { items: [line(silla.id, 1, 1)] })).rejects.toThrow(/Reabre/)
+  })
+
+  it('un pedido del cotizador en línea (renglón sin producto) se edita y se cobra', async () => {
+    const now = new Date().toISOString()
+    await db.order.add({ id: 'web-1', businessId: B, number: 1, customerName: 'Juan Pérez · 378 555 1234', notes: 'Desde el cotizador en línea.', status: 'pending', totalCents: 1850000, source: 'web', createdAt: now, updatedAt: now })
+    await db.orderItem.add({ id: 'web-1-a', orderId: 'web-1', position: 0, name: 'Clóset de 2 m', quantity: 1, unitPriceCents: 1850000 })
+    const items = await getOrderItems('web-1')
+    const u = await updateOrder('web-1', { customerName: 'Juan Pérez', items: items.map((i) => ({ productId: i.productId, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents })) })
+    expect(u).toMatchObject({ customerName: 'Juan Pérez', totalCents: 1850000, source: 'web' })
+    expect(await getOrderItems('web-1')).toMatchObject([{ name: 'Clóset de 2 m', quantity: 1, unitPriceCents: 1850000 }])
+    await expect(updateOrder('web-1', { items: [{ quantity: 1, unitPriceCents: 100, name: '  ' }] })).rejects.toThrow(/nombre del artículo/)
+    const { sale } = await payOrder('web-1')
+    expect(sale.amountCents).toBe(1850000)
+  })
+
+  it('separa el nombre y el teléfono de un pedido en línea', () => {
+    expect(webCustomer('Juan Pérez · 378 555 1234')).toEqual({ name: 'Juan Pérez', phone: '378 555 1234' })
+    expect(webCustomer('Muebles · Diseño · +52 378 555 1234')).toEqual({ name: 'Muebles · Diseño', phone: '+52 378 555 1234' })
+    expect(webCustomer('Olga · Tepa')).toEqual({ name: 'Olga · Tepa', phone: '' })
+    expect(webCustomer('Olga')).toEqual({ name: 'Olga', phone: '' })
   })
 
   it('pendiente ↔ en proceso, y solo estando abierto', async () => {
@@ -366,5 +394,62 @@ describe('pedido del cliente: del catálogo a Conta', () => {
     const m = orderMessage(data, [{ productId: shortId(silla.id), quantity: 1 }], '', '')
     expect(m.count).toBe(0)
     expect(orderLink(data, m.text)).toBeUndefined()
+  })
+})
+
+describe('el mismo mensaje pegado dos veces', () => {
+  it('avisa cuál pedido ya salió de ese mensaje; uno cancelado o con otros datos no cuenta', async () => {
+    const { silla } = await tienda()
+    const msg = `Hola\n${encodeOrderCode({ n: 'Olga', i: [{ p: shortId(silla.id), q: 2, c: 80000 }] })}`
+    const first = await orderDraftFromMessage(B, msg)
+    expect(first.duplicateOf).toBeUndefined()
+    const o = await createOrder(B, first.input)
+    expect(o.code).toMatch(/^[0-9a-f]{8}$/)
+    expect((await orderDraftFromMessage(B, msg)).duplicateOf?.id).toBe(o.id)
+    // Editarlo no le quita la huella.
+    await updateOrder(o.id, { customerName: 'Olga A.', items: [line(silla.id, 3, 80000)] })
+    expect((await orderDraftFromMessage(B, msg)).duplicateOf?.id).toBe(o.id)
+    const otro = encodeOrderCode({ n: 'Olga', i: [{ p: shortId(silla.id), q: 3, c: 80000 }] })
+    expect((await orderDraftFromMessage(B, otro)).duplicateOf).toBeUndefined()
+    await cancelOrder(o.id)
+    expect((await orderDraftFromMessage(B, msg)).duplicateOf).toBeUndefined()
+  })
+})
+
+describe('existencias y anticipo de un pedido', () => {
+  it('shortOf dice cuánto hay solo cuando no alcanza', async () => {
+    const { listProducts } = await import('./products')
+    const { silla } = await tienda()
+    const encargo = await createProduct(B, { name: 'Clóset a medida', priceCents: 1, stock: 0, madeToOrder: true })
+    const products = await listProducts(B)
+    expect(shortOf(products, { productId: silla.id, quantity: 10 })).toBeUndefined()
+    expect(shortOf(products, { productId: silla.id, quantity: 11 })).toBe(10)
+    expect(shortOf(products, { productId: encargo.id, quantity: 5 })).toBeUndefined() // sobre pedido
+    expect(shortOf(products, { quantity: 5 })).toBeUndefined() // renglón libre
+  })
+
+  it('cobrar solo una parte deja la venta fiada con el anticipo abonado', async () => {
+    const { contactBalance } = await import('./debts')
+    const { silla } = await tienda()
+    const olga = await createContact(B, 'customer', { name: 'Olga' })
+    const o = await createOrder(B, { customerName: 'Olga', items: [line(silla.id, 2, 50000)] })
+    await expect(payOrder(o.id, { advanceCents: 40000 })).rejects.toThrow(/Elige al cliente/)
+    await expect(payOrder(o.id, { advanceCents: 100001, contactId: olga.id })).rejects.toThrow(/no puede pasar del total/)
+    expect((await getOrder(o.id))!.status).toBe('pending')
+    expect((await getProduct(silla.id))!.stock).toBe(10)
+    const { order, sale } = await payOrder(o.id, { advanceCents: 40000, contactId: olga.id, method: 'transfer' })
+    expect(order.status).toBe('paid')
+    expect(sale).toMatchObject({ status: 'credit', amountCents: 100000, contactId: olga.id })
+    expect(await contactBalance(olga.id)).toBe(60000)
+    expect(await db.payment.toArray()).toMatchObject([{ amountCents: 40000, method: 'transfer', transactionId: sale.id }])
+    expect((await getProduct(silla.id))!.stock).toBe(8)
+  })
+
+  it('con el total (o sin decir cuánto) sigue siendo venta de contado', async () => {
+    const { silla } = await tienda()
+    const o = await createOrder(B, { items: [line(silla.id, 1, 50000)] })
+    const { sale } = await payOrder(o.id, { advanceCents: 50000 })
+    expect(sale.status).toBe('paid')
+    expect(await db.payment.count()).toBe(0)
   })
 })

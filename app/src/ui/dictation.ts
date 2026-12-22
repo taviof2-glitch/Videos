@@ -89,7 +89,7 @@ export function useDictation(onText: (t: string) => void, onDone: (t: string) =>
     }
     r.onerror = (e) => {
       if (e.error === 'aborted') cancelled.current = true
-      else if (e.error !== 'no-speech') setError(ERRORS[e.error] ?? 'No se pudo dictar. Intenta otra vez.')
+      else if (e.error !== 'no-speech') setError(ERRORS[e.error] ?? 'No se pudo dictar. Vuelve a intentar.')
     }
     r.onend = () => {
       rec.current = null
@@ -102,7 +102,7 @@ export function useDictation(onText: (t: string) => void, onDone: (t: string) =>
       setListening(true)
     } catch {
       rec.current = null
-      setError('No se pudo dictar. Intenta otra vez.')
+      setError('No se pudo dictar. Vuelve a intentar.')
     }
   }
 

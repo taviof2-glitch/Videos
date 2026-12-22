@@ -5,7 +5,7 @@ export type BarDatum = { key: string; label: string; value: number; /** Texto co
 
 const W = 340
 const H = 190
-const PAD = { top: 10, right: 6, bottom: 22, left: 44 }
+const PAD = { top: 10, right: 10, bottom: 26, left: 50 }
 
 /**
  * Columnas de una sola serie que crecen desde una base común. Tocar o pasar sobre una columna muestra su valor.
@@ -20,7 +20,9 @@ export default function BarChart(props: { data: BarDatum[]; format: (v: number) 
   const y = (v: number) => PAD.top + plotH - (v / top) * plotH
   const slot = plotW / data.length
   const barW = Math.min(24, slot * 0.7)
-  const every = props.labelEvery ?? 1
+  // Las etiquetas de abajo que no caben se saltan (los 12 meses salen uno sí y uno no).
+  const labelW = Math.max(...data.map((d) => (d.short ?? d.label).length), 0) * 7.5 + 4
+  const every = Math.max(props.labelEvery ?? 1, Math.ceil(labelW / slot))
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step)
   const shown = active !== undefined ? data[active] : undefined
   const gid = useId().replace(/[^a-zA-Z0-9]/g, '')
@@ -43,7 +45,7 @@ export default function BarChart(props: { data: BarDatum[]; format: (v: number) 
         {ticks.map((t) => (
           <g key={t}>
             <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} className="chart-grid" />
-            <text x={PAD.left - 6} y={y(t) + 3} textAnchor="end" className="chart-tick">{props.formatTick(t)}</text>
+            <text x={PAD.left - 6} y={y(t) + 5} textAnchor="end" className="chart-tick">{props.formatTick(t)}</text>
           </g>
         ))}
         {data.map((d, i) => {
@@ -60,7 +62,7 @@ export default function BarChart(props: { data: BarDatum[]; format: (v: number) 
                   d={`M${x},${base} V${base - h + r} Q${x},${base - h} ${x + r},${base - h} H${x + barW - r} Q${x + barW},${base - h} ${x + barW},${base - h + r} V${base} Z`}
                 />
               )}
-              {i % every === 0 && <text x={PAD.left + i * slot + slot / 2} y={H - 6} textAnchor="middle" className="chart-tick">{d.short ?? d.label}</text>}
+              {i % every === 0 && <text x={PAD.left + i * slot + slot / 2} y={H - 8} textAnchor="middle" className="chart-tick">{d.short ?? d.label}</text>}
               {/* zona de toque más grande que la barra */}
               <rect x={PAD.left + i * slot} y={PAD.top} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setActive(i)} onClick={() => setActive(i)}>
                 <title>{`${d.label}: ${props.format(d.value)}`}</title>

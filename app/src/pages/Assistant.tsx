@@ -35,6 +35,7 @@ export default function Assistant({ business }: { business: Business }) {
   const [other, setOther] = useState<Prepared | string>()
   const [link, setLink] = useState<string>()
   const [ticket, setTicket] = useState(false)
+  const [allIdeas, setAllIdeas] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const actor = useActor()
   // Dictado: el texto aparece mientras hablas y se manda solo al terminar.
@@ -70,7 +71,8 @@ export default function Assistant({ business }: { business: Business }) {
   useEffect(() => {
     kept.set(business.id, messages)
     saveChat(business.id, messages)
-    end.current?.scrollIntoView({ block: 'end' })
+    // Con el chat vacío no se mueve la pantalla: se queda arriba, con el título y el aviso de la cuenta a la vista.
+    if (messages.length || busy) end.current?.scrollIntoView({ block: 'end' })
   }, [messages, busy, business.id])
 
   const contextRef = useRef<string | undefined>(undefined)
@@ -135,9 +137,10 @@ export default function Assistant({ business }: { business: Business }) {
           <div className="ai-hello" aria-hidden><span className="ai-big"><i /><svg viewBox="184 184 656 656"><g fill="none" stroke="currentColor" strokeWidth="92" strokeLinecap="round" strokeLinejoin="round"><path d="M344 314v396M680 314v396" /><path d="M344 534l168-90 168 90" /></g></svg></span><Sparkles className="s1" /><Sparkles className="s2" /><Sparkles className="s3" /></div>
           <h2 className="ai-title">Hola, ¿en qué te ayudo?</h2>
           <p>Pregúntame lo que sea de la app: ventas, obras, agenda, material, retacera, cotizaciones, corte, impuestos o ganancias. También registro ventas, gastos, abonos, citas y más, o te llevo a la pantalla que necesites.</p>
-          <div className="chips">
+          <div className={allIdeas ? 'chips all' : 'chips'}>
             {IDEAS.map((i) => <button key={i} type="button" className="chip" disabled={busy} onClick={() => (i.endsWith(' ') ? setText(i) : void send(i))}>{i}</button>)}
           </div>
+          {!allIdeas && IDEAS.length > 4 && <button type="button" className="link more-ideas" onClick={() => setAllIdeas(true)}>Ver más ideas</button>}
           <small className="muted">Para contestar se envía a Claude (Anthropic) un resumen de tu negocio. No cambia nada en la app sin que tú lo confirmes.</small>
         </section>
       )}
@@ -152,7 +155,7 @@ export default function Assistant({ business }: { business: Business }) {
               void notifySale(business, sale.id, actor)
               setPending(undefined)
               setMessages((m) => [...m, { role: 'assistant', content: `Venta registrada por ${formatMoney(sale.amountCents, business.currency)}.` }])
-              navigate(`/venta/${sale.id}/comprobante`, { state: { nueva: true } })
+              navigate(`/venta/${sale.id}/comprobante`, { state: { nueva: true, from: '/asistente' } })
             }} />
         )}
         {pending && typeof pending.plan === 'string' && <p className="error" role="alert">{pending.plan}</p>}
@@ -171,18 +174,20 @@ export default function Assistant({ business }: { business: Business }) {
         {other && typeof other === 'string' && <p className="error" role="alert">{other}</p>}
         {link && <Link to={link} className="btn ghost">Ver lo que se registró</Link>}
         {ticket && <TicketReader business={business} onClose={() => setTicket(false)} onDone={(m, expenseId) => { contextRef.current = undefined; setTicket(false); setMessages((ms) => [...ms, { role: 'assistant', content: m }]); setLink(expenseId ? `/gasto/${expenseId}` : '/material') }} />}
-        <div ref={end} />
+        <div ref={end} className="chat-end" />
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}
       {voice.error && <p className="error" role="alert">{voice.error}</p>}
-      {!ticket && !voice.listening && <button type="button" className="chip ticket-chip" onClick={() => setTicket(true)}><Receipt aria-hidden size={16} /> Mandar foto de un ticket de compra</button>}
       <form className="chat-form" onSubmit={(e) => { e.preventDefault(); void send(text) }}>
         <textarea aria-label="Tu pregunta" rows={2} value={text} placeholder={voice.listening ? 'Te escucho… toca ■ al terminar' : 'Escribe o toca el micrófono'} maxLength={2000} readOnly={voice.listening} onChange={(e) => setText(e.target.value)} />
         <button type="button" className={`btn ${voice.listening ? 'expense mic-on' : 'ghost'}`} disabled={busy} aria-pressed={voice.listening}
           aria-label={voice.listening ? 'Terminar y mandar' : 'Dictar con la voz'} onClick={() => voice.toggle(text)}>
           {voice.listening ? <Square aria-hidden /> : <Mic aria-hidden />}
         </button>
-        {!voice.listening && <button type="submit" className="btn dark" disabled={busy || !text.trim()} aria-label="Enviar"><Send aria-hidden /></button>}
+        {/* Sin nada escrito, el segundo botón sirve para mandar la foto de un ticket; al escribir se vuelve «Enviar». */}
+        {!voice.listening && (text.trim() || ticket
+          ? <button type="submit" className="btn dark" disabled={busy || !text.trim()} aria-label="Enviar"><Send aria-hidden /></button>
+          : <button type="button" className="btn ghost" disabled={busy} aria-label="Mandar foto de un ticket de compra" title="Mandar foto de un ticket de compra" onClick={() => setTicket(true)}><Receipt aria-hidden /></button>)}
       </form>
     </div>
   )
@@ -193,7 +198,7 @@ function ActionCard({ prep, onConfirm, onCancel }: { prep: Prepared; onConfirm: 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   return (
-    <section className="card form sale-card" aria-label={prep.title}>
+    <section className="card form" aria-label={prep.title}>
       <h2>{prep.title}</h2>
       <ul className="fixed-paid">{prep.lines.map((l, i) => <li key={i} style={{ whiteSpace: 'pre-wrap' }}>{l}</li>)}</ul>
       {error && <p className="error" role="alert">{error}</p>}

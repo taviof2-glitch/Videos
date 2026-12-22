@@ -5,9 +5,10 @@ import { db } from './db'
 import { listPayments } from './debts'
 import { listDocs, removeDoc, saveDoc } from './docs'
 import { calcQuote, quoterSettings, type QuoterForm } from './quoter'
-import { createExpense, listTransactions, voidTransaction } from './transactions'
+import { actorId } from './team'
+import { createExpense, listTransactions, voidLinkedTransaction } from './transactions'
 import { ensureCategory } from './categories'
-import type { Business, Payment, Quote, Transaction } from './types'
+import type { Business, Payment, PaymentMethod, Quote, Transaction } from './types'
 
 export type PersonalCfg = {
   /** 'cotizador': en obras del cotizador tu sueldo es su mano de obra y en lo demás `pct`; 'fijo': siempre `pct`. */
@@ -22,7 +23,7 @@ export const cfgOf = (b: Business, today: string): PersonalCfg => ({ ...defaultC
 
 export type PKind = 'gasto' | 'ingreso' | 'retiro'
 /** Un movimiento de tu dinero: gasto personal, otro ingreso tuyo o lo que te pagaste del negocio. */
-export type PMove = { id: string; date: string; kind: PKind; amountCents: number; concept: string; category: string; /** Retiro: el gasto de nómina que se anotó en el negocio. */ expenseId?: string }
+export type PMove = { id: string; date: string; kind: PKind; amountCents: number; concept: string; category: string; /** Retiro: el gasto de nómina que se anotó en el negocio. */ expenseId?: string; /** Retiro: cómo salió del negocio (si falta, efectivo). */ method?: PaymentMethod }
 
 export const PERSONAL_CATS = ['Casa', 'Comida', 'Gasolina', 'Servicios', 'Salud', 'Escuela', 'Ropa', 'Diversión', 'Deudas', 'Ahorro', 'Familia', 'Otro'] as const
 
@@ -103,30 +104,40 @@ export const owed = (sueldoDesdeCents: number, moves: PMove[], desde: string) =>
 
 export const listMoves = (businessId: string) => listDocs<PMove>(businessId, 'pmove')
 /** Lo que te pagas sale de la caja del negocio: se anota como gasto de «Nómina» (y se ve en el balance). */
-async function payrollExpense(businessId: string, m: Pick<PMove, 'amountCents' | 'date' | 'concept'>): Promise<string> {
+async function payrollExpense(businessId: string, m: Pick<PMove, 'amountCents' | 'date' | 'concept' | 'method'>, createdBy: string | undefined): Promise<string> {
   const cat = await ensureCategory(businessId, 'expense', 'Nómina')
-  const e = await createExpense(businessId, { amountCents: m.amountCents, concept: `Nómina: ${m.concept || 'sueldo del dueño'}`, categoryId: cat.id, paymentMethod: 'cash', date: `${m.date}T18:00:00.000Z` })
-  await db.txn.update(e.id, { ownerPay: true })
+  const e = await createExpense(businessId, { amountCents: m.amountCents, concept: `Nómina: ${m.concept || 'sueldo del dueño'}`, categoryId: cat.id, paymentMethod: m.method ?? 'cash', date: `${m.date}T18:00:00.000Z`, ownerPay: true, createdBy })
   return e.id
 }
+
+/** El retiro y su gasto de nómina se guardan juntos o no se guarda ninguno. */
+const MOVE_STORES = () => [db.doc, db.category, db.txn, db.txnItem, db.product, db.productVariant, db.stockMovement, db.payment, db.quote]
 
 export async function addMove(businessId: string, m: Omit<PMove, 'id' | 'expenseId'>): Promise<PMove> {
   if (!(m.amountCents > 0)) throw new Error('Escribe el monto')
   const move: PMove = { ...m, id: crypto.randomUUID(), concept: m.concept.trim() }
-  if (move.kind === 'retiro') move.expenseId = await payrollExpense(businessId, move)
-  await saveDoc(businessId, 'pmove', move)
+  const by = await actorId(businessId)
+  await db.transaction('rw', MOVE_STORES(), async () => {
+    if (move.kind === 'retiro') move.expenseId = await payrollExpense(businessId, move, by)
+    await saveDoc(businessId, 'pmove', move)
+  })
   return move
 }
 /** Borrar un movimiento; si era lo que te pagaste, también se borra su gasto de nómina en el negocio. */
 export async function removeMove(m: PMove): Promise<void> {
-  if (m.expenseId) { const e = await db.txn.get(m.expenseId); if (e && !e.deletedAt) await voidTransaction(m.expenseId) }
-  await removeDoc(m.id)
+  await db.transaction('rw', MOVE_STORES(), async () => {
+    if (m.expenseId) { const e = await db.txn.get(m.expenseId); if (e && !e.deletedAt) await voidLinkedTransaction(m.expenseId) }
+    await removeDoc(m.id)
+  })
 }
 /** Los pagos que te hiciste antes de este cambio: se les anota su gasto de nómina (una sola vez). */
 export async function syncOwnerPay(businessId: string): Promise<number> {
-  const missing = (await listMoves(businessId)).filter((m) => m.kind === 'retiro' && !m.expenseId)
-  for (const m of missing) await saveDoc(businessId, 'pmove', { ...m, expenseId: await payrollExpense(businessId, m) })
-  return missing.length
+  const by = await actorId(businessId)
+  return db.transaction('rw', MOVE_STORES(), async () => {
+    const missing = (await listMoves(businessId)).filter((m) => m.kind === 'retiro' && !m.expenseId)
+    for (const m of missing) await saveDoc(businessId, 'pmove', { ...m, expenseId: await payrollExpense(businessId, m, by) })
+    return missing.length
+  })
 }
 export async function saveCfg(businessId: string, cfg: PersonalCfg): Promise<void> {
   await db.business.update(businessId, { personal: cfg, updatedAt: new Date().toISOString() })

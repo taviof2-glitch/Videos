@@ -7,6 +7,7 @@ import { cutPlan, cutText, drillPlans, jobSketchCut, measurePlan, type MeasurePl
 import SheetMap from './SheetMap'
 import { downloadBlob } from './share'
 import JobOffcuts from './JobOffcuts'
+import { explicar } from './forms'
 
 type Filter = 'faltan' | 'hechas' | 'todas'
 
@@ -23,7 +24,7 @@ function detail(s: CutStep, d: DrillPlan | undefined, offcut: boolean) {
   return (
     <>
       <p>Va {s.w === s.l ? 'a lo largo' : 'atravesada'} en {offcut ? 'el retazo' : 'la hoja'}, a {Math.round(s.x)} mm de la orilla izquierda y {Math.round(s.y)} mm de arriba (dorada en el dibujo).</p>
-      {d?.notes.length ? <ul>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="muted">Sin perforaciones especiales.</p>}
+      {d?.notes.length ? <ul>{d.notes.map((n) => <li key={n}>{n}</li>)}</ul> : <p className="empty-line">Sin perforaciones especiales.</p>}
     </>
   )
 }
@@ -110,12 +111,11 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
     const st = stateOf(job, no)
     if (st > 1) return onError('Esa pieza ya está enchapada o armada: cámbiala en «Todas las piezas».')
     onError('')
-    void setPieceState(item.id, job, no, st ? 0 : 1).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
+    void setPieceState(item.id, no, st ? 0 : 1).catch((e) => onError(explicar(e, 'guardar el corte')))
   }
   const sheetAll = (nos: number[]) => void (async () => {
-    let j = job
-    for (const no of nos) if (stateOf(j, no) < 1) { await setPieceState(item.id, j, no, 1); j = { ...j, pieceState: { ...j.pieceState, [String(no)]: 1 } } }
-  })().catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))
+    for (const no of nos) if (stateOf(job, no) < 1) await setPieceState(item.id, no, 1)
+  })().catch((e) => onError(explicar(e, 'guardar el corte')))
   const [sent, setSent] = useState('')
   // El archivo se arma antes, para que al tocar el botón el menú de compartir abra al instante (si tarda, el teléfono lo bloquea).
   const base = (item.title || 'obra').normalize('NFD').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'obra'
@@ -168,11 +168,11 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
         <small className="muted">Sentido de los cortes (todos van derechos, de orilla a orilla)</small>
         <div className="chips" role="group" aria-label="Sentido de los cortes">
           {([['auto', 'Mixto'], ['largo', 'Horizontal'], ['ancho', 'Vertical']] as const).map(([k, l]) => (
-            <button key={k} type="button" className={`chip ${dir === k ? 'on' : ''}`} aria-pressed={dir === k} onClick={() => void updateJob(item.id, { cutDir: k === 'auto' ? undefined : k }).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar'))}>{l}</button>
+            <button key={k} type="button" className={`chip ${dir === k ? 'on' : ''}`} aria-pressed={dir === k} onClick={() => void updateJob(item.id, { cutDir: k === 'auto' ? undefined : k }).catch((e) => onError(explicar(e, 'guardar el corte')))}>{l}</button>
           ))}
         </div>
         <small className="muted">{dir === 'largo' ? 'Tiras a lo largo de la hoja: primero cortes largos, luego cada tira se troza.' : dir === 'ancho' ? 'Tiras a lo ancho de la hoja: primero cortes cortos, luego cada tira se troza.' : 'Combina los dos sentidos para gastar menos hojas.'}</small>
-        <label className="check"><input type="checkbox" checked={turn} onChange={(e) => void updateJob(item.id, { rotate: e.target.checked }).catch((er) => onError(er instanceof Error ? er.message : 'No se pudo guardar'))} /><span>Se pueden girar las piezas{veta && !turn ? ' (la cotización dice color con veta)' : ''}</span></label>
+        <label className="check"><input type="checkbox" checked={turn} onChange={(e) => void updateJob(item.id, { rotate: e.target.checked }).catch((er) => onError(explicar(er, 'guardar el corte')))} /><span>Se pueden girar las piezas{veta && !turn ? ' (la cotización dice color con veta)' : ''}</span></label>
         <label className="check"><input type="checkbox" checked={order} onChange={(e) => setOrder(e.target.checked)} /><span>Ver el orden de los cortes</span></label>
         {order && (
           <div className="chips" role="group" aria-label="Cómo ordenar los cortes">

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createContact, deleteContact } from './contacts'
 import { contactBalance, contactDebts } from './debts'
 import { db } from './db'
@@ -273,8 +273,8 @@ describe('convertir en venta', () => {
     expect(await stockFromMovements(silla.id)).toBe(6)
     const items = await getItems(sale.id)
     expect(items.map((i) => [i.name, i.quantity, i.unitPriceCents])).toEqual([['Silla de pino', 4, 80000], ['Instalación', 1, 30000], ['IVA 16%', 1, 56000]])
-    // el IVA no cuenta como ganancia: solo ganan las sillas y la instalación (costo 0)
-    expect(saleProfit(items)).toBe(4 * (80000 - 40000) + 30000)
+    // solo cuentan las sillas: la instalación y el IVA no son productos del inventario y no se sabe su costo
+    expect(saleProfit(items)).toBe(4 * (80000 - 40000))
   })
 
   it('sin IVA no agrega la línea de IVA', async () => {
@@ -353,14 +353,15 @@ describe('borrado automático de las que no se concretan', () => {
     const { autoDeletable, deleteOn, deletingSoon, keepQuote, purgeStaleQuotes } = await import('./quotes')
     const c = await cliente()
     const q = await createQuote(B, { contactId: c.id, validUntil: '2027-01-30', taxRate: 0, items: [free('Mesa', 1, 100000)] })
-    await db.quote.update(q.id, { createdAt: '2027-01-01T18:00:00.000Z' })
+    await db.quote.update(q.id, { createdAt: '2027-01-01T18:00:00.000Z', updatedAt: '2027-01-01T18:00:00.000Z' })
     const tz = 'America/Mexico_City'
     let row = (await db.quote.get(q.id))!
     expect(autoDeletable(row)).toBe(true)
     expect(deleteOn(row, tz)).toBe('2027-01-31')
     expect(deletingSoon([row], '2027-01-25', tz)).toHaveLength(0)
     expect(deletingSoon([row], '2027-01-26', tz)).toHaveLength(1)
-    await keepQuote(q.id, '2027-01-27', tz)
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-27T18:00:00.000Z') })
+    try { await keepQuote(q.id, '2027-01-27', tz) } finally { vi.useRealTimers() }
     row = (await db.quote.get(q.id))!
     expect(deleteOn(row, tz)).toBe('2027-03-02')
     expect(await purgeStaleQuotes(B, '2027-02-15', tz)).toBe(0)
@@ -374,8 +375,33 @@ describe('borrado automático de las que no se concretan', () => {
     expect(autoDeletable({ status: 'converted' } as never)).toBe(false)
     expect(autoDeletable({ status: 'rejected' } as never)).toBe(true)
   })
+  it('los 30 días cuentan desde la última vez que se movió; lo que se pidió conservar manda si es más', async () => {
+    const { deleteOn } = await import('./quotes')
+    const tz = 'America/Mexico_City'
+    const q = { createdAt: '2027-01-01T18:00:00.000Z', updatedAt: '2027-01-30T18:00:00.000Z' }
+    expect(deleteOn(q, tz)).toBe('2027-03-01')
+    expect(deleteOn({ ...q, keepUntil: '2027-02-10' }, tz)).toBe('2027-03-01')
+    expect(deleteOn({ ...q, keepUntil: '2027-04-10' }, tz)).toBe('2027-04-10')
+  })
+  it('no se borran las que ya avanzaron con el cliente: visita, opción elegida o aceptada en línea', async () => {
+    const { autoDeletable } = await import('./quotes')
+    expect(autoDeletable({ status: 'pending', visit: { kind: 'closet', values: {}, checks: [], at: '' } } as never)).toBe(false)
+    expect(autoDeletable({ status: 'pending', chosenOption: 0 } as never)).toBe(false)
+    expect(autoDeletable({ status: 'pending', acceptedOnline: '2027-01-02T00:00:00.000Z' } as never)).toBe(false)
+  })
+  it('con una cita pendiente en la Agenda se conserva hasta 30 días después de la cita', async () => {
+    const { deleteOn, purgeStaleQuotes } = await import('./quotes')
+    const c = await cliente()
+    const q = await createQuote(B, { contactId: c.id, validUntil: '2027-01-30', taxRate: 0, items: [free('Mesa', 1, 100000)] })
+    await db.quote.update(q.id, { createdAt: '2027-01-01T18:00:00.000Z', updatedAt: '2027-01-01T18:00:00.000Z' })
+    await db.appointment.put({ id: 'cita-1', businessId: B, kind: 'medir', date: '2027-02-20', title: 'Medir', address: '', note: '', linkId: q.id, createdAt: '', updatedAt: '' } as never)
+    expect(await purgeStaleQuotes(B, '2027-02-15', 'America/Mexico_City')).toBe(0)
+    const row = (await db.quote.get(q.id))!
+    expect(row.deletedAt).toBeFalsy()
+    expect(deleteOn(row, 'America/Mexico_City')).toBe('2027-03-22')
+  })
   it('las que ya existían tienen al menos su aviso antes de borrarse', async () => {
     const { deleteOn } = await import('./quotes')
-    expect(deleteOn({ createdAt: '2026-08-01T18:00:00.000Z' }, 'America/Mexico_City')).toBe('2026-12-03')
+    expect(deleteOn({ createdAt: '2026-08-01T18:00:00.000Z', updatedAt: '2026-08-01T18:00:00.000Z' }, 'America/Mexico_City')).toBe('2026-12-03')
   })
 })

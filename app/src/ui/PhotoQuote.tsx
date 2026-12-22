@@ -44,7 +44,7 @@ export default function PhotoQuote({ business, products, baseOpts, onIntent }: {
     try {
       const g = await analyzeFurniture({ ...(photos.length > 0 && { images: photos.map((p) => p.data), mediaType: 'image/jpeg' }), text, catalog: photoCatalog(business, products) })
       const intent = photoIntent(g, business, products, baseOpts)
-      if (!intent) throw new Error('El asistente eligió algo que ya no está en la lista. Intenta de nuevo.')
+      if (!intent) throw new Error('El asistente eligió algo que ya no está en la lista. Vuelve a intentar.')
       onIntent(intent)
       setGuess({ ...g, intent })
     } catch (e) {
@@ -85,7 +85,7 @@ export default function PhotoQuote({ business, products, baseOpts, onIntent }: {
             {guess.assumptions.length > 0 && <ul>{guess.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
             <small className="muted">{CONF[guess.confidence]}. Puedes corregir cualquier dato.</small>
             {guess.client && (
-              <div className="chat-client">
+              <div>
                 <strong>Del chat:</strong> {[guess.client.name, guess.client.phone, guess.client.when && `lo quiere: ${guess.client.when}`, guess.client.address].filter(Boolean).join(' · ')}
                 {guess.client.summary && <><br />{guess.client.summary}</>}
                 <div className="quick">

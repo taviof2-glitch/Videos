@@ -3,15 +3,15 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { docNumber } from '../data/folio'
 import { formatMoney, parseMoney } from '../data/money'
-import { createOrder, getOrder, getOrderItems, updateOrder } from '../data/orders'
+import { createOrder, getOrder, getOrderItems, shortOf, updateOrder } from '../data/orders'
 import { findByCode, listProducts } from '../data/products'
 import { formatQuantity, parseQuantity } from '../data/quantity'
 import { lineTotal } from '../data/transactions'
 import type { Business, Order, OrderItem } from '../data/types'
 import { optionKey, productOptions, toOption, type ProductOption } from '../ui/productOptions'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, TriangleAlert } from 'lucide-react'
 
-type Line = { key: string; productId: string; variantId?: string; name: string; qty: string; price: string }
+type Line = { key: string; productId?: string; variantId?: string; name: string; qty: string; price: string }
 const centsToInput = (c: number) => (c ? (c / 100).toFixed(2) : '')
 
 /** Nuevo pedido (`/pedidos/nuevo`) o edición (`/pedidos/:id/editar`). */
@@ -54,7 +54,7 @@ function Editor({ business, order, oldItems }: { business: Business; order?: Ord
   function addProduct(o: ProductOption) {
     setError('')
     setLines((prev) => {
-      const same = prev.find((l) => optionKey(l.productId, l.variantId) === o.key)
+      const same = prev.find((l) => l.productId && optionKey(l.productId, l.variantId) === o.key)
       if (same) return prev.map((l) => (l === same ? { ...l, qty: String((parseQuantity(l.qty) ?? 0) + 1) } : l))
       return [...prev, { key: crypto.randomUUID(), productId: o.productId, variantId: o.variantId, name: o.name, qty: '1', price: centsToInput(o.priceCents) }]
     })
@@ -86,7 +86,7 @@ function Editor({ business, order, oldItems }: { business: Business; order?: Ord
     try {
       const input = { customerName: customer, notes, source: order?.source ?? ('manual' as const), items: lines.map((l, i) => ({ productId: l.productId, variantId: l.variantId, name: l.name, quantity: parsed[i].qty!, unitPriceCents: parsed[i].price! })) }
       const saved = order ? await updateOrder(order.id, input) : await createOrder(business.id, input)
-      navigate(`/pedidos/${saved.id}`, { replace: true })
+      navigate(`/pedidos/${saved.id}`, { replace: true, state: { nuevo: !order } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')
       setSaving(false)
@@ -125,7 +125,9 @@ function Editor({ business, order, oldItems }: { business: Business; order?: Ord
         {products?.length === 0 && <p className="muted">Primero crea productos en el <Link to="/inventario/nuevo">inventario</Link>.</p>}
         {lines.length > 0 && (
           <ul className="cart">
-            {lines.map((l, i) => (
+            {lines.map((l, i) => {
+              const left = parsed[i].qty ? shortOf(products ?? [], { productId: l.productId, variantId: l.variantId, quantity: parsed[i].qty! }) : undefined
+              return (
               <li key={l.key}>
                 <div className="row-between">
                   <strong>{l.name}</strong>
@@ -142,8 +144,10 @@ function Editor({ business, order, oldItems }: { business: Business; order?: Ord
                   </label>
                 </div>
                 {parsed[i].qty && parsed[i].price !== null && <p className="muted line-total">Importe {money(lineTotal(parsed[i].qty!, parsed[i].price!))}</p>}
+                {left !== undefined && <p className="warn"><TriangleAlert className="i-inline" aria-hidden /> Solo hay {formatQuantity(left)} en inventario. Puedes guardar igual.</p>}
               </li>
-            ))}
+              )
+            })}
           </ul>
         )}
         <label>

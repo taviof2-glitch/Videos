@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
 import { formatMoney } from '../data/money'
-import { Recycle } from 'lucide-react'
+import { Lightbulb, Recycle } from 'lucide-react'
 import { listOffcuts, offcutColors, planWithOffcuts, saveOffcuts, applyOffcutPlan, type NeedPiece, type OffcutDraft, type OffcutPlan } from '../data/offcuts'
 import type { Business } from '../data/types'
+import { explicar } from './forms'
 
 const cm = (mm: number) => Math.round(mm) / 10
 
@@ -31,7 +32,7 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
   const [color, setColor] = useState(colors[0] ?? '')
   const [colorFondo, setColorFondo] = useState('Blanco')
   const [plan, setPlan] = useState<{ board: OffcutPlan; fondo?: OffcutPlan }>()
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
   // Sugerencia automática: cuántas piezas de este mueble saldrían de la retacera (de cualquier color) y cuánto se ahorra.
   const hint = useMemo(() => {
@@ -44,33 +45,45 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
   }, [stock, board, esp, fixed, sheetPrice, sheetArea])
 
   function check() {
-    setMsg('')
+    setMsg(undefined)
     setPlan({
       board: planWithOffcuts(board, stock, { kind: 'tablero', esp, color: color || undefined }, { fixed }),
       ...(fondo.length > 0 && { fondo: planWithOffcuts(fondo, stock, { kind: 'fondo', esp: 3 }) }),
     })
   }
 
+  const fail = (e: unknown) => setMsg({ ok: false, text: explicar(e, 'guardar el retazo') })
+
   async function use() {
     if (!plan) return
     setBusy(true)
-    await applyOffcutPlan(business.id, plan.board, title)
-    if (plan.fondo?.used.length) await applyOffcutPlan(business.id, plan.fondo, title)
-    setBusy(false)
-    setPlan(undefined)
-    setMsg('Listo: se quitaron de la retacera los retazos usados y se guardó lo que les sobra.')
+    try {
+      // Tablero y fondo en un solo guardado: si falla no queda la mitad hecha.
+      await applyOffcutPlan(business.id, { used: [...plan.board.used, ...(plan.fondo?.used ?? [])], leftovers: [...plan.board.leftovers, ...(plan.fondo?.leftovers ?? [])] }, title)
+      setPlan(undefined)
+      setMsg({ ok: true, text: 'Listo: se quitaron de la retacera los retazos usados y se guardó lo que les sobra.' })
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function save() {
     setBusy(true)
-    const saved = await saveOffcuts(business.id, rests.map((r) => ({ ...r, color: (r.kind === 'fondo' ? colorFondo : color).trim() || 'Sin color', from: title })))
-    setBusy(false)
-    setOpen(undefined)
-    setMsg(`✓ ${saved.length} ${saved.length === 1 ? 'sobrante guardado' : 'sobrantes guardados'} en la retacera (Material del taller).`)
+    try {
+      const saved = await saveOffcuts(business.id, rests.map((r) => ({ ...r, color: (r.kind === 'fondo' ? colorFondo : color).trim() || 'Sin color', from: title })))
+      setOpen(undefined)
+      setMsg({ ok: true, text: `${saved.length} ${saved.length === 1 ? 'sobrante guardado' : 'sobrantes guardados'} en la retacera (Material del taller).` })
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy(false)
+    }
   }
 
   const result = plan && (
-    <div className="offcut-result">
+    <div>
       {[['Tablero', plan.board] as const, ...(plan.fondo ? [['Fondo', plan.fondo] as const] : [])].map(([label, p]) => (
         <div key={label}>
           {p.candidates === 0 ? (
@@ -98,9 +111,9 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
   )
 
   return (
-    <section className="card form offcut-tools">
+    <section className="card form">
       <h2><Recycle className="i-inline" aria-hidden /> Retacera</h2>
-      {hint && <p className="note-box">💡 {hint.all ? 'Todo el tablero de este mueble' : `${hint.count} ${hint.count === 1 ? 'pieza' : 'piezas'} de este mueble`} {hint.all ? 'sale' : 'salen'} de tu retacera de {esp} mm{hint.savedCents ? ` (≈ ${formatMoney(hint.savedCents, business.currency)} de material)` : ''}. Revisa el color con «¿Sale con retacera?».</p>}
+      {hint && <p className="note-box"><Lightbulb className="i-inline" aria-hidden /> {hint.all ? 'Todo el tablero de este mueble' : `${hint.count} ${hint.count === 1 ? 'pieza' : 'piezas'} de este mueble`} {hint.all ? 'sale' : 'salen'} de tu retacera de {esp} mm{hint.savedCents ? ` (≈ ${formatMoney(hint.savedCents, business.currency)} de material)` : ''}. Revisa el color con «¿Sale con retacera?».</p>}
       <div className="quick">
         <button type="button" className={`btn ${open === 'check' ? 'primary' : 'ghost'}`} onClick={() => { setOpen(open === 'check' ? undefined : 'check'); setPlan(undefined) }}>¿Sale con retacera?</button>
         <button type="button" className={`btn ${open === 'save' ? 'primary' : 'ghost'}`} disabled={!rests.length} onClick={() => setOpen(open === 'save' ? undefined : 'save')}>Guardar sobrantes</button>
@@ -129,7 +142,7 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
           <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>Guardar en la retacera</button>
         </>
       )}
-      {msg && <p className="success" role="status">{msg}</p>}
+      {msg && <p className={msg.ok ? 'notice ok' : 'notice bad'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
     </section>
   )
 }

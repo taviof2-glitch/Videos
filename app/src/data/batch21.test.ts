@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { initialBase, templateOf, defaultValues, defaultOpts } from './bases'
+import { initialBase, templateOf, defaultValues, defaultOpts, doorWidth, drawers, type BPiece } from './bases'
 import { createBusiness } from './business'
 import { addChange, applyChanges, changesTotal, setChangeStatus } from './changes'
 import { createContact } from './contacts'
@@ -9,7 +9,7 @@ import { qrSvg } from './qr'
 import { checkQuote } from './quoteCheck'
 import { quoterSettings } from './quoter'
 import { createQuote, getQuote, getQuoteItems, listQuotes } from './quotes'
-import { calcDoor, calcDrawer, calcSpaces } from './shopCalc'
+import { calcDoor, calcDrawer, calcSpaces, DOOR_GAPS } from './shopCalc'
 import type { Business } from './types'
 import { assemblySteps, cutPlan, drillPlans, hingePositions, nextState, pieceProgress, setPieceState, shopData, shopUnits } from './workshop'
 import { worth } from './worth'
@@ -40,14 +40,14 @@ describe('taller de la obra', () => {
     const placed = plan.sheets.reduce((s, x) => s + x.steps.length, 0)
     expect(placed + plan.tooBig.length).toBe(units.length)
     expect(new Set(plan.sheets.flatMap((s) => s.steps.map((x) => x.no))).size).toBe(placed)
-    await setPieceState(job.id, job.job, 1, 1)
+    await setPieceState(job.id, 1, 1)
     job = (await listJobs(biz.id))[0]
-    await setPieceState(job.id, job.job, 2, 3)
+    await setPieceState(job.id, 2, 3)
     job = (await listJobs(biz.id))[0]
     const p = pieceProgress(job.job, units)
     expect(p.cut).toBe(2)
     expect(p.built).toBe(1)
-    await setPieceState(job.id, job.job, 1, 0)
+    await setPieceState(job.id, 1, 0)
     expect((await listJobs(biz.id))[0].job.pieceState).toEqual({ '2': 3 })
     expect(nextState(1, true)).toBe(3)
     expect(nextState(1, false)).toBe(2)
@@ -73,16 +73,29 @@ describe('calculadora', () => {
     expect(calcSpaces({ total: 1000, espacios: 3, esp: 15, exterior: false }).each).toBe(323.3)
   })
   it('puertas sobrepuestas, medias e interiores', () => {
-    const base = { ancho: 770, alto: 690, esp: 15, puertas: 2, luz: 3 }
-    expect(calcDoor({ ...base, kind: 'completa' })).toMatchObject({ w: 397, h: 717, hinges: 2 })
-    expect(calcDoor({ ...base, kind: 'interior' })).toMatchObject({ w: 380, h: 684 })
+    const base = { ancho: 770, alto: 690, esp: 15, puertas: 2, luz: 3, junta: 10 }
+    expect(calcDoor({ ...base, kind: 'completa' })).toMatchObject({ w: 392, h: 714, hinges: 2 })
+    expect(calcDoor({ ...base, kind: 'interior', junta: 3 })).toMatchObject({ w: 380, h: 684 })
     expect(calcDoor({ ...base, kind: 'media', puertas: 1 }).w).toBe(782)
+  })
+  it('puertas sobrepuestas: mismo ancho que el estándar de Bases y la nota dice las holguras reales', () => {
+    // Hueco de 800 × 700 con tablero de 15 = mueble de 830 por fuera.
+    const r = calcDoor({ ancho: 800, alto: 700, esp: 15, puertas: 2, kind: 'completa', ...DOOR_GAPS })
+    expect(r).toMatchObject({ w: doorWidth(830, 2), h: 724 })
+    expect(r.w).toBe(407)
+    expect(r.notes[0]).toBe('Quedan 3 mm en cada orilla y 10 mm entre puertas.')
+    expect(calcDoor({ ancho: 400, alto: 700, esp: 15, puertas: 1, kind: 'completa', ...DOOR_GAPS }).notes[0]).toBe('Quedan 3 mm en cada orilla.')
   })
   it('cajón con corredera telescópica', () => {
     const r = calcDrawer({ ancho: 450, fondo: 520, altoFrente: 180, esp: 15, holgura: 12.7, atras: 20 })
     expect(r.slide).toBe(500)
     expect(r.pieces[0]).toMatchObject({ l: 500, a: 140, q: 2 })
     expect(r.pieces[1].l).toBe(424 - 30)
+    // El fondo entra 4 mm en cada ranura: 8 mm más que el interior, igual que en Bases.
+    expect(r.pieces[2]).toMatchObject({ l: 478, a: 402 })
+    const enBases: BPiece[] = []
+    drawers(1, { wh: 450, dint: 520, tapaW: 477, tapaH: 180, e: 15, hw: { bis: 0, corr: {}, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 }, out: enBases })
+    expect(enBases.find((p) => p.n === 'Fondo de cajón')).toMatchObject({ l: r.pieces[2].l, a: 402 })
   })
 })
 
@@ -129,8 +142,15 @@ describe('cambios a media obra', () => {
   })
 })
 
-import { angleCut, boardFeet, diagonal, drawerStack, edgeBanding, finishLiters, inchToMm, ledPower, levelAngles, mmToInch, piecesPerSheet, shelfSag, slats, slidingDoors } from './shopCalc2'
+import { angleCut, boardFeet, closetHeights, diagonal, drawerStack, edgeBanding, finishLiters, inchToMm, ledPower, levelAngles, mmToInch, piecesPerSheet, shelfSag, slats, slidingDoors } from './shopCalc2'
 describe('más cálculos de taller', () => {
+  it('alturas de closet: no sugiere nada más arriba que el closet', () => {
+    const bajo = closetHeights(1200)
+    expect(bajo.every((h) => h.mm <= 1200)).toBe(true)
+    expect(bajo.map((h) => h.label)).not.toContain('Tubo para pantalón doblado')
+    expect(bajo.map((h) => h.label)).toContain('Cajones: hasta esta altura para verlos por dentro')
+    expect(closetHeights(2400).map((h) => h.label)).toContain('Tubo para pantalón doblado')
+  })
   it('pie tablar: grueso × ancho × largo ÷ 12', () => {
     expect(boardFeet({ gruesoIn: 1, anchoIn: 8, largoFt: 8, piezas: 1, precioPt: 35 })).toEqual({ each: 5.33, total: 5.33, costEach: 186.67, cost: 186.67 })
     expect(boardFeet({ gruesoIn: 2, anchoIn: 6, largoFt: 10, piezas: 3, precioPt: 40 })).toMatchObject({ each: 10, total: 30, cost: 1200 })
@@ -141,6 +161,11 @@ describe('más cálculos de taller', () => {
     expect(slidingDoors({ ancho: 2400, alto: 2400, hojas: 3, traslape: 50, descAlto: 40 })).toEqual({ w: 834, h: 2360, riel: 2400 })
     expect(diagonal(300, 400)).toBe(500)
     expect(slats({ muro: 2400, tablilla: 40, separacion: 20 })).toEqual({ n: 40, gap: 20.5 })
+    // Muro donde no caben dos tablillas (pasa al ir tecleando la medida): antes se ciclaba sin fin.
+    expect(slats({ muro: 60, tablilla: 40, separacion: 20 })).toEqual({ n: 1, gap: 0 })
+    expect(slats({ muro: 100, tablilla: 60, separacion: 20 })).toEqual({ n: 1, gap: 0 })
+    expect(slats({ muro: 100, tablilla: 40, separacion: 0 })).toEqual({ n: 2, gap: 20 })
+    expect(slats({ muro: 30, tablilla: 40, separacion: 20 })).toBeUndefined()
     expect(angleCut(400, 400)).toEqual({ largo: 565.7, ang: 45, comp: 45 })
   })
   it('repisa, hoja, canto, LED, barniz y pulgadas', () => {
@@ -176,8 +201,11 @@ describe('liquidar una obra anota el dinero', () => {
   it('cotización sin venta: se vuelve venta pagada', async () => {
     const job = await baseJob()
     expect(job.balanceCents).toBe(500000)
-    expect(await settleJob(biz.id, job.id)).toEqual({ cents: 500000, how: 'venta' })
+    // La forma de pago que se elige es la que queda en la venta (antes todo caía en Efectivo).
+    const done = await settleJob(biz.id, job.id, 'transfer')
     const after = (await listJobs(biz.id))[0]
+    expect(done).toEqual({ cents: 500000, how: 'venta', saleId: after.sale!.id })
+    expect(after.sale?.paymentMethod).toBe('transfer')
     expect(after.balanceCents).toBe(0)
     expect(after.sale?.status).toBe('paid')
     expect(after.sale?.amountCents).toBe(500000)
@@ -187,8 +215,10 @@ describe('liquidar una obra anota el dinero', () => {
     const job = await baseJob()
     await convertQuote(job.id, { credit: true, advanceCents: 200000 })
     expect((await listJobs(biz.id))[0].balanceCents).toBe(300000)
-    expect(await settleJob(biz.id, job.id)).toEqual({ cents: 300000, how: 'abono' })
+    const saleId = (await listJobs(biz.id))[0].sale!.id
+    expect(await settleJob(biz.id, job.id, 'card')).toEqual({ cents: 300000, how: 'abono', saleId })
     expect((await listJobs(biz.id))[0].balanceCents).toBe(0)
+    expect((await db.payment.where({ transactionId: saleId }).toArray()).map((p) => [p.amountCents, p.method])).toContainEqual([300000, 'card'])
     void addPayment
   })
 })
@@ -219,6 +249,12 @@ describe('lote 22: visita, herramientas, aprender', () => {
     await lendTool(biz.id, t.id, 'Chuy', '2026-12-01')
     b = (await getBusiness(biz.id))!
     expect(listTools(b)[0]).toMatchObject({ lentTo: 'Chuy', lentAt: '2026-12-01' })
+    // Corregir sus datos no borra a quién está prestada ni la duplica.
+    await saveTool(biz.id, { id: t.id, name: 'Router 2 HP', brand: 'Makita', priceCents: 450000 })
+    b = (await getBusiness(biz.id))!
+    expect(listTools(b)).toHaveLength(1)
+    expect(listTools(b)[0]).toMatchObject({ name: 'Router 2 HP', brand: 'Makita', priceCents: 450000, lentTo: 'Chuy', lentAt: '2026-12-01' })
+    expect(listTools(b)[0].warrantyMonths).toBeUndefined()
     await lendTool(biz.id, t.id, '', '2026-12-02')
     expect(listTools((await getBusiness(biz.id))!)[0].lentTo).toBeUndefined()
   })

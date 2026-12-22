@@ -1,6 +1,7 @@
 // Avisos push del equipo: este teléfono se suscribe (Web Push) y la app avisa a los demás teléfonos del negocio
 // cuando alguien mueve una obra de etapa. El envío lo hace api/push.ts; aquí solo se suscribe y se pide el envío.
 import { SUPABASE_KEY, SUPABASE_URL } from './config'
+import { fetchWithTimeout } from './net'
 import { sessionToken } from './runner'
 
 export type PushState = 'unsupported' | 'denied' | 'on' | 'off'
@@ -32,13 +33,18 @@ function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
   return out
 }
 
+// Con mala señal el botón de activar avisos se quedaba esperando sin fin.
+const NO_ANSWER = 'No hay conexión. Vuelve a intentar.'
+
 async function rpc(fn: string, args: Record<string, unknown>) {
   const token = await sessionToken().catch(() => undefined)
   if (!token) throw new Error('Entra a tu cuenta en «Cuenta y nube» para recibir avisos.')
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+  const r = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: 'POST',
     headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(args),
+  }, 15_000).catch(() => {
+    throw new Error(NO_ANSWER)
   })
   if (!r.ok) throw new Error('No se pudo guardar en la nube. Revisa que este negocio esté conectado a tu cuenta.')
 }
@@ -49,8 +55,10 @@ export async function enablePush(businessId: string, employeeId?: string): Promi
   if (needsInstall()) throw new Error('En iPhone primero instala la app: Compartir → «Agregar a inicio», ábrela desde ahí y activa los avisos.')
   if ((await Notification.requestPermission()) !== 'granted') throw new Error('No diste permiso de avisos. Actívalo en los ajustes del navegador para esta página.')
   const reg = await registration()
-  if (!reg) throw new Error('La app todavía se está instalando. Cierra y vuelve a abrir, e intenta otra vez.')
-  const res = await fetch('/api/push')
+  if (!reg) throw new Error('La app todavía se está instalando. Cierra y vuelve a abrir, y vuelve a intentar.')
+  const res = await fetchWithTimeout('/api/push', {}, 10_000).catch(() => {
+    throw new Error(NO_ANSWER)
+  })
   const { key } = ((await res.json().catch(() => ({}))) as { key?: string })
   if (!key) throw new Error('Los avisos todavía no están configurados en el servidor.')
   const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) }))

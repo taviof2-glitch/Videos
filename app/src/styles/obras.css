@@ -1,0 +1,26 @@
+/* Estilos de «obras». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* La obra que se abre o cambia de etapa queda a la vista debajo del encabezado fijo, no tapada por él. */
+.job-rows > li { scroll-margin-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--sp-3)); }
+/* Cierre de la obra: las cifras («− $873.72») no se parten en dos renglones. */
+.final-rows b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* «Entregar y cobrar»: cinco pasos en una fila; se toca cualquiera para ir a él. */
+.deliver { display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }
+.deliver h3, .deliver p, .deliver .quick { margin: 0; }
+.deliver-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.deliver-steps button { display: grid; justify-items: center; gap: var(--sp-1); width: 100%; min-height: var(--tap); padding: var(--sp-1) 0; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.deliver-steps span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-pill); background: var(--fill); color: var(--ink-2); font-weight: 700; }
+.deliver-steps svg { width: 16px; height: 16px; }
+.deliver-steps .done span { background: var(--sale-soft); color: var(--ok-ink); }
+.deliver-steps .on { color: var(--ink); }
+.deliver-steps .on span { background: var(--brand-solid); color: var(--on-brand); }
+
+/* Computadora: las columnas usan todo el ancho; lo demás de la pantalla se queda a ancho de lectura, centrado. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .board-col { min-width: 200px; }
+}
+@media (min-width: 1024px) {
+  .content:has(> .board) > :not(.board) { width: 100%; max-width: var(--read); margin-inline: auto; }
+  .content:has(> .board) > .link-row { padding-inline: 0; }
+}

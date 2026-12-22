@@ -5,7 +5,7 @@ import type { JobOverrides, JobType, Mat, QLine, QuoterConfig } from '../data/qu
 const toCents = (v: string) => Math.round((Number(v.replace(/[^0-9.]/g, '')) || 0) * 100)
 
 /** Dentro del Cotizador: paquetes de varios muebles y electrodomésticos como renglón aparte. Cerrado, para no alargar la pantalla. */
-export default function QuoterAddOns(props: { cfg: QuoterConfig; types: Record<string, JobType>; mats: Mat[]; over: JobOverrides; money: (c: number) => string; onAdd: (lines: QLine[], what: string) => void }) {
+export default function QuoterAddOns(props: { cfg: QuoterConfig; types: Record<string, JobType>; mats: Mat[]; over: JobOverrides; money: (c: number) => string; /** `pack` = es un paquete completo (no un renglón suelto). */ onAdd: (lines: QLine[], what: string, pack?: boolean) => void }) {
   const { cfg, types, mats, over, money, onAdd } = props
   const [name, setName] = useState('')
   const [price, setPrice] = useState('')
@@ -22,7 +22,7 @@ export default function QuoterAddOns(props: { cfg: QuoterConfig; types: Record<s
           return (
             <li key={pk.key}>
               <span><strong>{pk.name}</strong> · {money(total)}<br /><small className="muted">{pk.hint} · {pk.off}% menos</small></span>
-              <button type="button" className="btn ghost small" disabled={!lines.length} onClick={() => onAdd(lines, `el paquete «${pk.name}»`)}>Agregar</button>
+              <button type="button" className="btn ghost small" disabled={!lines.length} onClick={() => onAdd(lines, `el paquete «${pk.name}»`, true)}>Agregar</button>
             </li>
           )
         })}

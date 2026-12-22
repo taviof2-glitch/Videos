@@ -1,27 +1,33 @@
 // Cambios a media obra: lo que pide el cliente después de aceptar, con su precio. Se aceptan desde la app o desde el
 // enlace de seguimiento del cliente; al aceptarse se suman a la cotización como un renglón («Cambio: …»).
 import { db } from './db'
-import { updateJob, type JobItem } from './jobs'
+import { mutateJob, type JobItem } from './jobs'
 import { getQuoteItems, updateQuote, type QuoteItemInput } from './quotes'
 import type { JobChangeOrder, QuoteJob } from './types'
 
 export const CHANGE_PREFIX = 'Cambio: '
 const list = (job: QuoteJob) => job.changes ?? []
-const save = (id: string, changes: JobChangeOrder[]) => updateJob(id, { changes: changes.length ? changes : undefined })
+/** Aplica el cambio sobre la lista guardada en ese momento (no la copia de la pantalla): dos cambios seguidos no se pisan. */
+const edit = (id: string, fn: (changes: JobChangeOrder[]) => JobChangeOrder[]) => mutateJob(id, (job) => {
+  const { changes: _c, ...rest } = job
+  const next = fn(list(job))
+  return { ...rest, ...(next.length && { changes: next }) }
+})
 
 export async function addChange(item: JobItem, text: string, cents: number): Promise<void> {
   if (!text.trim()) throw new Error('Escribe qué cambio pidió el cliente')
-  await save(item.id, [...list(item.job), { id: crypto.randomUUID(), at: new Date().toISOString(), text: text.trim().slice(0, 200), cents: Math.max(0, Math.round(cents)), status: 'pendiente' }])
+  await edit(item.id, (cur) => [...cur, { id: crypto.randomUUID(), at: new Date().toISOString(), text: text.trim().slice(0, 200), cents: Math.max(0, Math.round(cents)), status: 'pendiente' }])
 }
 
 export async function removeChange(item: JobItem, id: string): Promise<void> {
-  const c = list(item.job).find((x) => x.id === id)
-  if (c?.applied) throw new Error('Ese cambio ya está sumado a la cotización: quítalo editando la cotización')
-  await save(item.id, list(item.job).filter((x) => x.id !== id))
+  await edit(item.id, (cur) => {
+    if (cur.find((x) => x.id === id)?.applied) throw new Error('Ese cambio ya está sumado a la cotización: quítalo editando la cotización')
+    return cur.filter((x) => x.id !== id)
+  })
 }
 
 export async function setChangeStatus(item: JobItem, id: string, status: JobChangeOrder['status']): Promise<void> {
-  await save(item.id, list(item.job).map((x) => (x.id === id ? { ...x, status, ...(status === 'aceptado' && !x.acceptedAt && { acceptedAt: new Date().toISOString() }) } : x)))
+  await edit(item.id, (cur) => cur.map((x) => (x.id === id ? { ...x, status, ...(status === 'aceptado' && !x.acceptedAt && { acceptedAt: new Date().toISOString() }) } : x)))
 }
 
 /** Cambios aceptados que todavía no están en la cotización. */
@@ -48,7 +54,6 @@ export async function applyChanges(item: JobItem): Promise<{ applied: number; ma
     for (const c of todo) if (c.cents > 0) items.push({ name: `${CHANGE_PREFIX}${c.text}`, quantity: 1, unitPriceCents: Math.round(c.cents / rate) })
     await updateQuote(q.id, { title: q.title, contactId: q.contactId, validUntil: q.validUntil, taxRate: q.taxRate, advanceCents: q.advanceCents, payBy: q.payBy, notes: q.notes, items, quoter: q.quoter })
   }
-  const fresh = (await db.quote.get(item.id))?.job ?? (await db.txn.get(item.id))?.job ?? item.job
-  await save(item.id, list(fresh).map((c) => (todo.some((t) => t.id === c.id) ? { ...c, applied: true } : c)))
+  await edit(item.id, (cur) => cur.map((c) => (todo.some((t) => t.id === c.id) ? { ...c, applied: true } : c)))
   return { applied: todo.length, manual }
 }

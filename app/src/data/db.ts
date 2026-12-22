@@ -22,10 +22,11 @@ export class AppDB extends Dexie {
   product!: EntityTable<Product, 'id'>
   productVariant!: EntityTable<ProductVariant, 'id'>
   stockMovement!: EntityTable<StockMovement, 'id'>
-  // T15: solo de este dispositivo (ni se sincronizan ni van en la copia de seguridad).
+  // Empleados (con su PIN), citas y guardados viajan a la nube y van en la copia de seguridad, como lo demás.
   employee!: EntityTable<Employee, 'id'>
   appointment!: EntityTable<Appointment, 'id'>
   doc!: EntityTable<Doc, 'id'>
+  // T15: solo de este dispositivo (ni se sincronizan ni van en la copia de seguridad).
   outbox!: EntityTable<OutboxEntry, 'seq'>
   syncState!: EntityTable<SyncStateRow, 'key'>
 

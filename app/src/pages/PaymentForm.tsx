@@ -22,7 +22,9 @@ export default function PaymentForm({ business }: { business: Business }) {
   const balance = useLiveQuery(async () => sumRemaining(await contactDebts(contactId)), [contactId])
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('cash')
-  const [date, setDate] = useState(() => toLocalInput(new Date().toISOString()))
+  // La hora en que se abrió el formulario: valor inicial y tope del calendario (un abono no puede ser futuro).
+  const [opened] = useState(() => toLocalInput(new Date().toISOString()))
+  const [date, setDate] = useState(opened)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -84,7 +86,7 @@ export default function PaymentForm({ business }: { business: Business }) {
         </label>
         <label>
           Fecha y hora
-          <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput time value={date} max={opened} onChange={(e) => setDate(e.target.value)} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn sale sticky-save" type="submit" disabled={saving || balance === 0}>{saving ? 'Guardando…' : receivable ? 'Registrar abono' : 'Registrar pago'}</button>

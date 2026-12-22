@@ -90,8 +90,8 @@ export type Stats = {
   topSuppliers: PersonTotal[]
   /** Flujo de caja: cobrado, pagado y utilidad (igual que el Balance). */
   cash: Balance
-  /** Precio − costo de las ventas con productos (las ventas rápidas no tienen costo y no cuentan). */
-  productProfitCents: number
+  /** Precio − costo de los productos del inventario vendidos. Nada si no se vendió ninguno (los muebles a la medida no tienen costo aquí). */
+  productProfitCents?: number
   topProducts: TopProduct[]
   /** Gastos registrados (incluye los de crédito) por categoría, de mayor a menor. */
   expensesByCategory: CategoryTotal[]
@@ -126,9 +126,7 @@ export async function computeStats(businessId: string, period: StatsPeriod, anch
   }
   const salesCents = sales.reduce((sum, s) => sum + s.amountCents, 0)
 
-  const itemsBySale = new Map<string, TransactionItem[]>()
-  for (const i of items) itemsBySale.set(i.transactionId, [...(itemsBySale.get(i.transactionId) ?? []), i])
-  const productProfitCents = [...itemsBySale.values()].reduce((sum, list) => sum + saleProfit(list), 0)
+  const productProfitCents = items.some((i) => i.productId) ? saleProfit(items) : undefined
 
   const byProduct = new Map<string, TopProduct>()
   for (const i of items) {

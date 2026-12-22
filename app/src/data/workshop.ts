@@ -1,11 +1,12 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
 import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, sheetOf, TEMPLATES, writeSct, type BaseState, type BPiece, type Layout, type Hardware } from './bases'
-import { updateJob } from './jobs'
+import { mutateJob, updateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, DEFAULT_SPECS } from './cutlist'
 import { optimize, usefulOffcuts, type Cut } from './cutOptimizer'
 import { nido } from './nido'
+import { BOTTOM_RE, SHELF_RE, SIDE_RE } from './pieceNames'
 import { pieceCodes } from './standards'
 import { formCut, tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import type { Business, Quote, QuoteJob, QuoterSnapshot } from './types'
@@ -165,18 +166,43 @@ export const shopUnits = (q: Quote | undefined, business: Business, job?: QuoteJ
 /** Guarda el despiece corregido de la obra (o lo quita, para volver al calculado). El avance por pieza empieza de cero: cambian los números. */
 export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined): Promise<void> {
   const clean = (pieces ?? []).map((p) => ({ ...p, n: p.n.trim(), l: Math.round(Math.max(p.l, p.a)), a: Math.round(Math.min(p.l, p.a)), q: Math.round(p.q) })).filter((p) => p.n && p.l > 0 && p.a > 0 && p.q > 0)
-  await updateJob(jobId, { pieces: clean.length ? clean : undefined, pieceState: undefined })
+  await updateJob(jobId, { pieces: clean.length ? clean : undefined, pieceState: undefined, assemblyDone: undefined })
 }
 
 // ── Avance por pieza ────────────────────────────────────────────────────────────────────────────────────────────────
 export const PIECE_STATES = ['Por cortar', 'Cortada', 'Enchapada', 'Armada'] as const
 export const stateOf = (job: QuoteJob, no: number) => Math.min(3, Math.max(0, job.pieceState?.[String(no)] ?? 0))
 
-export async function setPieceState(jobId: string, job: QuoteJob, no: number, state: number): Promise<void> {
-  const next = { ...(job.pieceState ?? {}) }
-  if (state <= 0) delete next[String(no)]
-  else next[String(no)] = Math.min(3, state)
-  await updateJob(jobId, { pieceState: Object.keys(next).length ? next : undefined })
+/** Marca el avance de una pieza sobre lo guardado en ese momento: dos toques seguidos en piezas distintas no se pisan. */
+export async function setPieceState(jobId: string, no: number, state: number): Promise<void> {
+  await mutateJob(jobId, (job) => {
+    const { pieceState, ...rest } = job
+    const next = { ...(pieceState ?? {}) }
+    if (state <= 0) delete next[String(no)]
+    else next[String(no)] = Math.min(3, state)
+    return { ...rest, ...(Object.keys(next).length && { pieceState: next }) }
+  })
+}
+
+/** Palomea o despalomea un paso del armado sobre lo guardado en ese momento, para que no se pierda al cambiar de pestaña. */
+export async function toggleAssemblyStep(jobId: string, step: number): Promise<void> {
+  await mutateJob(jobId, (job) => {
+    const { assemblyDone, ...rest } = job
+    const cur = assemblyDone ?? []
+    const next = cur.includes(step) ? cur.filter((x) => x !== step) : [...cur, step].sort((a, b) => a - b)
+    return { ...rest, ...(next.length && { assemblyDone: next }) }
+  })
+}
+
+/**
+ * Lo que se entendió en manos libres. Solo palabras completas: «ya» suelto no cuenta, porque «raya», «vaya» o
+ * «ya casi» marcaban la pieza como cortada. (No se usa \b: en JavaScript no entiende letras con acento.)
+ */
+export function voiceCommand(heard: string): 'listo' | 'atras' | undefined {
+  const t = ` ${heard.toLowerCase().replace(/[.,;:!¡?¿]/g, ' ').replace(/\s+/g, ' ').trim()} `
+  if (/ (listo|lista|siguiente|cortada|ya qued[oó]|ya est[aá]) /.test(t)) return 'listo'
+  if (/ (atr[aá]s|anterior|regresa) /.test(t)) return 'atras'
+  return undefined
 }
 
 /** Avanza una pieza un paso (los fondos de 3 mm no se enchapan: de cortada pasan a armada). */
@@ -475,7 +501,7 @@ export function drillPlans(pieces: BPiece[]): DrillPlan[] {
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [{ x: p.l / 2 - 48, y: p.a / 2, d: 5, label: '' }, { x: p.l / 2 + 48, y: p.a / 2, d: 5, label: '' }], notes: ['Jaladera al centro: dos barrenos de 5 mm separados 96 mm (o lo que mida tu jaladera).', 'La tapa se fija desde dentro del cajón con 4 tornillos de 30 mm.'] })
     } else if (/^Lateral de caj[oó]n/i.test(n)) {
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [35, p.l / 2, p.l - 35].map((x) => ({ x, y: p.a / 2, d: 4, label: '' })), notes: ['Corredera al centro del alto, al ras del frente del lateral.', p.ranura ? 'Ranura de 4 × 8 mm a 18 mm del borde de abajo para el fondo.' : 'Fondo clavado por abajo.'] })
-    } else if (/^Lateral|^Vertical|^Divisi[oó]n/i.test(n)) {
+    } else if (SIDE_RE.test(n) || /^Vertical|^Divisi[oó]n/i.test(n)) {
       const holes: Hole[] = []
       const notes = [`Línea de herrajes a ${LINE_37} mm del canto del frente (bases de bisagra y correderas).`]
       const h = doorHeights.find((d) => Math.abs(d - p.l) <= 160)
@@ -486,7 +512,7 @@ export function drillPlans(pieces: BPiece[]): DrillPlan[] {
       }
       notes.push('Tornillos de armado de 4 × 50 a 50 mm de cada orilla y uno al centro si el fondo pasa de 400 mm; barreno guía de 3 mm.', 'Repisas movibles: barrenos de 5 mm a 50 mm del frente y de atrás, cada 32 mm.')
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes, notes })
-    } else if (/^Repisa/i.test(n)) {
+    } else if (SHELF_RE.test(n)) {
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [], notes: ['Fija: 2 tornillos de 4 × 50 por lado (o 2 ángulos por lado). Movible: 4 soportes de 5 mm.'] })
     }
   }
@@ -515,7 +541,7 @@ export function assemblySteps(d: ShopData): AssemblyStep[] {
   const steps: AssemblyStep[] = []
   const add = (title: string, text: string, pieces: string[] = [], hardware: string[] = [], always = false) => { if (always || pieces.length || hardware.length) steps.push({ title, text, pieces, hardware }) }
   const pares = Object.entries(d.hw.corr)
-  const box = group(/^(Lateral(?! de caj)|Base|Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero)/i)
+  const box = [...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero)/i)]
   add('Revisa y separa', 'Junta las piezas por etiqueta y revisa que no falte ninguna. Marca cuál es el frente de cada lateral.', [], [], true)
   add('Perfora antes de armar', 'Haz cazoletas, bases de bisagra, línea de correderas y barrenos de repisas con las piezas todavía sueltas (ve el plano de perforaciones).', [], d.hw.bis ? [`${d.hw.bis} bisagras`] : [], d.hw.bis > 0 || pares.length > 0)
   add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.', box, ['Tornillos 4 × 50'])

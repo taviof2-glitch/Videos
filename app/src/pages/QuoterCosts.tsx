@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
 import { formatMoney } from '../data/money'
-import { PER_JOB_KEYS, SIMPLE_KEY, BOARD_KEY, BOARD_COST_KEYS, DEFAULT_BOARD, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DESK_KEY, deskSummary, DEFAULT_TYPES, JOB_FIELDS, calcQuote, quoterSettings, saveQuoterSettings, unitName, type JobOverrides, type JobType, type QuoterConfig, type QuoterForm } from '../data/quoter'
+import { readNumber } from '../data/number'
+import { PER_JOB_KEYS, SIMPLE_KEY, BOARD_KEY, BOARD_COST_KEYS, DEFAULT_BOARD, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DESK_KEY, deskSummary, DEFAULT_TYPES, JOB_FIELDS, REQUIRED_COSTS, calcQuote, quoterSettings, saveQuoterSettings, badCosts, unitName, type JobOverrides, type JobType, type QuoterConfig, type QuoterForm } from '../data/quoter'
 import type { Business } from '../data/types'
 import { SHEET_PRESETS } from '../data/bases'
+import LiveNum from '../ui/LiveNum'
+import OffDays from '../ui/OffDays'
 import { isOn, servicePrices, SERVICES, type ServConfig } from '../data/services'
 
 const UNITS = ['metros lineales', 'piezas', 'm²']
-const num = (s: string) => Math.max(0, parseFloat(s) || 0)
+/** Para calcular en vivo mientras se escribe; al guardar se revisa cada campo con `readNumber`. */
+const num = (s: string) => readNumber(s) ?? 0
 
 /** Los costos y los tipos de trabajo (solo quien puede ver el balance). */
 export default function Costs({ business }: { business: Business }) {
@@ -35,6 +39,8 @@ export default function Costs({ business }: { business: Business }) {
   const [newName, setNewName] = useState('')
   const [newUnit, setNewUnit] = useState(UNITS[0])
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
+  const [bad, setBad] = useState<(keyof QuoterConfig)[]>([])
+  const [badMat, setBadMat] = useState<number[]>([])
   const [servConf, setServConf] = useState<ServConfig>(() => structuredClone(initial.serv))
   // Costos propios de cada trabajo: texto por campo; vacío = usa el general.
   const [own, setOwn] = useState<Record<string, Record<string, string>>>(() => Object.fromEntries(Object.entries(initial.over).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([kk, vv]) => [kk, String(vv)]))])))
@@ -48,12 +54,46 @@ export default function Costs({ business }: { business: Business }) {
   const kitchenSample: CutSpec = { ...DEFAULT_SPECS.bajo, largo: 250 }
   const kitchenPreview = calcQuote(liveCfg, types, { type: 'cocina_inf' in types ? 'cocina_inf' : Object.keys(types)[0], q: 1, km: 0, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, med: kitchenSample })
 
-  const setField = (k: string, field: keyof JobType, v: string) => setTypes({ ...types, [k]: { ...types[k], [field]: num(v) } })
+  const setField = (k: string, field: keyof JobType, v: number) => setTypes({ ...types, [k]: { ...types[k], [field]: v } })
 
   async function save() {
-    await saveQuoterSettings(business.id, Object.fromEntries(Object.entries(cfg).map(([k, v]) => [k, num(v)])) as unknown as QuoterConfig, types, matList.map((m) => ({ n: m.n, hoja: num(m.hoja) })), servConf, ownToOver(own))
-    setMsg({ ok: true, text: 'Costos guardados.' })
+    // Un campo vacío o con letras no se guarda como 0: se marca para que lo corrijan.
+    const unread = (Object.keys(cfg) as (keyof QuoterConfig)[]).filter((k) => readNumber(cfg[k]) === null)
+    const wrong = [...new Set([...unread, ...badCosts(liveCfg)])]
+    const badMats = matList.flatMap((m, i) => (m.n.trim() && !((readNumber(m.hoja) ?? 0) > 0) ? [i] : []))
+    // Los costos propios de un trabajo: si hay uno mal escrito, se abre ese trabajo para corregirlo.
+    const badOwn = Object.entries(own).flatMap(([job, fields]) => Object.entries(fields).filter(([k, v]) => ownBad(k, v)).map(([k]) => ({ job, k: k as keyof QuoterConfig })))[0]
+    setBad(wrong)
+    setBadMat(badMats)
+    if (wrong.length || badMats.length || badOwn) {
+      setFind('')
+      if (badOwn && !wrong.length) setOwnJob(badOwn.job)
+      setMsg({ ok: false, text: !wrong.length && !badMats.length ? `Revisa este número en «Costos por trabajo»: ${CONFIG_LABELS[badOwn.k]}.` : wrong.length ? `Revisa este número: ${CONFIG_LABELS[wrong[0]]}. No puede quedar vacío${(REQUIRED_COSTS as readonly string[]).includes(wrong[0]) ? ' ni en 0' : ''}.` : `Ponle precio a la hoja de «${matList[badMats[0]].n.trim()}».` })
+      // Espera a que React pinte la marca y abre el grupo donde está el campo.
+      requestAnimationFrame(() => {
+        const el = box.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        const fold = el?.closest('details')
+        if (fold) fold.open = true
+        el?.scrollIntoView({ block: 'center' })
+        el?.focus({ preventScroll: true })
+      })
+      return
+    }
+    try {
+      await saveQuoterSettings(business.id, liveCfg, types, matList.map((m) => ({ n: m.n, hoja: num(m.hoja) })), servConf, ownToOver(own))
+      setMsg({ ok: true, text: 'Costos guardados.' })
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudieron guardar los costos.' })
+    }
   }
+  /** Campo de un costo general, con su marca cuando el número no se puede guardar. */
+  const costField = (k: keyof QuoterConfig) => (
+    <label key={k}>
+      {CONFIG_LABELS[k]}
+      <input value={cfg[k]} onChange={(e) => { setCfg({ ...cfg, [k]: e.target.value }); if (bad.includes(k)) setBad(bad.filter((x) => x !== k)) }} inputMode="decimal" aria-invalid={bad.includes(k) || undefined} />
+      {bad.includes(k) && <small className="hint error">Revisa este número.</small>}
+    </label>
+  )
   function reset() {
     setCfg(Object.fromEntries(Object.entries(DEFAULT_CONFIG).map(([k, v]) => [k, String(v)])) as Record<keyof QuoterConfig, string>)
     setTypes(structuredClone(DEFAULT_TYPES))
@@ -75,25 +115,16 @@ export default function Costs({ business }: { business: Business }) {
       <details className="card form fold-card" open>
         <summary><h2>Tus costos</h2></summary>
         <div className="two">
-          {(Object.keys(CONFIG_LABELS) as (keyof QuoterConfig)[]).filter((k) => !([...DESK_COST_KEYS, ...MEASURED_COST_KEYS, ...BASE_COST_KEYS, ...BOARD_COST_KEYS] as readonly string[]).includes(k)).map((k) => (
-            <label key={k}>
-              {CONFIG_LABELS[k]}
-              <input value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} inputMode="decimal" />
-            </label>
-          ))}
+          {(Object.keys(CONFIG_LABELS) as (keyof QuoterConfig)[]).filter((k) => !([...DESK_COST_KEYS, ...MEASURED_COST_KEYS, ...BASE_COST_KEYS, ...BOARD_COST_KEYS] as readonly string[]).includes(k)).map(costField)}
         </div>
       </details>
       <JobCosts types={types} cfg={liveCfg} own={own} setOwn={setOwn} job={ownJob} setJob={setOwnJob} currency={business.currency} />
+      <OffDays business={business} />
       <details className="card form fold-card">
         <summary><h2>Muebles por medidas</h2></summary>
         <p className="muted">Cocina, closet y mueble de TV cotizados por medidas: el material sale del despiece y las horas de estos valores (los cajones usan las «horas por cada cajón» de abajo). La cocina se arma en módulos de 1 m como máximo: cada módulo suma sus horas y su material extra.</p>
         <div className="two">
-          {MEASURED_COST_KEYS.map((k) => (
-            <label key={k}>
-              {CONFIG_LABELS[k]}
-              <input value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} inputMode="decimal" />
-            </label>
-          ))}
+          {MEASURED_COST_KEYS.map(costField)}
         </div>
         <p className="note-box" aria-live="polite">
           Una cocina de muebles bajos de 2.5 m ({modulesSummary(kitchenSample)}) se cobra en <strong>{formatMoney(kitchenPreview.priceCents, business.currency)}</strong> ({Math.round(kitchenPreview.hours * 10) / 10} h de trabajo, con cubierta).
@@ -113,36 +144,21 @@ export default function Costs({ business }: { business: Business }) {
           </select>
         </label>
         <div className="two">
-          {BASE_COST_KEYS.map((k) => (
-            <label key={k}>
-              {CONFIG_LABELS[k]}
-              <input value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} inputMode="decimal" />
-            </label>
-          ))}
+          {BASE_COST_KEYS.map(costField)}
         </div>
       </details>
       <details className="card form fold-card">
         <summary><h2>Tablas de picar</h2></summary>
         <p className="muted">Precio directo: ancho × largo en cm² (con el mango si lleva) por el precio de la madera. Las redondas suman el %. Por mayoreo se descuenta el % del escalón más alto que alcance la cantidad.</p>
         <div className="two">
-          {BOARD_COST_KEYS.map((k) => (
-            <label key={k}>
-              {CONFIG_LABELS[k]}
-              <input value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} inputMode="decimal" />
-            </label>
-          ))}
+          {BOARD_COST_KEYS.map(costField)}
         </div>
       </details>
       <details className="card form fold-card">
         <summary><h2>Escritorio a la medida</h2></summary>
         <p className="muted">El escritorio usa tus costos de arriba (melamina, correderas, jaladeras, sueldo y taller). Aquí ajustas lo que es propio del escritorio; baja las horas o el material si te salen muy altos.</p>
         <div className="two">
-          {DESK_COST_KEYS.map((k) => (
-            <label key={k}>
-              {CONFIG_LABELS[k]}
-              <input value={cfg[k]} onChange={(e) => setCfg({ ...cfg, [k]: e.target.value })} inputMode="decimal" />
-            </label>
-          ))}
+          {DESK_COST_KEYS.map(costField)}
         </div>
         <p className="note-box" aria-live="polite">
           Con estos valores, un escritorio de {DEFAULT_DESK.largo} × {DEFAULT_DESK.fondo} × {DEFAULT_DESK.alto} cm con {DEFAULT_DESK.cajones} cajones se cobra en <strong>{formatMoney(deskPreview.priceCents, business.currency)}</strong> (no bajes de {formatMoney(deskPreview.costCents, business.currency)}; {Math.round(deskPreview.hours * 10) / 10} h de trabajo).
@@ -165,7 +181,8 @@ export default function Costs({ business }: { business: Business }) {
                   {s.prices.map((p) => (
                     <label key={p.k}>
                       <span>{p.label} <small className="muted">(estimado)</small></span>
-                      <input defaultValue={String(prices[p.k])} inputMode="decimal" onChange={(e) => setServConf({ ...servConf, p: { ...servConf.p, [s.key]: { ...servConf.p?.[s.key], [p.k]: num(e.target.value) } } })} />
+                      <input defaultValue={String(prices[p.k])} inputMode="decimal" onBlur={(e) => { if (readNumber(e.target.value) === null) e.target.value = String(prices[p.k]) }}
+                        onChange={(e) => { const n = readNumber(e.target.value); if (n !== null) setServConf({ ...servConf, p: { ...servConf.p, [s.key]: { ...servConf.p?.[s.key], [p.k]: n } } }) }} />
                     </label>
                   ))}
                 </div>
@@ -180,8 +197,8 @@ export default function Costs({ business }: { business: Business }) {
         {matList.map((m, i) => (
           <div className="mat-row" key={i}>
             <label>Nombre<input value={m.n} onChange={(e) => setMatList(matList.map((x, k) => (k === i ? { ...x, n: e.target.value } : x)))} placeholder="Ej. Melamina nogal" /></label>
-            <label>Hoja ($)<input value={m.hoja} onChange={(e) => setMatList(matList.map((x, k) => (k === i ? { ...x, hoja: e.target.value } : x)))} inputMode="decimal" /></label>
-            <button type="button" className="btn ghost" aria-label={`Quitar ${m.n || 'material'}`} onClick={() => setMatList(matList.filter((_, k) => k !== i))}>Quitar</button>
+            <label>Hoja ($)<input value={m.hoja} onChange={(e) => { setMatList(matList.map((x, k) => (k === i ? { ...x, hoja: e.target.value } : x))); setBadMat([]) }} inputMode="decimal" aria-invalid={badMat.includes(i) || undefined} /></label>
+            <button type="button" className="btn ghost" aria-label={`Quitar ${m.n || 'material'}`} onClick={() => { setMatList(matList.filter((_, k) => k !== i)); setBadMat([]) }}>Quitar</button>
           </div>
         ))}
         <button type="button" className="btn ghost" onClick={() => setMatList([...matList, { n: '', hoja: '' }])}>Agregar material</button>
@@ -198,7 +215,7 @@ export default function Costs({ business }: { business: Business }) {
                   <label>Nombre<input value={t.n} onChange={(e) => setTypes({ ...types, [k]: { ...t, n: e.target.value } })} /></label>
                   <div className="two">
                     {(Object.keys(JOB_FIELDS) as (keyof typeof JOB_FIELDS)[]).map((field) => (
-                      <label key={field}>{JOB_FIELDS[field]}<input value={t[field]} onChange={(e) => setField(k, field, e.target.value)} inputMode="decimal" /></label>
+                      <label key={field}>{JOB_FIELDS[field]}<LiveNum value={Number(t[field]) || 0} onChange={(n) => setField(k, field, n)} /></label>
                     ))}
                   </div>
                   <label className="check"><input type="checkbox" checked={!!t.cub} onChange={(e) => setTypes({ ...types, [k]: { ...t, cub: e.target.checked ? 1 : 0 } })} /><span>Puede llevar cubierta</span></label>
@@ -218,7 +235,7 @@ export default function Costs({ business }: { business: Business }) {
         </div>
       </details>
       </div>
-      <div className="quoter-actions cost-save">
+      <div className="quoter-actions">
         <button type="button" className="btn primary" onClick={() => void save()}>Guardar costos</button>
         <button type="button" className="btn ghost" onClick={reset}>Volver a valores iniciales</button>
       </div>
@@ -227,11 +244,18 @@ export default function Costs({ business }: { business: Business }) {
   )
 }
 
+/** Un costo propio que no se puede guardar: con letras, o en 0 uno de los que no pueden ser 0. Vacío está bien: usa el general. */
+function ownBad(k: string, v: string): boolean {
+  if (!v.trim()) return false
+  const n = readNumber(v)
+  return n === null || (n <= 0 && (REQUIRED_COSTS as readonly string[]).includes(k))
+}
+
 /** Los costos propios escritos (texto) a números; los campos vacíos no cuentan. */
 function ownToOver(own: Record<string, Record<string, string>>): JobOverrides {
   const out: JobOverrides = {}
   for (const [job, fields] of Object.entries(own)) {
-    const vals = Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim() !== '' && Number.isFinite(num(v))).map(([k, v]) => [k, num(v)]))
+    const vals = Object.fromEntries(Object.entries(fields).filter(([, v]) => readNumber(v) !== null).map(([k, v]) => [k, num(v)]))
     if (Object.keys(vals).length) out[job] = vals
   }
   return out
@@ -263,7 +287,7 @@ function JobCosts({ types, cfg, own, setOwn, job, setJob, currency }: { types: R
     ...Object.entries(types).map(([k, t]) => [k, t.n] as [string, string]),
     ...(!(DESK_KEY in types) ? [[DESK_KEY, 'Escritorio a la medida'] as [string, string]] : []),
     ...Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)),
-    ...(!(SIMPLE_KEY in types) ? [[SIMPLE_KEY, 'Closet sencillo abierto'] as [string, string]] : []),
+    ...(!(SIMPLE_KEY in types) ? [[SIMPLE_KEY, 'Clóset sencillo abierto'] as [string, string]] : []),
     ...(!(BOARD_KEY in types) ? [[BOARD_KEY, 'Tabla de picar'] as [string, string]] : []),
   ]
   const fields = own[job] ?? {}
@@ -288,7 +312,8 @@ function JobCosts({ types, cfg, own, setOwn, job, setJob, currency }: { types: R
         {jobKeys(job, types).map((k) => (
           <label key={k}>
             {CONFIG_LABELS[k]}
-            <input value={fields[k] ?? ''} placeholder={String(cfg[k])} onChange={(e) => set(k, e.target.value)} inputMode="decimal" />
+            <input value={fields[k] ?? ''} placeholder={String(cfg[k])} onChange={(e) => set(k, e.target.value)} inputMode="decimal" aria-invalid={ownBad(k, fields[k] ?? '') || undefined} />
+            {ownBad(k, fields[k] ?? '') && <small className="hint error">Revisa este número.</small>}
           </label>
         ))}
       </div>

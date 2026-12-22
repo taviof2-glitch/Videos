@@ -1,8 +1,9 @@
 // Corte de caja y meta del mes: cuánto entró y salió por cada forma de pago (lo que de verdad se movió: ventas de
 // contado, abonos, gastos pagados y pagos a proveedores) y cómo va la venta del mes contra la meta.
-import { addDays, daysBetween, monthStart, periodRange, weekStart } from './dates'
+import { addDays, dayRange, daysBetween, monthStart, periodRange, weekStart } from './dates'
 import { db } from './db'
 import { listPayments } from './debts'
+import { listDocs, saveDoc } from './docs'
 import { METHOD_LABEL, METHODS } from './methods'
 import { listTransactions } from './transactions'
 import type { PaymentMethod } from './types'
@@ -49,8 +50,64 @@ export async function monthGoal(businessId: string, goalCents: number, today: st
   }
 }
 
+/** Guarda la meta del mes; `undefined` la borra. Un monto que no es un entero positivo no se guarda (antes borraba la meta en silencio). */
 export async function saveMonthGoal(businessId: string, goalCents: number | undefined): Promise<void> {
-  await db.business.update(businessId, { monthGoalCents: goalCents && goalCents > 0 ? goalCents : undefined, updatedAt: new Date().toISOString() })
+  if (goalCents !== undefined && !(Number.isInteger(goalCents) && goalCents > 0)) throw new Error('Escribe solo el número, ej. 80000')
+  await db.business.update(businessId, { monthGoalCents: goalCents, updatedAt: new Date().toISOString() })
+}
+
+// ---------- Cierre del día: lo que había, lo que debe haber y lo que se contó ----------
+
+/** Un corte cerrado: uno por día (el id es el día, así dos teléfonos que cierran el mismo día no lo duplican). */
+export type CashClose = { id: string; day: string; openCents: number; expectedCents: number; countedCents: number; diffCents: number; closedAt: string }
+
+const closeId = (businessId: string, day: string) => `corte:${businessId}:${day}`
+
+/** Cortes cerrados, el día más reciente primero. */
+export async function listCloses(businessId: string): Promise<CashClose[]> {
+  return (await listDocs<CashClose>(businessId, 'corte')).sort((a, b) => b.day.localeCompare(a.day))
+}
+
+/** Efectivo que entró menos el que salió entre dos días (los dos incluidos). */
+async function cashNet(businessId: string, from: string, to: string, timeZone: string): Promise<number> {
+  if (from > to) return 0
+  const range = { from: dayRange(from, timeZone).from, to: dayRange(to, timeZone).to }
+  const [rows, payments] = await Promise.all([listTransactions(businessId, range), listPayments(businessId, range)])
+  let net = 0
+  for (const t of rows) if (t.status === 'paid' && t.paymentMethod === 'cash') net += t.type === 'sale' ? t.amountCents : -t.amountCents
+  for (const p of payments) if (p.method === 'cash') net += p.direction === 'in' ? p.amountCents : -p.amountCents
+  return net
+}
+
+export type CashDrawer = {
+  /** El corte ya cerrado de ese día, si lo hay. */
+  closed?: CashClose
+  /** Lo que había al empezar el día: lo contado en el último corte más el efectivo movido desde entonces. Sin corte anterior no se sabe. */
+  openCents?: number
+  /** El día del corte anterior del que se arrastra. */
+  since?: string
+  /** Efectivo que entró menos el que salió ese día. */
+  movedCents: number
+}
+
+/** La caja de un día: de dónde viene lo que había y cuánto se movió en efectivo. */
+export async function cashDrawer(businessId: string, day: string, timeZone: string): Promise<CashDrawer> {
+  const closes = await listCloses(businessId)
+  const prev = closes.find((c) => c.day < day)
+  const [between, movedCents] = await Promise.all([
+    prev ? cashNet(businessId, addDays(prev.day, 1), addDays(day, -1), timeZone) : Promise.resolve(0),
+    cashNet(businessId, day, day, timeZone),
+  ])
+  return { closed: closes.find((c) => c.day === day), ...(prev && { openCents: prev.countedCents + between, since: prev.day }), movedCents }
+}
+
+/** Cierra (o corrige) el corte de un día con lo que había y lo que se contó. La diferencia: positiva sobra, negativa falta. */
+export async function closeCut(businessId: string, day: string, timeZone: string, input: { openCents: number; countedCents: number }): Promise<CashClose> {
+  for (const c of [input.openCents, input.countedCents]) if (!Number.isInteger(c) || c < 0) throw new Error('Escribe cuánto había y cuánto contaste')
+  const expectedCents = input.openCents + (await cashNet(businessId, day, day, timeZone))
+  const close: CashClose = { id: closeId(businessId, day), day, openCents: input.openCents, expectedCents, countedCents: input.countedCents, diffCents: input.countedCents - expectedCents, closedAt: new Date().toISOString() }
+  await saveDoc(businessId, 'corte', close)
+  return close
 }
 
 /** El mes anterior (AAAA-MM-01) para el reporte del contador. */

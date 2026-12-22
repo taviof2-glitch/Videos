@@ -1,19 +1,30 @@
-// Avisos push al equipo: obra nueva, venta registrada, abono recibido (desde cualquier pantalla que los haga).
+// Avisos push al equipo: obra nueva, cambio de etapa, venta registrada, abono recibido (desde cualquier pantalla que los haga).
 import { getContact, listContacts } from '../data/contacts'
 import { contactBalance, contactDebts } from '../data/debts'
 import { formatMoney } from '../data/money'
 import { getTransaction } from '../data/transactions'
-import type { Business } from '../data/types'
+import type { Business, JobStage } from '../data/types'
 import { METHOD_LABEL } from './forms'
-import { listJobs, STAGE_LABEL } from '../data/jobs'
+import { findJob, listJobs, setJobStage, STAGE_LABEL, type JobItem } from '../data/jobs'
+import { autoUseOnCut, cutNote, type CutNote } from '../data/materialUse'
 import type { Actor } from '../data/team'
 import { jobNotice, notifyTeam } from '../sync/push'
 
 export async function notifyNewJob(businessId: string, jobId: string, actor: Actor): Promise<void> {
-  const job = (await listJobs(businessId)).find((j) => j.id === jobId)
+  const job = findJob(await listJobs(businessId), jobId)
   if (!job) return
   const customer = job.contactId ? ((await listContacts(businessId, 'customer')).find((c) => c.id === job.contactId)?.name ?? '') : ''
   notifyTeam(businessId, jobNotice({ customer, title: job.title, stageLabel: STAGE_LABEL[job.job.stage], by: actor.name, isNew: true }), actor.id)
+}
+
+/**
+ * Pasa una obra de etapa desde cualquier pantalla (Lista, Columnas, Modo taller): guarda la etapa, avisa al equipo y, al
+ * entrar a corte, descuenta el material del taller. Regresa el aviso de lo que se descontó y lo que no, para decirlo en pantalla.
+ */
+export async function advanceJob(business: Business, item: Pick<JobItem, 'id' | 'title'>, stage: JobStage, o: { today: string; actor: Actor; customer: string }): Promise<{ cut?: CutNote }> {
+  await setJobStage(item.id, stage, o.today)
+  notifyTeam(business.id, jobNotice({ customer: o.customer, title: item.title, stageLabel: STAGE_LABEL[stage], by: o.actor.name }), o.actor.id)
+  return { cut: stage === 'corte' ? cutNote(await autoUseOnCut(business.id, item.id).catch(() => 'error' as const)) : undefined }
 }
 
 // Ventas y abonos: le llegan a todo el equipo, también al teléfono que la registró.

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Camera, ListChecks, Receipt } from 'lucide-react'
 import { listMaterials, UNITS } from '../data/materials'
 import { formatMoney, parseMoney } from '../data/money'
+import { cantidad } from '../data/quantity'
 import { applyTicket, matchSupplier } from '../data/ticket'
 import { listContacts } from '../data/contacts'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -14,6 +15,8 @@ import { shrinkPhoto } from './photoShrink'
 type Line = { key: string; include: boolean; materialId: string; name: string; unit: string; qty: string; price: string; text: string }
 
 const toInput = (c: number) => (c > 0 ? (c / 100).toFixed(2) : '')
+/** Cantidad escrita con punto o con coma («2,5»). */
+const num = (s: string) => parseFloat(s.replace(',', '.'))
 const fileBase64 = (file: File) => new Promise<string>((ok, bad) => {
   const r = new FileReader()
   r.onload = () => ok(String(r.result).split(',')[1] ?? '')
@@ -25,8 +28,9 @@ const fileBase64 = (file: File) => new Promise<string>((ok, bad) => {
  * Foto del ticket de compra → material del taller y gasto. El asistente lee el ticket; aquí se revisa cada línea
  * (a qué material corresponde, cantidad y precio) y solo se registra al confirmar.
  * Con `prices` lee la lista de precios del proveedor (foto o PDF): solo guarda precios, sin sumar existencia ni gasto.
+ * Con `forJob` (se abrió desde una obra) el gasto ya viene cargado a esa obra.
  */
-export default function TicketReader({ business, onDone, onClose, prices = false }: { business: Business; onDone?: (msg: string, expenseId?: string) => void; onClose?: () => void; prices?: boolean }) {
+export default function TicketReader({ business, onDone, onClose, prices = false, forJob = '' }: { business: Business; onDone?: (msg: string, expenseId?: string) => void; onClose?: () => void; prices?: boolean; forJob?: string }) {
   const input = useRef<HTMLInputElement>(null)
   const materials = listMaterials(business)
   const suppliers = useLiveQuery(() => listContacts(business.id, 'supplier'), [business.id])
@@ -39,7 +43,7 @@ export default function TicketReader({ business, onDone, onClose, prices = false
   const [total, setTotal] = useState('')
   const [withExpense, setWithExpense] = useState(true)
   const [method, setMethod] = useState<PaymentMethod>('cash')
-  const [jobId, setJobId] = useState('')
+  const [jobId, setJobId] = useState(forJob)
   const money = (c: number) => formatMoney(c, business.currency)
   const knownSupplier = supplier.trim() ? matchSupplier(supplier, suppliers ?? []) : undefined
 
@@ -72,7 +76,7 @@ export default function TicketReader({ business, onDone, onClose, prices = false
   async function save() {
     setError('')
     const chosen = lines.filter((l) => l.include)
-    const parsed = chosen.map((l) => ({ ...l, q: parseFloat(l.qty.replace(',', '.')), c: l.price.trim() ? parseMoney(l.price) : 0 }))
+    const parsed = chosen.map((l) => ({ ...l, q: num(l.qty), c: l.price.trim() ? parseMoney(l.price) : 0 }))
     const bad = parsed.find((l) => (prices ? !l.c : !(l.q > 0) || l.c === null))
     if (bad) return setError(`Revisa ${prices ? 'el precio' : 'la cantidad y el precio'} de «${bad.name || bad.text}»`)
     if (prices) {
@@ -114,7 +118,7 @@ export default function TicketReader({ business, onDone, onClose, prices = false
     }
   }
 
-  const sum = lines.filter((l) => l.include).reduce((s, l) => s + Math.round((parseFloat(l.qty) || 0) * (parseMoney(l.price) ?? 0)), 0)
+  const sum = lines.filter((l) => l.include).reduce((s, l) => s + Math.round((num(l.qty) || 0) * (parseMoney(l.price) ?? 0)), 0)
 
   return (
     <section className="card form ticket-reader" aria-label={prices ? 'Leer lista de precios' : 'Leer ticket de compra'}>
@@ -149,7 +153,7 @@ export default function TicketReader({ business, onDone, onClose, prices = false
                       Es el material
                       <select value={l.materialId} onChange={(e) => set(l.key, { materialId: e.target.value })}>
                         <option value="">Nuevo: {l.name}</option>
-                        {materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.stock} {m.unit})</option>)}
+                        {materials.map((m) => <option key={m.id} value={m.id}>{m.name} (hay {cantidad(m.stock, m.unit)})</option>)}
                       </select>
                     </label>
                     {!l.materialId && (

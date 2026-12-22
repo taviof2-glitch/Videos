@@ -1,6 +1,6 @@
 // Galería pública de trabajos terminados (/g/<código>?c=<tipo>): fotos de las obras que el negocio marcó para mostrar.
 import { CATEGORIES, categoryOf } from '../src/data/galleryCats.js'
-import { SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
+import { pageCsp, safeImg, SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
 
 type Req = { query?: Record<string, string | string[] | undefined> }
 type Res = { status: (n: number) => Res; setHeader: (k: string, v: string) => void; send: (b: string) => void }
@@ -28,21 +28,23 @@ export default async function handler(req: Req, res: Res) {
   const cat = one(req.query?.c)
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   res.setHeader('Cache-Control', 'public, max-age=300')
+  res.setHeader('Content-Security-Policy', pageCsp())
   const notFound = () => res.status(404).send(page('Galería', '<p>Esta galería no existe.</p>'))
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return notFound()
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/public_gallery`, { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: token }) }).catch(() => null)
   const d = r && r.ok ? ((await r.json()) as Data | null) : null
   if (!d) return notFound()
   const name = d.business.name || 'Nuestros trabajos'
-  const items = d.items.map((i) => ({ ...i, category: categoryOf(i.title), photos: (i.photos ?? []).filter((p) => /^data:image\/jpeg;base64,/.test(p)), before: i.before && /^data:image\/jpeg;base64,/.test(i.before) ? i.before : undefined })).filter((i) => i.photos.length)
+  const items = d.items.map((i) => ({ ...i, category: categoryOf(i.title), title: String(i.title ?? ''), photos: (Array.isArray(i.photos) ? i.photos : []).map(safeImg).filter(Boolean), before: safeImg(i.before) })).filter((i) => i.photos.length)
   const present = CATEGORIES.filter(([k]) => items.some((i) => i.category === k))
   const shown = cat ? items.filter((i) => i.category === cat) : items
-  const logo = d.business.logo && /^data:image\/(png|jpeg|webp);base64,/.test(d.business.logo) ? `<img src="${d.business.logo}" alt="">` : ''
+  const logoSrc = safeImg(d.business.logo)
+  const logo = logoSrc ? `<img src="${esc(logoSrc)}" alt="">` : ''
   const phone = (d.business.phone ?? '').replace(/\D/g, '')
   const wa = phone ? `https://wa.me/${phone.length === 10 ? `52${phone}` : phone}?text=${encodeURIComponent('Hola, vi sus trabajos y quiero cotizar un mueble.')}` : ''
   const body = `<header>${logo}<div><h1>${esc(name)}</h1><div class="muted">Trabajos terminados · muebles a la medida</div></div></header>
-${present.length > 1 ? `<nav class="chips"><a class="chip ${cat ? '' : 'on'}" href="?">Todos</a>${present.map(([k, l]) => `<a class="chip ${cat === k ? 'on' : ''}" href="?c=${k}">${esc(l)}</a>`).join('')}</nav>` : ''}
-${shown.length ? `<section class="grid">${shown.map((i) => `<article class="item">${i.before ? `<div class="ba"><figure><img src="${i.before}" alt="Antes" loading="lazy"><figcaption>Antes</figcaption></figure><figure><img src="${i.photos[i.photos.length - 1]}" alt="Después" loading="lazy"><figcaption>Después</figcaption></figure></div>` : ''}<img src="${i.photos[0]}" alt="${esc(i.title)}" loading="lazy">${i.photos.length > 1 ? `<div class="more">${i.photos.slice(1, 4).map((p) => `<img src="${p}" alt="" loading="lazy">`).join('')}</div>` : ''}<p>${esc(i.title)}</p></article>`).join('')}</section>` : '<p class="muted">Pronto subiremos trabajos de este tipo.</p>'}
+${present.length > 1 ? `<nav class="chips"><a class="chip ${cat ? '' : 'on'}" href="?">Todos</a>${present.map(([k, l]) => `<a class="chip ${cat === k ? 'on' : ''}" href="?c=${esc(k)}">${esc(l)}</a>`).join('')}</nav>` : ''}
+${shown.length ? `<section class="grid">${shown.map((i) => `<article class="item">${i.before ? `<div class="ba"><figure><img src="${esc(i.before)}" alt="Antes" loading="lazy"><figcaption>Antes</figcaption></figure><figure><img src="${esc(i.photos[i.photos.length - 1])}" alt="Después" loading="lazy"><figcaption>Después</figcaption></figure></div>` : ''}<img src="${esc(i.photos[0])}" alt="${esc(i.title)}" loading="lazy">${i.photos.length > 1 ? `<div class="more">${i.photos.slice(1, 4).map((p) => `<img src="${esc(p)}" alt="" loading="lazy">`).join('')}</div>` : ''}<p>${esc(i.title)}</p></article>`).join('')}</section>` : '<p class="muted">Pronto subiremos trabajos de este tipo.</p>'}
 ${wa ? `<a class="btn" href="${wa}">Cotizar por WhatsApp</a>` : ''}`
   return res.status(200).send(page(`${name} · trabajos`, body))
 }

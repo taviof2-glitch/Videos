@@ -10,6 +10,7 @@ import type { Business, FinishRecipe } from '../data/types'
 import { canDictate, useDictation } from './dictation'
 import { warrantyUntil } from '../data/jobs'
 import { escHtml, openPrint } from './printHtml'
+import { explicar } from './forms'
 
 const FIELDS: [keyof FinishRecipe, string, string][] = [['tinta', 'Tinta o color', 'Ej. nogal 2 partes + 1 de thinner'], ['sellador', 'Sellador', 'Ej. nitro 2 manos'], ['acabado', 'Acabado final', 'Ej. poliuretano mate'], ['manos', 'Manos', 'Ej. 3'], ['marca', 'Marca y tienda', 'Ej. Sayer, Pinturas del Centro'], ['nota', 'Notas', 'Ej. lija 320 entre manos']]
 
@@ -25,12 +26,12 @@ export default function JobNotes({ business, item }: { business: Business; item:
   const log = item.job.log ?? []
   const add = (t: string) => {
     if (!t.trim()) return
-    void updateJob(item.id, { log: [...log, { at: new Date().toISOString(), text: t.trim().slice(0, 500) }] }).then(() => { setText(''); setMsg('Anotado en la bitácora.') }, (e) => setMsg(e instanceof Error ? e.message : 'No se pudo'))
+    void updateJob(item.id, { log: [...log, { at: new Date().toISOString(), text: t.trim().slice(0, 500) }] }).then(() => { setText(''); setMsg('Anotado en la bitácora.') }, (e) => setMsg(explicar(e, 'anotar en la bitácora')))
   }
   const voice = useDictation(setText, add)
   const saveFinish = () => {
     const clean = Object.fromEntries(Object.entries(fin).filter(([, v]) => v?.trim())) as FinishRecipe
-    void updateJob(item.id, { finish: Object.keys(clean).length ? clean : undefined }).then(() => setMsg('Receta guardada.'), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo'))
+    void updateJob(item.id, { finish: Object.keys(clean).length ? clean : undefined }).then(() => setMsg('Receta guardada.'), (e) => setMsg(explicar(e, 'guardar la receta')))
   }
   return (
     <div className="form">
@@ -53,7 +54,7 @@ export default function JobNotes({ business, item }: { business: Business; item:
       {item.kind === 'quote' && (repeat ? (
         <div className="fav-row">
           <select aria-label="Cliente" value={contactId} onChange={(e) => setContactId(e.target.value)}><option value="">Elige el cliente…</option>{(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <button type="button" className="btn primary small" disabled={!contactId} onClick={() => void repeatQuote(item.id, contactId, dayKey(Date.now(), business.timezone)).then((q) => navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } }), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo'))}>Crear cotización igual</button>
+          <button type="button" className="btn primary small" disabled={!contactId} onClick={() => void repeatQuote(item.id, contactId, dayKey(Date.now(), business.timezone)).then((q) => navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } }), (e) => setMsg(explicar(e, 'crear la cotización')))}>Crear cotización igual</button>
         </div>
       ) : <button type="button" className="btn ghost small" onClick={() => setRepeat(true)}>Repetir esta obra para otro cliente</button>)}
       <button type="button" className="btn ghost small" onClick={() => {

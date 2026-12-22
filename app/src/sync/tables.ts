@@ -17,6 +17,8 @@ export const CHILD_TABLES = {
 /** Fila de `syncState` que dice que un negocio de este aparato está conectado a la cuenta (uno por negocio, T14). */
 export const linkKey = (businessId: string) => `link:${businessId}`
 export const LINK_PREFIX = 'link:'
+/** Fila de `syncState` con lo último que este aparato bajó de un negocio. Existe si alguna vez se sincronizó, aunque después se cierre la sesión. */
+export const cursorKey = (businessId: string) => `cursor:${businessId}`
 
 export const DEVICE_TABLES = ['outbox', 'syncState'] as const
 

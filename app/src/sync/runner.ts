@@ -3,10 +3,11 @@
 import { liveQuery } from 'dexie'
 import { useSyncExternalStore } from 'react'
 import { db } from '../data/db'
-import { accountError, type BusinessStatus, isNetworkError, type Session, type SyncBackend } from './backend'
+import { relinkSaleJobs } from '../data/jobs'
+import { accountError, type BusinessStatus, isNetworkError, type Session, type SyncBackend, UserError } from './backend'
 import { diag } from './diag'
 import { onOutboxWrite } from './outbox'
-import { pull, syncData, syncPhotosRound, uploadAll } from './engine'
+import { beginUpload, markUploadComplete, pull, syncData, syncPhotosRound, uploadAll, uploadPending } from './engine'
 import { CHILD_TABLES, LEDGER_TABLES, LINK_PREFIX, linkKey, ROW_TABLES } from './tables'
 
 /** Negocio de este aparato que está conectado a la cuenta. */
@@ -49,6 +50,7 @@ export const PHASE_TEXT: Partial<Record<SyncPhase, string>> = {
   syncing: 'Sincronizando…',
   offline: 'Sin conexión',
   error: 'Error al sincronizar',
+  'signed-out': 'Vuelve a entrar',
 }
 
 const LAST_SYNC_KEY = 'lastSyncAt'
@@ -56,7 +58,7 @@ const CURRENT_BUSINESS = 'currentBusinessId'
 const INTERVAL_MS = 60_000
 let afterWriteMs = 2_000
 /**
- * Tope de una vuelta por negocio. Si algo se queda colgado (una petición que el celular congeló en segundo plano),
+ * Tope de una vuelta por negocio sin avanzar de paso. Si algo se queda colgado (una petición que el celular congeló en segundo plano),
  * la vuelta se suelta, la cabecera deja de decir «Sincronizando…» y el siguiente intento empieza de cero.
  */
 let roundTimeoutMs = 90_000
@@ -71,19 +73,26 @@ export function setRoundTimeoutForTests(ms: number) {
   roundTimeoutMs = ms
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+/**
+ * Corre una vuelta con tope de tiempo: cada paso que avanza lo reinicia. Al vencer se avisa por `signal` para que
+ * la vuelta soltada se corte de verdad: una subida lenta que siguiera viva podría pisar después una edición más nueva.
+ */
+function withTimeout<T>(run: (signal: AbortSignal, alive: () => void) => Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout: la sincronización tardó demasiado')), ms)
-    p.then(
-      (v) => {
-        clearTimeout(t)
-        resolve(v)
-      },
-      (e) => {
-        clearTimeout(t)
-        reject(e)
-      },
-    )
+    const ctrl = new AbortController()
+    let t: ReturnType<typeof setTimeout> | undefined
+    const alive = () => {
+      clearTimeout(t)
+      t = setTimeout(() => {
+        const late = new Error('timeout: la sincronización tardó demasiado')
+        reject(late)
+        ctrl.abort(late)
+      }, ms)
+    }
+    alive()
+    run(ctrl.signal, alive)
+      .then(resolve, reject)
+      .finally(() => clearTimeout(t))
   })
 }
 
@@ -96,6 +105,22 @@ const listeners = new Set<() => void>()
 let timer: ReturnType<typeof setInterval> | undefined
 let debounce: ReturnType<typeof setTimeout> | undefined
 let running: Promise<void> | null = null
+/** Negocios que en esta sesión ya bajaron todo y tienen sus obras viejas en su lugar. */
+const relinked = new Set<string>()
+
+/**
+ * Las obras guardadas en la venta de una cotización pasan a la cotización solo con lo último ya bajado: hacerlo con
+ * datos atrasados borraría lo que avanzó el otro teléfono. Se repite cuando llega algo nuevo (el otro puede traer la versión vieja).
+ */
+async function relinkAfterPull(businessId: string, pulled: number) {
+  if (relinked.has(businessId) && !pulled) return
+  try {
+    await relinkSaleJobs(businessId)
+    relinked.add(businessId)
+  } catch (e) {
+    diag('obras-viejas', { problem: errorText(e) }) // no detiene la sincronización; se intenta en la siguiente vuelta
+  }
+}
 let again = false
 
 function set(patch: Partial<SyncStatus>) {
@@ -111,7 +136,7 @@ export function subscribeSync(l: () => void) {
 export const useSyncStatus = () => useSyncExternalStore(subscribeSync, getSyncStatus)
 
 function need(): SyncBackend {
-  if (!backend) throw new Error('Esta versión de Houselite no tiene servidor.')
+  if (!backend) throw new UserError('Esta versión de Houselite no tiene servidor.')
   return backend
 }
 
@@ -223,7 +248,13 @@ export function syncNow(): Promise<void> {
       const watchdog = setTimeout(() => diag('atorado', { detail: status.detail, pending: status.pending }), 20_000)
       try {
         for (const l of mine) {
-          await withTimeout(syncData(db, backend!, l.businessId, (step) => set({ step: stepText(step), detail: step })), roundTimeoutMs)
+          await withTimeout((signal, alive) => {
+            const onStep = (step: string) => {
+              alive()
+              set({ step: stepText(step), detail: step })
+            }
+            return syncData(db, backend!, l.businessId, onStep, (n) => relinkAfterPull(l.businessId, n), signal)
+          }, roundTimeoutMs)
         }
         const now = new Date().toISOString()
         await db.syncState.put({ key: LAST_SYNC_KEY, value: now })
@@ -239,7 +270,7 @@ export function syncNow(): Promise<void> {
       }
       // Las fotos, aparte: si fallan o tardan, los datos ya quedaron al día y la cabecera dice «Al día».
       try {
-        for (const l of mine) await withTimeout(syncPhotosRound(db, backend!, l.businessId), roundTimeoutMs)
+        for (const l of mine) await withTimeout((signal) => syncPhotosRound(db, backend!, l.businessId, signal), roundTimeoutMs)
         if (status.photoProblem) set({ photoProblem: undefined })
       } catch (e) {
         set({ photoProblem: errorText(e) })
@@ -252,6 +283,33 @@ export function syncNow(): Promise<void> {
   return running
 }
 
+// --- Enlaces para clientes ---
+
+export type ShareBlock = { text: string; /** Se arregla entrando a la cuenta. */ account?: boolean }
+
+const LINKED: SyncPhase[] = ['idle', 'syncing', 'offline', 'error']
+
+/** ¿La nube ya tiene lo último de esta fila? (Sin cuenta conectada, no.) */
+export async function isInCloud(rowId: string): Promise<boolean> {
+  return LINKED.includes(status.phase) && (await db.outbox.filter((e) => e.rowId === rowId).count()) === 0
+}
+
+/** Sube lo pendiente para que el enlace de esta fila abra. Regresa por qué no se puede todavía, o nada si ya está listo. */
+export async function readyToShare(rowId: string): Promise<ShareBlock | undefined> {
+  if (!LINKED.includes(status.phase)) return { text: 'Para mandar enlaces entra a tu cuenta.', account: true }
+  if (await isInCloud(rowId)) return undefined
+  // Las fotos se suben al final de la vuelta: en cuanto sube la fila ya no hay que esperar.
+  await new Promise<void>((resolve) => {
+    const off = subscribeSync(() => void isInCloud(rowId).then((ok) => ok && done()))
+    const done = () => { off(); resolve() }
+    void syncNow().then(done)
+  })
+  if (await isInCloud(rowId)) return undefined
+  return getSyncStatus().phase === 'error'
+    ? { text: 'No se pudo subir a la nube: el enlace todavía no abre.', account: true }
+    : { text: 'No hay conexión: el enlace todavía no abre. Vuelve a intentar cuando tengas señal.' }
+}
+
 // --- Cuenta ---
 
 export async function signIn(email: string, password: string) {
@@ -261,7 +319,12 @@ export async function signIn(email: string, password: string) {
   return session
 }
 
-export const signUp = (email: string, password: string) => need().signUp(email.trim(), password)
+/** El aviso para la dueña de un fallo de la cuenta; el texto original queda en «Detalle técnico». */
+export function accountProblem(e: unknown): string {
+  set({ lastProblem: errorText(e) })
+  return accountError(e)
+}
+
 export const resendConfirmation = (email: string) => need().resendConfirmation(email.trim())
 
 /** Cierra la sesión. Lo que no se subió se queda en la cola y sube al volver a entrar. */
@@ -285,7 +348,7 @@ export const setCatalogPage = (businessId: string, slug: string, enabled: boolea
 
 async function saveLink(businessId: string) {
   const session = status.session
-  if (!session) throw new Error('Primero inicia sesión.')
+  if (!session) throw new UserError('Primero inicia sesión.')
   const link: SyncLink = { businessId, userId: session.userId, email: session.email }
   await db.syncState.put({ key: linkKey(businessId), value: link })
   links = [...links.filter((l) => l.businessId !== businessId), link]
@@ -296,15 +359,20 @@ async function saveLink(businessId: string) {
 
 /**
  * Conecta el negocio de este aparato con la cuenta.
- * Si nadie lo ha subido, lo reclama y sube todos sus datos (reanudable). Si ya es de esta cuenta, solo conecta.
+ * Si nadie lo ha subido, lo reclama y sube todos sus datos (reanudable). Si ya es de esta cuenta, solo conecta:
+ * volver a subirlo todo pisaría lo que el otro teléfono cambió mientras este tenía la sesión cerrada.
  */
 export async function connectBusiness(businessId: string, onProgress?: (done: number, total: number) => void) {
   const b = need()
   const state = await b.businessStatus(businessId)
   if (state === 'forbidden') throw new Error('forbidden')
-  if (state === 'unclaimed') await b.claimBusiness(businessId)
-  // Sube todo lo de este aparato (también si ya era miembro: un intento anterior pudo cortarse).
-  await uploadAll(db, b, businessId, onProgress)
+  if (state === 'unclaimed') {
+    // La marca va antes de reclamar: si la primera subida falla en cualquier punto, el reintento sube todo y no solo la cola.
+    await beginUpload(db, businessId)
+    await b.claimBusiness(businessId)
+  }
+  // Solo la primera vez, o si esa primera subida se cortó. Lo demás (también una copia recién restaurada) ya está en la cola.
+  if (await uploadPending(db, businessId)) await uploadAll(db, b, businessId, onProgress)
   await saveLink(businessId)
   await syncNow()
 }
@@ -320,7 +388,7 @@ export async function deviceIsEmpty(): Promise<boolean> {
 /** Descarga un negocio de la cuenta y lo deja como actual: en un aparato nuevo (p. ej. el del mostrador) o como un negocio más (T14). */
 export async function downloadBusiness(businessId: string) {
   const b = need()
-  if (await db.business.get(businessId)) throw new Error('Ese negocio ya está en este aparato.')
+  if (await db.business.get(businessId)) throw new UserError('Ese negocio ya está en este teléfono.')
   if (await deviceIsEmpty()) {
     // Quita el negocio vacío que se pudo crear en la bienvenida, junto con lo que dejó en la cola.
     await db.transaction('rw', [db.business, db.outbox, db.meta, db.syncState], async () => {
@@ -333,8 +401,9 @@ export async function downloadBusiness(businessId: string) {
     await db.syncState.delete(`cursor:${businessId}`)
   }
   await pull(db, b, businessId)
-  if (!(await db.business.get(businessId))) throw new Error('El negocio no tiene datos en el servidor.')
+  if (!(await db.business.get(businessId))) throw new UserError('El negocio no tiene datos en el servidor.')
   await db.meta.put({ key: CURRENT_BUSINESS, value: businessId })
+  await markUploadComplete(db, businessId)
   await saveLink(businessId)
 }
 

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Calculator, Camera, Ruler, Scale, Sofa, Undo2, Wrench } from 'lucide-react'
+import { Link, Navigate, useParams } from 'react-router-dom'
+import { Calculator, Camera, ChevronLeft, ChevronRight, ClipboardList, DraftingCompass, Hammer, Lightbulb, QrCode, Ruler, Scale, Sofa, Timer, Truck, Undo2, type LucideIcon } from 'lucide-react'
 import { edgeText } from '../data/bases'
 import { dayKey, formatDayLong } from '../data/dates'
 import { listJobs } from '../data/jobs'
@@ -9,28 +9,90 @@ import { formatMoney, parseMoney } from '../data/money'
 import { addMeasurePhoto, MAX_MEASURE_PHOTOS } from '../data/measurePhotos'
 import { calcQuote, quoterSettings, type QuoterForm } from '../data/quoter'
 import { listQuotes } from '../data/quotes'
-import { calcDoor, calcDrawer, calcSpaces, DOOR_KIND, type DoorKind } from '../data/shopCalc'
+import { calcDoor, calcDrawer, calcSpaces, DOOR_GAPS, DOOR_KIND, type DoorKind } from '../data/shopCalc'
 import type { Business } from '../data/types'
 import { worth } from '../data/worth'
 import { Level, MoreCalcs } from './ToolsMore'
 import { BusinessCard, Insights, Timers, ToolsInv, TruckFit, Visit } from './ToolsShop'
+import Msg from '../ui/Msg'
+import { done, fail, type Note } from '../ui/note'
+import { readDraft, writeDraft } from '../ui/useDraft'
 import { useWakeLock } from '../ui/useTilt'
 import { loadImage } from '../ui/logo'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import LaserButton from '../ui/LaserButton'
 
 type Tab = 'calc' | 'mas' | 'nivel' | 'visita' | 'tiempos' | 'herr' | 'negocio' | 'tarjeta' | 'camioneta' | 'conviene' | 'medidas' | 'montaje'
-const TABS: [Tab, string][] = [['calc', 'Medidas de taller'], ['mas', 'Más cálculos'], ['nivel', 'Nivel y ángulos'], ['visita', 'Hoja de visita'], ['tiempos', 'Secado y pegado'], ['herr', 'Mis herramientas'], ['negocio', 'La app aprende'], ['tarjeta', 'Tarjeta QR'], ['camioneta', '¿Cabe en la camioneta?'], ['conviene', '¿Me conviene?'], ['medidas', 'Foto con medidas'], ['montaje', 'Mueble en su casa']]
+type Tool = { key: Tab; label: string; hint: string; icon: LucideIcon }
+/** Las herramientas por momento del trabajo. La clave de cada una es su dirección: /herramientas/<clave>. */
+const GROUPS: { title: string; color: string; tools: Tool[] }[] = [
+  { title: 'Cortes y medidas', color: 'c-blue', tools: [
+    { key: 'calc', label: 'Medidas de taller', hint: 'puertas y cajones', icon: Ruler },
+    { key: 'mas', label: 'Más cálculos', hint: 'madera, closet, mezcla', icon: Calculator },
+    { key: 'nivel', label: 'Nivel y ángulos', hint: 'con el teléfono', icon: DraftingCompass },
+  ] },
+  { title: 'En la visita', color: 'c-orange', tools: [
+    { key: 'visita', label: 'Hoja de visita', hint: 'qué medir y revisar', icon: ClipboardList },
+    { key: 'medidas', label: 'Foto con medidas', hint: 'marca la foto', icon: Camera },
+    { key: 'montaje', label: 'Mueble en su casa', hint: 'así se vería', icon: Sofa },
+  ] },
+  { title: 'Taller', color: 'c-brown', tools: [
+    { key: 'tiempos', label: 'Secado y pegado', hint: 'relojes que avisan', icon: Timer },
+    { key: 'herr', label: 'Mis herramientas', hint: 'garantías y préstamos', icon: Hammer },
+    { key: 'camioneta', label: '¿Cabe en la camioneta?', hint: 'viajes de entrega', icon: Truck },
+  ] },
+  { title: 'Negocio', color: 'c-green', tools: [
+    { key: 'conviene', label: '¿Me conviene?', hint: 'antes de dar descuento', icon: Scale },
+    { key: 'negocio', label: 'La app aprende', hint: 'horas y desperdicio', icon: Lightbulb },
+    { key: 'tarjeta', label: 'Tarjeta QR', hint: 'para imprimir', icon: QrCode },
+  ] },
+]
+const find = (key: string | undefined) => { for (const g of GROUPS) { const tool = g.tools.find((t) => t.key === key); if (tool) return { tool, color: g.color } } return undefined }
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0
 
-/** Herramientas del taller: calculadora de puertas y cajones, ¿me conviene?, foto con medidas y el mueble en la foto del cliente. */
+/** Herramientas del taller: el índice por grupos en /herramientas y cada herramienta en su propia dirección. */
 export default function Tools({ business }: { business: Business }) {
-  const [tab, setTab] = useState<Tab>('calc')
+  const { tab } = useParams()
+  const open = find(tab)
+  if (tab && !open) return <Navigate to="/herramientas" replace />
+  return open ? <ToolPage business={business} tool={open.tool} /> : <ToolIndex business={business} />
+}
+
+function ToolIndex({ business }: { business: Business }) {
+  const last = find(readDraft(business.id, 'pestana', ''))
+  return (
+    <>
+      <h1>Herramientas</h1>
+      {last && (
+        <Link to={`/herramientas/${last.tool.key}`} className="card tool-last">
+          <i className={`mod-ic ${last.color}`}><last.tool.icon aria-hidden strokeWidth={2.1} /></i>
+          <span className="grow"><small className="muted">Seguir con</small><strong>{last.tool.label}</strong></span>
+          <ChevronRight aria-hidden />
+        </Link>
+      )}
+      <section className="card">
+        {GROUPS.map((g) => (
+          <div key={g.title} className="menu-group">
+            <h3>{g.title}</h3>
+            <div className="grid even">{g.tools.map((t) => <Link key={t.key} to={`/herramientas/${t.key}`} className="module"><i className={`mod-ic ${g.color}`}><t.icon aria-hidden strokeWidth={2.1} /></i><span>{t.label}<small>{t.hint}</small></span></Link>)}</div>
+          </div>
+        ))}
+      </section>
+    </>
+  )
+}
+
+function ToolPage({ business, tool }: { business: Business; tool: Tool }) {
+  const tab = tool.key
+  // El índice ofrece arriba la última herramienta que abriste.
+  useEffect(() => { writeDraft(business.id, 'pestana', tab) }, [business.id, tab])
   useWakeLock() // la pantalla no se apaga mientras usas las herramientas
   return (
     <>
-      <h1><Wrench className="i-inline" aria-hidden /> Herramientas</h1>
-      <div className="chips" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+      <section className="row-between">
+        <Link to="/herramientas" className="back" aria-label="Volver a Herramientas"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
+        <h1 className="grow">{tool.label}</h1>
+      </section>
       {tab === 'calc' && <><LaserButton /><Calc business={business} /></>}
       {tab === 'mas' && <MoreCalcs business={business} />}
       {tab === 'nivel' && <Level />}
@@ -52,10 +114,12 @@ function Calc({ business }: { business: Business }) {
   const [espText, setEspText] = useState(String(cfg0.esp))
   // El grosor se puede cambiar aquí (MDF de 9 o 12, tablero de 18…) sin tocar el de «Mis costos».
   const cfg = { ...cfg0, esp: num(espText) > 0 ? num(espText) : cfg0.esp }
-  const [d, setD] = useState({ ancho: '800', alto: '700', puertas: '2', luz: '3' })
+  const [d, setD] = useState({ ancho: '800', alto: '700', puertas: '2', luz: String(DOOR_GAPS.luz), junta: String(DOOR_GAPS.junta) })
   const [kind, setKind] = useState<DoorKind>('completa')
+  // La puerta metida entre los laterales lleva la misma luz por todos lados; la de cubrir, la junta del estándar.
+  const pickKind = (k: DoorKind) => { setKind(k); setD({ ...d, junta: k === 'interior' ? d.luz : String(DOOR_GAPS.junta) }) }
   const [c, setC] = useState({ ancho: '450', fondo: '520', alto: '180', holg: '12.7', atras: String(cfg.holgCajon ?? 20) })
-  const door = calcDoor({ ancho: num(d.ancho), alto: num(d.alto), esp: cfg.esp, puertas: num(d.puertas) || 1, kind, luz: num(d.luz) })
+  const door = calcDoor({ ancho: num(d.ancho), alto: num(d.alto), esp: cfg.esp, puertas: num(d.puertas) || 1, kind, luz: num(d.luz), junta: num(d.junta) })
   const drawer = calcDrawer({ ancho: num(c.ancho), fondo: num(c.fondo), altoFrente: num(c.alto), esp: cfg.esp, holgura: num(c.holg), atras: Math.max(0, num(c.atras)) })
   const inp = (v: string, on: (s: string) => void) => <input value={v} onChange={(e) => on(e.target.value)} inputMode="decimal" />
   const [sp, setSp] = useState({ total: '1800', n: '5' })
@@ -65,7 +129,7 @@ function Calc({ business }: { business: Business }) {
     <>
       <section className="card form">
         <label>Grosor del tablero (mm)<input value={espText} onChange={(e) => setEspText(e.target.value)} inputMode="decimal" /></label>
-        <div className="chips wrap" role="group" aria-label="Grosores comunes">{[3, 6, 9, 12, 15, 18].map((g) => <button key={g} type="button" className={`chip ${num(espText) === g ? 'on' : ''}`} onClick={() => setEspText(String(g))}>{g} mm</button>)}</div>
+        <div className="chips wrap" role="group" aria-label="Grosores comunes">{[3, 6, 9, 12, 15, 18].map((g) => <button key={g} type="button" className={`chip ${num(espText) === g ? 'on' : ''}`} aria-pressed={num(espText) === g} onClick={() => setEspText(String(g))}>{g} mm</button>)}</div>
         <small className="muted">Se usa en los tres cálculos de esta pantalla.</small>
       </section>
       <section className="card form">
@@ -79,7 +143,7 @@ function Calc({ business }: { business: Business }) {
         {spaces.each > 0 ? (
           <>
             <div className="note-box"><small>Cada espacio mide</small><div className="result-big">{spaces.each} mm</div>{spaces.divisiones > 0 ? `Lleva ${spaces.divisiones} ${spaces.divisiones === 1 ? 'división' : 'divisiones'} de ${cfg.esp} mm.` : 'Sin divisiones.'}</div>
-            {spaces.marks.length > 0 && <ul className="notes"><li>Marca dónde empieza cada división, midiendo desde {ext ? 'la orilla de afuera' : 'el lateral'}: <strong>{spaces.marks.join(', ')} mm</strong>.</li>{spaces.sobra > 0 && <li>Sobra {spaces.sobra} mm por el redondeo: déjalo en el último espacio.</li>}</ul>}
+            {spaces.marks.length > 0 && <ul className="notes-list"><li>Marca dónde empieza cada división, midiendo desde {ext ? 'la orilla de afuera' : 'el lateral'}: <strong>{spaces.marks.join(', ')} mm</strong>.</li>{spaces.sobra > 0 && <li>Sobra {spaces.sobra} mm por el redondeo: déjalo en el último espacio.</li>}</ul>}
           </>
         ) : <p className="note-box bad">No caben tantos espacios en esa medida.</p>}
       </section>
@@ -90,11 +154,16 @@ function Calc({ business }: { business: Business }) {
           <label>Ancho del hueco{inp(d.ancho, (v) => setD({ ...d, ancho: v }))}</label>
           <label>Alto del hueco{inp(d.alto, (v) => setD({ ...d, alto: v }))}</label>
           <label>Puertas{inp(d.puertas, (v) => setD({ ...d, puertas: v }))}</label>
-          <label>Luz (mm){inp(d.luz, (v) => setD({ ...d, luz: v }))}</label>
+          <label>Luz en las orillas (mm){inp(d.luz, (v) => setD({ ...d, luz: v }))}</label>
+          {num(d.puertas) > 1 && <label>Entre puertas (mm){inp(d.junta, (v) => setD({ ...d, junta: v }))}</label>}
         </div>
-        <label>Cómo va la puerta<select value={kind} onChange={(e) => setKind(e.target.value as DoorKind)}>{(Object.keys(DOOR_KIND) as DoorKind[]).map((k) => <option key={k} value={k}>{DOOR_KIND[k].label}</option>)}</select></label>
-        <div className="note-box"><small>Corta {Math.max(1, Math.round(num(d.puertas)))} {num(d.puertas) > 1 ? 'puertas' : 'puerta'} de</small><div className="result-big">{door.w} × {door.h} mm</div>{door.hinge} · {door.hinges} bisagras por puerta, a {door.positions.join(', ')} mm desde arriba.</div>
-        <ul className="notes">{door.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        <label>Cómo va la puerta<select value={kind} onChange={(e) => pickKind(e.target.value as DoorKind)}>{(Object.keys(DOOR_KIND) as DoorKind[]).map((k) => <option key={k} value={k}>{DOOR_KIND[k].label}</option>)}</select></label>
+        {!(num(d.ancho) > 0 && num(d.alto) > 0) ? <p className="note-box">Pon el ancho y el alto del hueco.</p> : door.w <= 0 || door.h <= 0 ? <p className="note-box bad">Con esas medidas no sale la puerta: revisa el hueco, las puertas y las luces.</p> : (
+          <>
+            <div className="note-box"><small>Corta {Math.max(1, Math.round(num(d.puertas)))} {num(d.puertas) > 1 ? 'puertas' : 'puerta'} de</small><div className="result-big">{door.w} × {door.h} mm</div>{door.hinge} · {door.hinges} bisagras por puerta, a {door.positions.join(', ')} mm desde arriba.</div>
+            <ul className="notes-list">{door.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          </>
+        )}
       </section>
       <section className="card form">
         <h2><Calculator className="i-inline" aria-hidden /> Cajón</h2>
@@ -105,11 +174,15 @@ function Calc({ business }: { business: Business }) {
           <label>Holgura de corredera por lado{inp(c.holg, (v) => setC({ ...c, holg: v }))}</label>
           <label>Libre atrás del cajón{inp(c.atras, (v) => setC({ ...c, atras: v }))}</label>
         </div>
-        <table className="cut-table">
-          <thead><tr><th>Pieza</th><th>Cant.</th><th>Medida (mm)</th><th>Cantos</th></tr></thead>
-          <tbody>{drawer.pieces.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? '—' : edgeText(p.e) || '—'}</td></tr>)}</tbody>
-        </table>
-        <ul className="notes">{drawer.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        {!(num(c.ancho) > 0 && num(c.fondo) > 0 && num(c.alto) > 0) ? <p className="note-box">Pon el ancho, el fondo y el alto de la tapa.</p> : drawer.pieces.some((p) => !(p.l > 0 && p.a > 0)) ? <p className="note-box bad">Con esas medidas no sale el cajón: revisa el hueco y las holguras.</p> : (
+          <>
+            <table className="cut-table">
+              <thead><tr><th>Pieza</th><th>Cant.</th><th>Medida (mm)</th><th>Cantos</th></tr></thead>
+              <tbody>{drawer.pieces.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? '—' : edgeText(p.e) || '—'}</td></tr>)}</tbody>
+            </table>
+            <ul className="notes-list">{drawer.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          </>
+        )}
       </section>
     </>
   )
@@ -141,8 +214,7 @@ function WorthIt({ business }: { business: Business }) {
   }
   const w = useMemo(() => (jobs && parseMoney(offer) ? worth(business, jobs, today, { offeredCents: parseMoney(offer) ?? 0, materialCents: parseMoney(material) ?? 0, hours: num(hours), withTax: tax }) : undefined), [business, jobs, today, offer, material, hours, tax])
   return (
-    <section className="card form">
-      <h2><Scale className="i-inline" aria-hidden /> ¿Me conviene este trabajo?</h2>
+    <section className="card form tool-card">
       <p className="muted">Pon lo que el cliente quiere pagar. Si ya lo cotizaste, elígelo y se llenan solos el material y las horas.</p>
       {quotes && quotes.length > 0 && <label>Cotización<select value={pick} onChange={(e) => choose(e.target.value)}><option value="">Escribir a mano</option>{quotes.map((q) => <option key={q.id} value={q.id}>#{q.number} · {q.title} · {money(q.totalCents)}</option>)}</select></label>}
       <label>Lo que ofrece pagar ($)<input value={offer} onChange={(e) => setOffer(e.target.value)} inputMode="decimal" placeholder="Ej. 18000" /></label>
@@ -180,7 +252,7 @@ function MeasurePhoto({ business }: { business: Business }) {
   const [draft, setDraft] = useState<Line>()
   const [ask, setAsk] = useState<Line>()
   const [text, setText] = useState('')
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<Note>()
   const [quoteId, setQuoteId] = useState('')
   const quotes = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => q.status === 'pending' || q.status === 'accepted').slice(0, 40), [business.id])
 
@@ -229,15 +301,14 @@ function MeasurePhoto({ business }: { business: Business }) {
     const small = document.createElement('canvas')
     small.width = Math.round(c.width * k); small.height = Math.round(c.height * k)
     small.getContext('2d')!.drawImage(c, 0, 0, small.width, small.height)
-    await addMeasurePhoto(quoteId, small.toDataURL('image/jpeg', 0.7)).then(() => setMsg('Guardada en la cotización.'), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo guardar'))
+    await addMeasurePhoto(quoteId, small.toDataURL('image/jpeg', 0.7)).then(() => setMsg(done('Guardada en la cotización.')), (e) => setMsg(fail(e, 'guardar en la cotización')))
   }
 
   return (
-    <section className="card form">
-      <h2><Ruler className="i-inline" aria-hidden /> Foto con medidas</h2>
+    <section className="card form tool-card">
       <p className="muted">Toma la foto del espacio, arrastra el dedo de un punto a otro y escribe cuánto mide.</p>
       <label className="btn ghost photo-add"><Camera className="i-inline" aria-hidden /> {img ? 'Cambiar foto' : 'Tomar o elegir foto'}
-        <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void loadImage(URL.createObjectURL(f)).then((i) => { setImg(i); setLines([]); setMsg('') }) }} />
+        <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void loadImage(URL.createObjectURL(f)).then((i) => { setImg(i); setLines([]); setMsg(undefined) }) }} />
       </label>
       {img && (
         <>
@@ -267,7 +338,7 @@ function MeasurePhoto({ business }: { business: Business }) {
           <small className="muted">En cada cotización caben {MAX_MEASURE_PHOTOS} fotos con medidas; se ven en su detalle y en la obra.</small>
         </>
       )}
-      {msg && <p className="success" role="status">{msg}</p>}
+      <Msg note={msg} />
     </section>
   )
 }
@@ -321,8 +392,7 @@ function Montage({ business }: { business: Business }) {
     else await downloadBlob(b, f.name)
   }
   return (
-    <section className="card form">
-      <h2><Sofa className="i-inline" aria-hidden /> Mueble en su casa</h2>
+    <section className="card form tool-card">
       <p className="muted">Toma la foto del espacio, pon las medidas y acomoda el mueble con el dedo. Es un montaje para que el cliente se dé una idea, no una foto real.</p>
       <label className="btn ghost photo-add"><Camera className="i-inline" aria-hidden /> {img ? 'Cambiar foto' : 'Tomar o elegir foto'}
         <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void loadImage(URL.createObjectURL(f)).then(setImg) }} />
@@ -344,7 +414,7 @@ function Montage({ business }: { business: Business }) {
             <label>Puertas<input value={m.doors} onChange={set('doors')} inputMode="numeric" /></label>
             <label>Cajones<input value={m.drawers} onChange={set('drawers')} inputMode="numeric" /></label>
           </div>
-          <div className="chips wrap" role="group" aria-label="Color">{Object.keys(COLORS).map((k) => <button key={k} type="button" className={`chip ${color === k ? 'on' : ''}`} onClick={() => setColor(k)}><span className="swatch" style={{ background: COLORS[k][0] }} />{k}</button>)}</div>
+          <div className="chips wrap" role="group" aria-label="Color">{Object.keys(COLORS).map((k) => <button key={k} type="button" className={`chip ${color === k ? 'on' : ''}`} aria-pressed={color === k} onClick={() => setColor(k)}><span className="swatch" style={{ background: COLORS[k][0] }} />{k}</button>)}</div>
           <div className="quick">
             <button type="button" className="btn ghost" onClick={() => setView({ ...view, flip: !view.flip })}>Girar</button>
             <button type="button" className="btn primary" onClick={() => void send()}>Mandar imagen</button>

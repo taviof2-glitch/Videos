@@ -1,6 +1,6 @@
 // Salir a instalar: lista de lo que hay que llevar a cada instalación y la ruta del día en Google Maps.
 import type { JobItem } from './jobs'
-import { shoppingList } from './jobs'
+import { shoppingList } from './jobProfit'
 import type { QuoterConfig } from './quoter'
 import type { Appointment } from './types'
 

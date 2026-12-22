@@ -8,7 +8,7 @@ export default function SaleCard({ plan, currency, onConfirm, onCancel }: { plan
   const [error, setError] = useState('')
   const money = (c: number) => formatMoney(c, currency)
   return (
-    <section className="card form sale-card" aria-label="Venta por confirmar">
+    <section className="card form" aria-label="Venta por confirmar">
       <h2>Venta por confirmar</h2>
       <p><strong>Cliente:</strong> {plan.contact ? plan.contact.name : plan.newContact ? <>{plan.newContact} <span className="badge muted">nuevo</span></> : 'Sin cliente'}</p>
       <ul className="fixed-paid">

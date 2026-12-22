@@ -11,7 +11,6 @@ import { listOrders } from './orders'
 import { moreContext } from './assistantMore'
 import { listProducts } from './products'
 import { listQuotes, quoteState } from './quotes'
-import { addPayment } from './debts'
 import { listCategories } from './categories'
 import { createContact } from './contacts'
 import { createProduct } from './products'
@@ -175,8 +174,7 @@ export async function executeSale(business: Business, a: SaleAction): Promise<Tr
     const product = l.product ?? (await createProduct(business.id, { name: l.newProduct!.name, priceCents: l.priceCents, madeToOrder: true, ...(l.newProduct!.description && { description: l.newProduct!.description }) }))
     items.push({ productId: product.id, quantity: l.quantity, unitPriceCents: l.priceCents })
   }
-  const sale = await createSale(business.id, { items, contactId: contact?.id, credit: plan.credit, paymentMethod: plan.method })
-  if (plan.credit && plan.advanceCents > 0 && contact) await addPayment(contact.id, plan.advanceCents, { transactionId: sale.id, method: plan.method })
+  const sale = await createSale(business.id, { items, contactId: contact?.id, credit: plan.credit, paymentMethod: plan.method, ...(plan.credit && { advanceCents: plan.advanceCents }) })
   if (plan.asJob) await startJob(sale.id)
   return sale
 }

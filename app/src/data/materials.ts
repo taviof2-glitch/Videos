@@ -8,11 +8,17 @@ export const SUGGESTED_MATERIALS: [string, string][] = [['Hoja de melamina 15 mm
 
 export const listMaterials = (business: Pick<Business, 'materials'>): WorkMaterial[] => business.materials ?? []
 
+/** Lee y escribe la lista en una sola transacción: dos cambios al mismo tiempo ya no se pisan. Si `fn` lanza, no se guarda nada. */
 async function write(businessId: string, fn: (list: WorkMaterial[]) => WorkMaterial[]): Promise<void> {
-  const business = await db.business.get(businessId)
-  if (!business) throw new Error('Negocio no encontrado')
-  await db.business.update(businessId, { materials: fn(listMaterials(business)), updatedAt: new Date().toISOString() })
+  await db.transaction('rw', db.business, async () => {
+    const business = await db.business.get(businessId)
+    if (!business) throw new Error('Negocio no encontrado')
+    await db.business.update(businessId, { materials: fn(listMaterials(business)), updatedAt: new Date().toISOString() })
+  })
 }
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+const sameName = (a: string, b: string) => a.trim().localeCompare(b.trim(), 'es', { sensitivity: 'base' }) === 0
 
 export type MaterialInput = { id?: string; name: string; unit: string; stock: number; min?: number; prices?: { supplier: string; priceCents: number }[] }
 
@@ -22,9 +28,9 @@ export async function saveMaterial(businessId: string, input: MaterialInput): Pr
   if (!name) throw new Error('Escribe el nombre del material')
   if (!(input.stock >= 0)) throw new Error('La existencia no puede ser negativa')
   const prices = (input.prices ?? []).filter((p) => p.supplier.trim() && p.priceCents > 0).map((p) => ({ supplier: p.supplier.trim(), priceCents: Math.round(p.priceCents) }))
-  const material: WorkMaterial = { id: input.id ?? crypto.randomUUID(), name, unit: input.unit.trim() || 'piezas', stock: Math.round(input.stock * 100) / 100, ...(input.min && input.min > 0 && { min: input.min }), prices }
+  const material: WorkMaterial = { id: input.id ?? crypto.randomUUID(), name, unit: input.unit.trim() || 'piezas', stock: round2(input.stock), ...(input.min && input.min > 0 && { min: input.min }), prices }
   await write(businessId, (list) => {
-    if (list.some((m) => m.id !== material.id && m.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0)) throw new Error('Ya tienes un material con ese nombre')
+    if (list.some((m) => m.id !== material.id && sameName(m.name, name))) throw new Error('Ya tienes un material con ese nombre')
     // El historial de precios viene de los tickets: al cambiar el material a mano se conserva.
     return list.some((m) => m.id === material.id) ? list.map((m) => (m.id === material.id ? { ...material, ...(m.history && { history: m.history }) } : m)) : [...list, material]
   })
@@ -32,8 +38,14 @@ export async function saveMaterial(businessId: string, input: MaterialInput): Pr
 }
 
 /** Suma o resta existencia (entró una compra o se usó en una obra). Nunca baja de cero. */
-export async function adjustMaterial(businessId: string, id: string, delta: number): Promise<void> {
-  await write(businessId, (list) => list.map((m) => (m.id === id ? { ...m, stock: Math.max(0, Math.round((m.stock + delta) * 100) / 100) } : m)))
+export const adjustMaterial = (businessId: string, id: string, delta: number) => adjustMaterials(businessId, [{ id, delta }])
+
+/** Varios cambios de existencia en una sola escritura. */
+export async function adjustMaterials(businessId: string, changes: { id: string; delta: number }[]): Promise<void> {
+  await write(businessId, (list) => list.map((m) => {
+    const delta = changes.filter((c) => c.id === m.id).reduce((a, c) => a + c.delta, 0)
+    return delta ? { ...m, stock: Math.max(0, round2(m.stock + delta)) } : m
+  }))
 }
 
 export async function deleteMaterial(businessId: string, id: string): Promise<void> {

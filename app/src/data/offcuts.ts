@@ -21,20 +21,31 @@ export function usableRests(free: Rect[], minShort = MIN_SHORT, minLong = MIN_LO
 
 export const listOffcuts = (b: { offcuts?: Offcut[] }): Offcut[] => (b.offcuts ?? []).filter((o) => Number.isFinite(o.l) && Number.isFinite(o.esp))
 
-const sameText = (a: string, b: string) => a.trim().localeCompare(b.trim(), 'es', { sensitivity: 'base' }) === 0
-export const offcutGroup = (o: Pick<Offcut, 'kind' | 'esp' | 'color'>) => `${o.kind === 'fondo' ? 'Fondo' : 'Tablero'} ${o.esp} mm · ${o.color || 'sin color'}`
+/** Color sin acentos, mayúsculas ni género: «Blanco» y «blanca» son el mismo. */
+export const colorStem = (s: string) => s.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[oa]\b/g, '')
+/** Nombre del grupo: tipo, grosor y color («Tablero 15 mm · Blanco»). Sin color escrito es «Sin color». */
+export const offcutGroup = (o: Pick<Offcut, 'kind' | 'esp' | 'color'>) => `${o.kind === 'fondo' ? 'Fondo' : 'Tablero'} ${o.esp} mm · ${o.color.trim() || 'Sin color'}`
 
-/** Agrupa por tipo, grosor y color (lo que importa para poder usarlos juntos). */
+/** Agrupa por tipo, grosor y color (lo que importa para poder usarlos juntos). «blanca» y «Blanco» son el mismo grupo. */
 export function groupOffcuts(list: Offcut[]): { key: string; items: Offcut[]; areaM2: number }[] {
-  const map = new Map<string, Offcut[]>()
-  for (const o of list) map.set(offcutGroup(o), [...(map.get(offcutGroup(o)) ?? []), o])
-  return [...map].map(([key, items]) => ({ key, items: items.sort((a, b) => b.l * b.a - a.l * a.a), areaM2: Math.round(items.reduce((s, o) => s + o.l * o.a, 0) / 10_000) / 100 })).sort((a, b) => a.key.localeCompare(b.key, 'es'))
+  const map = new Map<string, { key: string; items: Offcut[] }>()
+  for (const o of list) {
+    const key = offcutGroup(o)
+    const id = `${o.kind}|${o.esp}|${colorStem(o.color.trim() || 'Sin color')}`
+    const g = map.get(id) ?? { key, items: [] }
+    g.items.push(o)
+    map.set(id, g)
+  }
+  return [...map.values()].map(({ key, items }) => ({ key, items: items.sort((a, b) => b.l * b.a - a.l * a.a), areaM2: Math.round(items.reduce((s, o) => s + o.l * o.a, 0) / 10_000) / 100 })).sort((a, b) => a.key.localeCompare(b.key, 'es'))
 }
 
+/** Lee y escribe la retacera en una sola transacción: dos cambios al mismo tiempo ya no se pisan. */
 async function write(businessId: string, fn: (list: Offcut[]) => Offcut[]) {
-  const b = await db.business.get(businessId)
-  if (!b) throw new Error('Negocio no encontrado')
-  await db.business.update(businessId, { offcuts: fn(listOffcuts(b)), updatedAt: new Date().toISOString() })
+  await db.transaction('rw', db.business, async () => {
+    const b = await db.business.get(businessId)
+    if (!b) throw new Error('Negocio no encontrado')
+    await db.business.update(businessId, { offcuts: fn(listOffcuts(b)), updatedAt: new Date().toISOString() })
+  })
 }
 
 export async function saveOffcuts(businessId: string, drafts: OffcutDraft[]): Promise<Offcut[]> {
@@ -72,7 +83,7 @@ export type OffcutPlan = {
  */
 export function planWithOffcuts(pieces: NeedPiece[], stock: Offcut[], filter: { kind: Offcut['kind']; esp: number; color?: string }, opts: { kerf?: number; fixed?: boolean } = {}): OffcutPlan {
   const kerf = opts.kerf ?? 4
-  const bins = stock.filter((o) => o.kind === filter.kind && o.esp === filter.esp && (!filter.color || sameText(o.color, filter.color)))
+  const bins = stock.filter((o) => o.kind === filter.kind && o.esp === filter.esp && (!filter.color || colorStem(o.color) === colorStem(filter.color)))
   type Free = { x: number; y: number; w: number; h: number }
   // Retazo: largo en x. Se prueban primero los retazos chicos para no desperdiciar los grandes.
   const state = bins.map((o) => ({ o, free: [{ x: 0, y: 0, w: o.l, h: o.a }] as Free[], pieces: [] as { n: string; l: number; a: number }[] }))
@@ -116,7 +127,7 @@ export function planWithOffcuts(pieces: NeedPiece[], stock: Offcut[], filter: { 
 }
 
 /** Usar la pedacera para un proyecto: salen los retazos usados y entran sus sobrantes aprovechables. */
-export async function applyOffcutPlan(businessId: string, plan: OffcutPlan, from: string): Promise<void> {
+export async function applyOffcutPlan(businessId: string, plan: Pick<OffcutPlan, 'used' | 'leftovers'>, from: string): Promise<void> {
   const ids = plan.used.map((u) => u.offcut.id)
   const at = new Date().toISOString()
   const back: Offcut[] = plan.leftovers.map((r) => ({ id: crypto.randomUUID(), l: r.l, a: r.a, esp: r.from.esp, color: r.from.color, kind: r.from.kind, from, at }))
@@ -124,4 +135,4 @@ export async function applyOffcutPlan(businessId: string, plan: OffcutPlan, from
 }
 
 /** Los colores que hay en la retacera para un tipo y grosor (para elegir con cuál revisar). */
-export const offcutColors = (list: Offcut[], kind: Offcut['kind'], esp: number) => [...new Set(list.filter((o) => o.kind === kind && o.esp === esp).map((o) => o.color))].sort((a, b) => a.localeCompare(b, 'es'))
+export const offcutColors = (list: Offcut[], kind: Offcut['kind'], esp: number) => [...new Map(list.filter((o) => o.kind === kind && o.esp === esp).reverse().map((o) => [colorStem(o.color), o.color])).values()].sort((a, b) => a.localeCompare(b, 'es'))

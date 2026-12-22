@@ -11,10 +11,10 @@ export async function renderSpace(input: { image: string; mediaType: string; fur
   try {
     const res = await fetch('/api/furniture?render=1', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify(input), signal: ctrl.signal })
     const out = (await res.json().catch(() => null)) as { image?: string; mediaType?: string; message?: string } | null
-    if (!res.ok || !out?.image) throw new Error(out?.message ?? 'No se pudo hacer la imagen. Intenta de nuevo.')
+    if (!res.ok || !out?.image) throw new Error(out?.message ?? 'No se pudo hacer la imagen. Vuelve a intentar.')
     return `data:${out.mediaType ?? 'image/png'};base64,${out.image}`
   } catch (e) {
-    if (ctrl.signal.aborted) throw new Error('Tardó demasiado. Intenta de nuevo.')
+    if (ctrl.signal.aborted) throw new Error('Tardó demasiado. Vuelve a intentar.')
     throw e instanceof Error ? e : new Error('No se pudo hacer la imagen.')
   } finally {
     clearTimeout(timer)

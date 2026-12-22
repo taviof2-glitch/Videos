@@ -3,9 +3,10 @@ import PayrollCard from '../ui/PayrollCard'
 import { dayKey } from '../data/dates'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { createEmployee, listEmployees, PERMISSIONS, PIN_HELP, removeEmployee, setOwnerPin, updateEmployee, type Permission } from '../data/team'
+import { createEmployee, disableTeam, listEmployees, PERMISSIONS, PIN_HELP, removeEmployee, setOwnerPin, updateEmployee, type Permission } from '../data/team'
 import type { Business, Employee } from '../data/types'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Timer } from 'lucide-react'
+import { explicar } from '../ui/forms'
 
 function Permissions({ value, onChange }: { value: Permission[]; onChange: (v: Permission[]) => void }) {
   return (
@@ -39,6 +40,9 @@ export default function Team({ business }: { business: Business }) {
   const [pin, setPin] = useState('')
   const [perms, setPerms] = useState<Permission[]>([])
   const [editing, setEditing] = useState<string>()
+  // Activar y quitar los PINs cambia cómo se entra a la app en los dos teléfonos: se confirma antes.
+  const [asking, setAsking] = useState<'on' | 'off'>()
+  const [offPin, setOffPin] = useState('')
 
   const run = async (fn: () => Promise<void>, ok: string) => {
     setMsg(undefined)
@@ -47,7 +51,7 @@ export default function Team({ business }: { business: Business }) {
       setMsg({ ok: true, text: ok })
       return true
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'No se pudo guardar' })
+      setMsg({ ok: false, text: explicar(err, 'guardar') })
       return false
     }
   }
@@ -59,24 +63,46 @@ export default function Team({ business }: { business: Business }) {
       </section>
       <p className="muted">Cada persona entra con su PIN y ve solo lo que le permitas. Cada venta y gasto queda con el nombre de quien lo registró.</p>
 
-      <p className="note-box">⏱️ Para marcar entrada y salida y pagar por hora, ve a <Link to="/horas">Horas del equipo</Link>.</p>
+      <p className="note-box"><Timer className="i-inline" aria-hidden /> La raya de abajo sale del cronómetro de cada obra. Si tu gente marca entrada y salida, págales en <Link to="/horas">Horas del equipo</Link>.</p>
       <PayrollCard business={business} today={dayKey(new Date(), business.timezone)} />
 
       <section className="card form">
         <h2>{owner ? 'Tu PIN de dueño' : 'Primero, tu PIN de dueño'}</h2>
         {!owner && <p className="muted">Con tu PIN podrás volver a entrar a todo cuando un empleado use la app. Al activarlo, la app te pedirá el PIN cada vez que alguien cambie de usuario.</p>}
         {pinInput(ownerPin, setOwner, owner ? 'Nuevo PIN' : 'PIN')}
-        <button type="button" className="btn primary" disabled={ownerPin.length < 4} onClick={() => void run(async () => { await setOwnerPin(business.id, ownerPin); setOwner('') }, owner ? 'PIN cambiado.' : 'Listo: ya puedes agregar empleados.')}>
-          {owner ? 'Cambiar mi PIN' : 'Activar PINs'}
-        </button>
+        {!owner && asking === 'on' ? (
+          <div className="confirm">
+            <p>Desde ahora la app pedirá el PIN al abrir, también en tu otro teléfono. Si se te olvida, lo cambias con la contraseña de tu cuenta. ¿Activar?</p>
+            <div className="quick">
+              <button type="button" className="btn ghost" onClick={() => setAsking(undefined)}>Cancelar</button>
+              <button type="button" className="btn primary" onClick={() => void run(async () => { await setOwnerPin(business.id, ownerPin); setOwner(''); setAsking(undefined) }, 'Listo: ya puedes agregar empleados.')}>Sí, activar</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn primary" disabled={ownerPin.length < 4} onClick={() => (owner ? void run(async () => { await setOwnerPin(business.id, ownerPin); setOwner('') }, 'PIN cambiado.') : setAsking('on'))}>
+            {owner ? 'Cambiar mi PIN' : 'Activar PINs'}
+          </button>
+        )}
         {!owner && <small className="muted">{PIN_HELP}</small>}
+        {owner && (asking === 'off' ? (
+          <div className="confirm">
+            <p>La app dejará de pedir PIN en este teléfono y en el otro: quien la abra verá todo. Para confirmar, escribe tu PIN.</p>
+            {pinInput(offPin, setOffPin, 'Tu PIN actual')}
+            <div className="quick">
+              <button type="button" className="btn ghost" onClick={() => { setAsking(undefined); setOffPin('') }}>Cancelar</button>
+              <button type="button" className="btn expense" disabled={offPin.length < 4} onClick={() => void run(async () => { await disableTeam(business.id, offPin); setAsking(undefined); setOffPin('') }, 'Listo: la app ya no pide PIN.')}>Sí, quitar PINs</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn danger-text" onClick={() => { setAsking('off'); setMsg(undefined) }}>Quitar PINs</button>
+        ))}
       </section>
 
       {owner && (
         <>
           <section className="card">
             <h2>Tu equipo</h2>
-            {staff.length === 0 && <p className="muted">Aún no tienes empleados. Agrégalos abajo.</p>}
+            {staff.length === 0 && <p className="empty-line">Aún no tienes empleados. Agrégalos abajo.</p>}
             <ul className="team">
               {staff.map((e) => (
                 <EmployeeRow key={e.id} e={e} open={editing === e.id} onOpen={() => setEditing(editing === e.id ? undefined : e.id)} run={run} />

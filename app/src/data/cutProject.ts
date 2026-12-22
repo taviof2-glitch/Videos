@@ -73,6 +73,9 @@ export function fromBases(pieces: BPiece[], board: CutMaterial, back: CutMateria
   return pieces.filter((p) => p.q > 0).map((p) => newPiece(p.mdf ? back.id : board.id, { name: p.n, l: p.l, a: p.a, qty: p.q, ...edgesOf(p.mdf ? '----' : p.e), groove: !!p.ranura, drills35: /^Puerta/i.test(p.n) ? (p.l <= 900 ? 2 : p.l <= 1500 ? 3 : p.l <= 2000 ? 4 : 5) : 0 }))
 }
 
+/** Lo más que se puede pedir de una misma pieza en un renglón. */
+export const MAX_QTY = 500
+
 /** Pega texto de Excel o CSV: largo, ancho, cantidad, nombre (en ese orden; separado por tabulador, coma o punto y coma). */
 export function parsePieces(text: string, materialId: string): CutPiece[] {
   const out: CutPiece[] = []
@@ -80,13 +83,13 @@ export function parsePieces(text: string, materialId: string): CutPiece[] {
     const cols = raw.split(/\t|;|,(?=\s*\D)|,(?=\s*\d+\s*(?:[,;\t]|$))/).map((c) => c.trim())
     const nums = cols.map((c) => parseFloat(c.replace(',', '.')))
     if (!(nums[0] > 0 && nums[1] > 0)) continue
-    out.push(newPiece(materialId, { l: Math.round(Math.max(nums[0], nums[1])), a: Math.round(Math.min(nums[0], nums[1])), qty: nums[2] > 0 ? Math.round(nums[2]) : 1, name: cols.slice(3).join(' ').trim() || `Pieza ${out.length + 1}` }))
+    out.push(newPiece(materialId, { l: Math.round(Math.max(nums[0], nums[1])), a: Math.round(Math.min(nums[0], nums[1])), qty: nums[2] > 0 ? Math.min(MAX_QTY, Math.round(nums[2])) : 1, name: cols.slice(3).join(' ').trim() || `Pieza ${out.length + 1}` }))
   }
   return out
 }
 
 export type MaterialPlan = { material: CutMaterial; pieces: BPiece[]; /** id de la pieza del despiece de cada renglón de `pieces`. */ ids: string[]; layout: OptLayout; /** Hojas nuevas que hay que comprar. */ sheets: number; /** Retazos u hojas propias que se usaron. */ stockUsed: number; usedPct: number; /** m² que sobran en las hojas usadas. */ wasteM2: number; /** Retazos aprovechables (mm). */ offcuts: { w: number; h: number }[] }
-export type CutQuote = { plans: MaterialPlan[]; /** Metros de sierra y cortes de todo el despiece. */ cutM: number; cutCount: number; boardsCents: number; edgeD: number; edgeG: number; edgeCents: number; corteCents: number; canteadoCents: number; perforCents: number; ranuraCents: number; totalCents: number; drills: number; grooveM: number; pieceCount: number }
+export type CutQuote = { plans: MaterialPlan[]; /** Metros de sierra y cortes de todo el despiece. */ cutM: number; cutCount: number; boardsCents: number; edgeD: number; edgeG: number; edgeCents: number; corteCents: number; canteadoCents: number; perforCents: number; ranuraCents: number; totalCents: number; drills: number; grooveM: number; pieceCount: number; /** Piezas que no caben en la hoja: no se dibujan ni entran en el total. */ tooBigCount: number }
 
 const r1 = (x: number) => Math.round(x * 10) / 10
 
@@ -100,7 +103,8 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
     const pieces: BPiece[] = list.map((x) => ({ n: x.name || 'Pieza', ...cutSize(p, x), q: x.qty, e: edgeStr(x) }))
     const layout = optimize(pieces, pieces.map((_, i) => i), { l: m.l, a: m.a, sierra: p.sierra ?? sierra, refile: m.esp <= 6 ? 0 : (p.refile ?? refile) }, m.veta, false, { lock: list.map((x) => !!x.fijo), turn: list.map((x) => x.giro), dir: p.dir, goal: p.goal, stock: m.stock })
     const stockUsed = layout.sheets.filter((sh) => sh.size).length
-    const sheets = layout.sheets.length - stockUsed + layout.tooBig.length
+    // Hojas a comprar = las que sí se dibujan. Lo que no cabe en la hoja no se cobra como hoja: se avisa aparte.
+    const sheets = layout.sheets.length - stockUsed
     const usedMm2 = layout.sheets.reduce((s, sh) => s + sh.placed.reduce((a, q) => a + q.w * q.h, 0), 0)
     const totalMm2 = layout.sheets.reduce((s, sh) => s + (sh.size ? sh.size.l * sh.size.a : m.l * m.a), 0)
     plans.push({ material: m, pieces, ids: list.map((x) => x.id), layout, sheets, stockUsed, usedPct: totalMm2 ? Math.round((usedMm2 / totalMm2) * 100) : 0, wasteM2: Math.round((totalMm2 - usedMm2) / 10000) / 100, offcuts: usefulOffcuts(layout.sheets.flatMap((sh) => sh.free)) })
@@ -121,7 +125,7 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
   const canteadoCents = c(edgeD * prices.canteadoD + edgeG * prices.canteadoG)
   const perforCents = c(drills * prices.perforacion)
   const ranuraCents = c(grooveM * prices.ranuraM)
-  return { plans, cutM, cutCount: plans.reduce((s, x) => s + x.layout.cutCount, 0), boardsCents, edgeD: r1(edgeD), edgeG: r1(edgeG), edgeCents, corteCents, canteadoCents, perforCents, ranuraCents, totalCents: boardsCents + edgeCents + corteCents + canteadoCents + perforCents + ranuraCents, drills, grooveM: r1(grooveM), pieceCount: count }
+  return { plans, cutM, cutCount: plans.reduce((s, x) => s + x.layout.cutCount, 0), boardsCents, edgeD: r1(edgeD), edgeG: r1(edgeG), edgeCents, corteCents, canteadoCents, perforCents, ranuraCents, totalCents: boardsCents + edgeCents + corteCents + canteadoCents + perforCents + ranuraCents, drills, grooveM: r1(grooveM), pieceCount: count, tooBigCount: plans.reduce((s, x) => s + x.layout.tooBig.reduce((a, i) => a + x.pieces[i].q, 0), 0) }
 }
 
 /** Nombre del cubrecanto como lo piden las plataformas: color, grosor y ancho. */
@@ -220,8 +224,9 @@ export function planDxf(quote: CutQuote, numOf: (planIdx: number, pieceIdx: numb
 }
 
 // ── Guardar ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-export async function saveProject(businessId: string, p: CutProject): Promise<void> {
-  await saveDoc(businessId, 'cutProject', { ...p, updatedAt: new Date().toISOString() })
+/** Guarda el despiece; regresa los nombres de los guardados más viejos que se quitaron por el tope (casi siempre ninguno). */
+export async function saveProject(businessId: string, p: CutProject): Promise<string[]> {
+  return saveDoc(businessId, 'cutProject', { ...p, updatedAt: new Date().toISOString() })
 }
 export async function removeProject(_businessId: string, id: string): Promise<void> {
   await removeDoc(id)

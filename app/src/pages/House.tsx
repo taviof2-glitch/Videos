@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, Camera, Copy, Home, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Camera, Copy, Plus, X } from 'lucide-react'
 import { createAppointment } from '../data/agenda'
 import { dayKey, formatDayLong } from '../data/dates'
 import { BUILTIN_TEMPLATES, boxLabels, byRoom, duplicateLine, freshLines, installPlan, listHouseTemplates, moveLine, multiHouse, pricePerM2, removeHouseTemplate, saveHouseTemplate, volumeDiscount } from '../data/house2'
@@ -19,6 +19,7 @@ import { whatsappLink } from '../data/reminder'
 import type { Business, HouseLine } from '../data/types'
 import { useWakeLock } from '../ui/useTilt'
 import LaserButton from '../ui/LaserButton'
+import { explicar } from '../ui/forms'
 
 const IVA_RATE = 16
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -122,17 +123,28 @@ export default function House({ business }: { business: Business }) {
       const q = await saveHouseQuote(business, { customer, phone, lines, iva, ivaRate: IVA_RATE, km: num(km), quoteId: quoteId || undefined, m2: num(m2), casas: nCasas, descPct })
       if (!quoteId) try { localStorage.removeItem(key(business)) } catch { /* nada */ }
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: !quoteId } })
-    } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
+    } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar'); showWhatFails() }
     setBusy(false)
+  }
+  /** Lleva a lo que no dejó guardar: el nombre del cliente o el renglón prendido que no tiene precio. */
+  function showWhatFails() {
+    if (!customer.trim()) { const el = document.getElementById('casa-cliente'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus({ preventScroll: true }); return }
+    const zero = lines.find((l) => l.on && linePrice(business, l).cents <= 0)
+    if (!zero) return
+    const room = byRoom(business, lines).find((g) => g.lines.some((l) => l.id === zero.id))?.room
+    if (room !== undefined) setClosed((c) => { const n = new Set(c); n.delete(room); return n })
+    setEditing(zero.id)
+    // El renglón se pinta al abrir su cuarto: se espera a que exista para llevar la pantalla ahí.
+    requestAnimationFrame(() => document.getElementById(`casa-${zero.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
   }
 
   return (
     <>
-      <h1><Home className="i-inline" aria-hidden /> Cotizar una casa</h1>
+      <h1>Cotizar una casa</h1>
       <p className="muted">Recorre la casa y ve apuntando. Apaga lo que no se va a poner, corrige medidas y agrega lo que falte. Se va guardando solo en este teléfono.</p>
       <section className="card form">
         <div className="two">
-          <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>
+          <label>Cliente<input id="casa-cliente" value={customer} onChange={(e) => { setCustomer(e.target.value); setErr('') }} placeholder="Nombre" /></label>
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="378 123 4567" /></label>
         </div>
         <LaserButton />
@@ -161,21 +173,21 @@ export default function House({ business }: { business: Business }) {
           <summary>Guardar esta lista como plantilla</summary>
           <div className="fav-row">
             <input value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Ej. Casa del fraccionamiento Los Pinos" aria-label="Nombre de la plantilla" />
-            <button type="button" className="btn primary small" disabled={!tplName.trim()} onClick={() => void saveHouseTemplate(business.id, tplName, lines).then(() => { setMsg(`Plantilla «${tplName.trim()}» guardada.`); setTplName('') }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo'))}>Guardar</button>
+            <button type="button" className="btn primary small" disabled={!tplName.trim()} onClick={() => void saveHouseTemplate(business.id, tplName, lines).then(() => { setMsg(`Plantilla «${tplName.trim()}» guardada.`); setTplName('') }, (e) => setErr(explicar(e, 'guardar la plantilla')))}>Guardar</button>
           </div>
           {own.length > 0 && <ul className="moves">{own.map((t) => <li key={t.id}><span>{t.name} <small className="muted">· {t.lines.length} renglones</small></span><button type="button" className="link danger-link" onClick={() => void removeHouseTemplate(business.id, t.id)}>Quitar</button></li>)}</ul>}
         </details>
       </section>
 
       {byRoom(business, lines).map((g) => (<details key={g.room} className="house-room" open={!closed.has(g.room)} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setClosed((c) => { const n = new Set(c); if (o) n.delete(g.room); else n.add(g.room); return n }) }}>
-      <summary className="house-room-head"><span>{g.room} <small className="muted">· {g.lines.filter((l) => l.on).length} de {g.lines.length}</small></span><span><Link className="link small-link" to={`/plano?cuarto=${encodeURIComponent(g.room)}`} onClick={(e) => e.stopPropagation()}>Plano</Link> <strong>{money(g.cents)}</strong></span></summary>
+      <summary><span>{g.room} <small className="muted">· {g.lines.filter((l) => l.on).length} de {g.lines.length}</small></span><span><Link className="link small-link" to={`/plano?cuarto=${encodeURIComponent(g.room)}`} onClick={(e) => e.stopPropagation()}>Plano</Link> <strong>{money(g.cents)}</strong></span></summary>
       {g.lines.map((l) => {
         const p = linePrice(business, l)
         const q = lineQty(business, l)
         const t = types[l.type]
         const perUnit = l.type !== 'otro' && t ? `por ${/metro/i.test(t.u) ? 'metro lineal' : /m²/i.test(t.u) ? 'm²' : 'pieza'}` : ''
         return (
-          <section key={l.id} className={`card form house-line ${l.on ? '' : 'off'}`}>
+          <section key={l.id} id={`casa-${l.id}`} className={`card form house-line ${l.on ? '' : 'off'}`}>
             <div className="row-between">
               <label className="check house-head"><input type="checkbox" checked={l.on} aria-label={`Se pone: ${l.name}`} onChange={(e) => set(l.id, { on: e.target.checked })} /><span>{l.name || 'Mueble'}</span></label>
               <strong className="house-price">{l.on ? (p.cents > 0 ? money(p.cents) : 'Falta precio') : 'No va'}</strong>
@@ -212,7 +224,8 @@ export default function House({ business }: { business: Business }) {
       })}
       </details>))}
 
-      <div className="sticky-total" role="status">
+      <div className="sticky-total house-bar">
+        {err && <p className="error" role="alert">{err}</p>}
         <span>{on.length} {on.length === 1 ? 'trabajo' : 'trabajos'}<br /><strong>{money(total)}</strong></span>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar' : 'Guardar'}</button>
       </div>
@@ -276,7 +289,6 @@ export default function House({ business }: { business: Business }) {
           <a className="btn ghost" href={whatsappLink(houseText(business, customer, lines, money))} target="_blank" rel="noopener noreferrer">Mandarme la lista</a>
           {!quoteId && <button type="button" className="btn ghost" onClick={() => { setLines(blankHouse()); setCustomer(''); setPhone(''); setKm('0'); setM2(''); setCasas('1'); setDesc(''); setMsg('Lista nueva con lo de una casa típica.') }}>Empezar de nuevo</button>}
         </div>
-        {err && <p className="error" role="alert">{err}</p>}
         {msg && <p className="success" role="status">{msg}</p>}
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Los precios salen de «Mis costos» del Cotizador (por metro lineal o por pieza). Para el despiece exacto de un mueble, cotízalo después en Bases. <Link to="/cotizador">Ir al Cotizador</Link></small></details>
       </section>

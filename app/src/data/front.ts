@@ -1,6 +1,7 @@
 // Frente del mueble para el dibujo (plano y vista 3D de la cotización): qué se ve de frente y dónde.
 // Medidas en mm desde la esquina de arriba a la izquierda.
 import type { BPiece, FrontPart } from './bases'
+import { SHELF_RE } from './pieceNames'
 
 const GAP = 3
 
@@ -45,7 +46,7 @@ export function autoFront(b: { pieces: BPiece[]; puertas: number; cajones: numbe
   const toe = toeOf(b.pieces)
   const h = H - toe
   const cols = Math.min(6, 1 + count(b.pieces, /^(División|Vertical)/))
-  const shelves = count(b.pieces, /^(Repisa|Entrepaño)/)
+  const shelves = count(b.pieces, SHELF_RE)
   const nd = Math.min(8, b.puertas), nc = Math.min(12, b.cajones)
   if (!nd && !nc) return fOpenCols(e, e, W - 2 * e, h - 2 * e, cols, Math.min(8, Math.round(shelves / cols)), e)
   if (nc && !nd) {

@@ -4,6 +4,7 @@ import { formatDay } from '../data/dates'
 import type { JobItem } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import type { Business } from '../data/types'
+import { explicar } from './forms'
 
 /** Cambios que pide el cliente a media obra, con su precio. Los acepta él en su enlace o tú aquí; aceptados se suman a la cotización. */
 export default function JobChanges({ business, item }: { business: Business; item: JobItem }) {
@@ -20,7 +21,7 @@ export default function JobChanges({ business, item }: { business: Business; ite
     void applyChanges(item).then((r) => { if (r.applied) setMsg(r.manual ? 'Cambio aceptado. Esta obra ya es una venta: anota el cobro extra como venta o abono aparte.' : `Cambio aceptado: ya se sumó a la cotización (${r.applied}).`) }, () => undefined)
   }, [waiting]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const run = (p: Promise<unknown>, ok = '') => void p.then(() => setMsg(ok), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo'))
+  const run = (p: Promise<unknown>, ok = '') => void p.then(() => setMsg(ok), (e) => setMsg(explicar(e, 'guardar el cambio')))
   return (
     <div className="form">
       {list.length > 0 && (

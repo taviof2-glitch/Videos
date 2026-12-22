@@ -1,0 +1,37 @@
+/* Estilos de «dinero». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* Balance: el renglón chico de cada movimiento se acomoda por pedazos («Ana López», «Fiada», «1:11 a.m.»), nunca a media palabra. */
+.move-sub { display: flex; flex-wrap: wrap; column-gap: .35em; }
+.move-sub span { white-space: nowrap; }
+.move-sub span:not(:last-child)::after { content: " ·"; color: var(--faint); }
+.move-row > .money { flex: none; }
+
+/* Corte de caja: una forma de pago por renglón; lo que entró y salió va abajo en chico y lo que quedó, a la derecha. */
+.pay-rows .grow { display: grid; gap: var(--sp-half); min-width: 0; }
+.pay-rows > li > .money { flex: none; }
+
+/* Estadísticas: las cuatro cifras chicas se encogen para caber en su cuadro (la cifra grande de arriba ya cabe sola). */
+.kpi:not(.wide) { container-type: inline-size; }
+.kpi:not(.wide) strong { font-size: max(var(--fs-xs), min(var(--fs-xl), calc(100cqi / (var(--chars, 11) * .6)))); }
+
+/* Mi dinero: la confirmación de «Me pagué» va en su caja, dentro de la tarjeta; Monto y Fecha quedan a la misma altura. */
+.pay-confirm { background: var(--inset); border-radius: var(--r-md); padding: var(--sp-3); }
+.my-entry { align-items: start; }
+
+/* Inicio: «Lo que más usas» (en modo sencillo no sale: ahí el menú Más ya es corto). */
+.most-used { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
+.most-used h2 { margin: 0; font-size: var(--fs-lg); }
+.most-used .link { min-height: var(--tap); display: inline-flex; align-items: center; }
+[data-simple] .most-used { display: none; }
+
+/* Detalle de venta o gasto: lo secundario va de dos en dos; si queda uno solo, ocupa todo el renglón. */
+.move-acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.move-acts:empty { display: none; }
+.move-acts > .btn { padding-inline: var(--sp-2); font-size: var(--fs-md); line-height: 1.2; text-align: center; }
+.move-acts > .btn svg { flex: none; }
+.move-acts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* Estadísticas: «Ganancia de obras» se toca y baja a la lista de cada obra. */
+button.kpi { border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.kpi:not(.wide) > span { font-size: var(--fs-xs); }
+.jobs-gain { scroll-margin-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--sp-3)); }

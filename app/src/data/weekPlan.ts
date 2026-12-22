@@ -2,12 +2,14 @@
 // una repartidas entre sus días, y aviso cuando un día pasa de las horas de trabajo.
 import { addDays, weekStart } from './dates'
 import { jobLeftHours } from './capacity'
-import { updateJob, type JobItem } from './jobs'
+import { mutateJob, type JobItem } from './jobs'
 import { quoterSettings } from './quoter'
-import type { Business } from './types'
+import type { Business, QuoteJob } from './types'
 
 const DONE = ['instalado', 'liquidado']
 export const planWeekDays = (anyDay: string) => Array.from({ length: 6 }, (_, i) => addDays(weekStart(anyDay), i))
+/** Con qué día abre el plan: el domingo esta semana ya no tiene días de trabajo, así que arranca el lunes que viene. */
+export const planStart = (today: string) => (planWeekDays(today)[5] < today ? addDays(today, 1) : today)
 export const isPlannable = (j: JobItem) => !DONE.includes(j.job.stage)
 export const hoursPerDay = (b: Business) => Math.max(1, quoterSettings(b).cfg.hDia || 8)
 
@@ -89,15 +91,20 @@ export const planHorizon = (anyDay: string, weeks = 12) => Array.from({ length: 
 export async function savePlan(jobs: JobItem[], days: string[], plan: Map<string, string[]>): Promise<void> {
   const inWeek = new Set(days)
   for (const j of jobs.filter(isPlannable)) {
-    const keep = (j.job.planDays ?? []).filter((d) => !inWeek.has(d))
-    const next = [...keep, ...(plan.get(j.id) ?? [])].sort()
-    const cur = [...(j.job.planDays ?? [])].sort()
-    if (next.join() !== cur.join()) await updateJob(j.id, { planDays: next.length ? next : undefined })
+    const mine = plan.get(j.id) ?? []
+    const stale = (j.job.planDays ?? []).filter((d) => !inWeek.has(d))
+    if ([...stale, ...mine].sort().join() === [...(j.job.planDays ?? [])].sort().join()) continue
+    // Los días de otras semanas se toman de lo guardado en ese momento, no de la copia de la pantalla.
+    await mutateJob(j.id, (job) => setPlanDays(job, [...(job.planDays ?? []).filter((d) => !inWeek.has(d)), ...mine]))
   }
 }
 
+const setPlanDays = (job: QuoteJob, days: string[]): QuoteJob => {
+  const { planDays: _p, ...rest } = job
+  const next = [...new Set(days)].sort()
+  return { ...rest, ...(next.length && { planDays: next }) }
+}
+
 export async function togglePlanDay(job: JobItem, day: string): Promise<void> {
-  const cur = job.job.planDays ?? []
-  const next = cur.includes(day) ? cur.filter((d) => d !== day) : [...cur, day].sort()
-  await updateJob(job.id, { planDays: next.length ? next : undefined })
+  await mutateJob(job.id, (j) => { const cur = j.planDays ?? []; return setPlanDays(j, cur.includes(day) ? cur.filter((d) => d !== day) : [...cur, day]) })
 }

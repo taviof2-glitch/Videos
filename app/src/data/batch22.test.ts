@@ -6,7 +6,7 @@ import { pricesAgeDays, suggestAdvance } from './quoter'
 import type { Business } from './types'
 
 const biz = { id: 'b', name: 'T', currency: 'MXN', timezone: 'America/Mexico_City' } as unknown as Business
-const job = (id: string, deliveryDate: string | undefined, stage: JobItem['job']['stage'] = 'anticipo', startedAt = '2026-12-01'): JobItem =>
+const job = (id: string, deliveryDate: string | undefined, stage: JobItem['job']['stage'] = 'anticipo', startedAt = '2026-12-01T18:00:00.000Z'): JobItem =>
   ({ id, kind: 'sale', title: 'Closet', totalCents: 1000000, incomeCents: 1000000, balanceCents: 0, job: { stage, startedAt, deliveryDate } }) as unknown as JobItem
 
 describe('tanda 22', () => {
@@ -28,9 +28,11 @@ describe('tanda 22', () => {
     expect(deliveryLoad(biz, jobs, '2026-12-04', '2026-12-30').over).toBe(false)
   })
   it('ganancia por tipo de mueble cuenta todas las obras y filtra por mes', () => {
-    const rows = hourProfitByType(biz, [job('a', undefined), job('b', undefined, 'anticipo', '2026-11-10')])
+    const rows = hourProfitByType(biz, [job('a', undefined), job('b', undefined, 'anticipo', '2026-11-10T18:00:00.000Z')])
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ jobs: 2, estimated: true })
-    expect(hourProfitByType(biz, [job('a', undefined), job('b', undefined, 'anticipo', '2026-11-10')], '2026-12-01')[0].jobs).toBe(1)
+    expect(hourProfitByType(biz, [job('a', undefined), job('b', undefined, 'anticipo', '2026-11-10T18:00:00.000Z')], '2026-12-01')[0].jobs).toBe(1)
+    // Empezada el 30 de noviembre a las 8 pm de México (ya era 1 de diciembre en UTC): no es de diciembre.
+    expect(hourProfitByType(biz, [job('a', undefined), job('c', undefined, 'anticipo', '2026-12-01T02:00:00.000Z')], '2026-12-01')[0].jobs).toBe(1)
   })
 })

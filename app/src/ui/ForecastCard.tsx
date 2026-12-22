@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Check, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { formatDay } from '../data/dates'
 import { loadForecast } from '../data/forecast'
@@ -16,8 +17,8 @@ export default function ForecastCard({ business, today }: { business: Business; 
       <h2>Dinero de las próximas 4 semanas</h2>
       <p className="muted">Entra: saldos de obras (en su fecha de entrega) y fiados con fecha. Sale: pagos del taller y proveedores a crédito.</p>
       {f.tight
-        ? <p className="note-box bad">⚠️ La semana del {formatDay(f.tight.from)} se ve apretada: lo que sale supera lo que entra en {money(-f.tight.runningCents)}. Conviene cobrar saldos antes o mover un pago.</p>
-        : <p className="note-box">✓ Ninguna semana se ve apretada con lo que tienes anotado.</p>}
+        ? <p className="note-box bad"><TriangleAlert className="i-inline" aria-hidden /> La semana del {formatDay(f.tight.from)} se ve apretada: lo que sale supera lo que entra en {money(-f.tight.runningCents)}. Conviene cobrar saldos antes o mover un pago.</p>
+        : <p className="note-box ok"><Check className="i-inline" aria-hidden /> Ninguna semana se ve apretada con lo que tienes anotado.</p>}
       <ul className="moves">
         {f.weeks.map((w, i) => (
           <li key={w.from} style={{ display: 'grid', gap: 4 }}>

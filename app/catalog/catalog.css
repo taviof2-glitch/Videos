@@ -27,6 +27,7 @@ p { margin: 0; }
 .muted { color: var(--muted); font-size: .9rem; }
 .head { display: grid; gap: .4rem; }
 .info { display: flex; flex-wrap: wrap; gap: .25rem 1rem; color: var(--muted); font-size: .9rem; }
+.info .ic { flex: none; vertical-align: -.18em; margin-right: .3em; }
 .note { background: var(--brand-soft); border-radius: var(--radius); padding: .7rem .9rem; }
 input, select, textarea, button { font: inherit; color: inherit; }
 input, select, textarea { width: 100%; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
@@ -34,14 +35,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .chips { display: flex; gap: .5rem; overflow-x: auto; padding-bottom: .25rem; }
 .chip { flex: none; padding: .4rem .9rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); cursor: pointer; }
 .chip[aria-pressed='true'] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: .85rem; } /* dos columnas en el teléfono */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); gap: .75rem; } /* dos columnas en el teléfono, también a 320 px */
 .item { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: grid; grid-template-rows: auto 1fr; min-width: 0; }
 .photo { aspect-ratio: 4 / 3; width: 100%; object-fit: cover; display: block; background: var(--brand-soft); }
 .noimg { aspect-ratio: 4 / 3; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); font-size: 2rem; font-weight: 700; }
 .body { padding: .75rem; display: grid; gap: .4rem; align-content: start; min-width: 0; }
-.name { font-weight: 650; overflow-wrap: anywhere; }
+.name { font-weight: 650; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .desc { color: var(--muted); font-size: .88rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .price { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.price .ask { font-size: .85rem; color: var(--muted); }
+.sheet:focus { outline: none; }
 .price small { font-weight: 400; color: var(--muted); font-size: .8rem; }
 .out { display: inline-block; width: fit-content; font-size: .75rem; font-weight: 600; padding: .1rem .55rem; border-radius: 999px; background: var(--warn-bg); color: var(--warn-ink); }
 .btn { display: block; width: 100%; text-align: center; text-decoration: none; padding: .7rem 1rem; border-radius: 999px; border: 0; font-weight: 650; background: var(--brand); color: var(--brand-ink); cursor: pointer; }
@@ -71,7 +74,10 @@ label { display: grid; gap: .25rem; font-weight: 600; font-size: .9rem; }
 .head h1 { font-size: 1.8rem; letter-spacing: -.025em; }
 .head .info, .head .muted { color: #c9c9ce; }
 .head a { color: #f3cd72; }
-.item { border: 0; box-shadow: 0 1px 1px rgb(0 0 0 / .03), 0 12px 28px -20px rgb(0 0 0 / .3); transition: transform 200ms cubic-bezier(.23, 1, .32, 1); animation: item-in 420ms cubic-bezier(.23, 1, .32, 1) backwards; }
+/* La bienvenida va sobre el encabezado negro en los dos temas: fondo translúcido y letra blanca. */
+.head .note { background: rgb(255 255 255 / .1); color: #fff; }
+.item { border: 0; box-shadow: 0 1px 1px rgb(0 0 0 / .03), 0 12px 28px -20px rgb(0 0 0 / .3); transition: transform 200ms cubic-bezier(.23, 1, .32, 1); }
+.enter .item { animation: item-in 420ms cubic-bezier(.23, 1, .32, 1) backwards; }
 .item:nth-child(2) { animation-delay: 50ms; } .item:nth-child(3) { animation-delay: 100ms; } .item:nth-child(4) { animation-delay: 150ms; } .item:nth-child(n+5) { animation-delay: 200ms; }
 .item:active { transform: scale(.98); }
 .photo, .noimg { aspect-ratio: 1 / 1; }
@@ -83,4 +89,10 @@ label { display: grid; gap: .25rem; font-weight: 600; font-size: .9rem; }
 .btn:active { transform: scale(.97); }
 .bar .btn { box-shadow: 0 10px 24px -10px rgb(0 0 0 / .5); }
 @keyframes item-in { from { opacity: 0; transform: translateY(14px); } }
-@media (prefers-reduced-motion: reduce) { .item { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .enter .item { animation: none; } }
+/* A dos columnas en el teléfono: menos relleno para que quepan precio, opción y botón. */
+@media (max-width: 480px) {
+  .body { padding: .6rem; }
+  .item .btn { padding: .6rem .5rem; }
+  .item select { padding: .55rem .5rem; min-width: 0; text-overflow: ellipsis; }
+}

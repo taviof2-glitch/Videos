@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysBetween, isValidDayKey } from './dates'
+import { daysBetween, isFutureDay, isValidDayKey } from './dates'
 
 describe('claves de día', () => {
   it('valida fechas reales y rechaza las que se desbordan', () => {
@@ -11,5 +11,15 @@ describe('claves de día', () => {
     expect(daysBetween('2026-03-04', '2026-03-01')).toBe(-3)
     expect(daysBetween('2026-02-28', '2026-03-01')).toBe(1)
     expect(daysBetween('2026-05-05', '2026-05-05')).toBe(0)
+  })
+})
+
+describe('movimientos con fecha de después', () => {
+  it('se decide con el día del negocio, no con la hora ni con UTC', () => {
+    const mx = 'America/Mexico_City'
+    const now = new Date('2026-12-23T02:00:00.000Z') // 22 de diciembre, 8 p. m. en México
+    expect(isFutureDay('2026-12-23T05:59:00.000Z', mx, now)).toBe(false) // hoy a las 11:59 p. m.
+    expect(isFutureDay('2026-12-23T06:00:00.000Z', mx, now)).toBe(true)
+    expect(isFutureDay('2026-12-01T12:00:00.000Z', mx, now)).toBe(false)
   })
 })

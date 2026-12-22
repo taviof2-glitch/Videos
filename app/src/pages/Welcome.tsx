@@ -1,22 +1,29 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { createBusiness } from '../data/business'
+import { BUSINESS_TYPES, createBusiness } from '../data/business'
 import appIcon from '../assets/app-icon.svg'
-
-const CATEGORIES = ['Carpintería y muebles', 'Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Servicios', 'Otro']
 
 export default function Welcome() {
   const [name, setName] = useState('')
-  const [category, setCategory] = useState(CATEGORIES[0])
+  const [category, setCategory] = useState(BUSINESS_TYPES[0])
   const [phone, setPhone] = useState('')
   const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  // El candado va en una referencia: dos toques seguidos llegan antes de que la pantalla se vuelva a dibujar.
+  const creating = useRef(false)
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    // Un segundo toque mientras se guarda creaba dos negocios.
+    if (creating.current) return
+    creating.current = true
+    setBusy(true)
     try {
       await createBusiness({ name, category, phone: phone.trim() })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo crear el negocio')
+      creating.current = false
+      setBusy(false)
     }
   }
 
@@ -33,7 +40,7 @@ export default function Welcome() {
         <label>
           Tipo de negocio
           <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            {CATEGORIES.map((c) => (
+            {BUSINESS_TYPES.map((c) => (
               <option key={c}>{c}</option>
             ))}
           </select>
@@ -43,11 +50,11 @@ export default function Welcome() {
           <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" placeholder="10 dígitos" />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn primary" type="submit">Empezar</button>
+        <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Creando…' : 'Empezar'}</button>
       </form>
       {import.meta.env.VITE_SYNC !== 'off' && (
         <p className="muted center">
-          ¿Ya usas Houselite en otro aparato? <Link to="/cuenta">Entra con tu cuenta</Link> y descarga tus datos.
+          ¿Ya usas Houselite en otro teléfono? <Link to="/cuenta">Entra con tu cuenta</Link> y descarga tus datos.
         </p>
       )}
     </main>

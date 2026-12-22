@@ -51,8 +51,8 @@ export function orderErrorMessage(e: unknown): string {
   if (/rate_limited|too many/i.test(msg)) return 'Has enviado varios pedidos seguidos. Espera unos minutos y vuelve a intentarlo.'
   if (/product_unavailable/.test(msg)) return 'Alguno de los productos ya no está disponible. Recarga la página y revisa tu pedido.'
   if (/not_found/.test(msg)) return 'Este catálogo ya no recibe pedidos.'
-  if (/failed to fetch|network|load failed/i.test(msg)) return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.'
-  return 'No se pudo enviar el pedido. Inténtalo de nuevo o pídelo por WhatsApp.'
+  if (/failed to fetch|network|load failed/i.test(msg)) return 'Sin conexión. Revisa tu internet y vuelve a intentar.'
+  return 'No se pudo enviar el pedido. Vuelve a intentar o pídelo por WhatsApp.'
 }
 
 /** Manda el pedido. Los precios los pone el servidor; devuelve el número del pedido y el total real. */

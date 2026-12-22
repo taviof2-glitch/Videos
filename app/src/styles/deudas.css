@@ -1,0 +1,45 @@
+/* Estilos de «deudas». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* Detalle de una deuda: cada fiado y cada abono en dos renglones, para que quepa a 360 px. */
+.moves li.debt-row, .moves li.pay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1) var(--sp-3); }
+.debt-row .debt-title { grid-column: 1 / -1; font-weight: 600; overflow-wrap: anywhere; }
+.debt-row .debt-receipt { grid-column: 1 / -1; justify-self: end; }
+.pay-row .pay-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.pay-row .pay-confirm { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; font-weight: 600; }
+.pay-row .payment-edit { grid-column: 1 / -1; }
+
+/* Deudas: título de la lista por cliente (sin otra cifra grande) y aviso de vencido legible sobre la tarjeta negra. */
+.debt-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; padding: 0 var(--sp-1); }
+.debt-head h2, .debt-head p { margin: 0; }
+.debt-head p { font-size: var(--fs-sm); font-weight: 600; }
+.card.balance .warn { color: var(--hero-neg); }
+
+/* Pagos fijos: el botón de pagar a lo ancho y «Cambiar» chico a un lado. */
+.fixed-actions { display: flex; align-items: center; gap: var(--sp-3); }
+.fixed-actions > .btn, .fixed-actions > small { flex: 1; }
+
+/* Ficha del cliente o proveedor: llamar y WhatsApp arriba, luego su saldo y lo que hay que saber de él. */
+.contact-actions { margin: 0; }
+.card.contact-balance { display: flex; align-items: center; gap: var(--sp-3); color: inherit; text-decoration: none; }
+.contact-balance > .grow { display: grid; gap: var(--sp-1); min-width: 0; }
+.contact-balance > .money { font-size: var(--fs-lg); }
+.contact-facts { display: grid; gap: var(--sp-3); }
+.contact-facts p { margin: 0; display: grid; gap: var(--sp-1); overflow-wrap: anywhere; white-space: pre-line; }
+.dup-notice { display: grid; gap: var(--sp-2); margin: 0; }
+.dup-notice p, .dup-notice .quick { margin: 0; }
+.dup-notice .quick { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+/* El aviso trae sus propios botones: no heredan el subrayado ni el color de los enlaces de un aviso. */
+.dup-notice a.btn.primary { color: var(--on-brand); }
+.fold-body > .confirm > .quick { margin-bottom: 0; }
+
+/* Agenda: lo que debe cada quien, a la derecha de su renglón. */
+.product-row > .contact-owes { display: grid; justify-items: end; gap: var(--sp-1); flex: none; }
+.contact-owes small { font-size: var(--fs-xs); }
+
+/* Pedidos: nota de aviso bajo un renglón (cambió de precio, no alcanza el inventario). */
+.line-note { display: block; }
+.paste-dup + .btn { margin-top: var(--sp-3); }
+
+/* Historial del cliente: los dos botones del estado de cuenta se reparten el ancho y, si no caben, uno baja. */
+.client-history > .quick { display: flex; flex-wrap: wrap; }
+.client-history > .quick > .btn { flex: 1 1 auto; }

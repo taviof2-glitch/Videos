@@ -2,23 +2,28 @@ import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Box, Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
+import { Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
 import { baseTitle, calcBase, edgeText, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
+import { deliveryNow } from '../data/deliveryNow'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
-import { saveDoc } from '../data/docs'
+import { droppedNote, removeDoc, restoreDoc, saveDoc } from '../data/docs'
 import { useDocs } from '../ui/useDocs'
 import type { Business } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import { threeViews } from '../ui/threeViews'
+import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
 import type { Api3D } from '../ui/Design3D'
+import NumField from '../ui/NumField'
+import SavedDocs from '../ui/SavedDocs'
+import { useToast } from '../ui/Toast'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
-const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
-const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Arena: '#d9c9ae', Encino: '#b98f5f', Roble: '#c49a6c', Tzalam: '#a9825d', Nogal: '#8a5a36', Chocolate: '#4a3226', Gris: '#9a9c9e', Grafito: '#55585c', Negro: '#2e2e2e' }
+/** Medidas que sí se pueden fabricar (mm). Fuera de esto no se da precio. */
+const LIMITS = { ancho: [200, 6000], alto: [200, 3000], fondo: [150, 1200] } as const
 const DRAFT = (b: Business) => `houselite-diseno-${b.id}`
 const HANDLES: ['barra' | 'boton' | 'ninguna', string][] = [['barra', 'Barra'], ['boton', 'Botón'], ['ninguna', 'Sin jaladera (push)']]
 
@@ -44,11 +49,15 @@ function Thumb({ root, W, H, zoclo = 0 }: { root: DNode; W: number; H: number; z
   )
 }
 
-/** Medida con botones de − y + (de 5 en 5 cm) para ajustar sin teclear. */
-function Size({ label, value, onChange, step = 50 }: { label: string; value: number; onChange: (v: number) => void; step?: number }) {
+/** Medida con botones de − y + (de 5 en 5 cm) para ajustar sin teclear; lo tecleado se aplica al salir del campo. */
+function Size({ label, value, onChange, min, max, step = 50 }: { label: string; value: number; onChange: (v: number) => void; min: number; max: number; step?: number }) {
   return (
-    <label className="size-step">{label}
-      <span><button type="button" aria-label={`Menos ${label}`} onClick={() => onChange(Math.max(step, value - step))}>−</button><input value={value} onChange={(e) => onChange(num(e.target.value))} inputMode="numeric" aria-label={label} /><button type="button" aria-label={`Más ${label}`} onClick={() => onChange(value + step)}>+</button></span>
+    <label className="size-step">{label} (mm)
+      <span>
+        <button type="button" aria-label={`Menos ${label.toLowerCase()}`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - step))}>−</button>
+        <NumField value={value} min={min} max={max} unit="mm" onCommit={onChange} aria-label={`${label} (mm)`} />
+        <button type="button" aria-label={`Más ${label.toLowerCase()}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + step))}>+</button>
+      </span>
     </label>
   )
 }
@@ -71,7 +80,6 @@ export default function Designer({ business }: { business: Business }) {
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
   const [name, setName] = useState('')
-  const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const [showCut, setShowCut] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -80,7 +88,9 @@ export default function Designer({ business }: { business: Business }) {
   const [dims, setDims] = useState(false)
   const [dress, setDress] = useState(true)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
-  const saved = useDocs<Saved>(business.id, 'design')
+  // Diseños y cocinas se guardan en el mismo cajón: aquí solo salen los muebles.
+  const saved = useDocs<Saved>(business.id, 'design').filter((x) => !x.state.kitchen)
+  const { toast, say } = useToast()
   const design = state.design ?? DEFAULT_DESIGN
   const W = state.values.ancho, H = state.values.alto, D = state.values.fondo
   const layout = useMemo(() => layoutDesign(design, W, H, D, state.opts.esp), [design, W, H, D, state.opts.esp])
@@ -88,7 +98,8 @@ export default function Designer({ business }: { business: Business }) {
   const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatch = swatches.find((s) => s.id === color)
-  const colorHex = COLORS[color] ?? '#c49a6c'
+  const colorHex = MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK
+  const sizeOk = (['ancho', 'alto', 'fondo'] as const).every((d) => state.values[d] >= LIMITS[d][0] && state.values[d] <= LIMITS[d][1])
   const selNode = sel ? findNode(design.root, sel) : undefined
   const selParent = sel ? parentOf(design.root, sel) : undefined
   const selRegion = layout.regions.find((x) => x.id === sel)
@@ -164,8 +175,9 @@ export default function Designer({ business }: { business: Business }) {
     setErr('')
     try {
       const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: state } as QuoterForm
-      const q = await saveQuoterQuote(business, form, { customer, phone, description: `Diseño ${W}×${H}×${D} mm: ${designSummary(design)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: '', iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? '#c49a6c' : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
+      const win = await deliveryNow(business, r.hours)
+      const q = await saveQuoterQuote(business, form, { customer, phone, description: `Diseño ${W}×${H}×${D} mm: ${designSummary(design)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
+      await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? MELAMINA_FALLBACK : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
@@ -173,12 +185,17 @@ export default function Designer({ business }: { business: Business }) {
     const n = name.trim()
     if (!n) return
     const same = saved.find((x) => x.name.toLowerCase() === n.toLowerCase())
-    await saveDoc(business.id, 'design', { id: same?.id ?? crypto.randomUUID(), name: n, state, color })
-    setName(''); setMsg(`Diseño «${n}» guardado.`)
+    const gone = await saveDoc(business.id, 'design', { id: same?.id ?? crypto.randomUUID(), name: n, state, color })
+    setName(''); say(`Diseño «${n}» guardado.${droppedNote(gone)}`)
+  }
+  const openSaved = (x: Saved) => { change(x.state); setColor(x.color); setSel(undefined) }
+  async function removeSaved(x: Saved) {
+    await removeDoc(x.id)
+    say(`Se quitó «${x.name}».`, () => void restoreDoc(business.id, x.id))
   }
 
   // Lo que se le pone al espacio elegido: se muestra junto al dibujo de frente y también debajo del 3D.
-  const comboStrip = selNode && selRegion ? <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} onClick={() => { const r = applyCombo(design, selNode.id, c.make, selRegion); setDesign(r.design); setSel(r.id) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div> : null
+  const comboStrip = selNode && selRegion ? <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} aria-pressed={!!c.fill && c.fill === selRegion.fill} onClick={() => { const r = applyCombo(design, selNode.id, c.make, selRegion); setDesign(r.design); setSel(r.id) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div> : null
   const countRow = selNode && selRegion && (selRegion.fill === 'repisas' || selRegion.fill === 'cajones') ? (
     <div className="fav-row"><span className="grow">¿Cuántos{selRegion.fill === 'repisas' ? ' entrepaños' : ' cajones'}?</span>
       <button type="button" className="btn ghost small" aria-label="Uno menos" onClick={() => setDesign(setFill(design, selNode.id, selRegion.fill, Math.max(1, selRegion.n - 1)))}>−</button><strong>{selRegion.n}</strong>
@@ -192,19 +209,20 @@ export default function Designer({ business }: { business: Business }) {
 
   return (
     <>
-      <h1><Box className="i-inline" aria-hidden /> Diseñar mueble en 3D</h1>
+      <h1>Diseñar mueble en 3D</h1>
+      <div className="split-view">
       <section className="card form">
         <div className="row-between"><strong>Modelos <small className="muted">· toca uno para empezar</small></strong><button type="button" className="link" onClick={() => setAllModels(!allModels)}>{allModels ? 'Ver menos' : 'Ver todos'}</button></div>
         <div className={`mod-cat ${allModels ? 'all' : ''}`}>{models.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => { change({ ...state, values: { ...p.v }, design: p.make() }); setSel(undefined) }}><Thumb root={p.root} W={p.v.ancho} H={p.v.alto} zoclo={p.zoclo} /><span>{p.name}</span><small>{p.v.ancho / 10} × {p.v.alto / 10}</small></button>)}</div>
-        {saved.length > 0 && <div className="chips wrap">{saved.map((x) => <button key={x.id} type="button" className="chip" onClick={() => { change(x.state); setColor(x.color); setSel(undefined) }}>{x.name}</button>)}</div>}
+        {saved.length > 0 && <div className="chips wrap" role="group" aria-label="Tus diseños guardados">{saved.map((x) => <button key={x.id} type="button" className="chip" onClick={() => openSaved(x)}>{x.name}</button>)}</div>}
         <div className="size-rows">
-          <Size label="Ancho (mm)" value={W} onChange={(v) => setVal('ancho', v)} />
-          <Size label="Alto (mm)" value={H} onChange={(v) => setVal('alto', v)} />
-          <Size label="Fondo (mm)" value={D} onChange={(v) => setVal('fondo', v)} />
+          <Size label="Ancho" value={W} min={LIMITS.ancho[0]} max={LIMITS.ancho[1]} onChange={(v) => setVal('ancho', v)} />
+          <Size label="Alto" value={H} min={LIMITS.alto[0]} max={LIMITS.alto[1]} onChange={(v) => setVal('alto', v)} />
+          <Size label="Fondo" value={D} min={LIMITS.fondo[0]} max={LIMITS.fondo[1]} onChange={(v) => setVal('fondo', v)} />
         </div>
         <div className="house-nums">
-          <label>Zoclo (mm)<input value={design.zoclo} onChange={(e) => setDesign({ ...design, zoclo: num(e.target.value) })} inputMode="numeric" /></label>
-          <label>Grosor<input value={state.opts.esp} onChange={(e) => change({ ...state, opts: { ...state.opts, esp: num(e.target.value) || 15 } })} inputMode="numeric" /></label>
+          <label>Zoclo (mm)<NumField value={design.zoclo} min={0} max={300} unit="mm" onCommit={(n) => setDesign({ ...design, zoclo: n })} /></label>
+          <label>Grosor (mm)<NumField value={state.opts.esp} min={9} max={40} unit="mm" onCommit={(n) => change({ ...state, opts: { ...state.opts, esp: n } })} /></label>
           <label>Tablero<select value={state.opts.tablero ?? 'melamina'} onChange={(e) => change({ ...state, opts: { ...state.opts, tablero: e.target.value as Tablero } })}>{(Object.keys(TABLERO_LABEL) as Tablero[]).map((t) => <option key={t} value={t}>{t === 'melamina' ? 'Melamina' : t === 'mdf' ? 'MDF' : 'Madera'}</option>)}</select></label>
         </div>
         <div className="row-between">
@@ -246,7 +264,7 @@ export default function Designer({ business }: { business: Business }) {
             {selParent && (
               <>
                 <label>{selParent.dir === 'col' ? 'Ancho' : 'Alto'} fijo de este espacio (mm) <small className="muted">(vacío = se reparte)</small>
-                  <input key={sel} defaultValue={selParent.sizes[selParent.parts.findIndex((p) => p.id === sel)] ?? ''} onChange={(e) => setDesign(setSize(design, sel!, e.target.value.trim() ? num(e.target.value) : null))} inputMode="numeric" />
+                  <NumField key={sel} value={selParent.sizes[selParent.parts.findIndex((p) => p.id === sel)] ?? undefined} min={50} max={selParent.dir === 'col' ? W : H} unit="mm" onCommit={(n) => setDesign(setSize(design, sel!, n))} onClear={() => setDesign(setSize(design, sel!, null))} />
                 </label>
                 <button type="button" className="link danger-link" onClick={() => { setDesign(unsplit(design, sel!)); setSel(undefined) }}>Quitar esta división (juntar el grupo)</button>
               </>
@@ -260,7 +278,7 @@ export default function Designer({ business }: { business: Business }) {
         {layout.notes.map((n) => <p key={n} className="note-box bad">{n}</p>)}
       </section>
 
-      <section className="card form">
+      <section className="card form split-stage">
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; las bolitas doradas hacen el mueble más ancho o más alto.</small></details>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
@@ -280,11 +298,11 @@ export default function Designer({ business }: { business: Business }) {
           </div>
         )}
         <div className="chips scroll-x" role="group" aria-label="Color">
-          {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
-          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
+          {Object.keys(MELAMINA_COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} aria-pressed={color === c} onClick={() => setColor(c)}><span className="swatch" style={{ background: MELAMINA_COLORS[c] }} />{c}</button>)}
+          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} aria-pressed={color === s.id} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
         <details className="mini-fold"><summary>Jaladeras, medidas y ropa de ejemplo</summary>
-        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Tipo de jaladera</small>{HANDLES.filter(([h]) => h !== 'ninguna').map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, gola: false, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Tipo de jaladera</small>{HANDLES.filter(([h]) => h !== 'ninguna').map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} aria-pressed={handle === h} onClick={() => change({ ...state, opts: { ...state.opts, gola: false, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
         <StylePicker state={state} onChange={change} />
         <div className="chips wrap">
           <button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas y persona</button>
@@ -302,7 +320,7 @@ export default function Designer({ business }: { business: Business }) {
       <section className="card form">
         <h2>Precio y despiece</h2>
         <div className="fixed-totals">
-          <div><small className="muted">Precio</small><strong>{money(price.priceCents)}</strong></div>
+          <div><small className="muted">Precio</small><strong>{sizeOk ? money(price.priceCents) : '—'}</strong></div>
           <div><small className="muted">Hojas</small><strong>{r.board.sheets.length + r.board.tooBig.length}</strong></div>
           <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
         </div>
@@ -314,15 +332,23 @@ export default function Designer({ business }: { business: Business }) {
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
         </div>
-        <button type="button" className="btn primary" disabled={!layout.ok} onClick={() => void toQuote()}>Guardar como cotización</button>
-        <div className="fav-row">
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nombre del diseño" aria-label="Nombre del diseño" />
-          <button type="button" className="btn ghost small" disabled={!name.trim()} onClick={() => void saveDesign()}>Guardar diseño</button>
-        </div>
+        {!sizeOk && <p className="notice warn" role="status">Revisa las medidas: así no se puede fabricar, por eso no sale precio.</p>}
+        <button type="button" className="btn primary" disabled={!layout.ok || !sizeOk} onClick={() => void toQuote()}>Guardar como cotización</button>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Al guardarlo como cotización lleva su despiece completo: al pasarla a obra sirven el taller (modo corte, piezas, perforaciones y armado), el material necesario y las etiquetas. <Link to="/cotizador">Ir al Cotizador</Link></small></details>
         {err && <p className="error" role="alert">{err}</p>}
-        {msg && <p className="success" role="status">{msg}</p>}
       </section>
+
+      <section className="card form">
+        <h2>Diseños guardados</h2>
+        <div className="fav-row">
+          <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void saveDesign() }} placeholder="Nombre del diseño" aria-label="Nombre del diseño" />
+          <button type="button" className="btn ghost small" disabled={!name.trim()} onClick={() => void saveDesign()}>Guardar diseño</button>
+        </div>
+        {saved.length === 0 && <p className="empty-line">Ponle nombre y guárdalo para abrirlo otro día.</p>}
+        <SavedDocs items={saved} detail={(x) => `${x.state.values.ancho} × ${x.state.values.alto} × ${x.state.values.fondo} mm`} onOpen={(x) => { openSaved(x); say(`Abriste «${x.name}».`) }} onRemove={(x) => void removeSaved(x)} />
+      </section>
+      </div>
+      {toast}
     </>
   )
 }

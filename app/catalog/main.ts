@@ -24,9 +24,12 @@ const liveSlug = data ? undefined : slugFromSearch(location.search)
 const state = {
   category: '', query: '', cartOpen: false, customer: '', notes: '', cart: new Map<string, CartLine>(), variant: new Map<string, string>(),
   live: liveSlug ? ('loading' as 'loading' | 'ready' | 'missing' | 'error') : undefined,
+  /** Las tarjetas entran con movimiento solo la primera vez que se ven, no con cada tecla del buscador. */
+  entered: false,
   sending: false, sendError: '', sent: undefined as { number: number; totalCents: number } | undefined,
 }
 const money = (c: number) => formatMoney(c, data?.business.currency ?? 'MXN')
+const ASK = 'Precio a consultar'
 
 // ── Carrito (se recuerda en este navegador) ───────────────────────────────────
 const STORE = 'catalogo-carrito'
@@ -43,9 +46,12 @@ function saveCart() {
 }
 
 // ── Pantalla ──────────────────────────────────────────────────────────────────
+const priceTag = (c: number) => (c > 0 ? money(c) : `<span class="ask">${ASK}</span>`)
+
 function priceOf(p: CatalogProduct): string {
-  if (!p.variants?.length) return money(p.priceCents)
-  const prices = p.variants.map((v) => v.priceCents)
+  if (!p.variants?.length) return priceTag(p.priceCents)
+  const prices = p.variants.map((v) => v.priceCents).filter((c) => c > 0)
+  if (!prices.length) return priceTag(0)
   const min = Math.min(...prices)
   return min === Math.max(...prices) ? money(min) : `<small>Desde</small> ${money(min)}`
 }
@@ -56,15 +62,15 @@ function card(p: CatalogProduct): string {
   const out = p.soldOut || (!!p.variants?.length && !!v?.soldOut)
   const img = p.photo ? `<img class="photo" src="${esc(p.photo)}" alt="${esc(p.name)}" loading="lazy">` : `<div class="noimg" aria-hidden="true">${esc(p.name.slice(0, 1).toUpperCase())}</div>`
   const variants = p.variants?.length
-    ? `<label>Opción<select data-variant="${esc(p.id)}" aria-label="Opción de ${esc(p.name)}">${p.variants.map((x) => `<option value="${esc(x.id)}"${x.id === chosen ? ' selected' : ''}>${esc(x.name)}${x.soldOut ? ' (agotado)' : ` · ${money(x.priceCents)}`}</option>`).join('')}</select></label>`
+    ? `<label>Opción<select data-variant="${esc(p.id)}" aria-label="Opción de ${esc(p.name)}">${p.variants.map((x) => `<option value="${esc(x.id)}"${x.id === chosen ? ' selected' : ''}>${esc(x.name)}${x.soldOut ? ' (agotado)' : ` · ${x.priceCents > 0 ? money(x.priceCents) : 'a consultar'}`}</option>`).join('')}</select></label>`
     : ''
   return `<li class="item">${img}<div class="body">
     <div class="name">${esc(p.name)}</div>
     ${p.description ? `<div class="desc">${esc(p.description)}</div>` : ''}
-    <div class="price">${v ? money(v.priceCents) : priceOf(p)}</div>
+    <div class="price">${v ? priceTag(v.priceCents) : priceOf(p)}</div>
     ${out ? '<span class="out">Agotado</span>' : ''}
     ${variants}
-    <button class="btn" type="button" data-add="${esc(p.id)}" ${out ? 'disabled' : ''}>${out ? 'No disponible' : 'Agregar'}</button>
+    <button class="btn" type="button" data-add="${esc(p.id)}" ${out ? 'disabled' : ''}>${out ? 'No disponible' : (v ? v.priceCents : p.priceCents) > 0 ? 'Agregar' : 'Preguntar'}</button>
   </div></li>`
 }
 
@@ -73,20 +79,35 @@ function cartSheet(d: CatalogData): string {
   const total = cartTotal(lines)
   const msg = orderMessage(d, [...state.cart.values()], state.customer, state.notes)
   const link = lines.length ? orderLink(d, msg.text) : undefined
-  return `<div class="sheet-bg" data-close-sheet><div class="sheet" role="dialog" aria-modal="true" aria-label="Tu pedido">
+  return `<div class="sheet-bg" data-close-sheet><div class="sheet" role="dialog" aria-modal="true" aria-label="Tu pedido" tabindex="-1">
     <div class="row"><h2>Tu pedido</h2><button class="x" type="button" data-close aria-label="Cerrar">×</button></div>
     ${lines.length === 0 ? '<p class="muted">Aún no agregas nada.</p>' : `<ul class="lines">${lines.map((l) => `<li>
-      <div class="row"><span class="name">${esc(l.name)}</span><strong>${money(l.totalCents)}</strong></div>
-      <div class="row"><span class="qty"><button type="button" data-dec="${esc(cartKey(l.product.id, l.variant?.id))}" aria-label="Quitar uno de ${esc(l.name)}">−</button><span aria-live="polite">${l.quantity}</span><button type="button" data-inc="${esc(cartKey(l.product.id, l.variant?.id))}" aria-label="Agregar uno de ${esc(l.name)}">+</button></span><span class="muted">${money(l.unitPriceCents)} c/u</span></div>
+      <div class="row"><span class="name">${esc(l.name)}</span><strong>${l.totalCents > 0 ? money(l.totalCents) : 'A consultar'}</strong></div>
+      <div class="row"><span class="qty"><button type="button" data-dec="${esc(cartKey(l.product.id, l.variant?.id))}" aria-label="Quitar uno de ${esc(l.name)}">−</button><span aria-live="polite">${l.quantity}</span><button type="button" data-inc="${esc(cartKey(l.product.id, l.variant?.id))}" aria-label="Agregar uno de ${esc(l.name)}">+</button></span>${l.unitPriceCents > 0 ? `<span class="muted">${money(l.unitPriceCents)} c/u</span>` : ''}</div>
     </li>`).join('')}</ul>`}
-    <div class="row"><span>Total</span><span class="total">${money(total)}</span></div>
+    <div class="row"><span>Total</span><span class="total">${total > 0 || !lines.length ? money(total) : 'A consultar'}</span></div>
+    ${lines.some((l) => !l.totalCents) ? '<p class="muted">Lo que no trae precio te lo cotiza el negocio.</p>' : ''}
     <label>Tu nombre<input id="customer" value="${esc(state.customer)}" autocomplete="name" placeholder="Para que te identifiquen"></label>
     <label>Notas (opcional)<textarea id="notes" rows="2" placeholder="Ej. Entregar el sábado en la tarde">${esc(state.notes)}</textarea></label>
-    ${state.sent ? `<p class="msg-ok" role="status"><strong>¡Pedido ${esc(`#${state.sent.number}`)} enviado!</strong> Total ${money(state.sent.totalCents)}. El negocio lo recibió y te confirmará el pago y la entrega.</p><button class="btn" type="button" data-close>Listo</button>`
+    ${state.sent ? `<p class="msg-ok" role="status"><strong>¡Pedido ${esc(`#${state.sent.number}`)} enviado!</strong> ${state.sent.totalCents > 0 ? `Total ${money(state.sent.totalCents)}. ` : ''}El negocio lo recibió y te confirmará el pago y la entrega.</p><button class="btn" type="button" data-close>Listo</button>`
     : liveSlug ? `<button class="btn" type="button" data-send ${lines.length && state.customer.trim() && !state.sending ? '' : 'disabled'}>${state.sending ? 'Enviando…' : 'Enviar pedido'}</button>${!state.customer.trim() && lines.length ? '<p class="muted">Escribe tu nombre para poder enviar el pedido.</p>' : ''}${state.sendError ? `<p class="msg-err" role="alert">${esc(state.sendError)}</p>` : ''}${link ? `<a class="btn ghost" href="${esc(link)}" target="_blank" rel="noopener noreferrer">O pedir por WhatsApp</a>` : ''}`
     : link ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Pedir por WhatsApp</a><p class="muted">Se abre WhatsApp con tu pedido listo. Tú lo envías al negocio y ellos te confirman el pago y la entrega.</p>`
       : `<button class="btn" type="button" disabled>Pedir por WhatsApp</button>${lines.length && !d.business.phone.replace(/\D/g, '') ? '<p class="muted">Este negocio aún no tiene un WhatsApp para recibir pedidos.</p>' : ''}`}
   </div></div>`
+}
+
+
+// Íconos de línea (los mismos trazos que usa la app), sin texto para lectores de pantalla.
+const icon = (paths: string) => `<svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
+const ICON_CLOCK = icon('<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>')
+const ICON_PIN = icon('<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>')
+
+/** Cómo volver a encontrar el botón que tiene el foco: al redibujar se crea de nuevo. Los campos de texto se cuidan aparte (`refocus`). */
+function focusSelector(): string | undefined {
+  const el = document.activeElement
+  if (el?.matches('.sheet')) return '.sheet'
+  const attr = ['data-add', 'data-inc', 'data-dec', 'data-cat'].find((a) => el?.hasAttribute(a))
+  return attr && `[${attr}="${CSS.escape(el!.getAttribute(attr)!)}"]`
 }
 
 function render() {
@@ -106,20 +127,31 @@ function render() {
   const shown = d.products.filter((p) => (!state.category || p.category === state.category) && (!q.trim() || matchesText(`${p.name} ${p.description} ${p.category} ${p.variants?.map((v) => v.name).join(' ') ?? ''}`, q)))
   const count = [...state.cart.values()].reduce((n, l) => n + l.quantity, 0)
   const total = cartTotal(priceCart(d, [...state.cart.values()]))
-  const info = [d.business.openingHours && `🕒 ${esc(d.business.openingHours)}`, d.business.address && `📍 ${esc(d.business.address)}`].filter(Boolean)
-  app.innerHTML = `<div class="wrap">
+  const info = [d.business.openingHours && `${ICON_CLOCK}${esc(d.business.openingHours)}`, d.business.address && `${ICON_PIN}${esc(d.business.address)}`].filter(Boolean)
+  // Al redibujar se conserva hasta dónde iba deslizado el pedido y la fila de categorías.
+  const sheetTop = $('.sheet')?.scrollTop ?? 0
+  const chipsLeft = $('.chips')?.scrollLeft ?? 0
+  const back = focusSelector()
+  const behind = state.cartOpen ? ' inert' : '' // con el pedido abierto, lo de atrás no recibe foco
+  app.innerHTML = `<div class="wrap"${behind}>
     <header class="head"><h1>${esc(d.business.name)}</h1>
       ${d.business.note ? `<p class="note">${esc(d.business.note)}</p>` : ''}
       ${info.length ? `<div class="info">${info.map((i) => `<span>${i}</span>`).join('')}</div>` : ''}
     </header>
     <input id="q" type="search" placeholder="Buscar en el catálogo" value="${esc(q)}" aria-label="Buscar en el catálogo">
     ${d.categories.length ? `<div class="chips" role="group" aria-label="Categorías"><button type="button" class="chip" data-cat="" aria-pressed="${state.category === ''}">Todo</button>${d.categories.map((c) => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${state.category === c}">${esc(c)}</button>`).join('')}</div>` : ''}
-    ${shown.length ? `<ul class="grid" style="list-style:none;margin:0;padding:0">${shown.map(card).join('')}</ul>` : '<div class="empty"><p>Ningún producto coincide con tu búsqueda.</p></div>'}
+    ${shown.length ? `<ul class="grid${state.entered ? '' : ' enter'}" style="list-style:none;margin:0;padding:0">${shown.map(card).join('')}</ul>` : '<div class="empty"><p>Ningún producto coincide con tu búsqueda.</p></div>'}
     <p class="muted">Precios al ${new Date(d.generatedAt).toLocaleDateString('es-MX', { dateStyle: 'long' })}. Pueden cambiar; el negocio confirma tu pedido.</p>
     ${adminHtml()}
   </div>
-  ${count > 0 ? `<div class="bar"><button class="btn" type="button" data-open><span>Ver mi pedido (${count})</span><span>${money(total)}</span></button></div>` : ''}
+  ${count > 0 ? `<div class="bar"${behind}><button class="btn" type="button" data-open><span>Ver mi pedido (${count})</span><span>${total > 0 ? money(total) : 'A consultar'}</span></button></div>` : ''}
   ${state.cartOpen ? cartSheet(d) : ''}`
+  state.entered = true
+  const sheet = $('.sheet')
+  if (sheet) sheet.scrollTop = sheetTop
+  const chips = $('.chips')
+  if (chips) chips.scrollLeft = chipsLeft
+  if (back) ($(back) ?? sheet)?.focus({ preventScroll: true })
   void setupAdmin()
 }
 
@@ -130,6 +162,17 @@ function refocus(id: string, pos?: number) {
   el.focus()
   if (pos !== undefined) el.setSelectionRange(pos, pos)
 }
+
+function closeCart() {
+  state.cartOpen = false
+  state.sent = undefined
+  render()
+  $('[data-open]')?.focus()
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.cartOpen) closeCart()
+})
 
 document.addEventListener('click', (e) => {
   const t = (e.target as HTMLElement).closest<HTMLElement>('[data-add],[data-open],[data-close],[data-close-sheet],[data-inc],[data-dec],[data-cat],[data-send]')
@@ -156,13 +199,10 @@ document.addEventListener('click', (e) => {
     }
   } else if (t.dataset.cat !== undefined) state.category = t.dataset.cat
   else if (t.hasAttribute('data-open')) state.cartOpen = true
-  else if (t.hasAttribute('data-close') || t.hasAttribute('data-close-sheet')) {
-    state.cartOpen = false
-    state.sent = undefined
-  }
-  if (state.sent && t.dataset.open !== undefined) state.sent = undefined
+  else return closeCart()
   saveCart()
   render()
+  if (t.hasAttribute('data-open')) $('.sheet')?.focus()
 })
 
 document.addEventListener('change', (e) => {

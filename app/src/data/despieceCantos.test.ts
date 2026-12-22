@@ -4,7 +4,8 @@ import { cutList, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
 import { fromCutPieces } from './labels'
 import { DEFAULT_NIDO } from './nido'
 import { DEFAULT_CONFIG, NIDO_KEY } from './quoter'
-import { shopData } from './workshop'
+import { pieceRole } from './standards'
+import { assemblySteps, drillPlans, shopData } from './workshop'
 import type { Business, Quote } from './types'
 
 describe('cantos del despiece por medidas', () => {
@@ -16,6 +17,23 @@ describe('cantos del despiece por medidas', () => {
     expect(cmEdges('Cubierta')).toBe('G-GG')
     expect(cmEdges('Fondo')).toBe('----')
     expect(cmEdges('Costado', 'fondo')).toBe('----')
+    for (const n of ['Lateral', 'Base', 'Repisa', 'Maletero', 'Lateral de torre']) expect(cmEdges(n), n).toBe('D---')
+    expect(cmEdges('Lateral exterior')).toBe('D-DD')
+  })
+  it('el taller reconoce las piezas de un mueble por medidas: caja, perforaciones y lugar de cada una', () => {
+    const steps = (pieces: ReturnType<typeof fromCutPieces>) => assemblySteps({ pieces, hw: { bis: 4, corr: {}, jal: 2, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 }, puertas: 2, cajones: 0, notes: [], source: 'medidas' })
+    const box = (pieces: ReturnType<typeof fromCutPieces>) => steps(pieces).find((x) => x.title === 'Arma la caja')!.pieces.join(' | ')
+    const nuevo = fromCutPieces(cutList(DEFAULT_SPECS.bajo))
+    expect(box(nuevo)).toMatch(/Lateral de/)
+    expect(box(nuevo)).toMatch(/Base de/)
+    expect(box(nuevo)).toMatch(/Amarre superior/)
+    expect(drillPlans(nuevo).some((d) => /^Lateral/.test(d.name) && d.holes.length > 0)).toBe(true)
+    // Las cotizaciones ya guardadas traen los nombres de antes.
+    const viejo = nuevo.map((p) => ({ ...p, n: p.n.replace(/^Lateral/, 'Costado').replace(/^Base/, 'Piso').replace(/^Repisa/, 'Entrepaño') }))
+    expect(box(viejo)).toMatch(/Costado de/)
+    expect(box(viejo)).toMatch(/Piso de/)
+    expect(drillPlans(viejo).map((d) => d.name)).toEqual(expect.arrayContaining(['Costado', 'Entrepaño']))
+    for (const n of ['Piso', 'Base', 'Costado', 'Lateral', 'Entrepaño', 'Repisa', 'Maletero', 'Lateral de torre', 'Base de torre']) expect(pieceRole(n).how, n).not.toBe('')
   })
   it('todos los muebles por medidas salen con cantos en lo que se ve', () => {
     for (const k of Object.keys(DEFAULT_SPECS) as FurnitureKind[]) {
@@ -49,6 +67,6 @@ describe('despiece del taller', () => {
     const q = { quoter: { ...base, type: 'otro', lines: [line] } } as unknown as Quote
     const ps = shopData(q, biz).pieces
     expect(ps.length).toBeGreaterThan(0)
-    expect(ps.some((p) => /^Costado/.test(p.n) && p.e === 'D---')).toBe(true)
+    expect(ps.some((p) => /^Lateral/.test(p.n) && p.e === 'D---')).toBe(true)
   })
 })

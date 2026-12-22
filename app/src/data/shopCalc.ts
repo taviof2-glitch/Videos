@@ -1,5 +1,5 @@
 // Calculadora de taller: medida exacta de puertas y cajones a partir del hueco, con sus holguras. Todo en mm.
-import { hingesFor, slideFor, type BPiece } from './bases'
+import { drawerBottom, hingesFor, slideFor, type BPiece } from './bases'
 import { hingePositions } from './workshop'
 
 export type DoorKind = 'completa' | 'media' | 'interior'
@@ -9,19 +9,22 @@ export const DOOR_KIND: Record<DoorKind, { label: string; hinge: string }> = {
   interior: { label: 'Interior (metida entre los laterales)', hinge: 'Bisagra de codo 18' },
 }
 
-export type DoorInput = { ancho: number; alto: number; esp: number; puertas: number; kind: DoorKind; luz: number }
+export type DoorInput = { ancho: number; alto: number; esp: number; puertas: number; kind: DoorKind; /** Luz en las orillas. */ luz: number; /** Separación entre puerta y puerta. */ junta: number }
+/** Holguras del estándar del taller: 3 mm en las orillas y 10 mm entre puertas (igual que `doorWidth` de Bases). */
+export const DOOR_GAPS = { luz: 3, junta: 10 }
 export type DoorResult = { w: number; h: number; hinges: number; positions: number[]; hinge: string; notes: string[] }
 
 /** `ancho` y `alto` son el hueco libre (de lateral a lateral y de base a techo, por dentro). */
 export function calcDoor(i: DoorInput): DoorResult {
   const n = Math.max(1, Math.round(i.puertas))
   const luz = Math.max(0, i.luz)
-  // Lo que la puerta tapa de cada lateral (y de base y techo).
-  const cover = i.kind === 'completa' ? i.esp - luz / 2 : i.kind === 'media' ? i.esp / 2 - luz / 2 : -luz
-  const total = i.ancho + 2 * cover
-  const w = Math.floor((total - luz * (n - 1)) / n)
-  const h = Math.floor(i.alto + 2 * (i.kind === 'interior' ? -luz : i.esp - luz / 2))
-  const notes = [`Luz de ${luz} mm entre puertas y en las orillas.`]
+  const junta = Math.max(0, i.junta)
+  // Ancho que tapan todas las puertas juntas: completa cubre los dos laterales, media solo la mitad de cada uno.
+  const total = i.kind === 'completa' ? i.ancho + 2 * i.esp - 2 * luz : i.kind === 'media' ? i.ancho + i.esp - luz : i.ancho - 2 * luz
+  const w = Math.floor((total - junta * (n - 1)) / n)
+  const h = Math.floor(i.kind === 'interior' ? i.alto - 2 * luz : i.alto + 2 * i.esp - 2 * luz)
+  const orilla = i.kind === 'media' ? `Tapa medio lateral de cada lado y deja ${luz} mm contra la puerta de junto` : `Quedan ${luz} mm en cada orilla`
+  const notes = [`${orilla}${n > 1 ? ` y ${junta} mm entre puertas` : ''}.`]
   if (w > 600) notes.push('Puerta de más de 60 cm de ancho: mejor divídela en dos, se cuelga con el tiempo.')
   if (h > 2000) notes.push('Puerta de más de 2 m: usa 5 bisagras y un enderezador para que no se pandee.')
   if (w < 150) notes.push('Puerta muy angosta: revisa que quepa la cazoleta y la jaladera.')
@@ -39,7 +42,7 @@ export function calcDrawer(i: DrawerInput): DrawerResult {
   const pieces: BPiece[] = [
     { n: 'Lateral de cajón', l: lateral, a: alto, q: 2, e: 'D---', ranura: true },
     { n: 'Frente y contrafrente', l: caja - 2 * i.esp, a: alto, q: 2, e: 'D---', ranura: true },
-    { n: 'Fondo (3 mm)', l: lateral - 22, a: caja - 2 * i.esp + 16, q: 1, e: '----', mdf: true },
+    { n: 'Fondo (3 mm)', ...drawerBottom(lateral, caja - 2 * i.esp, i.esp), q: 1, e: '----', mdf: true },
     { n: 'Tapa del cajón', l: Math.round(i.ancho + 2 * i.esp - 3), a: Math.round(i.altoFrente), q: 1, e: 'GGGG' },
   ]
   const notes = [

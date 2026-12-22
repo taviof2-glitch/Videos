@@ -3,22 +3,28 @@ import { useActor } from '../ui/actor'
 import { notifySale } from '../ui/jobNotify'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useHere } from '../ui/from'
 import { docNumber } from '../data/folio'
-import { formatMoney } from '../data/money'
-import { cancelOrder, getOrder, getOrderItems, payOrder, reopenOrder, setOrderStatus } from '../data/orders'
+import { formatMoney, parseMoney } from '../data/money'
+import { cancelOrder, getOrder, getOrderItems, payOrder, reopenOrder, setOrderStatus, shortOf, webCustomer } from '../data/orders'
+import { listProducts } from '../data/products'
+import { whatsappLink } from '../data/reminder'
 import { formatQuantity } from '../data/quantity'
 import { lineTotal } from '../data/transactions'
-import type { Business, PaymentMethod } from '../data/types'
+import type { Business, OrderItem, PaymentMethod } from '../data/types'
+import { AdvanceField } from '../ui/AdvanceField'
+import { toInput } from '../ui/advance'
 import ContactSelect from '../ui/ContactSelect'
 import { METHODS, NEW_OPTION, formatDateTime, resolveContactId } from '../ui/forms'
 import OrderBadge from '../ui/OrderBadge'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, TriangleAlert } from 'lucide-react'
 
 /** Detalle de un pedido: estado, cobrar (crea la venta), editar y cancelar. */
 export default function OrderDetail({ business }: { business: Business }) {
   const actor = useActor()
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const here = useHere()
   const isNew = (useLocation().state as { nuevo?: boolean } | null)?.nuevo === true
   const [paying, setPaying] = useState(false)
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -40,6 +46,9 @@ export default function OrderDetail({ business }: { business: Business }) {
   }
   const { order, items } = data
   const open = order.status === 'pending' || order.status === 'processing'
+  // El cotizador en línea guarda «Nombre · teléfono» juntos: aquí se separan para poder contestarle.
+  const web = order.source === 'web' ? webCustomer(order.customerName) : null
+  const customerName = web?.name ?? order.customerName
 
   async function run(action: () => Promise<unknown>) {
     setError('')
@@ -61,9 +70,10 @@ export default function OrderDetail({ business }: { business: Business }) {
 
       <section className="card detail">
         <dl>
-          <dt>Cliente</dt><dd>{order.customerName || 'Sin nombre'}</dd>
+          <dt>Cliente</dt><dd>{customerName || 'Sin nombre'}</dd>
+          {web?.phone && <><dt>Teléfono</dt><dd><a href={`tel:${web.phone.replace(/[^\d+]/g, '')}`}>{web.phone}</a></dd></>}
           <dt>Recibido</dt><dd>{formatDateTime(order.createdAt)}</dd>
-          <dt>Origen</dt><dd>{order.source === 'catalog' ? 'Catálogo (WhatsApp)' : order.source === 'web' ? 'Cotizador en línea (pide cotización formal)' : 'Capturado a mano'}</dd>
+          <dt>Origen</dt><dd>{order.source === 'catalog' ? 'Catálogo (WhatsApp)' : order.source === 'web' ? 'Cotizador en línea' : 'Capturado a mano'}</dd>
         </dl>
         {order.notes && <p className="muted notes">Notas: {order.notes}</p>}
       </section>
@@ -83,19 +93,31 @@ export default function OrderDetail({ business }: { business: Business }) {
 
       {error && <p className="error" role="alert">{error}</p>}
 
+      {open && web && !paying && (
+        <>
+          <p className="notice info">Pide una cotización formal. Escríbele o hazle su cotización con estos datos.</p>
+          {web.phone && <a className="btn primary" href={whatsappLink('', web.phone, business.country)} target="_blank" rel="noreferrer">Escribirle por WhatsApp</a>}
+          <button
+            type="button" className={web.phone ? 'btn ghost' : 'btn primary'}
+            onClick={() => navigate('/cotizaciones/nueva', { state: { lead: { name: web.name, phone: web.phone, title: items[0]?.name ?? '', notes: order.notes } } })}
+          >
+            Hacer cotización
+          </button>
+        </>
+      )}
       {open && (
         <>
           {paying ? (
             <PayPanel
-              business={business} total={order.totalCents} customerName={order.customerName} onCancel={() => setPaying(false)}
+              business={business} total={order.totalCents} items={items} customerName={customerName} phone={web?.phone} onCancel={() => setPaying(false)}
               onConfirm={(o) => run(async () => {
                 const { sale } = await payOrder(order.id, o)
                 void notifySale(business, sale.id, actor)
-                navigate(`/venta/${sale.id}/comprobante`, { replace: true, state: { nueva: true } })
+                navigate(`/venta/${sale.id}/comprobante`, { replace: true, state: { nueva: true, ...here } })
               })}
             />
           ) : (
-            <button type="button" className="btn sale" onClick={() => setPaying(true)}>Cobrar y registrar venta</button>
+            <button type="button" className={web ? 'btn ghost' : 'btn sale'} onClick={() => setPaying(true)}>Cobrar y registrar venta</button>
           )}
           {order.status === 'pending' ? (
             <button type="button" className="btn ghost" onClick={() => void run(() => setOrderStatus(order.id, 'processing'))}>Marcar en proceso</button>
@@ -108,8 +130,8 @@ export default function OrderDetail({ business }: { business: Business }) {
 
       {order.status === 'paid' && order.transactionId && (
         <>
-          <Link to={`/venta/${order.transactionId}`} className="btn primary">Ver la venta</Link>
-          <Link to={`/venta/${order.transactionId}/comprobante`} className="btn ghost">Enviar comprobante</Link>
+          <Link to={`/venta/${order.transactionId}`} state={here} className="btn primary">Ver la venta</Link>
+          <Link to={`/venta/${order.transactionId}/comprobante`} state={here} className="btn ghost">Enviar comprobante</Link>
         </>
       )}
       {order.status === 'cancelled' && <button type="button" className="btn ghost" onClick={() => void run(() => reopenOrder(order.id))}>Reabrir pedido</button>}
@@ -130,20 +152,36 @@ export default function OrderDetail({ business }: { business: Business }) {
   )
 }
 
-function PayPanel(props: { business: Business; total: number; customerName: string; onCancel: () => void; onConfirm: (o: { method: PaymentMethod; contactId?: string }) => Promise<void> }) {
+function PayPanel(props: { business: Business; total: number; items: OrderItem[]; customerName: string; phone?: string; onCancel: () => void; onConfirm: (o: { method: PaymentMethod; contactId?: string; advanceCents: number }) => Promise<void> }) {
   const [method, setMethod] = useState<PaymentMethod>('cash')
   const [contactId, setContactId] = useState('')
   const [newName, setNewName] = useState(props.customerName)
+  const [paid, setPaid] = useState(() => toInput(props.total))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const products = useLiveQuery(() => listProducts(props.business.id), [props.business.id])
+  const money = (c: number) => formatMoney(c, props.business.currency)
+  // Lo que no alcanza en inventario, sumando los renglones del mismo producto.
+  const asked = new Map<string, { productId?: string; variantId?: string; name: string; quantity: number }>()
+  for (const i of props.items) {
+    if (!i.productId) continue
+    const key = `${i.productId}|${i.variantId ?? ''}`
+    asked.set(key, { productId: i.productId, variantId: i.variantId, name: i.name, quantity: (asked.get(key)?.quantity ?? 0) + i.quantity })
+  }
+  const short = [...asked.values()].flatMap((a) => { const left = shortOf(products ?? [], a); return left === undefined ? [] : [{ name: a.name, left }] })
+  const paidCents = paid.trim() ? parseMoney(paid) : null
+  const rest = paidCents !== null && paidCents > 0 && paidCents < props.total ? props.total - paidCents : 0
 
   async function confirm(e: React.FormEvent) {
     e.preventDefault()
-    setBusy(true)
     setError('')
+    if (!paidCents || paidCents <= 0) return setError('Escribe cuánto dejó')
+    if (paidCents > props.total) return setError(`No puede pasar del total (${money(props.total)})`)
+    if (rest > 0 && (contactId === '' || (contactId === NEW_OPTION && !newName.trim()))) return setError('Elige al cliente para anotar lo que queda a deber')
+    setBusy(true)
     try {
-      const customer = await resolveContactId(props.business.id, 'customer', contactId, newName, setContactId)
-      await props.onConfirm({ method, contactId: customer || undefined })
+      const customer = await resolveContactId(props.business.id, 'customer', contactId, newName, setContactId, props.phone ? { phone: props.phone } : undefined)
+      await props.onConfirm({ method, contactId: customer || undefined, advanceCents: paidCents })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cobrar')
     }
@@ -151,9 +189,12 @@ function PayPanel(props: { business: Business; total: number; customerName: stri
   }
 
   return (
-    <form onSubmit={confirm} className="card form" aria-label="Cobrar pedido">
-      <h2>Cobrar {formatMoney(props.total, props.business.currency)}</h2>
+    <form onSubmit={confirm} className="card form" aria-label="Cobrar pedido" noValidate>
+      <h2>Cobrar {money(props.total)}</h2>
       <p className="muted">Se crea una venta con estos productos: entra al balance y baja el inventario.</p>
+      {short.map((s) => <p key={s.name} className="warn"><TriangleAlert className="i-inline" aria-hidden /> {s.name}: solo hay {formatQuantity(s.left)} en inventario. Puedes cobrar igual.</p>)}
+      <AdvanceField label="¿Cuánto dejó?" totalCents={props.total} value={paid} onChange={setPaid} currency={props.business.currency} />
+      {rest > 0 && <p className="notice">Quedan {money(rest)} por cobrar. Se anotan en Deudas a nombre del cliente.</p>}
       <label>
         Método de pago
         <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>

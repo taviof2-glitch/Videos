@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { findContactByPhone } from '../data/contacts'
 import { docNumber } from '../data/folio'
 import { addDays, dayKey } from '../data/dates'
 import { formatMoney, parseMoney } from '../data/money'
@@ -12,8 +13,10 @@ import { quoteSketches } from '../data/quote-document'
 import { DEFAULT_UNIT, DEFAULT_VALIDITY_DAYS, billedQuantity, createQuote, getQuote, getQuoteItems, quoteLineNet, quoteTotals, updateQuote } from '../data/quotes'
 import type { Business, Quote, QuoteItem } from '../data/types'
 import ContactSelect from '../ui/ContactSelect'
-import { resolveContactId } from '../ui/forms'
+import { NEW_OPTION, resolveContactId } from '../ui/forms'
 import { ChevronLeft } from 'lucide-react'
+import { deliveryNow } from '../data/deliveryNow'
+import { DELIVERY_NOTE } from '../data/quoter'
 
 type Line = {
   key: string
@@ -52,15 +55,23 @@ function readLine(l: Line) {
   return { qty, price, width, height, discount, discountOk }
 }
 
+/** Datos de un pedido del cotizador en línea con los que se empieza la cotización. */
+type Lead = { name: string; phone: string; title: string; notes: string; contactId?: string }
+
 /** S27: nueva cotización (`/cotizaciones/nueva`) o edición (`/cotizaciones/:id/editar`). */
 export default function QuoteForm({ business }: { business: Business }) {
   const { id } = useParams()
   // undefined = cargando, null = no existe
+  const fromOrder = (useLocation().state as { lead?: Lead } | null)?.lead
   const data = useLiveQuery(async () => {
-    if (!id) return { quote: undefined, items: [] as QuoteItem[] }
+    if (!id) {
+      // Si ese teléfono ya es de un cliente, se elige en vez de crear otro igual.
+      const lead = fromOrder && { ...fromOrder, contactId: (await findContactByPhone(business.id, 'customer', fromOrder.phone))?.id }
+      return { quote: undefined, items: [] as QuoteItem[], lead }
+    }
     const quote = await getQuote(id)
-    return quote ? { quote, items: await getQuoteItems(id) } : null
-  }, [id])
+    return quote ? { quote, items: await getQuoteItems(id), lead: undefined } : null
+  }, [id, business.id, fromOrder])
 
   if (data === undefined) return <p className="loading">Cargando…</p>
   if (data === null) {
@@ -80,14 +91,14 @@ export default function QuoteForm({ business }: { business: Business }) {
       </section>
     )
   }
-  return <Editor key={id ?? 'nueva'} business={business} quote={data.quote} oldItems={data.items} />
+  return <Editor key={id ?? 'nueva'} business={business} quote={data.quote} oldItems={data.items} lead={data.lead} />
 }
 
-function Editor({ business, quote, oldItems }: { business: Business; quote?: Quote; oldItems: QuoteItem[] }) {
+function Editor({ business, quote, oldItems, lead }: { business: Business; quote?: Quote; oldItems: QuoteItem[]; lead?: Lead }) {
   const navigate = useNavigate()
-  const [title, setTitle] = useState(quote?.title ?? '')
-  const [contactId, setContactId] = useState(quote?.contactId ?? '')
-  const [newContact, setNewContact] = useState('')
+  const [title, setTitle] = useState(quote?.title ?? lead?.title ?? '')
+  const [contactId, setContactId] = useState(quote?.contactId ?? lead?.contactId ?? (lead?.name ? NEW_OPTION : ''))
+  const [newContact, setNewContact] = useState(lead?.name ?? '')
   const [validUntil, setValidUntil] = useState(() => quote?.validUntil ?? addDays(dayKey(Date.now(), business.timezone), DEFAULT_VALIDITY_DAYS))
   const [lines, setLines] = useState<Line[]>(
     oldItems.map((i) =>
@@ -104,7 +115,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
   const [rate, setRate] = useState(quote && quote.taxRate > 0 ? String(quote.taxRate) : '16')
   const [advance, setAdvance] = useState(quote?.advanceCents ? centsToInput(quote.advanceCents) : '')
   const [payBy, setPayBy] = useState(quote?.payBy ?? '')
-  const [notes, setNotes] = useState(quote?.notes ?? '')
+  const [notes, setNotes] = useState(quote?.notes ?? lead?.notes ?? '')
   const sketchCount = quote ? quoteSketches(quote).length : 0
   const [withSketch, setWithSketch] = useState(!quote?.noSketch)
   const [error, setError] = useState('')
@@ -169,7 +180,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
     if (advanceCents === null) return setError('El anticipo no es válido')
     setSaving(true)
     try {
-      const customer = await resolveContactId(business.id, 'customer', contactId, newContact, setContactId)
+      const customer = await resolveContactId(business.id, 'customer', contactId, newContact, setContactId, lead?.phone ? { phone: lead.phone } : undefined)
       const input = {
         title, contactId: customer, validUntil, taxRate, notes, advanceCents, payBy, ...(sketchCount > 0 && { noSketch: !withSketch }),
         items: lines.map((l, i) => ({
@@ -237,8 +248,8 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
                   </div>
                   {!l.productId && (
                     <div className="chips" role="group" aria-label={`Cómo se cobra ${label}`}>
-                      <button type="button" className={`chip ${l.mode === 'unit' ? 'on' : ''}`} onClick={() => update(l.key, { mode: 'unit' })}>Por pieza</button>
-                      <button type="button" className={`chip ${l.mode === 'area' ? 'on' : ''}`} onClick={() => update(l.key, { mode: 'area' })}>Por área (m²)</button>
+                      <button type="button" className={`chip ${l.mode === 'unit' ? 'on' : ''}`} aria-pressed={l.mode === 'unit'} onClick={() => update(l.key, { mode: 'unit' })}>Por pieza</button>
+                      <button type="button" className={`chip ${l.mode === 'area' ? 'on' : ''}`} aria-pressed={l.mode === 'area'} onClick={() => update(l.key, { mode: 'area' })}>Por área (m²)</button>
                     </div>
                   )}
                   {l.mode === 'area' ? (
@@ -266,7 +277,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
                       ) : null}
                     </>
                   ) : (
-                    <div className="three">
+                    <div className="two">
                       <label>
                         Cantidad
                         <input value={l.qty} onChange={(e) => update(l.key, { qty: e.target.value })} inputMode="decimal" aria-label={`Cantidad de ${label}`} />
@@ -275,7 +286,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
                         Unidad
                         <input value={l.unit} onChange={(e) => update(l.key, { unit: e.target.value })} list="units" aria-label={`Unidad de ${label}`} />
                       </label>
-                      <label>
+                      <label className="wide">
                         Precio
                         <input value={l.price} onChange={(e) => update(l.key, { price: e.target.value })} inputMode="decimal" placeholder="0.00" aria-label={`Precio de ${label}`} />
                       </label>
@@ -332,6 +343,7 @@ function Editor({ business, quote, oldItems }: { business: Business; quote?: Quo
           Notas y condiciones
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Ej. Entrega en 4 semanas." />
         </label>
+        {!notes.includes(DELIVERY_NOTE) && <button type="button" className="btn ghost small" onClick={() => void deliveryNow(business, undefined, quote?.id).then((w) => setNotes((n) => [n.trim(), `${DELIVERY_NOTE} ${w.text}`].filter(Boolean).join('\n')))}>Poner la entrega según tu taller</button>}
         {sketchCount > 0 && (
           <label className="check">
             <input type="checkbox" checked={withSketch} onChange={(e) => setWithSketch(e.target.checked)} />

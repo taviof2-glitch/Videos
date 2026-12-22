@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Home, Plus, Trash2, Undo2 } from 'lucide-react'
-import { removeDoc, saveDoc } from '../data/docs'
+import { Plus, Trash2, Undo2 } from 'lucide-react'
+import { droppedNote, relinkRooms, removeDoc, restoreDoc, saveDoc } from '../data/docs'
+import SavedDocs from '../ui/SavedDocs'
+import { useToast } from '../ui/Toast'
 import { useDocs } from '../ui/useDocs'
 import { linePrice, saveHouseQuote } from '../data/house'
 import { addRoom, extent, houseArea, houseBoxes, newHousePlan, overlaps, placed, snapRoom, type HousePlan } from '../data/houseplan'
@@ -31,7 +33,7 @@ export default function HousePlanner({ business }: { business: Business }) {
   const [low, setLow] = useState(false)
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
-  const [msg, setMsg] = useState('')
+  const { toast, say } = useToast()
   const [err, setErr] = useState('')
   const svgRef = useRef<SVGSVGElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -39,6 +41,13 @@ export default function HousePlanner({ business }: { business: Business }) {
   const money = (c: number) => formatMoney(c, business.currency)
 
   useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify(plan)) } catch { /* sin espacio */ } }, [business, plan])
+  // Un cuarto que se borró y se recuperó vuelve con otro id: la casa que está abierta lo sigue encontrando.
+  useEffect(() => {
+    if (!rooms.length || plan.rooms.every((p) => rooms.some((r) => r.id === p.roomId))) return
+    let off = false
+    void relinkRooms(business.id, plan).then((next) => { if (!off && next !== plan) setPlan(next) })
+    return () => { off = true }
+  }, [business.id, plan, rooms])
 
   const change = (next: HousePlan) => { setHistory([...history.slice(-40), plan]); setPlan(next) }
   const ps = placed(plan, rooms)
@@ -88,8 +97,12 @@ export default function HousePlanner({ business }: { business: Business }) {
     } catch (er) { setErr(er instanceof Error ? er.message : 'No se pudo guardar') }
   }
   async function savePlan() {
-    await saveDoc(business.id, 'housePlan', plan)
-    setMsg(`«${plan.name}» guardado.`)
+    const gone = await saveDoc(business.id, 'housePlan', plan)
+    say(`«${plan.name}» quedó guardada.${droppedNote(gone)}`)
+  }
+  async function removePlan(x: HousePlan) {
+    await removeDoc(x.id)
+    say(`Se quitó «${x.name}».`, () => void restoreDoc(business.id, x.id))
   }
   async function image3d() {
     const c = canvas.current
@@ -106,7 +119,7 @@ export default function HousePlanner({ business }: { business: Business }) {
 
   return (
     <>
-      <h1><Home className="i-inline" aria-hidden /> Plano de toda la casa</h1>
+      <h1>Plano de toda la casa</h1>
       <section className="card form">
         <label>Nombre<input value={plan.name} onChange={(ev) => change({ ...plan, name: ev.target.value })} placeholder="Casa de la familia López" /></label>
         {rooms.length === 0 ? <p className="muted">Primero dibuja y guarda los cuartos en <Link to="/plano">Plano del cuarto</Link> (botón «Guardar este plano»). Aquí se juntan.</p> : <>
@@ -175,9 +188,9 @@ export default function HousePlanner({ business }: { business: Business }) {
           <button type="button" className="btn primary small" disabled={!plan.rooms.length} onClick={() => void savePlan()}>Guardar esta casa</button>
           <button type="button" className="btn ghost small" onClick={() => { change(newHousePlan()); setSel(undefined) }}>Casa nueva</button>
         </div>
-        {savedPlans.length > 0 && <ul className="moves">{savedPlans.map((p) => <li key={p.id}><button type="button" className="link" onClick={() => change(p)}>{p.name}</button><small className="muted">{p.rooms.length} cuartos</small><button type="button" className="link danger-link" onClick={() => void removeDoc(p.id)}>Quitar</button></li>)}</ul>}
-        {msg && <p className="ok" role="status">{msg}</p>}
+        <SavedDocs items={savedPlans} detail={(x) => `${x.rooms.length} ${x.rooms.length === 1 ? 'cuarto' : 'cuartos'}`} onOpen={(x) => { change(x); setSel(undefined); say(`Abriste «${x.name}».`) }} onRemove={(x) => void removePlan(x)} />
       </section>
+      {toast}
     </>
   )
 }

@@ -1,0 +1,43 @@
+/* Estilos de «taller». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* Horas del equipo: los formularios de persona y de turno abren como hoja inferior, con su propio scroll si no caben. */
+.att-sheet { max-height: 92dvh; overflow-y: auto; }
+.att-sheet h2 { margin: 0; }
+.att-sheet .notice { margin: 0; }
+
+/* Corte por voz: aviso grande de lo que se acaba de marcar, con su botón para deshacer. */
+.cut-undo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: 0; font-size: var(--fs-lg); }
+.cut-undo .btn { flex: none; min-height: var(--tap); }
+
+/* Modo taller: aire entre la lista de cortes y el botón que sigue. */
+.wm-cuts + .btn, .wm-pieces + .btn { margin-top: var(--sp-3); }
+
+/* Planos de perforar y de armado: siguen el tema, no son un bloque blanco en modo oscuro. */
+.drill-svg .paper { fill: var(--inset); stroke: var(--muted); }
+.drill-svg text { fill: var(--ink); }
+.drill-svg .hole { fill: none; stroke: var(--expense); }
+.drill-svg .guide { stroke: var(--gold); }
+
+/* Obra entregada: los tiempos se ven, pero ya no se tocan. */
+.job-phase:disabled { cursor: default; opacity: 1; }
+
+/* Pago de la semana: el aviso y el enlace a Horas del equipo ocupan todo el renglón. */
+.payroll-rows, .payroll-rows > li { grid-template-columns: minmax(0, 1fr); }
+.payroll-rows .notice { margin: 0; }
+.payroll-rows .quick .btn { min-width: 0; padding-inline: var(--sp-2); }
+.period-nav + .payroll-rows { margin-top: var(--sp-3); }
+
+/* Corte paso a paso en tableta. De pie: todo en columna, con la medida y el botón más grandes.
+   Acostada: la hoja a la izquierda; medida y botón a la derecha, a la vista sin deslizar. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .cut-step .cut-size { font-size: 4rem; }
+  .cut-step .big-btn { min-height: 72px; font-size: var(--fs-lg); }
+}
+@media (min-width: 1024px) {
+  .cut-step { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--sp-3) var(--sp-6); align-items: start; grid-auto-flow: row dense; }
+  .cut-step > * { grid-column: 2; min-width: 0; }
+  .cut-step > .row-between, .cut-step > .note-box { grid-column: 1 / -1; margin-top: 0; }
+  .cut-step > .sheet-map { grid-column: 1; grid-row: span 6; margin: 0; }
+  .cut-step .cut-size { font-size: clamp(3.4rem, 5vw, 4.2rem); white-space: nowrap; }
+  .cut-step .big-btn { min-height: 76px; font-size: var(--fs-xl); }
+}

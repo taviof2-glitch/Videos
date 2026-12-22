@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { exportBackup, importBackup } from './backup'
+import { createBusiness } from './business'
 import { createContact } from './contacts'
 import { db } from './db'
 import { createProduct, deleteProduct, findByCode, getProduct, listProducts, stockFromMovements, stockStatus, summarize, updateProduct } from './products'
@@ -243,6 +244,7 @@ describe('copia de seguridad', () => {
   it('incluye las variantes', async () => {
     const { p, v } = await librero()
     await updateVariant(v['Nogal / Grande'].id, { stock: 6, barcode: '77' })
+    await createBusiness({ name: 'Taller' }) // una copia sin negocio no se acepta
     const text = JSON.stringify(await exportBackup())
     await Promise.all(db.tables.map((t) => t.clear()))
     await importBackup(text)
@@ -260,5 +262,29 @@ describe('borrar un producto con variantes', () => {
     expect(await listVariants(p.id)).toHaveLength(0)
     expect(await findByCode(B, '222')).toBeUndefined()
     await createProduct(B, { name: 'Otro', barcode: '222' })
+  })
+})
+
+describe('guardar varias variantes juntas', () => {
+  it('guarda todas en una sola operación y suma la diferencia sobre lo que haya ahora', async () => {
+    const { updateVariants } = await import('./variants')
+    const { p, v } = await librero()
+    const a = v['Natural / Chico'], b = v['Nogal / Grande']
+    await updateVariant(a.id, { stock: 5 })
+    // El formulario vio 5; mientras tanto se vendieron 2. El dueño escribió 8 (3 más).
+    const { adjustStock } = await import('./products')
+    await adjustStock(p.id, -2, 'sale', undefined, a.id)
+    await updateVariants([{ id: a.id, changes: { stockDelta: 3 } }, { id: b.id, changes: { priceCents: 350000, stock: 4 } }])
+    expect((await getVariant(a.id))!.stock).toBe(6)
+    expect(await getVariant(b.id)).toMatchObject({ stock: 4, priceCents: 350000 })
+    await expectConsistent(p.id)
+  })
+  it('si una falla no se guarda ninguna y el error dice cuál', async () => {
+    const { updateVariants } = await import('./variants')
+    const { p, v } = await librero()
+    const a = v['Natural / Chico'], b = v['Nogal / Grande']
+    await expect(updateVariants([{ id: a.id, changes: { stock: 9 } }, { id: b.id, changes: { stockDelta: -3 } }])).rejects.toThrow(/«Nogal \/ Grande»: .*negativa/)
+    expect((await getVariant(a.id))!.stock).toBe(0)
+    await expectConsistent(p.id)
   })
 })

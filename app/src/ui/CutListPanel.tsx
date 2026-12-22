@@ -101,7 +101,7 @@ function Sheet({ layout, index, total }: { layout: SheetLayout; index: number; t
           const small = Math.min(p.w, p.h) < 16 || Math.max(p.w, p.h) < 40
           return (
             <g key={i}>
-              <rect x={p.x} y={p.y} width={p.w} height={p.h} className="cut-piece" />
+              <rect x={p.x} y={p.y} width={p.w} height={p.h} className="cut-rect" />
               <text x={p.x + p.w / 2} y={p.y + p.h / 2} className={small ? 'cut-label small' : 'cut-label'} textAnchor="middle" dominantBaseline="central">
                 {small ? i + 1 : `${i + 1} · ${p.w}×${p.h}`}
               </text>

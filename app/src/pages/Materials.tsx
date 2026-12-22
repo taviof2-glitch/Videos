@@ -1,16 +1,17 @@
 import { useState } from 'react'
-import { Boxes, ListChecks, Receipt } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Boxes, ListChecks, PackageSearch, Plus, Receipt, ShoppingCart, TrendingUp } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { priceRises, adjustMaterial, bestPrice, deleteMaterial, isLow, listMaterials, saveMaterial, stockValueCents, SUGGESTED_MATERIALS, UNITS } from '../data/materials'
 import { formatMoney, parseMoney } from '../data/money'
+import { cantidad } from '../data/quantity'
 import type { Business, WorkMaterial } from '../data/types'
 import TicketReader from '../ui/TicketReader'
-import PurchaseOrder from '../ui/PurchaseOrder'
 import { addOffcut, groupOffcuts, listOffcuts, removeOffcut } from '../data/offcuts'
 import { useCan } from '../ui/actor'
 import Swatches from '../ui/Swatches'
 import Machines from '../ui/Machines'
 import { dayKey } from '../data/dates'
+import { explicar } from '../ui/forms'
 
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
 
@@ -20,7 +21,10 @@ export default function Materials({ business }: { business: Business }) {
   const list = [...listMaterials(business)].sort((a, b) => Number(isLow(b)) - Number(isLow(a)) || a.name.localeCompare(b.name, 'es'))
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState('')
-  const [ticket, setTicket] = useState(false)
+  // «?ticket=1» (desde Compras) abre de una vez el lector de tickets.
+  const canRead = import.meta.env.VITE_SYNC !== 'off'
+  const [params] = useSearchParams()
+  const [ticket, setTicket] = useState(() => canRead && params.get('ticket') === '1')
   const [priceList, setPriceList] = useState(false)
   const [ticketMsg, setTicketMsg] = useState('')
   const [ticketExpense, setTicketExpense] = useState<string>()
@@ -28,39 +32,25 @@ export default function Materials({ business }: { business: Business }) {
   const low = list.filter(isLow)
   const run = (p: Promise<unknown>) => void p.then(() => setError(''), (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))
 
+  const rises = priceRises(list)
+  const openTicket = () => { setPriceList(false); setTicket(true); setTicketMsg('') }
+
   return (
     <>
-      <section className="row-between">
+      <div className="page-head">
         <h1>Material del taller</h1>
-      </section>
+      </div>
       <p className="muted">Hojas, herrajes y retazos que tienes en el taller, y a cuánto los vende cada proveedor. No son los productos que vendes.</p>
-      {ticketMsg && <p className="success" role="status">{ticketMsg} {ticketExpense && <Link to={`/gasto/${ticketExpense}`}>Ver el gasto</Link>}</p>}
-      {(() => {
-        const rises = priceRises(list)
-        return rises.length > 0 && (
-          <section className="card">
-            <h2>📈 Precios que subieron</h2>
-            <ul className="moves">
-              {rises.slice(0, 6).map((r) => (
-                <li key={r.material.id}>
-                  <span>{r.material.name}<small className="muted"> · {r.supplier || 'proveedor'}: {money(r.fromCents)} → {money(r.toCents)}</small></span>
-                  <strong className="neg">▲ {r.pct} %</strong>
-                </li>
-              ))}
-            </ul>
-            <p className="muted">Revisa tus precios del cotizador si subió mucho (los tickets ya ponen al día el precio por hoja).</p>
-          </section>
-        )
-      })()}
-      <p className="tab-help">Para comprar: <strong>1</strong> ve qué falta, <strong>2</strong> manda el pedido al proveedor y <strong>3</strong> cuando llegue, lee el ticket para que entre al taller.</p>
-      <Link to="/material-necesario" className="btn primary">1 · Ver qué falta comprar</Link>
-      <PurchaseOrder business={business} />
-      {priceList ? null : ticket ? <TicketReader business={business} onClose={() => setTicket(false)} onDone={(m, id) => { setTicket(false); setTicketMsg(m); setTicketExpense(id) }} /> : (
-        import.meta.env.VITE_SYNC !== 'off' && <button type="button" className="btn primary" onClick={() => { setTicket(true); setTicketMsg('') }}><Receipt aria-hidden /> 3 · Ya compré: leer el ticket</button>
-      )}
-      {priceList ? <TicketReader prices business={business} onClose={() => setPriceList(false)} onDone={(m) => { setPriceList(false); setTicketMsg(m); setTicketExpense(undefined) }} /> : (
-        import.meta.env.VITE_SYNC !== 'off' && !ticket && <button type="button" className="btn ghost" onClick={() => { setPriceList(true); setTicketMsg('') }}><ListChecks aria-hidden /> Subir lista de precios del proveedor</button>
-      )}
+      {ticketMsg && <p className="notice ok" role="status">{ticketMsg} {ticketExpense && <Link to={`/gasto/${ticketExpense}`} state={{ from: '/material' }} className="link">Ver el gasto</Link>}</p>}
+      <nav className="buy-steps" aria-label="Pasos para comprar material">
+        <Link to="/material-necesario" className={`btn ${list.length ? 'primary' : 'ghost'}`} aria-label="Paso 1: ver qué falta comprar"><PackageSearch aria-hidden /><span>1 · Qué falta</span></Link>
+        <Link to="/material-necesario?tab=comprar" className="btn ghost" aria-label="Paso 2: armar el pedido para el proveedor"><ShoppingCart aria-hidden /><span>2 · Pedir</span></Link>
+        {canRead
+          ? <button type="button" className="btn ghost" aria-label="Paso 3: ya llegó, leer el ticket" aria-expanded={ticket} onClick={() => (ticket ? setTicket(false) : openTicket())}><Receipt aria-hidden /><span>3 · Llegó</span></button>
+          : <Link to="/material-necesario?tab=comprar" className="btn ghost" aria-label="Paso 3: ya llegó, sumarlo al taller"><Receipt aria-hidden /><span>3 · Llegó</span></Link>}
+      </nav>
+      {ticket && <TicketReader business={business} onClose={() => setTicket(false)} onDone={(m, id) => { setTicket(false); setTicketMsg(m); setTicketExpense(id) }} />}
+      {priceList && <TicketReader prices business={business} onClose={() => setPriceList(false)} onDone={(m) => { setPriceList(false); setTicketMsg(m); setTicketExpense(undefined) }} />}
 
       {list.length > 0 && (
         <section className="card">
@@ -77,6 +67,7 @@ export default function Materials({ business }: { business: Business }) {
           <Boxes aria-hidden strokeWidth={1.75} />
           <h2>Aún no tienes material</h2>
           <p className="muted">Agrega tus hojas y herrajes para saber qué hay, qué falta y quién lo vende más barato.</p>
+          <button type="button" className="btn primary" onClick={() => setEditing('new')}>Agregar material</button>
         </section>
       )}
 
@@ -87,15 +78,15 @@ export default function Materials({ business }: { business: Business }) {
             <li key={m.id} className="card">
               <div className="row-between">
                 <strong>{m.name}</strong>
-                {isLow(m) && <span className="badge out">Comprar</span>}
+                {isLow(m) && <span className="badge bad">Comprar</span>}
               </div>
               <div className="row-between">
                 <small className="muted">{best ? `Mejor precio: ${money(best.priceCents)} en ${best.supplier}` : 'Sin precios de proveedor'}</small>
-                <strong>{m.stock} {m.unit}</strong>
+                <strong>{cantidad(m.stock, m.unit)}</strong>
               </div>
               <div className="stepper">
                 <button type="button" className="btn ghost" aria-label={`Restar uno a ${m.name}`} onClick={() => run(adjustMaterial(business.id, m.id, -1))}>−</button>
-                <button type="button" className="btn ghost" onClick={() => setEditing(editing === m.id ? undefined : m.id)}>{editing === m.id ? 'Cerrar' : 'Cambiar'}</button>
+                <button type="button" className="btn ghost" aria-expanded={editing === m.id} onClick={() => setEditing(editing === m.id ? undefined : m.id)}>{editing === m.id ? 'Cerrar' : 'Cambiar'}</button>
                 <button type="button" className="btn ghost" aria-label={`Sumar uno a ${m.name}`} onClick={() => run(adjustMaterial(business.id, m.id, 1))}>+</button>
               </div>
               {editing === m.id && <MaterialForm business={business} material={m} onDone={() => setEditing(undefined)} />}
@@ -103,12 +94,25 @@ export default function Materials({ business }: { business: Business }) {
           )
         })}
       </ul>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="notice bad" role="alert">{error}</p>}
+      {editing === 'new'
+        ? <section className="card"><MaterialForm business={business} onDone={() => setEditing(undefined)} /></section>
+        : list.length > 0 && <button type="button" className="btn ghost" onClick={() => setEditing('new')}><Plus aria-hidden /> Agregar material</button>}
+      {canRead && !priceList && <button type="button" className="link" onClick={() => { setTicket(false); setPriceList(true); setTicketMsg(''); window.scrollTo({ top: 0 }) }}><ListChecks className="i-inline" aria-hidden />Subir la lista de precios de un proveedor</button>}
 
-      {editing === 'new' ? (
-        <section className="card"><MaterialForm business={business} onDone={() => setEditing(undefined)} /></section>
-      ) : (
-        <button type="button" className="btn primary" onClick={() => setEditing('new')}>Agregar material</button>
+      {rises.length > 0 && (
+        <section className="card">
+          <h2><TrendingUp className="i-inline" aria-hidden /> Precios que subieron</h2>
+          <ul className="moves">
+            {rises.slice(0, 6).map((r) => (
+              <li key={r.material.id}>
+                <span>{r.material.name}<small className="muted"> · {r.supplier || 'proveedor'}: {money(r.fromCents)} → {money(r.toCents)}</small></span>
+                <strong className="neg money">+{r.pct} %</strong>
+              </li>
+            ))}
+          </ul>
+          <p className="muted">Revisa tus precios del cotizador si subió mucho (los tickets ya ponen al día el precio por hoja).</p>
+        </section>
       )}
 
       <Offcuts business={business} />
@@ -141,12 +145,13 @@ function Offcuts({ business }: { business: Business }) {
             {g.items.map((o) => (
               <li key={o.id}>
                 <span><strong>{cm(o.l)} × {cm(o.a)} cm</strong>{o.from && <small className="muted"> · de {o.from}{o.sheet ? `, hoja ${o.sheet}` : ''}</small>}</span>
-                <button type="button" className="btn ghost small" onClick={() => void removeOffcut(business.id, o.id)}>Ya lo usé</button>
+                <button type="button" className="btn ghost small" onClick={() => void removeOffcut(business.id, o.id).then(() => setErr(''), (e) => setErr(e instanceof Error ? e.message : 'No se pudo quitar el retazo'))}>Ya lo usé</button>
               </li>
             ))}
           </ul>
         </details>
       ))}
+      {err && <p className="notice bad" role="alert">{err}</p>}
       {adding ? (
         <div className="form">
           <div className="two">
@@ -158,10 +163,9 @@ function Offcuts({ business }: { business: Business }) {
             <label>Largo (cm)<input value={l} onChange={(e) => setL(e.target.value)} inputMode="decimal" /></label>
             <label>Ancho (cm)<input value={a} onChange={(e) => setA(e.target.value)} inputMode="decimal" /></label>
           </div>
-          {err && <p className="error" role="alert">{err}</p>}
           <div className="quick">
             <button type="button" className="btn ghost" onClick={() => setAdding(false)}>Cancelar</button>
-            <button type="button" className="btn primary" onClick={() => void addOffcut(business.id, { kind, esp: parseFloat(esp), color, l: parseFloat(l) * 10, a: parseFloat(a) * 10 }).then(() => { setL(''); setA(''); setErr('') }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo'))}>Guardar retazo</button>
+            <button type="button" className="btn primary" onClick={() => void addOffcut(business.id, { kind, esp: parseFloat(esp), color, l: parseFloat(l) * 10, a: parseFloat(a) * 10 }).then(() => { setL(''); setA(''); setErr('') }, (e) => setErr(explicar(e, 'guardar el retazo')))}>Guardar retazo</button>
           </div>
         </div>
       ) : <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>Agregar retazo a mano</button>}
@@ -190,11 +194,11 @@ function MaterialForm({ business, material, onDone }: { business: Business; mate
   }
 
   return (
-    <form className="form fixed-form" onSubmit={(e) => void submit(e)}>
+    <form className="form fixed-form mat-form" onSubmit={(e) => void submit(e)}>
       <h2>{material ? `Cambiar «${material.name}»` : 'Nuevo material'}</h2>
       {!material && (
         <div className="proj-chips" aria-label="Sugerencias">
-          {SUGGESTED_MATERIALS.filter(([n]) => !used.has(n.toLowerCase())).map(([n, u]) => <button key={n} type="button" className={`chip ${name === n ? 'on' : ''}`} onClick={() => { setName(n); setUnit(u) }}>{n}</button>)}
+          {SUGGESTED_MATERIALS.filter(([n]) => !used.has(n.toLowerCase())).map(([n, u]) => <button key={n} type="button" className={`chip ${name === n ? 'on' : ''}`} aria-pressed={name === n} onClick={() => { setName(n); setUnit(u) }}>{n}</button>)}
         </div>
       )}
       <div className="two">
@@ -206,7 +210,7 @@ function MaterialForm({ business, material, onDone }: { business: Business; mate
           </select>
         </label>
         <label>Cuánto tienes<input value={stock} onChange={(e) => setStock(e.target.value)} inputMode="decimal" placeholder="0" /></label>
-        <label>Avisar cuando queden <small className="muted">(opcional)</small><input value={min} onChange={(e) => setMin(e.target.value)} inputMode="decimal" placeholder="Ej. 2" /></label>
+        <label>Avisar si quedan<input value={min} onChange={(e) => setMin(e.target.value)} inputMode="decimal" placeholder="Ej. 2" /><small className="hint">Opcional</small></label>
       </div>
       <h3>Precios por proveedor</h3>
       {prices.map((p, i) => (
@@ -217,7 +221,7 @@ function MaterialForm({ business, material, onDone }: { business: Business; mate
         </div>
       ))}
       <button type="button" className="btn ghost" onClick={() => setPrices([...prices, { supplier: '', price: '' }])}>Agregar precio de un proveedor</button>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="notice bad" role="alert">{error}</p>}
       <div className="quick">
         <button type="button" className="btn ghost" onClick={onDone}>Cancelar</button>
         <button type="submit" className="btn primary">Guardar</button>

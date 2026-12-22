@@ -72,6 +72,13 @@ export const DEFAULT_KITCHEN: KitchenState = {
   alacenas: true, torre: false, sobreRefri: true,
 }
 
+/** Lo más corta y lo más larga que puede ser una pared (mm). */
+export const MIN_WALL = 300, MAX_WALL = 12000
+/** Largo de una pared, siempre dentro de lo que se puede dibujar (un dato viejo o mal tecleado no debe trabar la app). */
+export const wallLen = (k: Pick<KitchenState, 'paredes'>, pared: Pared) => Math.min(MAX_WALL, Math.max(0, k.paredes[pared] || 0))
+/** La cocina con sus paredes ya dentro de los topes (para abrir un borrador guardado). */
+export const safeKitchen = (k: KitchenState): KitchenState => ({ ...k, paredes: { A: Math.max(MIN_WALL, wallLen(k, 'A')), B: Math.max(MIN_WALL, wallLen(k, 'B')), C: Math.max(MIN_WALL, wallLen(k, 'C')) } })
+
 export const walls = (k: Pick<KitchenState, 'forma'>): Pared[] => (k.forma === 'lineal' ? ['A'] : k.forma === 'L' || k.forma === 'paralela' ? ['A', 'B'] : ['A', 'B', 'C'])
 
 /** Pasillo entre las dos filas de una cocina paralela (mm, de frente a frente) más los fondos de 550. */
@@ -85,25 +92,34 @@ export function fill(len: number): { mods: number[]; rest: number } {
   if (len < 300) return { mods: [], rest: Math.max(0, len) }
   const u = 10
   const n = Math.floor(len / u)
-  const best: (number[] | undefined)[] = new Array(n + 1)
-  best[0] = []
+  // Por cada largo (de 10 en 10 mm): cuántos módulos lleva la mejor forma de llenarlo (-1 = no se puede) y cuál fue el
+  // último que se puso. Con eso basta para armar la lista al final, sin copiar listas en cada paso.
+  const count = new Int32Array(n + 1).fill(-1)
+  const last = new Int32Array(n + 1)
+  count[0] = 0
   for (let i = 1; i <= n; i++) {
     for (const w of STD) {
-      const prev = best[i - w / u]
-      if (i - w / u < 0 || !prev) continue
-      const cand = [...prev, w]
-      if (!best[i] || cand.length < best[i]!.length) best[i] = cand
+      const j = i - w / u
+      if (j < 0 || count[j] < 0) continue
+      if (count[i] < 0 || count[j] + 1 < count[i]) { count[i] = count[j] + 1; last[i] = w }
     }
   }
+  const build = (i: number) => { const mods: number[] = []; for (let at = i; at > 0; at -= last[at] / u) mods.push(last[at]); return mods.sort((a, b) => b - a) }
   // El sobrante más chico posible (hasta 100 mm), y con eso, los menos módulos.
   for (let rest = 0; rest <= 100; rest += u) {
     const i = n - rest / u
-    if (i >= 0 && best[i]) return { mods: [...best[i]!].sort((a, b) => b - a), rest: len - i * u }
+    if (i >= 0 && count[i] >= 0) return { mods: build(i), rest: len - i * u }
   }
   // No se pudo dejar ≤ 100: se usa el mejor posible.
-  for (let i = n; i >= 0; i--) if (best[i]) return { mods: [...best[i]!].sort((a, b) => b - a), rest: len - i * u }
+  for (let i = n; i >= 0; i--) if (count[i] >= 0) return { mods: build(i), rest: len - i * u }
   return { mods: [], rest: len }
 }
+
+/** Dónde empieza la fila de abajo de una pared (mm): en L y en U, la pared que sale de un esquinero empieza después de él. */
+export const rowStart = (k: Pick<KitchenState, 'forma'>, pared: Pared) => ((k.forma === 'L' && pared === 'B') || (k.forma === 'U' && pared === 'C') ? CORNER : 0)
+/** Los módulos que van colgados arriba; los demás forman la fila de abajo. */
+export const UPPER: KKind[] = ['alacena']
+export const isUpper = (m: KModule) => UPPER.includes(m.kind)
 
 let seq = 0
 const id = () => `m${++seq}`
@@ -114,12 +130,12 @@ export function planKitchen(k: KitchenState): KModule[] {
   seq = 0
   const out: KModule[] = []
   for (const pared of walls(k)) {
-    const len = Math.max(0, k.paredes[pared] || 0)
+    const len = wallLen(k, pared)
     // Tramos ocupados: [inicio, fin, módulo].
     const fixed: [number, number, KModule][] = []
     const cornerAtEnd = (k.forma === 'L' && pared === 'A') || (k.forma === 'U' && pared === 'B')
     const cornerAtStart = k.forma === 'U' && pared === 'B'
-    const blockedStart = (k.forma === 'L' && pared === 'B') || (k.forma === 'U' && pared === 'C') ? CORNER : 0
+    const blockedStart = rowStart(k, pared)
     const blockedEnd = k.forma === 'U' && pared === 'A' ? CORNER : 0
     if (cornerAtStart) fixed.push([0, CORNER, { id: id(), pared, kind: 'esquinero', ancho: CORNER }])
     if (cornerAtEnd) fixed.push([len - CORNER, len, { id: id(), pared, kind: 'esquinero', ancho: CORNER }])
@@ -191,36 +207,60 @@ export function moduleState(m: KModule, opts: BaseOpts): BaseState | undefined {
 /** Metros de cubierta: lo que corre sobre los bajos (sin refri, torre ni alacenas). */
 export const counterMeters = (mods: KModule[]) => mods.filter((m) => ['bajo', 'cajonera', 'fregadero', 'estufa', 'esquinero', 'ajuste'].includes(m.kind)).reduce((a, m) => a + m.ancho, 0) / 1000
 
-/** Centro de un aparato en el plano (mm). A va en X; en L, B sube desde el final de A; en U, A y C suben y B va al fondo. */
+/** Centro de un aparato en el plano (mm). A va en X; en L, B sube desde el final de A; en U, B va al fondo: el final de A y el principio de C son los que lo tocan. */
 function point(k: KitchenState, s: Spot): [number, number] {
   const c = s.pos + s.ancho / 2
-  const { A, B } = k.paredes
+  const A = wallLen(k, 'A'), B = wallLen(k, 'B')
   if (k.forma === 'lineal') return [c, 0]
   if (k.forma === 'paralela') return s.pared === 'A' ? [c, 0] : [c, PASILLO + 2 * 550]
   if (k.forma === 'L') return s.pared === 'A' ? [c, 0] : [A, c]
   if (s.pared === 'B') return [c, A]
-  if (s.pared === 'A') return [0, A - c]
+  if (s.pared === 'A') return [0, c]
   return [B, A - c]
+}
+
+type Appliance = 'fregadero' | 'estufa' | 'refri'
+const APPLIANCES: Appliance[] = ['fregadero', 'estufa', 'refri']
+
+/**
+ * Dónde quedaron de verdad fregadero, estufa y refri. Con la lista hecha a mano se leen de ahí (cada módulo de abajo
+ * empieza donde acaba el anterior, igual que en el 3D); un aparato que ya se quitó no sale.
+ */
+export function applianceSpots(k: KitchenState): Partial<Record<Appliance, Spot>> {
+  if (!k.modules) return { fregadero: k.fregadero, estufa: k.estufa, refri: k.refri }
+  const out: Partial<Record<Appliance, Spot>> = {}
+  for (const pared of walls(k)) {
+    let at = rowStart(k, pared)
+    for (const m of k.modules) {
+      if (m.pared !== pared || isUpper(m)) continue
+      const kind = APPLIANCES.find((a) => a === m.kind)
+      if (kind && !out[kind]) out[kind] = { pared, pos: at, ancho: m.ancho }
+      at += m.ancho
+    }
+  }
+  return out
 }
 
 /** Avisos de diseño: triángulo de trabajo, aparatos entre módulos, huecos y alacenas. */
 export function kitchenWarnings(k: KitchenState): string[] {
   const out: string[] = []
   const ws = walls(k)
-  const spots = [['fregadero', k.fregadero], ['estufa', k.estufa], ['refri', k.refri]] as const
-  for (const [n, s] of spots) if (!ws.includes(s.pared)) out.push(`El ${n} está en una pared que esta forma no tiene.`)
+  const spots = applianceSpots(k)
+  const here = APPLIANCES.flatMap((n) => (spots[n] ? [[n, spots[n]] as const] : []))
+  for (const [n, s] of here) if (!ws.includes(s.pared)) out.push(`El ${n} está en una pared que esta forma no tiene.`)
   if (out.length) return out
-  const p = Object.fromEntries(spots.map(([n, s]) => [n, point(k, s)])) as Record<string, [number, number]>
-  const d = (a: string, b: string) => Math.hypot(p[a][0] - p[b][0], p[a][1] - p[b][1]) / 1000
-  const sides: [string, number][] = [['fregadero–estufa', d('fregadero', 'estufa')], ['estufa–refri', d('estufa', 'refri')], ['refri–fregadero', d('refri', 'fregadero')]]
-  for (const [n, m] of sides) {
-    if (m < 1.2) out.push(`Triángulo de trabajo: ${n} queda a ${m.toFixed(2)} m (lo cómodo es de 1.2 a 2.7 m).`)
-    else if (m > 2.7) out.push(`Triángulo de trabajo: ${n} queda a ${m.toFixed(2)} m (más de 2.7 m cansa).`)
+  const p = new Map(here.map(([n, s]) => [n, point(k, s)]))
+  for (const [a, b] of [['fregadero', 'estufa'], ['estufa', 'refri'], ['refri', 'fregadero']] as const) {
+    const pa = p.get(a), pb = p.get(b)
+    if (!pa || !pb) continue
+    const m = Math.hypot(pa[0] - pb[0], pa[1] - pb[1]) / 1000
+    if (m < 1.2) out.push(`Triángulo de trabajo: ${a}–${b} queda a ${m.toFixed(2)} m (lo cómodo es de 1.2 a 2.7 m).`)
+    else if (m > 2.7) out.push(`Triángulo de trabajo: ${a}–${b} queda a ${m.toFixed(2)} m (más de 2.7 m cansa).`)
   }
-  const sameWall = (a: Spot, b: Spot) => a.pared === b.pared && a.pos < b.pos + b.ancho && b.pos < a.pos + a.ancho
-  if (sameWall(k.fregadero, k.estufa)) out.push('El fregadero y la estufa se enciman: muévelos.')
-  if (sameWall(k.fregadero, k.refri) || sameWall(k.estufa, k.refri)) out.push('El refri se encima con otro aparato: muévelo.')
-  if (k.refri.ancho < 750) out.push('Para un refri de 70 cm deja un hueco de 75.')
+  const clash = (a?: Spot, b?: Spot) => !!a && !!b && a.pared === b.pared && a.pos < b.pos + b.ancho && b.pos < a.pos + a.ancho
+  if (clash(spots.fregadero, spots.estufa)) out.push('El fregadero y la estufa se enciman: muévelos.')
+  if (clash(spots.fregadero, spots.refri) || clash(spots.estufa, spots.refri)) out.push('El refri se encima con otro aparato: muévelo.')
+  if (spots.refri && spots.refri.ancho < 750) out.push('Para un refri de 70 cm deja un hueco de 75.')
   return out
 }
 

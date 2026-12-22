@@ -1,39 +1,44 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { useHere } from './from'
 import { CalendarPlus, FileText, Minus, Plus, Search } from 'lucide-react'
 import { useCan } from './actor'
+import { useOverlay } from './useOverlay'
 
-// Donde ya se está capturando o platicando, o la pantalla trae su propio botón de agregar, el botón estorba.
-const HIDE = /\/(nueva|nuevo|editar|abono|comprobante)(\/|$)|^\/(asistente|cotizador|negocios|buscar|casa|disenar|plano|modo-taller)|^\/(inventario|ventas|clientes|proveedores|pedidos|compras|agenda|cotizaciones|negocio|cuenta|empleados|horas|herramientas|catalogo|papelera|galeria|mi-dinero)(\/|$)/
+// Solo en las pantallas del día: en las listas (traen su propio botón de agregar) y donde se trabaja, el botón estorba.
+const SHOW = /^\/(balance|deudas|obras|mas|plan|corte)?\/?$/
 
 /** Botón «+» flotante: desde cualquier pantalla, un toque abre venta, gasto, cotización o cita. */
 export default function Fab() {
   const { pathname } = useLocation()
+  const here = useHere()
   const can = useCan()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const navigate = useNavigate()
   useEffect(() => setOpen(false), [pathname])
-  if (HIDE.test(pathname)) return null
+  const menu = useRef<HTMLDivElement>(null)
+  useOverlay(open, () => setOpen(false), menu)
+  if (!SHOW.test(pathname)) return null
   const acts = [
-    { to: '/venta/nueva', label: 'Venta', icon: Plus, color: '#34c759' },
-    ...(can('expenses') ? [{ to: '/gasto/nuevo', label: 'Gasto', icon: Minus, color: '#ff3b30' }] : []),
-    { to: '/cotizador', label: 'Cotización', icon: FileText, color: '#0a84ff' },
-    { to: '/agenda?nueva=1', label: 'Cita', icon: CalendarPlus, color: '#5856d6' },
+    { to: '/venta/nueva', label: 'Venta', icon: Plus, tone: 'c-sale' },
+    ...(can('expenses') ? [{ to: '/gasto/nuevo', label: 'Gasto', icon: Minus, tone: 'c-expense' }] : []),
+    { to: '/cotizador', label: 'Cotización', icon: FileText, tone: 'c-quote' },
+    { to: '/agenda?nueva=1', label: 'Cita', icon: CalendarPlus, tone: 'c-date' },
   ]
   return (
     <>
       {open && <button type="button" className="fab-veil" aria-label="Cerrar" onClick={() => setOpen(false)} />}
       <div className={`fab ${open ? 'open' : ''}`}>
         {open && (
-          <div className="fab-menu" role="menu">
+          <div className="fab-menu" ref={menu}>
             <form className="fab-search" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) { navigate(`/buscar?q=${encodeURIComponent(q.trim())}`); setQ(''); setOpen(false) } }}>
               <Search aria-hidden />
               <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar cliente, obra, folio…" aria-label="Buscar" enterKeyHint="search" />
             </form>
             {acts.map((a, i) => (
-              <Link key={a.to} to={a.to} role="menuitem" className="fab-item" style={{ animationDelay: `${(acts.length - 1 - i) * 35}ms` }}>
-                <span>{a.label}</span><i style={{ background: a.color }}><a.icon aria-hidden strokeWidth={2.4} /></i>
+              <Link key={a.to} to={a.to} state={here} className={`fab-item ${a.tone}`} style={{ animationDelay: `${(acts.length - 1 - i) * 35}ms` }}>
+                <span>{a.label}</span><i><a.icon aria-hidden strokeWidth={2.4} /></i>
               </Link>
             ))}
           </div>

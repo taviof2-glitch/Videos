@@ -1,8 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ShieldCheck } from 'lucide-react'
+import { Check, OctagonAlert, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { formatMoney } from '../data/money'
 import { removeMeasurePhoto } from '../data/measurePhotos'
 import { checkQuote } from '../data/quoteCheck'
+import { deliveryWindow, quoteHours } from '../data/capacity'
+import { listJobs } from '../data/jobs'
+import { refreshQuoteDelivery } from '../data/quoter'
 import { listQuotes } from '../data/quotes'
 import { repriceToday } from '../data/reprice'
 import { saveVisit, visitText } from '../data/visitSheet'
@@ -11,7 +14,11 @@ import type { Business, Contact, Quote, QuoteItem } from '../data/types'
 /** Revisión antes de enviar: errores, olvidos y si el precio se sale de lo que sí has vendido. Y las fotos con medidas. */
 export default function QuoteCheckCard({ business, quote, items, contact, today }: { business: Business; quote: Quote; items: QuoteItem[]; contact?: Contact; today: string }) {
   const all = useLiveQuery(() => listQuotes(business.id), [business.id])
-  const warns = all ? checkQuote({ quote, items, business, all, today, hasPhone: !!contact?.phone, fmt: (c) => formatMoney(c, business.currency) }) : []
+  // Solo hace falta la carga del taller si la entrega de esta cotización se puso sola.
+  const auto = !!quote.quoter?.deliveryAuto
+  const jobs = useLiveQuery(async () => (auto ? listJobs(business.id) : undefined), [business.id, auto])
+  const deliveryNow = auto && all && jobs ? deliveryWindow(business, jobs, today, quoteHours(business, quote), all, quote.id) : undefined
+  const warns = all ? checkQuote({ quote, items, business, all, today, hasPhone: !!contact?.phone, fmt: (c) => formatMoney(c, business.currency), deliveryNow }) : []
   const open = quote.status === 'pending' || quote.status === 'accepted'
   const rp = open && !quote.job ? repriceToday(quote, business) : undefined
   const money = (c: number) => formatMoney(c, business.currency)
@@ -20,7 +27,7 @@ export default function QuoteCheckCard({ business, quote, items, contact, today 
       {open && all && (
         <section className="card">
           <h2><ShieldCheck className="i-inline" aria-hidden /> Revisión antes de enviar</h2>
-          {warns.length === 0 ? <p className="note-box">✓ Todo en orden: no encontré nada raro.</p> : <ul className="warn-list">{warns.map((w, i) => <li key={i} className={w.level}>{w.level === 'error' ? '⛔ ' : w.level === 'aviso' ? '⚠️ ' : ''}{w.text}</li>)}</ul>}
+          {warns.length === 0 ? <p className="note-box ok"><Check className="i-inline" aria-hidden /> Todo en orden: no encontré nada raro.</p> : <ul className="warn-list">{warns.map((w, i) => <li key={i} className={w.level}>{w.level === 'error' ? <><OctagonAlert className="i-inline" aria-hidden /> </> : w.level === 'aviso' ? <><TriangleAlert className="i-inline" aria-hidden /> </> : null}{w.text}{w.fix === 'entrega' && deliveryNow && <> <button type="button" className="link" onClick={() => void refreshQuoteDelivery(quote.id, deliveryNow)}>Actualizar la entrega</button></>}</li>)}</ul>}
         </section>
       )}
       {rp && Math.abs(rp.pct) >= 3 && (

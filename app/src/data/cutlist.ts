@@ -1,6 +1,8 @@
 // Despiece: de las medidas de un mueble a la lista de piezas por cortar y su acomodo en hojas de 2.44 × 1.22 m.
 // Todo en centímetros. Es una guía de taller: las fórmulas son las de un mueble de melamina armado «costados por fuera».
 
+import { PIEZA } from './pieceNames'
+
 export const SHEET = { largo: 244, ancho: 122 }
 /** Lo que se come el disco en cada corte (cm). */
 export const KERF = 0.4
@@ -245,7 +247,7 @@ export function cutList(s: CutSpec): Piece[] {
     }
     if (cajones) {
       add('División de cajonera', 1, H - t, F - 2)
-      add('Piso de cajonera', 1, CAJONERA, F - 2)
+      add(`${PIEZA.base} de cajonera`, 1, CAJONERA, F - 2)
       drawers(cajones, CAJONERA, Math.min(FRENTE_CAJON, (H - t - 5) / cajones))
     }
     return raw.map(({ modulo: _m, ...p }) => p)
@@ -257,10 +259,10 @@ export function cutList(s: CutSpec): Piece[] {
     const interior = ancho - 2 * t
     // Con maletero las torres llegan hasta su piso; sin él, de piso a techo.
     const HT = hasMaletero(s) ? H - MALETERO - t : H
-    add('Costado de torre', 2 * n, HT, D)
-    add('Piso de torre', n, interior, D)
-    add('Techo de torre', n, interior, D)
-    add('Entrepaño', entrepanos * n, interior - 0.2, D - 2)
+    add(`${PIEZA.lateral} de torre`, 2 * n, HT, D)
+    add(`${PIEZA.base} de torre`, n, interior, D)
+    add(`${PIEZA.techo} de torre`, n, interior, D)
+    add(PIEZA.repisa, entrepanos * n, interior - 0.2, D - 2)
     const puertas = int(s.puertas)
     if (s.puertaTipo === 'corrediza' && puertas) {
       const k = Math.max(2, puertas)
@@ -277,9 +279,9 @@ export function cutList(s: CutSpec): Piece[] {
     if (hasMaletero(s)) {
       // El piso del maletero corre todo el largo; si no cabe en una hoja se parte en tramos iguales.
       const tramos = Math.max(1, Math.ceil(L / SHEET.largo - 1e-9))
-      add('Piso de maletero', tramos, L / tramos, D)
+      add(PIEZA.maletero, tramos, L / tramos, D)
     }
-    add('Costado exterior', outerSides(s), H, D)
+    add(`${PIEZA.lateral} exterior`, outerSides(s), H, D)
     const tubos = int(s.tubos ?? 0)
     if (tubos && espacio > 1) raw.push({ name: 'Tubo para colgar', qty: tubos, largo: r1(espacio - 0.5), ancho: 0, material: 'tubo', modulo })
     return raw.map(({ modulo: _m, ...p }) => p)
@@ -298,12 +300,12 @@ export function cutList(s: CutSpec): Piece[] {
     const nCaj = kitchen ? widths.slice(0, conCajones).filter((x) => x === w).length : 0
     const interior = w - 2 * t
     const hueco = (interior - divisiones * t) / (divisiones + 1)
-    add('Costado', 2 * veces, cuerpo, F)
-    add('Piso', veces, interior, F)
+    add(PIEZA.lateral, 2 * veces, cuerpo, F)
+    add(PIEZA.base, veces, interior, F)
     if (bajo) {
       add('Amarre superior', 2 * veces, interior, AMARRE)
       add('Zoclo', veces, w, ZOCLO)
-    } else add('Techo', veces, interior, F)
+    } else add(PIEZA.techo, veces, interior, F)
     add('División vertical', divisiones * veces, cuerpo - (bajo ? t : 2 * t), F - 2)
     add('Fondo trasero', veces, cuerpo - 0.4, w - 0.4, 'fondo')
 
@@ -311,14 +313,14 @@ export function cutList(s: CutSpec): Piece[] {
       // Un módulo angosto lleva una sola puerta.
       const puertas = Math.min(int(s.puertas), widths.length > 1 && w <= 60 ? 1 : Infinity)
       // Módulos con puertas: sus puertas y entrepaños.
-      add('Entrepaño', entrepanos * (veces - nCaj), hueco - 0.2, F - 2)
+      add(PIEZA.repisa, entrepanos * (veces - nCaj), hueco - 0.2, F - 2)
       if (puertas) add('Puerta', puertas * (veces - nCaj), cuerpo - LUZ, w / puertas - LUZ)
       // Módulos con cajones: solo cajones, con los frentes repartidos en todo el alto.
       if (nCaj) drawers(cajones * nCaj, interior, cuerpo / cajones)
       continue
     }
 
-    add('Entrepaño', entrepanos, hueco - 0.2, F - 2)
+    add(PIEZA.repisa, entrepanos, hueco - 0.2, F - 2)
     const puertas = int(s.puertas)
     if (puertas) add('Puerta', puertas, cuerpo - LUZ, w / puertas - LUZ)
     if (cajones) drawers(cajones, hueco, FRENTE_CAJON)

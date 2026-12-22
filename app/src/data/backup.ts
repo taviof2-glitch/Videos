@@ -7,8 +7,11 @@ import { db } from './db'
  */
 /** Marcador interno de las copias; no cambia con el nombre de la app para que las copias antiguas sigan sirviendo. */
 export const BACKUP_APP = 'mi-negocio'
-export const BACKUP_VERSION = 1
+/** Sube cuando cambia el formato. Las copias de versiones anteriores se siguen aceptando. */
+export const BACKUP_VERSION = 2
 const LAST_BACKUP = 'lastBackupAt'
+
+const CURRENT_BUSINESS = 'currentBusinessId'
 
 /** Toda tabla nueva de la base debe estar aquí (hay una prueba que lo comprueba). */
 export const BACKUP_TABLES = ['business', 'meta', 'category', 'product', 'stockMovement', 'contact', 'txn', 'txnItem', 'payment', 'quote', 'quoteItem', 'purchase', 'purchaseItem', 'productVariant', 'order', 'orderItem', 'employee', 'appointment', 'doc'] as const
@@ -66,6 +69,9 @@ export async function lastBackupAt(): Promise<string | undefined> {
   return (await db.meta.get(LAST_BACKUP))?.value
 }
 
+/** Sin estas la copia no sirve; las demás, si faltan, se restauran vacías. */
+const REQUIRED_TABLES: readonly string[] = ['business', 'meta']
+
 /** Valida el archivo y lo convierte a filas listas para guardar. Lanza un error legible si algo no cuadra. */
 function parseBackup(text: string): Record<string, Record<string, unknown>[]> {
   let file: Partial<BackupFile>
@@ -78,11 +84,12 @@ function parseBackup(text: string): Record<string, Record<string, unknown>[]> {
     throw new Error('El archivo no es una copia de seguridad de esta app.')
   }
   if (typeof file.version !== 'number' || file.version > BACKUP_VERSION) {
-    throw new Error('La copia es de una versión más nueva de la app. Actualiza la app e inténtalo de nuevo.')
+    throw new Error('La copia es de una versión más nueva de la app. Actualiza la app y vuelve a intentar.')
   }
   const out: Record<string, Record<string, unknown>[]> = {}
   for (const name of BACKUP_TABLES) {
-    const rows = file.tables[name]
+    // Una copia hecha antes de que existiera una tabla (agenda, empleados, guardados…) simplemente no la trae.
+    const rows = file.tables[name] ?? (REQUIRED_TABLES.includes(name) ? undefined : [])
     if (!Array.isArray(rows)) throw new Error(`La copia está incompleta: falta la tabla "${name}".`)
     for (const row of rows) {
       const keyField = name === 'meta' ? 'key' : 'id'
@@ -100,6 +107,7 @@ function parseBackup(text: string): Record<string, Record<string, unknown>[]> {
           })
         : rows
   }
+  if (!out.business.length) throw new Error('La copia está vacía: no trae ningún negocio.')
   return out
 }
 
@@ -112,6 +120,12 @@ export async function importBackup(text: string): Promise<ImportSummary> {
     for (const name of BACKUP_TABLES) {
       await db.table(name).clear()
       await db.table(name).bulkAdd(data[name])
+    }
+    // Sin un negocio abierto que exista (los respaldos de la nube no lo traen), la app arrancaría en la bienvenida.
+    const open = data.meta.find((m) => m.key === CURRENT_BUSINESS)?.value
+    if (!data.business.some((b) => b.id === open)) {
+      const oldest = [...data.business].sort((a, b) => String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? '')))[0]
+      await db.meta.put({ key: CURRENT_BUSINESS, value: oldest.id as string })
     }
   })
   return { products: data.product.length, contacts: data.contact.length, movements: data.txn.length }

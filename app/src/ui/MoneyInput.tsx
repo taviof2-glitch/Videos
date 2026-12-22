@@ -10,6 +10,19 @@ export function liveMoney(raw: string): string {
   return `${grouped || '0'}.${clean.slice(dot + 1).replace(/\./g, '').slice(0, 2)}`
 }
 
+/** true en aparatos con región de coma decimal (España, Argentina…): ahí el teclado numérico no trae punto. */
+const COMMA_IS_DECIMAL = (1.1).toLocaleString().includes(',')
+
+/**
+ * El texto del campo después de teclear `typed` con el cursor en `at`. La coma solo vale como punto decimal donde la
+ * región usa coma decimal; en México es la de miles y se ignora (si no, «1,500.5» se volvía $1.50).
+ * `caret` = cuántos dígitos o puntos quedan a la izquierda del cursor.
+ */
+export function typedMoney(v: string, at: number, typed: string | null, commaIsDecimal = COMMA_IS_DECIMAL): { text: string; caret: number } {
+  if (commaIsDecimal && typed === ',' && v[at - 1] === ',' && !v.includes('.')) v = `${v.slice(0, at - 1)}.${v.slice(at)}`
+  return { text: liveMoney(v), caret: liveMoney(v.slice(0, at)).replace(/,/g, '').length }
+}
+
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { value: string; onChange: (v: string) => void }
 
 /** Campo de dinero: pone las comas de miles mientras escribes y deja el cursor en su lugar. */
@@ -31,13 +44,10 @@ export default function MoneyInput({ value, onChange, ...rest }: Props) {
       value={liveMoney(value)}
       inputMode="decimal"
       onChange={(e) => {
-        const el = e.target
-        let v = el.value
-        const at = el.selectionStart ?? v.length
-        // Teclados que solo traen coma: la coma recién tecleada vale como punto decimal.
-        if ((e.nativeEvent as InputEvent).data === ',' && v[at - 1] === ',' && !v.includes('.')) v = `${v.slice(0, at - 1)}.${v.slice(at)}`
-        caret.current = liveMoney(v.slice(0, at)).replace(/,/g, '').length
-        onChange(liveMoney(v))
+        const at = e.target.selectionStart ?? e.target.value.length
+        const next = typedMoney(e.target.value, at, (e.nativeEvent as InputEvent).data)
+        caret.current = next.caret
+        onChange(next.text)
       }}
     />
   )

@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
-import { getBigText, getThemePref, setBigText, setThemePref, getSimple, setSimple, SIMPLE_ROUTES } from '../ui/theme'
+import { useState, type KeyboardEvent } from 'react'
+import { getBigText, getThemePref, setBigText, setThemePref, getSimple, setSimple, SIMPLE_ROUTES, type ThemePref } from '../ui/theme'
 import { Link } from 'react-router-dom'
 import { backupFileName, exportBackup, importBackup, lastBackupAt, markBackupDone } from '../data/backup'
 import type { Business } from '../data/types'
@@ -10,58 +10,19 @@ import { useActor, useCan } from '../ui/actor'
 import CloudBackups from '../ui/CloudBackups'
 import { InstallCard } from '../ui/install'
 import { downloadBlob, shareFile } from '../ui/share'
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, type LucideIcon, Trash2, ReceiptText, Clock } from 'lucide-react'
+import { MENU, type MenuItem as Item } from '../ui/menu'
+import { bumpMenuUse, menuAllowed, readMenuUse, topMenu } from '../ui/menuUse'
+import { ArchiveRestore, CloudCheck, HardDriveDownload, SunMoon, type LucideIcon } from 'lucide-react'
+const THEMES = [['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Oscura']] as const
+const listed = new Intl.ListFormat('es', { type: 'conjunction' })
 
-type Need = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
-type Item = { to: string; label: string; hint?: string; icon: LucideIcon; need?: Need }
-/** El menú en grupos, con nombres que no se confunden entre sí. */
-const USED_KEY = 'houselite-menu-usadas'
-const MENU: { title: string; color: string; items: Item[] }[] = [
-  { title: 'Clientes y ventas', color: '#0a84ff', items: [
-    { to: '/clientes', label: 'Clientes', icon: Users },
-    { to: '/cotizaciones', label: 'Cotizaciones', icon: FileText },
-    { to: '/ventas', label: 'Ventas', hint: 'todas las anotadas', icon: ReceiptText, need: 'balance' },
-    { to: '/pedidos', label: 'Pedidos', hint: 'del catálogo', icon: Inbox },
-    { to: '/campanas', label: 'Campañas', hint: 'mensajes de temporada', icon: Megaphone },
-    { to: '/galeria', label: 'Galería', hint: 'trabajos terminados', icon: Images },
-    { to: '/catalogo', label: 'Catálogo en línea', icon: ShoppingBag, need: 'owner' },
-  ] },
-  { title: 'Cotizar y diseñar', color: '#ff9500', items: [
-    { to: '/cotizador', label: 'Cotizador', hint: 'un mueble', icon: Zap },
-    { to: '/casa', label: 'Cotizar una casa', hint: 'toda la visita', icon: HomeIcon },
-    { to: '/plano', label: 'Plano del cuarto', icon: LayoutDashboard },
-    { to: '/disenar', label: 'Diseñar mueble 3D', icon: Box },
-    { to: '/cocina-3d', label: 'Cocina en 3D', icon: CookingPot },
-    { to: '/cortes', label: 'Lista de cortes', hint: 'para el proveedor', icon: Scissors },
-  ] },
-  { title: 'Obras y taller', color: '#5856d6', items: [
-    { to: '/obras', label: 'Obras', icon: Hammer },
-    { to: '/agenda', label: 'Agenda', icon: CalendarDays },
-    { to: '/modo-taller', label: 'Modo taller', hint: 'pantalla grande', icon: HardHat },
-    { to: '/plan', label: 'Plan de la semana', icon: CalendarRange },
-    { to: '/herramientas', label: 'Herramientas', hint: 'calculadoras y nivel', icon: Wrench },
-  ] },
-  { title: 'Material y compras', color: '#a2845e', items: [
-    { to: '/material', label: 'Material del taller', hint: 'hojas, herrajes, retazos', icon: Boxes, need: 'inventory' },
-    { to: '/material-necesario', label: 'Qué comprar', hint: 'para las obras', icon: PackageSearch, need: 'inventory' },
-    { to: '/compras', label: 'Compras', icon: ShoppingCart, need: 'expenses' },
-    { to: '/proveedores', label: 'Proveedores', icon: Truck, need: 'expenses' },
-    { to: '/inventario', label: 'Inventario', hint: 'productos que vendes', icon: Package },
-  ] },
-  { title: 'Dinero', color: '#34c759', items: [
-    { to: '/mi-dinero', label: 'Mi dinero', hint: 'tu sueldo y tus gastos', icon: PiggyBank, need: 'owner' },
-    { to: '/corte', label: 'Corte de caja', hint: 'y meta del mes', icon: Wallet, need: 'balance' },
-    { to: '/pagos', label: 'Pagos fijos', hint: 'renta, luz, sueldos', icon: CalendarClock, need: 'expenses' },
-    { to: '/estadisticas', label: 'Estadísticas', icon: ChartLine, need: 'balance' },
-  ] },
-  { title: 'Ajustes', color: '#8e8e93', items: [
-    { to: '/negocio', label: 'Datos del negocio', hint: 'y precios del cotizador', icon: Tag, need: 'owner' },
-    { to: '/horas', label: 'Horas del equipo', hint: 'entrada, salida y pago por hora', icon: Clock, need: 'owner' },
-    { to: '/empleados', label: 'Empleados', hint: 'quién entra y qué ve', icon: UserCog, need: 'owner' },
-    { to: '/negocios', label: 'Mis negocios', icon: Store },
-    { to: '/papelera', label: 'Papelera', hint: 'recuperar lo borrado y ver últimos cambios', icon: Trash2 },
-  ] },
-]
+/** Va a una tarjeta de esta misma pantalla y, si está plegada, la abre. */
+function openCard(id: string) {
+  const el = document.getElementById(id)
+  if (el instanceof HTMLDetailsElement) el.open = true
+  el?.scrollIntoView({ block: 'start' })
+  el?.querySelector<HTMLElement>('summary, button, a, input')?.focus({ preventScroll: true })
+}
 
 /** Más: accesos y copia de seguridad (exportar / importar). */
 export default function More({ business }: { business: Business }) {
@@ -71,13 +32,15 @@ export default function More({ business }: { business: Business }) {
   const [pending, setPending] = useState<{ name: string; text: string }>()
   const [busy, setBusy] = useState(false)
   const [find, setFind] = useState('')
-  const [used] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem(USED_KEY) ?? '{}') as Record<string, number> } catch { return {} } })
+  const [used] = useState(readMenuUse)
   const [theme, setTheme] = useState(getThemePref)
   const [big, setBig] = useState(getBigText)
   const [simple, setSimpleOn] = useState(getSimple)
   const [showAll, setShowAll] = useState(false)
   const short = simple && !showAll && !find
   const sync = useSyncStatus()
+  // La sesión caducó pero el negocio sigue conectado: nada sube hasta volver a entrar.
+  const signedOut = !!sync.link && sync.phase === 'signed-out'
   const isOwner = useActor().role === 'owner'
   const can = useCan()
 
@@ -132,11 +95,31 @@ export default function More({ business }: { business: Business }) {
     setBusy(false)
   }
 
-  const allowed = (it: Item) => !it.need || (it.need === 'owner' ? isOwner : it.need === 'ai' ? can('balance') && import.meta.env.VITE_SYNC !== 'off' : can(it.need))
+  const allowed = (it: Item) => menuAllowed(it, isOwner, can)
   const plain = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  const hit = (it: Item) => !find.trim() || plain(`${it.label} ${it.hint ?? ''}`).includes(plain(find.trim()))
-  const top = MENU.flatMap((g) => g.items.filter(allowed).map((it) => ({ it, color: g.color, n: used[it.to] ?? 0 }))).filter((x) => x.n >= 2).sort((a, b) => b.n - a.n).slice(0, 6)
-  const bump = (to: string) => { try { localStorage.setItem(USED_KEY, JSON.stringify({ ...used, [to]: (used[to] ?? 0) + 1 })) } catch { /* sin espacio */ } }
+  const words = plain(find).split(/\s+/).filter(Boolean)
+  const hit = (it: Pick<Item, 'label' | 'hint' | 'keywords'>) => { const all = plain(`${it.label} ${it.hint ?? ''} ${it.keywords ?? ''}`); return words.every((w) => all.includes(w)) }
+  // Lo que no es pantalla sino una tarjeta de aquí abajo: también se encuentra con el buscador.
+  const cards: { id: string; label: string; keywords: string; icon: LucideIcon; show: boolean }[] = [
+    { id: 'mas-apariencia', label: 'Apariencia', keywords: 'tema oscuro claro noche letra grande modo sencillo', icon: SunMoon, show: true },
+    { id: 'mas-nube', label: 'Cuenta y nube', keywords: 'correo contraseña sesión entrar sincronizar', icon: CloudCheck, show: isOwner && sync.available },
+    { id: 'mas-copia', label: 'Copia de seguridad', keywords: 'respaldo backup guardar descargar drive', icon: HardDriveDownload, show: isOwner },
+    { id: 'mas-restaurar', label: 'Restaurar una copia', keywords: 'respaldo backup recuperar', icon: ArchiveRestore, show: isOwner },
+  ]
+  const foundCards = words.length ? cards.filter((c) => c.show && hit(c)) : []
+  const daily = MENU.flatMap((g) => g.items.filter((it) => SIMPLE_ROUTES.includes(it.to) && allowed(it)).map((it) => ({ it, color: g.color }))).sort((a, b) => SIMPLE_ROUTES.indexOf(a.it.to) - SIMPLE_ROUTES.indexOf(b.it.to))
+  const top = topMenu(used, { allowed })
+
+  const chooseTheme = (v: ThemePref) => { setThemePref(v); setTheme(v) }
+  /** Con teclado, las flechas cambian la opción, como en cualquier grupo de «elige una». */
+  function themeKeys(e: KeyboardEvent<HTMLDivElement>) {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const i = (THEMES.findIndex(([v]) => v === theme) + step + THEMES.length) % THEMES.length
+    chooseTheme(THEMES[i][0])
+    ;(e.currentTarget.children[i] as HTMLElement).focus()
+  }
 
   return (
     <>
@@ -148,14 +131,14 @@ export default function More({ business }: { business: Business }) {
         {!find && !short && top.length >= 3 && (
           <div className="menu-group">
             <h3>Tus más usadas</h3>
-            <div className="grid even">{top.map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
+            <div className="grid even">{top.map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bumpMenuUse(it.to)}><i className={`mod-ic ${color}`}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
           </div>
         )}
-        {find && !MENU.some((g) => g.items.some((it) => allowed(it) && hit(it))) && <p className="muted">No hay nada con «{find}».</p>}
+        {words.length > 0 && !foundCards.length && !MENU.some((g) => g.items.some((it) => allowed(it) && hit(it))) && <p className="empty-line">No hay nada con «{find}».</p>}
         {short && (
           <div className="menu-group">
             <h3>Lo de diario</h3>
-            <div className="grid even">{MENU.flatMap((g) => g.items.filter((it) => SIMPLE_ROUTES.includes(it.to) && allowed(it)).map((it) => ({ it, color: g.color }))).sort((a, b) => SIMPLE_ROUTES.indexOf(a.it.to) - SIMPLE_ROUTES.indexOf(b.it.to)).map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
+            <div className="grid even">{daily.map(({ it, color }) => <Link key={it.to} to={it.to} className="module" onClick={() => bumpMenuUse(it.to)}><i className={`mod-ic ${color}`}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}</span></Link>)}</div>
             <button type="button" className="btn ghost" onClick={() => setShowAll(true)}>Ver todo el menú</button>
           </div>
         )}
@@ -165,56 +148,68 @@ export default function More({ business }: { business: Business }) {
           return items.length ? (
             <div key={g.title} className="menu-group">
               <h3>{g.title}</h3>
-              <div className="grid even">{items.map((it) => <Link key={it.to} to={it.to} className="module" onClick={() => bump(it.to)}><i className="mod-ic" style={{ background: g.color }}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
+              <div className="grid even">{items.map((it) => <Link key={it.to} to={it.to} className="module" onClick={() => bumpMenuUse(it.to)}><i className={`mod-ic ${g.color}`}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
             </div>
           ) : null
         })}
+        {foundCards.length > 0 && (
+          <div className="menu-group">
+            <h3>En esta pantalla</h3>
+            <div className="grid even">{foundCards.map((c) => <button key={c.id} type="button" className="module" onClick={() => openCard(c.id)}><i className="mod-ic c-gray"><c.icon aria-hidden strokeWidth={2.1} /></i><span>{c.label}</span></button>)}</div>
+          </div>
+        )}
       </section>
 
-      <section className="card">
+      <section className="card" id="mas-apariencia">
         <h2>Apariencia</h2>
-        <div className="seg three" role="tablist" aria-label="Apariencia">
-          {([['auto', 'Automática'], ['light', 'Clara'], ['dark', 'Oscura']] as const).map(([v, label]) => <button key={v} type="button" role="tab" aria-selected={theme === v} onClick={() => { setThemePref(v); setTheme(v) }}>{label}</button>)}
+        <div className="seg three" role="radiogroup" aria-label="Apariencia" onKeyDown={themeKeys}>
+          {THEMES.map(([v, label]) => <button key={v} type="button" role="radio" aria-checked={theme === v} tabIndex={theme === v ? 0 : -1} className={theme === v ? 'on' : undefined} onClick={() => chooseTheme(v)}>{label}</button>)}
         </div>
         <small className="muted">Automática: se pone oscura cuando tu teléfono está en modo noche.</small>
         <label className="check"><input type="checkbox" checked={big} onChange={(e) => { setBigText(e.target.checked); setBig(e.target.checked) }} /><span>Letra grande (para el taller)</span></label>
-        <label className="check"><input type="checkbox" checked={simple} onChange={(e) => { setSimple(e.target.checked); setSimpleOn(e.target.checked); setShowAll(false) }} /><span>Modo sencillo <small className="muted">· en este teléfono solo sale lo de diario: cotizar, obras, clientes, agenda y qué comprar</small></span></label>
+        <label className="check"><input type="checkbox" checked={simple} onChange={(e) => { setSimple(e.target.checked); setSimpleOn(e.target.checked); setShowAll(false) }} /><span>Modo sencillo <small className="muted">· en este teléfono solo sale lo de diario: {listed.format(daily.map(({ it }) => it.label.toLowerCase()))}</small></span></label>
       </section>
 
       <InstallCard />
 
       {isOwner && sync.available && (
-        <section className="card">
+        <section className="card stack tight" id="mas-nube">
           <h2>Cuenta y nube</h2>
-          <p className="muted">
-            {sync.link ? `Conectado a ${sync.link.email}. Tus datos se guardan también en la nube.` : 'Crea una cuenta para guardar tus datos en la nube y usarlos en el aparato del mostrador.'}
-          </p>
-          <Link to="/cuenta" className="btn ghost">{sync.link ? 'Ver cuenta' : 'Entrar o crear cuenta'}</Link>
+          {signedOut ? (
+            <p className="notice bad" role="status">Se cerró tu sesión: tus cambios no se están subiendo a la nube.{sync.pending > 0 && ` Hay ${sync.pending} sin subir.`}</p>
+          ) : (
+            <p className="muted">
+              {sync.link ? `Conectado a ${sync.link.email}. Tus datos se guardan también en la nube.` : 'Crea una cuenta para guardar tus datos en la nube y usarlos en tu otro teléfono.'}
+            </p>
+          )}
+          <Link to="/cuenta" className={signedOut ? 'btn dark' : 'btn ghost'}>{signedOut ? 'Volver a entrar' : sync.link ? 'Ver cuenta' : 'Entrar o crear cuenta'}</Link>
         </section>
       )}
 
       {isOwner && (
         <>
-      <details className="card fold-card">
+      <details className="card fold-card" id="mas-copia">
         <summary><h2>Copia de seguridad</h2></summary>
         <p className="muted">
           {sync.link
             ? 'Además de la nube, puedes descargar una copia para guardarla tú.'
-            : 'Tus datos viven solo en este dispositivo. Si borras los datos del navegador o cambias de teléfono, se pierden: descarga una copia con frecuencia.'}
+            : 'Tus datos viven solo en este teléfono. Si borras los datos del navegador o cambias de teléfono, se pierden: descarga una copia con frecuencia.'}
         </p>
         <p>
           Última copia: <strong>{last === undefined ? '…' : last ? formatDateTime(last) : 'nunca'}</strong>
           {persisted === false && <small className="muted"> · El navegador podría borrar los datos si falta espacio.</small>}
         </p>
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void exportNow()}>Descargar copia</button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={() => void sendCopy()}>Mandar copia a mi correo o Drive</button>
+        <div className="stack">
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void exportNow()}>Descargar copia</button>
+          <button type="button" className="btn ghost" disabled={busy} onClick={() => void sendCopy()}>Mandar copia a mi correo o Drive</button>
+        </div>
       </details>
 
-      {sync.link && <CloudBackups businessId={business.id} />}
+      {sync.link && !signedOut && <CloudBackups businessId={business.id} />}
 
-      <details className="card form fold-card">
+      <details className="card form fold-card" id="mas-restaurar">
         <summary><h2>Restaurar una copia</h2></summary>
-        <p className="muted">Reemplaza <strong>todo</strong> lo que hay ahora en este dispositivo por el contenido de la copia.</p>
+        <p className="muted">Reemplaza <strong>todo</strong> lo que hay ahora en este teléfono por el contenido de la copia.</p>
         {restoreBlocked() ? (
           <p className="warn">Con la cuenta conectada no se puede restaurar una copia (borraría datos que ya están en la nube). Si de verdad lo necesitas, cierra sesión primero.</p>
         ) : pending ? (

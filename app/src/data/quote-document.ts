@@ -10,7 +10,7 @@ import { formatDay } from './dates'
 import { docNumber } from './folio'
 import { formatMoney } from './money'
 import { buildPdf, layoutLine, LETTER_PAPER, twoColumns, wrapText, type PdfImage, type PdfLine } from './pdf'
-import { formatQuantity } from './quantity'
+import { cantidad, formatQuantity } from './quantity'
 import { billedQuantity, isAreaItem, quoteLineDiscount, quoteLineGross } from './quotes'
 import type { Business, Contact, Quote, QuoteItem } from './types'
 
@@ -71,14 +71,14 @@ export type QuoteDoc = {
 const ES = {
   quote: 'Cotización', date: 'Fecha', validUntil: 'Vigente hasta el', cont: '(continuación)', desc: 'DESCRIPCIÓN', qty: 'CANTIDAD', price: 'PRECIO', amount: 'IMPORTE',
   thanks: 'Gracias por tu preferencia.', page: 'Página', of: 'de', gross: 'Importe', discounts: 'Descuentos', subtotal: 'Subtotal', tax: 'IVA', total: 'Total', advance: 'Anticipo para iniciar', balance: 'Saldo',
-  validity: 'Vigencia: hasta el', payBy: 'Fecha estimada de pago', terms: 'CONDICIONES', notes: 'NOTAS', to: 'PARA', from: 'DE', customer: 'Cliente', discount: 'Descuento', tel: 'Tel.',
+  validity: 'Vigencia: hasta el', payBy: 'Fecha estimada de pago', terms: 'CONDICIONES', payHead: 'PARA APARTAR TU FECHA', notes: 'NOTAS', to: 'PARA', from: 'DE', customer: 'Cliente', discount: 'Descuento', tel: 'Tel.',
   sketch: 'BOCETO DE MUESTRA', sketches: 'BOCETOS DE MUESTRA', sketchNote: 'Dibujo ilustrativo, visto de frente. Las medidas finales se confirman en obra.',
   space: 'TU ESPACIO CON MEDIDAS', spaceNote: 'Fotos tomadas en la visita. Las medidas finales se confirman en obra.', options: 'Opciones', optionsHead: 'ELIGE TU OPCIÓN', optionsNote: 'Dinos cuál prefieres y la dejamos en esta cotización.', chosen: 'ELEGIDA', valid: 'Esta cotización es válida hasta el', each: 'c/', forWho: 'Para', adv: 'Anticipo', validText: 'Vigencia hasta el',
 }
 const EN: typeof ES = {
   quote: 'Quote', date: 'Date', validUntil: 'Valid until', cont: '(continued)', desc: 'DESCRIPTION', qty: 'QUANTITY', price: 'PRICE', amount: 'AMOUNT',
   thanks: 'Thank you for your business.', page: 'Page', of: 'of', gross: 'Amount', discounts: 'Discounts', subtotal: 'Subtotal', tax: 'VAT', total: 'Total', advance: 'Deposit to start', balance: 'Balance',
-  validity: 'Valid until', payBy: 'Estimated payment date', terms: 'TERMS', notes: 'NOTES', to: 'TO', from: 'FROM', customer: 'Customer', discount: 'Discount', tel: 'Phone',
+  validity: 'Valid until', payBy: 'Estimated payment date', terms: 'TERMS', payHead: 'TO BOOK YOUR DATE', notes: 'NOTES', to: 'TO', from: 'FROM', customer: 'Customer', discount: 'Discount', tel: 'Phone',
   sketch: 'SAMPLE SKETCH', sketches: 'SAMPLE SKETCHES', sketchNote: 'Illustrative drawing, front view. Final measurements are confirmed on site.',
   space: 'YOUR SPACE WITH MEASUREMENTS', spaceNote: 'Photos taken during the visit. Final measurements are confirmed on site.', options: 'Options', optionsHead: 'CHOOSE YOUR OPTION', optionsNote: 'Tell us which one you prefer and we will set it on this quote.', chosen: 'CHOSEN', valid: 'This quote is valid until', each: 'per ', forWho: 'For', adv: 'Deposit', validText: 'Valid until',
 }
@@ -99,7 +99,7 @@ export function quoteSketches(quote: Quote): { title: string; sketch: Sketch }[]
   if (tapizSpecs(quote).length > 0 && !quote.quoter?.cut && !quote.quoter?.simple) return tapizSpecs(quote).map((t) => ({ title: `${tapizName(t)} · ${tapizSummary(t)}`, sketch: tapizSketch(t) }))
   if (quote.quoter?.nido && !quote.quoter.cut && !quote.quoter.simple && !tapizSpecs(quote).length) return [{ title: `Base de cama · ${nidoSummary(quote.quoter.nido)}`, sketch: nidoSketch(quote.quoter.nido) }]
   if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.base && isVanity(quote.quoter.base.key)) { const sk = vanitySketch(quote.quoter.base); if (sk) return [{ title: baseTitle(quote.quoter.base), sketch: sk }] }
-  if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple) return [{ title: `Closet sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }]
+  if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple) return [{ title: `Clóset sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }]
   return []
 }
 
@@ -110,7 +110,7 @@ export function buildQuoteDoc(input: { business: Business; quote: Quote; items: 
     ...(lang && { lang }),
     ...(quote.measurePhotos?.length && { photos: quote.measurePhotos.slice(0, 2) }),
     businessName: business.name,
-    pay: payLines(business),
+    pay: payLines(business, lang),
     options: quote.options ?? [],
     ...(quote.chosenOption !== undefined && quote.options?.[quote.chosenOption] && { chosenOption: quote.chosenOption }),
     businessPhone: business.phone,
@@ -192,7 +192,7 @@ export function quoteLines(d: QuoteDoc): PdfLine[] {
   lines.push(SEP, { text: row('Descripción', 'Cantidad', 'Precio', 'Importe'), bold: true }, SEP)
   for (const l of d.lines) {
     const [first, ...rest] = wrapText(l.name, NAME_W)
-    const qty = `${formatQuantity(l.quantity)} ${l.unit}`.slice(0, QTY_W)
+    const qty = cantidad(l.quantity, l.unit).slice(0, QTY_W)
     lines.push({ text: row(first, qty, money(l.unitPriceCents), money(l.grossCents)) }, ...rest.map((t): PdfLine => ({ text: t })))
     if (l.detail) lines.push(...wrapText(l.detail, NAME_W - 2).map((t): PdfLine => ({ text: `  ${t}` })))
     if (l.discountCents) lines.push({ text: twoColumns(`  Descuento${l.discountLabel ? ` ${l.discountLabel}` : ''}`, `-${money(l.discountCents)}`, QUOTE_COLS) })

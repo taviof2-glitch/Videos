@@ -2,9 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { DEFAULT_SPECS } from './cutlist'
 import { db } from './db'
-import { startJob } from './jobs'
+import { createContact } from './contacts'
+import { startJob, updateJob } from './jobs'
+import { materialNeeds } from './materialNeeds'
+import { createQuote } from './quotes'
 import { saveMaterial } from './materials'
-import { bySupplier, orderMessage, purchaseList, syncQuoterPrices } from './purchaseList'
+import { bySupplier, matchingOffcuts, orderMessage, purchaseList, syncQuoterPrices } from './purchaseList'
 import { quoterSettings, saveQuoterQuote } from './quoter'
 
 let bizId: string
@@ -31,7 +34,17 @@ describe('pedido de material', () => {
     expect(list.find((l) => l.name === 'Tornillos')).toMatchObject({ need: 0, buy: 2 })
     const groups = bySupplier(list)
     expect(groups[0].supplier).toBe('Maximaderas')
-    expect(orderMessage('House Lite', groups[0].lines)).toContain('• 3 hojas de Hoja de melamina 15 mm')
+    expect(orderMessage('House Lite', groups[0].lines)).toContain('• 3 hojas de melamina 15 mm')
+  })
+  it('dice lo mismo que «Qué comprar»: también cuenta las obras con material puesto a mano', async () => {
+    const q = await createQuote(bizId, { title: 'Repisa', contactId: (await createContact(bizId, 'customer', { name: 'Eva' })).id, validUntil: '2027-01-01', items: [{ name: 'Repisa', quantity: 1, unitPriceCents: 100000 }] })
+    await startJob(q.id)
+    await updateJob(q.id, { materialList: [{ name: 'Hoja de melamina nogal 15 mm', qty: 2, unit: 'hojas' }, { name: 'Jaladeras', qty: 1, unit: 'piezas' }] })
+    const needs = await materialNeeds(await fresh())
+    const list = await purchaseList(await fresh())
+    expect(needs.lines.filter((l) => l.short > 0).map((l) => [l.name, l.short])).toEqual(list.map((l) => [l.name, l.buy]))
+    expect(list).toHaveLength(2)
+    expect(orderMessage('House Lite', list)).toContain('• 2 hojas de melamina nogal 15 mm\n• 1 pieza de jaladeras')
   })
   it('el ticket deja al día los precios del cotizador', async () => {
     await db.business.update(bizId, { quoter: { mats: [{ n: 'Nogal Tzalam', hoja: 900 }] } })
@@ -46,5 +59,16 @@ describe('pedido de material', () => {
     expect(mats.find((m) => m.n === 'Nogal Tzalam')?.hoja).toBe(489.34)
     expect(mats.some((m) => /negro Titanium/.test(m.n))).toBe(true)
     expect(cfg.fondo).toBe(320)
+  })
+
+  it('avisa los retazos del mismo color antes de pedir hojas', () => {
+    const o = (id: string, color: string, esp = 15, kind: 'tablero' | 'fondo' = 'tablero') => ({ id, l: 800, a: 400, esp, color, kind, at: '' })
+    const b = { offcuts: [o('1', 'Blanco'), o('2', 'blanco'), o('3', 'Nogal Tzalam'), o('4', 'Blanco', 18), o('5', 'Blanco', 3, 'fondo'), o('6', 'Sin color')] }
+    expect(matchingOffcuts('Hoja de melamina blanca 15 mm', b)).toBe(2)
+    expect(matchingOffcuts('Hoja de fondo blanco 3 mm', b)).toBe(1)
+    expect(matchingOffcuts('Hoja de melamina Nogal Tzalam 15 mm', b)).toBe(1)
+    // Sin color en el nombre no se adivina, y los herrajes no llevan retazos.
+    expect(matchingOffcuts('Hoja de melamina 15 mm', b)).toBe(0)
+    expect(matchingOffcuts('Jaladera blanca', b)).toBe(0)
   })
 })

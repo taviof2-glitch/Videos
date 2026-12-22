@@ -53,7 +53,7 @@ export function AdvanceField(props: {
  * «Agregar abono» de una venta fiada: un toque abre el panel con el 50 % ya puesto (o lo que falte, si es menos),
  * se puede cambiar a mano, y solo se registra al confirmar.
  */
-export function QuickPayment(props: { business: Business; contactId: string; transactionId: string; totalCents: number; paidCents: number; remainingCents: number; currency: string; onDone?: (msg: string) => void }) {
+export function QuickPayment(props: { business: Business; contactId: string; transactionId: string; totalCents: number; paidCents: number; remainingCents: number; currency: string; onDone?: (msg: string) => void; /** Es la acción principal de la pantalla. */ main?: boolean }) {
   const first = props.paidCents === 0
   const actor = useActor()
   const [open, setOpen] = useState(false)
@@ -70,7 +70,7 @@ export function QuickPayment(props: { business: Business; contactId: string; tra
     return (
       <>
         {done && <p className="success" role="status">{done}</p>}
-        <button type="button" className="btn sale" onClick={() => { setOpen(true); setDone(''); setValue(toInput(halfOf(props.totalCents, props.remainingCents))) }}>
+        <button type="button" className={`btn ${props.main ? 'primary' : 'sale'}`} onClick={() => { setOpen(true); setDone(''); setValue(toInput(halfOf(props.totalCents, props.remainingCents))) }}>
           {first ? 'Registrar anticipo o pago' : 'Agregar abono'}
         </button>
       </>

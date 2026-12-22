@@ -80,7 +80,11 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
   const image = images.join('')
   const mediaType = body.mediaType === 'image/png' ? 'image/png' : 'image/jpeg'
   const text = typeof body.text === 'string' ? body.text.slice(0, 6000) : ''
-  const catalog = (Array.isArray(body.catalog) ? body.catalog : []).filter((c) => c && /^[A-Za-z0-9_]{2,40}$/.test(c.key) && Array.isArray(c.fields)).slice(0, MAX_CATALOG)
+  const catalog = (Array.isArray(body.catalog) ? body.catalog : [])
+    .filter((c) => c && typeof c.key === 'string' && /^[A-Za-z0-9_]{2,40}$/.test(c.key) && typeof c.name === 'string' && Array.isArray(c.fields))
+    // Solo campos bien formados: una lista de opciones que no es lista (o un campo sin clave) tiraba la función sin mensaje.
+    .map((c) => ({ ...c, fields: c.fields.filter((f) => f && typeof f.k === 'string' && typeof f.label === 'string').map((f) => ({ ...f, choices: Array.isArray(f.choices) ? f.choices.filter((o) => Array.isArray(o)) : undefined })) }))
+    .slice(0, MAX_CATALOG)
   if (!image && !text.trim()) return json({ error: 'peticion', message: 'Manda una foto o describe el mueble.' }, 400)
   if (image.length > MAX_IMAGE) return json({ error: 'largo', message: 'La foto pesa demasiado. Toma otra o recórtala.' }, 413)
   if (!catalog.length) return json({ error: 'peticion', message: 'Falta la lista de muebles.' }, 400)

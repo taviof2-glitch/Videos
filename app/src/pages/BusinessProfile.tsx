@@ -1,16 +1,13 @@
 import Fold from '../ui/Fold'
 import { useState } from 'react'
 import LeadCard from '../ui/LeadCard'
-import { Link, useNavigate } from 'react-router-dom'
-import { updateBusiness, updateBusinessProfile } from '../data/business'
+import { useNavigate } from 'react-router-dom'
+import { businessTypeOptions, updateBusiness, updateBusinessProfile } from '../data/business'
 import { invoicingOf, saveInvoicing } from '../data/invoicing'
-import { savePayInfo } from '../data/payinfo'
+import { clabeBank, savePayInfo } from '../data/payinfo'
 import type { Business } from '../data/types'
 import { prepareLogo } from '../ui/logo'
 import { documentLogoSrc } from '../ui/documents'
-import { ChevronLeft } from 'lucide-react'
-
-const CATEGORIES = ['Carpintería y muebles', 'Tienda de abarrotes', 'Ropa y calzado', 'Comida', 'Servicios', 'Otro']
 
 /** Datos del negocio (`/negocio`): nombre, giro, teléfono de WhatsApp, dirección y horario. */
 export default function BusinessProfile({ business }: { business: Business }) {
@@ -24,7 +21,7 @@ export default function BusinessProfile({ business }: { business: Business }) {
   const [logoBusy, setLogoBusy] = useState(false)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const options = category && !CATEGORIES.includes(category) ? [category, ...CATEGORIES] : CATEGORIES
+  const options = businessTypeOptions(business.category)
 
   async function pickLogo(file: File | undefined) {
     if (!file) return
@@ -54,7 +51,6 @@ export default function BusinessProfile({ business }: { business: Business }) {
   return (
     <>
       <section className="row-between">
-        <Link to="/mas" className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
         <h1 className="grow">Datos del negocio</h1>
       </section>
       <form onSubmit={submit} className="card form">
@@ -103,7 +99,7 @@ export default function BusinessProfile({ business }: { business: Business }) {
       </form>
       <Fold title="Datos para que te paguen" hint="banco y CLABE en tus cotizaciones"><PayInfoCard business={business} /></Fold>
       <Fold title="Cotizador en línea" hint="formulario para clientes nuevos"><LeadCard business={business} /></Fold>
-      <Fold title="Reseñas de Google" hint="link para pedir reseñas"><ReviewLinkCard business={business} /></Fold>
+      <Fold title="Reseñas de Google" hint="enlace para pedir reseñas"><ReviewLinkCard business={business} /></Fold>
       <Fold title="Factura electrónica" hint="opcional"><InvoicingCard business={business} /></Fold>
     </>
   )
@@ -176,7 +172,7 @@ function PayInfoCard({ business }: { business: Business }) {
       <h2>Datos para que te paguen</h2>
       <div className="two">
         <label>Banco<input value={bank} onChange={(e) => setBank(e.target.value)} onBlur={save} placeholder="Ej. BBVA" /></label>
-        <label>CLABE<input value={clabe} onChange={(e) => setClabe(e.target.value.replace(/\D/g, '').slice(0, 18))} onBlur={save} inputMode="numeric" placeholder="18 números" /></label>
+        <label>CLABE<input value={clabe} onChange={(e) => { const v = e.target.value.replace(/\D/g, '').slice(0, 18); setClabe(v); const known = v.length === 18 ? clabeBank(v) : undefined; if (known && !bank.trim()) setBank(known) }} onBlur={save} inputMode="numeric" placeholder="18 números" /></label>
       </div>
       <label>A nombre de<input value={holder} onChange={(e) => setHolder(e.target.value)} onBlur={save} /></label>
       <label>Enlace de pago con tarjeta <small className="muted">(opcional, p. ej. Mercado Pago)</small><input value={link} onChange={(e) => setLink(e.target.value)} onBlur={save} inputMode="url" placeholder="https://..." /></label>

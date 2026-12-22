@@ -35,6 +35,9 @@ const utcMs = (key: string) => {
 }
 const fromUtcMs = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
+/** Un movimiento de caja nunca es de mañana: si se guardara así, no saldría en Inicio ni en Balance hasta ese día. */
+export const isFutureDay = (instant: string, timeZone: string, now: number | Date = Date.now()) => dayKey(instant, timeZone) > dayKey(now, timeZone)
+
 export const addDays = (key: string, n: number) => fromUtcMs(utcMs(key) + n * 86_400_000)
 export const monthStart = (key: string) => `${key.slice(0, 7)}-01`
 
@@ -114,6 +117,8 @@ export function formatDayLong(key: string, thisYear = new Date().getFullYear()):
   return txt.replace(/,/g, '')
 }
 export const weekdayShort = (key: string) => label(key, { weekday: 'short' }).replace('.', '')
+/** «viernes 26 de dic»: para decir un día cercano. */
+export const weekdayLong = (key: string) => label(key, { weekday: 'long', day: 'numeric' }).replace(',', '')
 export const dayNumber = (key: string) => label(key, { day: 'numeric' })
 
 export function periodLabel(period: Period, anchor: string): string {
@@ -134,3 +139,17 @@ export function isValidDayKey(s: string): boolean {
 
 /** Días de `a` a `b` (positivo si `b` es posterior). */
 export const daysBetween = (a: string, b: string) => Math.round((utcMs(b) - utcMs(a)) / 86_400_000)
+
+/** El n-ésimo lunes del mes (`month` 1 a 12) como clave de día. */
+const nthMonday = (year: number, month: number, n: number) => {
+  const first = `${year}-${String(month).padStart(2, '0')}-01`
+  const dow = new Date(utcMs(first)).getUTCDay()
+  return addDays(first, ((8 - dow) % 7) + (n - 1) * 7)
+}
+
+/** Días de descanso obligatorio en México: fijos y los que se recorren al lunes. */
+export function isHoliday(key: string): boolean {
+  const y = Number(key.slice(0, 4))
+  const md = key.slice(5, 10)
+  return ['01-01', '05-01', '09-16', '12-25'].includes(md) || [nthMonday(y, 2, 1), nthMonday(y, 3, 3), nthMonday(y, 11, 3)].includes(key.slice(0, 10))
+}

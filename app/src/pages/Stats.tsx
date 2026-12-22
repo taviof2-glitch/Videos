@@ -3,22 +3,25 @@ import { listQuotes } from '../data/quotes'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { hourProfitByType } from '../data/hourProfit'
 import { formatDuration, phaseShares } from '../data/jobTimer'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { dayKey, formatDay } from '../data/dates'
-import { formatMoney } from '../data/money'
+import { formatMoney, formatMoneyShort } from '../data/money'
 import { formatQuantity } from '../data/quantity'
 import { reportFileName, reportPdf, reportXlsx } from '../data/reports'
 import { computeStats, shiftStatsAnchor, statsBuckets, statsLabel, type StatsPeriod } from '../data/stats'
 import type { PersonTotal } from '../data/stats'
-import type { Business } from '../data/types'
+import type { Business, Contact, Quote } from '../data/types'
 import BarChart from '../ui/BarChart'
 import CountUp from '../ui/CountUp'
 import DonutChart from '../ui/DonutChart'
 import { downloadBlob } from '../ui/share'
 import { ChartLine, ChevronLeft, ChevronRight } from 'lucide-react'
+import { useToday } from '../ui/useToday'
+import { COBRADO, GANANCIA, GASTADO } from '../ui/words'
 import { listContacts } from '../data/contacts'
-import { jobProfit, listJobs } from '../data/jobs'
+import { listJobs, type JobItem } from '../data/jobs'
+import { jobProfit, jobsProfitBetween } from '../data/jobProfit'
 
 const PERIODS: { value: StatsPeriod; param: string; label: string }[] = [
   { value: 'day', param: 'dia', label: 'Día' },
@@ -32,7 +35,7 @@ const compact = new Intl.NumberFormat('es-MX', { notation: 'compact', maximumFra
 /** S15 y S16: cómo va el negocio en el periodo, y su reporte en Excel o PDF. */
 export default function Stats({ business }: { business: Business }) {
   const [params, setParams] = useSearchParams()
-  const [today] = useState(() => dayKey(Date.now(), business.timezone))
+  const today = useToday(business.timezone)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
   const section: 'ventas' | 'gastos' = params.get('s') === 'gastos' ? 'gastos' : 'ventas'
@@ -44,6 +47,18 @@ export default function Stats({ business }: { business: Business }) {
   const yearAgo = `${Number(anchor.slice(0, 4)) - 1}${anchor.slice(4)}`
   const before = useLiveQuery(async () => (period === 'month' || period === 'year' ? computeStats(business.id, period, yearAgo, business.timezone, 1) : null), [business.id, period, yearAgo, business.timezone])
   const money = (c: number) => formatMoney(c, business.currency)
+  const short = (c: number) => formatMoneyShort(c, business.currency)
+  // Cotizaciones, obras y clientes se leen una sola vez para las cuatro tarjetas de abajo (antes cada una leía todo otra vez).
+  const shop = useLiveQuery(async () => {
+    const quotes = await listQuotes(business.id)
+    const [jobs, customers] = await Promise.all([listJobs(business.id, quotes), listContacts(business.id, 'customer')])
+    return { quotes, jobs, customers }
+  }, [business.id])
+  // Lo que dejan las obras que se empezaron en el periodo (los muebles a la medida no salen en «Ganancia de productos»).
+  const jobsGain = useMemo(() => {
+    const b = statsBuckets(period, anchor)
+    return shop && jobsProfitBetween(business, shop.jobs, b[0].start, b[b.length - 1].end)
+  }, [shop, business, period, anchor])
   const next = shiftStatsAnchor(period, anchor, 1)
   const canGoForward = statsBuckets(period, next)[0].start <= today
 
@@ -143,17 +158,26 @@ export default function Stats({ business }: { business: Business }) {
               <strong><CountUp cents={stats.salesCents} format={money} /></strong>
               <span className="muted">{stats.salesCount === 1 ? '1 venta' : `${stats.salesCount} ventas`}{stats.salesCount > 0 && ` · ticket promedio ${money(stats.avgTicketCents)}`}</span>
             </div>
-            <div className="card kpi in"><small>Cobrado</small><strong>{money(stats.cash.incomeCents)}</strong></div>
-            <div className="card kpi out"><small>Pagado</small><strong>{money(stats.cash.expenseCents)}</strong></div>
-            <div className="card kpi net"><small>Utilidad</small><strong className={stats.cash.profitCents < 0 ? 'neg' : ''}>{money(stats.cash.profitCents)}</strong></div>
-            <div className="card kpi gain"><small>Ganancia de productos</small><strong>{money(stats.productProfitCents)}</strong></div>
+            <div className="card kpi in"><small>{COBRADO}</small><strong>{short(stats.cash.incomeCents)}</strong></div>
+            <div className="card kpi out"><small>{GASTADO}</small><strong>{short(stats.cash.expenseCents)}</strong></div>
+            <div className="card kpi net"><small>{GANANCIA}</small><strong className={stats.cash.profitCents < 0 ? 'neg' : ''}>{short(stats.cash.profitCents)}</strong></div>
+            {jobsGain && (
+              <button type="button" className="card kpi gain" onClick={() => document.getElementById('ganancia-obras')?.scrollIntoView({ block: 'start' })}>
+                <small>Ganancia de obras</small>
+                <strong className={jobsGain.profitCents < 0 ? 'neg' : ''}>{jobsGain.auto ? '≈ ' : ''}{short(jobsGain.profitCents)}</strong>
+                <span className="muted">{jobsGain.count === 1 ? '1 obra empezada' : `${jobsGain.count} obras empezadas`}</span>
+              </button>
+            )}
+            {stats.productProfitCents !== undefined && <div className="card kpi gain"><small>Ganancia de productos</small><strong>{short(stats.productProfitCents)}</strong></div>}
           </section>
           {before && (before.salesCents > 0 || before.cash.incomeCents > 0) && (() => {
             const pct = (now: number, then: number) => (then > 0 ? Math.round(((now - then) / then) * 100) : undefined)
             const tag = (p: number | undefined) => (p === undefined ? '' : p >= 0 ? ` (▲ ${p} %)` : ` (▼ ${-p} %)`)
+            // El periodo de hoy va a medias: contra uno completo el porcentaje siempre saldría muy abajo.
+            if (!canGoForward) return <p className="note-box" role="note">{period === 'month' ? 'El mismo mes del año pasado, completo' : 'El año pasado completo'}: vendiste {money(before.salesCents)} y cobraste {money(before.cash.incomeCents)}.</p>
             return <p className="note-box" role="note">{period === 'month' ? 'El mismo mes del año pasado' : 'El año pasado'}: vendiste {money(before.salesCents)}{tag(pct(stats.salesCents, before.salesCents))} y cobraste {money(before.cash.incomeCents)}{tag(pct(stats.cash.incomeCents, before.cash.incomeCents))}.</p>
           })()}
-          <p className="muted note">«Ventas registradas» incluye lo vendido fiado; «Cobrado» y «Pagado» son el dinero que entró y salió, como en el Balance.</p>
+          <p className="muted note">«Ventas registradas» incluye lo vendido fiado; «Cobrado» y «Gastado» son el dinero que entró y salió, como en el Balance.</p>
 
           <div className="seg" role="tablist" aria-label="Qué ver">
             <button type="button" role="tab" className="sale" aria-selected={section === 'ventas'} onClick={() => pickSection('ventas')}>Ventas</button>
@@ -182,7 +206,7 @@ export default function Stats({ business }: { business: Business }) {
               <section className="card">
                 <h2>Más vendidos</h2>
                 {stats.topProducts.length === 0 ? (
-                  <p className="muted">Aún no hay ventas de productos del inventario en este periodo.</p>
+                  <p className="empty-line">Aún no hay ventas de productos del inventario en este periodo.</p>
                 ) : (
                   <ul className="ranking medals">
                     {stats.topProducts.map((p) => (
@@ -198,7 +222,7 @@ export default function Stats({ business }: { business: Business }) {
 
               <section className="card">
                 <h2>Quién compró más</h2>
-                {stats.topCustomers.length === 0 ? <p className="muted">Sin ventas en este periodo.</p> : people(stats.topCustomers, 'compra')}
+                {stats.topCustomers.length === 0 ? <p className="empty-line">Sin ventas en este periodo.</p> : people(stats.topCustomers, 'compra')}
                 <p className="muted note">«Registrado» es un cliente que ya tienes en Clientes. Las ventas sin cliente se juntan en una sola fila.</p>
               </section>
 
@@ -223,7 +247,7 @@ export default function Stats({ business }: { business: Business }) {
               <section className="card">
                 <h2>Cobrado por método</h2>
                 {stats.incomeByMethod.length === 0 ? (
-                  <p className="muted">Sin cobros en este periodo.</p>
+                  <p className="empty-line">Sin cobros en este periodo.</p>
                 ) : (
                   <ul className="ranking">
                     {stats.incomeByMethod.map((m) => (
@@ -262,7 +286,7 @@ export default function Stats({ business }: { business: Business }) {
               <section className="card">
                 <h2>En qué se gastó</h2>
                 {stats.expensesByCategory.length === 0 ? (
-                  <p className="muted">Sin gastos registrados en este periodo.</p>
+                  <p className="empty-line">Sin gastos registrados en este periodo.</p>
                 ) : (
                   <DonutChart
                     title={`Gastos por categoría, ${statsLabel(period, anchor)}`}
@@ -275,15 +299,19 @@ export default function Stats({ business }: { business: Business }) {
 
               <section className="card">
                 <h2>A quién se le pagó más</h2>
-                {stats.topSuppliers.length === 0 ? <p className="muted">Sin gastos en este periodo.</p> : people(stats.topSuppliers, 'gasto')}
+                {stats.topSuppliers.length === 0 ? <p className="empty-line">Sin gastos en este periodo.</p> : people(stats.topSuppliers, 'gasto')}
               </section>
             </>
           )}
 
-          <JobsProfit business={business} />
-          <ClientInsights business={business} />
-          <HourProfit business={business} />
-          <PhaseTime business={business} />
+          {shop && (
+            <>
+              <JobsProfit business={business} jobs={shop.jobs} customers={shop.customers} />
+              <ClientInsights business={business} quotes={shop.quotes} jobs={shop.jobs} customers={shop.customers} />
+              <HourProfit business={business} jobs={shop.jobs} />
+              <PhaseTime jobs={shop.jobs} />
+            </>
+          )}
 
           <section className="card">
             <h2>Descargar reporte</h2>
@@ -301,19 +329,18 @@ export default function Stats({ business }: { business: Business }) {
 }
 
 /** Rentabilidad por obra: lo cobrado contra lo que costó de verdad (gastos y compras de la obra, material y horas). */
-function JobsProfit({ business }: { business: Business }) {
-  const rows = useLiveQuery(async () => {
-    const names = new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c.name]))
-    return (await listJobs(business.id))
+function JobsProfit({ business, jobs, customers }: { business: Business; jobs: JobItem[]; customers: Contact[] }) {
+  const rows = useMemo(() => {
+    const names = new Map(customers.map((c) => [c.id, c.name]))
+    return jobs
       .map((j) => ({ j, p: jobProfit(business, j), who: names.get(j.contactId ?? '') ?? '' }))
       .sort((a, b) => (b.j.job.startedAt ?? '').localeCompare(a.j.job.startedAt ?? ''))
-  }, [business])
-  if (!rows) return null
+  }, [business, jobs, customers])
   const money = (c: number) => formatMoney(c, business.currency)
   const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)} %` : '—')
   const total = rows.reduce((s, x) => ({ income: s.income + x.p.incomeCents, cost: s.cost + x.p.realCostCents }), { income: 0, cost: 0 })
   return (
-    <section className="card">
+    <section className="card jobs-gain" id="ganancia-obras">
       <h2>Ganancia por obra</h2>
       {rows.length === 0 ? (
         <p className="muted">Cuando tengas obras, aquí verás cuánto deja cada una. Se calcula solo; con tus compras «para la obra» se vuelve exacto.</p>
@@ -335,9 +362,10 @@ function JobsProfit({ business }: { business: Business }) {
 }
 
 /** En qué fase del trabajo se va el tiempo (de las obras que cronometraste). */
-function PhaseTime({ business }: { business: Business }) {
-  const data = useLiveQuery(async () => phaseShares((await listJobs(business.id)).map((j) => j.job.timer), Date.now()), [business.id])
-  if (!data || !data.rows.length) return null
+function PhaseTime({ jobs }: { jobs: JobItem[] }) {
+  const [now] = useState(() => Date.now())
+  const data = useMemo(() => phaseShares(jobs.map((j) => j.job.timer), now), [jobs, now])
+  if (!data.rows.length) return null
   return (
     <section className="card">
       <h2>En qué se te va el tiempo</h2>
@@ -356,10 +384,11 @@ function PhaseTime({ business }: { business: Business }) {
 }
 
 /** Qué tipo de mueble deja más por cada hora de trabajo. */
-function HourProfit({ business }: { business: Business }) {
+function HourProfit({ business, jobs }: { business: Business; jobs: JobItem[] }) {
   const [onlyMonth, setOnlyMonth] = useState(false)
-  const rows = useLiveQuery(async () => hourProfitByType(business, await listJobs(business.id), onlyMonth ? `${dayKey(Date.now(), business.timezone).slice(0, 7)}-01` : undefined), [business, onlyMonth])
-  if (!rows || (!rows.length && !onlyMonth)) return null
+  const [month] = useState(() => `${dayKey(Date.now(), business.timezone).slice(0, 7)}-01`)
+  const rows = useMemo(() => hourProfitByType(business, jobs, onlyMonth ? month : undefined), [business, jobs, onlyMonth, month])
+  if (!rows.length && !onlyMonth) return null
   const money = (c: number) => formatMoney(c, business.currency)
   const top = Math.max(...rows.map((r) => r.perHourCents), 1)
   return (
@@ -382,12 +411,9 @@ function HourProfit({ business }: { business: Business }) {
 }
 
 /** Por qué se pierden cotizaciones, qué dicen al entregar y quién recomienda más. */
-function ClientInsights({ business }: { business: Business }) {
-  const d = useLiveQuery(async () => {
-    const [quotes, jobs, contacts] = await Promise.all([listQuotes(business.id), listJobs(business.id), listContacts(business.id, 'customer')])
-    return { lost: lostSummary(quotes), survey: surveySummary(jobs), refs: referrals(contacts).slice(0, 5) }
-  }, [business.id])
-  if (!d || (!d.lost.length && !d.survey && !d.refs.length)) return null
+function ClientInsights({ business, quotes, jobs, customers }: { business: Business; quotes: Quote[]; jobs: JobItem[]; customers: Contact[] }) {
+  const d = useMemo(() => ({ lost: lostSummary(quotes), survey: surveySummary(jobs), refs: referrals(customers).slice(0, 5) }), [quotes, jobs, customers])
+  if (!d.lost.length && !d.survey && !d.refs.length) return null
   const money = (c: number) => formatMoney(c, business.currency)
   return (
     <section className="card">

@@ -12,11 +12,17 @@ async function write(businessId: string, fn: (l: ShopTool[]) => ShopTool[]) {
   })
 }
 
+/** Agrega una herramienta o cambia sus datos (con `id`). El préstamo no se toca aquí: se anota y se quita con `lendTool`. */
 export async function saveTool(businessId: string, t: Omit<ShopTool, 'id'> & { id?: string }): Promise<void> {
   const name = t.name.trim()
   if (!name) throw new Error('Escribe el nombre de la herramienta')
   const clean: ShopTool = { id: t.id ?? crypto.randomUUID(), name, ...(t.brand?.trim() && { brand: t.brand.trim() }), ...(t.bought && { bought: t.bought }), ...(t.priceCents && t.priceCents > 0 && { priceCents: Math.round(t.priceCents) }), ...(t.warrantyMonths && t.warrantyMonths > 0 && { warrantyMonths: Math.round(t.warrantyMonths) }), ...(t.lentTo?.trim() && { lentTo: t.lentTo.trim(), lentAt: t.lentAt }), ...(t.note?.trim() && { note: t.note.trim() }) }
-  await write(businessId, (l) => (l.some((x) => x.id === clean.id) ? l.map((x) => (x.id === clean.id ? clean : x)) : [...l, clean]))
+  await write(businessId, (l) => {
+    const old = l.find((x) => x.id === clean.id)
+    if (!old) return [...l, clean]
+    const { lentTo: _a, lentAt: _b, ...data } = clean
+    return l.map((x) => (x.id === clean.id ? { ...data, ...(old.lentTo && { lentTo: old.lentTo, lentAt: old.lentAt }) } : x))
+  })
 }
 
 export const removeTool = (businessId: string, id: string) => write(businessId, (l) => l.filter((x) => x.id !== id))

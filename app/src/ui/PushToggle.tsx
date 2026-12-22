@@ -4,6 +4,7 @@ import type { Business } from '../data/types'
 import { disablePush, enablePush, needsInstall, notifyTeam, pushState, type PushState } from '../sync/push'
 import { useSyncStatus } from '../sync/runner'
 import { useActor } from './actor'
+import { explicar } from './forms'
 
 /** Activar en este teléfono los avisos del equipo: pasos de obras, ventas y abonos. */
 export default function PushToggle({ business }: { business: Business }) {
@@ -38,7 +39,7 @@ export default function PushToggle({ business }: { business: Business }) {
       }
       setState(await pushState())
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo')
+      setError(explicar(e, 'cambiar los avisos'))
       setState(await pushState())
     } finally {
       setBusy(false)

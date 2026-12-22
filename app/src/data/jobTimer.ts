@@ -1,7 +1,8 @@
 // Cronómetro de la obra por fase (corte, enchapado, armado, instalación) y lista de lo que se usó con su costo.
 // Son funciones puras: la pantalla guarda el resultado con updateJob. El total de horas se copia a `realHours`
-// y la suma de costos a `realMaterialCents`, que es lo que usa jobProfit para la ganancia real.
-import type { JobCostLine, JobTimer, TimerPhase } from './types'
+// y la suma de costos a `realMaterialCents`, que es lo que usa jobProfit para la ganancia real (las horas del
+// cronómetro cuentan como reales cuando la obra ya quedó lista o si ya pasaron de lo planeado).
+import type { JobCostLine, JobStage, JobTimer, TimerPhase } from './types'
 
 export const PHASES: TimerPhase[] = ['corte', 'enchapado', 'armado', 'instalado']
 export const PHASE_LABEL: Record<TimerPhase, string> = { corte: 'Corte', enchapado: 'Enchapado', armado: 'Armado', instalado: 'Instalación' }
@@ -60,8 +61,14 @@ export function startPhase(t: JobTimer | undefined, phase: TimerPhase, now: numb
   return { ...paused, ...(phase === 'instalado' && { noInstall: false }), run: { phase, since: new Date(now).toISOString(), ...(who && { who }) }, last: phase }
 }
 
-/** La fase en la que se está (corriendo o la última que se trabajó); al inicio, la primera. */
-export const currentPhase = (t: JobTimer | undefined): TimerPhase => t?.run?.phase ?? t?.last ?? PHASES[0]
+/** Con qué fase arranca el reloj según la etapa de la obra: ya armada, no se propone «Corte». */
+const STAGE_PHASE: Partial<Record<JobStage, TimerPhase>> = { armado: 'armado', listo: 'armado', instalado: 'instalado', liquidado: 'instalado' }
+
+/** La fase en la que se está (corriendo o la última que se trabajó); si no ha arrancado, la que toca por la etapa. */
+export function currentPhase(t: JobTimer | undefined, stage?: JobStage): TimerPhase {
+  const byStage = (stage && STAGE_PHASE[stage]) ?? PHASES[0]
+  return t?.run?.phase ?? t?.last ?? (byStage === 'instalado' && t?.noInstall ? 'armado' : byStage)
+}
 
 /** La fase que sigue a la actual, si hay. */
 export function nextPhaseOf(t: JobTimer | undefined): TimerPhase | undefined {
@@ -87,11 +94,24 @@ export function setNoInstall(t: JobTimer | undefined, no: boolean, now: number):
 /** ¿Se quedó prendido? */
 export const looksForgotten = (t: JobTimer | undefined, now: number) => !!t?.run && now - Date.parse(t.run.since) > FORGOTTEN_MS
 
-/** Lo que se guarda en la obra: el cronómetro y, si ya hay tiempo, las horas reales (al pausar o cambiar de fase). */
-export function timerPatch(t: JobTimer, now: number): { timer: JobTimer; realHours?: number } {
-  const ms = PHASES.reduce((s, p) => s + (t.ms[p] ?? 0), 0)
-  void now
-  return { timer: t, ...(ms > 0 && { realHours: msToHours(ms) }) }
+const savedMs = (t: JobTimer | undefined) => PHASES.reduce((s, p) => s + (t?.ms[p] ?? 0), 0)
+/** ¿Las horas de la obra salen del cronómetro? Menos de un minuto no cuenta: siguen valiendo las escritas a mano. */
+export const timerHasHours = (t: JobTimer | undefined) => savedMs(t) >= 60_000
+
+/**
+ * Lo que se guarda en la obra (`prev`: como estaba): el cronómetro y, solo si cambian, las horas reales. Las horas escritas
+ * a mano no se pisan: mientras el cronómetro no tenga tiempo no se tocan, y al empezar a contar se le suman (`before`).
+ * Al corregir a cero regresan las de mano o, si no había, se quita el dato (updateJob borra lo que llega `undefined`).
+ */
+export function timerPatch(t: JobTimer, prev?: { timer?: JobTimer; realHours?: number }): { timer: JobTimer; realHours?: number } {
+  const had = timerHasHours(prev?.timer)
+  if (timerHasHours(t)) {
+    const before = had ? t.before : prev?.realHours
+    return { timer: before ? { ...t, before } : t, realHours: Math.round(((before ?? 0) + msToHours(savedMs(t))) * 100) / 100 }
+  }
+  if (!had) return { timer: t }
+  const { before, ...rest } = t
+  return { timer: rest, realHours: before }
 }
 
 /** Cosas que casi siempre se usan, para agregarlas de un toque. */
@@ -106,6 +126,18 @@ export function addCost(lines: JobCostLine[] | undefined, name: string, cents: n
   return [...(lines ?? []), { id: crypto.randomUUID(), n, cents }]
 }
 export const removeCost = (lines: JobCostLine[] | undefined, id: string) => (lines ?? []).filter((l) => l.id !== id)
+
+/** Nombre del renglón que guarda lo que ya estaba anotado a mano antes de empezar la lista. */
+export const NOTED_BEFORE = 'Material anotado antes'
+
+/**
+ * La lista sobre la que se agrega un renglón: si todavía no hay lista pero ya había material anotado a mano,
+ * ese monto pasa a ser el primer renglón para que la suma no lo pise.
+ */
+export function costsBase(lines: JobCostLine[] | undefined, notedCents: number | undefined): JobCostLine[] {
+  if (lines?.length) return lines
+  return notedCents && notedCents > 0 ? [{ id: crypto.randomUUID(), n: NOTED_BEFORE, cents: notedCents }] : []
+}
 
 /** Lo que se guarda: la lista y su suma como material real de la obra (vacía: se quita el material anotado). */
 export function costsPatch(lines: JobCostLine[]): { costs?: JobCostLine[]; realMaterialCents?: number } {

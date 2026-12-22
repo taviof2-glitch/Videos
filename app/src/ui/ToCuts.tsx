@@ -20,7 +20,7 @@ export default function ToCutsButton({ pieces, title, color, className = 'btn gh
   const navigate = useNavigate()
   if (!pieces.some((p) => p.q > 0)) return null
   return (
-    <button type="button" className={className} onClick={() => {
+    <button type="button" className={`${className} wrap`} onClick={() => {
       try { localStorage.setItem(KEY, JSON.stringify({ pieces, title, color })) } catch { return }
       navigate('/cortes')
     }}>Pasar al despiece (acomodo y opciones)</button>

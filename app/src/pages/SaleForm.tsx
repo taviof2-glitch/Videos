@@ -8,6 +8,8 @@ import { notifyNewJob, notifySale } from '../ui/jobNotify'
 import { useEffect, useState } from 'react'
 import { clearFormDraft, loadFormDraft, pick, saveFormDraft } from '../ui/formDraft'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useBack } from '../ui/from'
+import { isFutureDay } from '../data/dates'
 import { formatMoney, parseMoney } from '../data/money'
 import { findByCode, listProducts } from '../data/products'
 import { optionKey, productOptions, toOption, type ProductOption } from '../ui/productOptions'
@@ -18,9 +20,10 @@ import type { Business, PaymentMethod, Transaction, TransactionItem } from '../d
 import ContactSelect from '../ui/ContactSelect'
 import CreditFields from '../ui/CreditFields'
 import { AdvanceField, QuickPayment } from '../ui/AdvanceField'
-import { addPayment, contactDebts } from '../data/debts'
-import { METHODS, fromLocalInput, resolveContactId, toLocalInput } from '../ui/forms'
+import { contactDebts } from '../data/debts'
+import { METHODS, endOfToday, fromLocalInput, resolveContactId, toLocalInput } from '../ui/forms'
 import { ChevronLeft, Mic, TriangleAlert } from 'lucide-react'
+import { REGISTRAR_VENTA } from '../ui/words'
 import VoiceSale from '../ui/VoiceSale'
 
 type Line = { key: string; productId?: string; variantId?: string; name: string; qty: string; price: string; unitCostCents?: number; discountCents?: number }
@@ -60,6 +63,7 @@ export default function SaleForm({ business }: { business: Business }) {
 
 function Editor({ business, sale, oldItems }: { business: Business; sale?: Transaction; oldItems: TransactionItem[] }) {
   const navigate = useNavigate()
+  const back = useBack('/balance')
   const actor = useActor()
   const repeats = useLiveQuery(() => recentRepeats(business.id, 'sale'), [business.id]) ?? []
   // Venta nueva a medias: si saliste sin guardar, sigue lo que llevabas.
@@ -172,6 +176,7 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
     }
     const when = fromLocalInput(date)
     if (!when) return setError('La fecha no es válida')
+    if (isFutureDay(when, business.timezone)) return setError('La fecha no puede ser después de hoy')
     const advanceCents = !sale && credit && advance.trim() ? parseMoney(advance) : 0
     if (advanceCents === null || advanceCents < 0) return setError('El anticipo no es válido')
     if (advanceCents > saleTotal) return setError(`El anticipo no puede pasar del total (${money(saleTotal)})`)
@@ -180,17 +185,16 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
     try {
       const customer = await resolveContactId(business.id, 'customer', contactId, newContact, setContactId)
       const full = { ...input, paymentMethod: method, date: when, contactId: customer, credit, dueDate: credit ? due : undefined }
-      const saved = sale ? await updateSale(sale.id, full) : await createSale(business.id, full)
-      if (!sale && credit && advanceCents > 0 && customer) await addPayment(customer, advanceCents, { method, transactionId: saved.id })
+      const saved = sale ? await updateSale(sale.id, full) : await createSale(business.id, { ...full, advanceCents })
       if (!sale) clearFormDraft('venta', business.id)
       if (!sale) void notifySale(business, saved.id, actor)
       if (!sale && asJob) {
-        await startJob(saved.id)
-        void notifyNewJob(business.id, saved.id, actor)
+        // La venta ya quedó guardada: si no se pudo pasar a obra, no se regresa al formulario (al reintentar se duplicaría). Sale en Obras como pendiente.
+        await startJob(saved.id).then((jobId) => { void notifyNewJob(business.id, jobId, actor) }, () => undefined)
       }
       // Una venta nueva abre el comprobante (S05); al editar se vuelve al detalle.
-      if (sale) navigate(`/venta/${saved.id}`, { replace: true })
-      else { celebrate('Venta registrada'); navigate(`/venta/${saved.id}/comprobante`, { replace: true, state: { nueva: true } }) }
+      if (sale) { celebrate('Cambios guardados'); navigate(`/venta/${saved.id}`, { replace: true, state: back.state }) }
+      else { celebrate('Venta registrada'); navigate(`/venta/${saved.id}/comprobante`, { replace: true, state: { nueva: true, ...back.state } }) }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')
       setSaving(false)
@@ -200,8 +204,8 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
   return (
     <>
       <section className="row-between">
-        <Link to={sale ? `/venta/${sale.id}` : '/balance'} className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
-        <h1 className="grow">{sale ? 'Editar venta' : 'Nueva venta'}</h1>
+        <Link to={sale ? `/venta/${sale.id}` : back.to} state={sale ? back.state : undefined} className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
+        <h1 className="grow">{sale ? 'Editar venta' : REGISTRAR_VENTA}</h1>
       </section>
 
       <div className="tabs" role="tablist">
@@ -329,12 +333,12 @@ function Editor({ business, sale, oldItems }: { business: Business; sale?: Trans
         <ContactSelect businessId={business.id} type="customer" value={contactId} onChange={setContactId} newName={newContact} onNewName={setNewContact} />
         <label>
           Fecha y hora
-          <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput time max={endOfToday()} value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
 
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn sale sticky-save" type="submit" disabled={saving}>
-          {saving ? 'Guardando…' : sale ? 'Guardar cambios' : credit ? 'Registrar fiado' : mode === 'cart' ? `Cobrar ${money(total)}` : 'Registrar venta'}
+          {saving ? 'Guardando…' : sale ? 'Guardar cambios' : credit ? 'Registrar fiado' : mode === 'cart' ? `Cobrar ${money(total)}` : REGISTRAR_VENTA}
         </button>
       </form>
       )}

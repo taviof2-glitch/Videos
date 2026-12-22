@@ -1,8 +1,8 @@
 import { formatMoney } from '../data/money'
 import type { QuoterConfig } from '../data/quoter'
 import { seatOf, slats, TARIMA_KINDS, TARIMA_SHORT, tarima, tarimaOf, type TarimaKind, type TarimaSpec } from '../data/tarima'
+import LiveNum from './LiveNum'
 
-const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 const WOOD = '#dcc59a', DARK = '#b98f5e', LINE = '#8b7654'
 
 /** Dibujo de frente del mueble de tarima, con sus tablas (solo para darse una idea). */
@@ -35,7 +35,7 @@ export default function TarimaFields({ spec: s, onChange, cfg, currency, showCos
   const r = tarima(s, cfg)
   const money = (p: number) => formatMoney(Math.round(p * 100), currency)
   const cab = s.kind === 'cabecera'
-  const field = (k: keyof TarimaSpec, label: string) => <label>{label}<input key={`${k}${String(s[k])}`} defaultValue={String(s[k])} onBlur={(e) => onChange({ ...s, [k]: num(e.target.value) })} inputMode="decimal" /></label>
+  const field = (k: keyof TarimaSpec, label: string) => <label>{label}<LiveNum value={Number(s[k] ?? 0)} onChange={(n) => onChange({ ...s, [k]: n })} /></label>
   const std = TARIMA_KINDS[s.kind]
   const isStd = s.ancho === std.ancho && s.fondo === std.fondo && s.alto === std.alto
   return (
@@ -52,7 +52,7 @@ export default function TarimaFields({ spec: s, onChange, cfg, currency, showCos
       <div className="chips wrap" role="group" aria-label="Acabado">{([['barniz', 'Lijada y barnizada'], ['rustico', 'Rústica (sin barniz)']] as const).map(([v, n]) => <button key={v} type="button" className={`chip ${s.acabado === v ? 'on' : ''}`} aria-pressed={s.acabado === v} onClick={() => onChange({ ...s, acabado: v })}>{n}</button>)}</div>
       {'error' in r ? <p className="note-box bad">{r.error}</p> : (<>
         <p className="note-box">{r.tarimas} {r.tarimas === 1 ? 'tarima' : 'tarimas'} · {r.tablas} tablas y {r.barrotes} barrotes · {r.horas} h por pieza{showCosts ? ` · material ${money(r.materialPesos)}` : ''}</p>
-        <ul className="notes">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
+        <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
         <details className="mini-fold"><summary>Piezas ({r.piezas.reduce((t, p) => t + p.q, 0)})</summary>
           <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>De</th><th>Largo</th></tr></thead><tbody>
             {r.piezas.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.q}</td><td>{p.de}</td><td>{p.largoCm} cm</td></tr>)}
@@ -61,7 +61,7 @@ export default function TarimaFields({ spec: s, onChange, cfg, currency, showCos
       </>)}
       <details className="mini-fold"><summary>Precio de la tarima y horas</summary>
         <div className="two">{field('precioTarima', 'Cada tarima ($)')}{field('tablasPorTarima', 'Tablas buenas por tarima')}{field('barrotesPorTarima', 'Barrotes por tarima')}{field('largoTabla', 'Largo de la tabla (cm)')}{field('largoBarrote', 'Largo del barrote (cm)')}{field('desperdicio', 'Tablas que salen malas (%)')}{field('tornilleria', 'Tornillos y pegamento ($)')}{field('lija', 'Lijas ($)')}{field('hDesarmar', 'Horas por tarima (desarmar)')}{field('hPieza', 'Horas por pieza (cortar y armar)')}{field('hLijadoM2', 'Horas de lijado por m²')}</div>
-        <small className="muted">Estos precios se quedan guardados en este teléfono. El barniz y su tiempo salen de «Mis costos». «Cantidad» abajo es cuántas piezas iguales.</small>
+        <small className="muted">Estos precios se guardan en tu negocio y valen en todos tus teléfonos. El barniz y su tiempo salen de «Mis costos». «Cantidad» abajo es cuántas piezas iguales.</small>
       </details>
     </fieldset>
   )

@@ -1,6 +1,6 @@
 // Biblioteca de módulos: los muebles de Bases agrupados en colecciones, listos para ajustar, sumar a un proyecto y
 // sacar el despiece de todo junto. Los nombres, textos y dibujos son nuestros.
-import { baseTitle, calcBase, combineBuilt, defaultOpts, defaultValues, edgeLength, golaFits, packSheets, sheetOf, MDF_SHEET, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type Template } from './bases'
+import { baseTitle, calcBaseOnce, combineBuilt, defaultOpts, defaultValues, edgeLength, golaFits, packSheets, sheetOf, MDF_SHEET, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type Template } from './bases'
 import { DESIGN_KEY } from './design'
 import { lineOf, type JobOverrides, type JobType, type Mat, type QLine, type QuoterConfig } from './quoter'
 
@@ -68,18 +68,26 @@ export function dimsText(s: BaseState): string {
   return t.dims({ ...defaultValues(t), ...s.values }).filter((x) => x > 0).map((x) => Math.round(x) / 10).join(' × ') + ' cm'
 }
 
-/** El módulo como un producto de la cotización (mismo cálculo que al cotizarlo solo). */
-export function moduleLine(s: BaseState, cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides): QLine {
-  const r = calcBase(s, cfg)
+/**
+ * El módulo como un producto de la cotización (mismo cálculo que al cotizarlo solo). Va sin flete: el flete se cobra una
+ * vez por cotización, con los `km` del mueble principal.
+ */
+export function moduleLine(s: BaseState, cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides, km = 0): QLine {
+  const r = calcBaseOnce(s, cfg)
   const n = Math.max(1, Math.round(s.opts.iguales || 1))
-  const l = lineOf(cfg, types, { type: 'otro', q: 1, km: 0, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s }, mats, over)
+  const l = lineOf(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s }, mats, over)
   return { ...l, name: baseTitle(s), detail: [n > 1 ? `${n} iguales` : '', styleText(s.opts)].filter(Boolean).join(', ') }
 }
 
 export type ProjMod = { id: string; state: BaseState }
 export type ProjTotals = {
   lines: QLine[]
+  /** Suma de los módulos, sin flete. */
   priceCents: number
+  /** El flete de todo el proyecto: va una sola vez, en el primer módulo (el mueble principal al cotizar). */
+  fleteCents: number
+  /** Lo que sale al cotizar el proyecto: módulos más flete. */
+  totalCents: number
   built: Built
   board: Layout
   mdf: Layout
@@ -90,17 +98,21 @@ export type ProjTotals = {
 }
 
 /** Todo el proyecto junto: precio por módulo, un solo despiece y las hojas que pide acomodando todas las piezas juntas. */
-export function projectTotals(mods: ProjMod[], cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides): ProjTotals {
-  const results = mods.map((m) => calcBase(m.state, cfg))
+export function projectTotals(mods: ProjMod[], cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides, km = 0): ProjTotals {
+  const results = mods.map((m) => calcBaseOnce(m.state, cfg))
   const lines = mods.map((m) => moduleLine(m.state, cfg, types, mats, over))
   const built = combineBuilt(results.map((r) => r.built))
   const boardIdx = built.pieces.flatMap((p, i) => (p.mdf ? [] : [i]))
   const mdfIdx = built.pieces.flatMap((p, i) => (p.mdf ? [i] : []))
   const veta = mods.some((m) => m.state.opts.veta)
   const raw = edgeLength(built.pieces)
+  const priceCents = lines.reduce((a, l) => a + l.priceCents, 0)
+  const fleteCents = km > 0 && mods.length ? Math.max(0, moduleLine(mods[0].state, cfg, types, mats, over, km).priceCents - lines[0].priceCents) : 0
   return {
     lines,
-    priceCents: lines.reduce((a, l) => a + l.priceCents, 0),
+    priceCents,
+    fleteCents,
+    totalCents: priceCents + fleteCents,
     built,
     board: packSheets(built.pieces, boardIdx, sheetOf(cfg), veta),
     mdf: packSheets(built.pieces, mdfIdx, { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 }, false),

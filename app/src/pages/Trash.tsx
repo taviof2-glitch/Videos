@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
+import { Trash2 } from 'lucide-react'
 import { recentChanges } from '../data/activity'
 import { listTrash, restoreTrash, TRASH_DAYS, trashKindName, type TrashItem } from '../data/trash'
 import type { Business } from '../data/types'
@@ -21,9 +22,9 @@ export default function Trash({ business }: { business: Business }) {
   return (
     <>
       <h1>Papelera</h1>
-      <p className="muted">Lo que borraste en los últimos {TRASH_DAYS} días. Las ventas, gastos y abonos anulados no salen aquí: esos se vuelven a anotar.</p>
+      <p className="muted">Lo que borraste en los últimos {TRASH_DAYS} días. Los abonos anulados y lo que venía de Compras, Pedidos o nómina no salen aquí: esos se vuelven a anotar.</p>
       {msg && <p className={msg.ok ? 'note-box' : 'error'} role="status">{msg.text}</p>}
-      {items && items.length === 0 && <section className="card"><p className="muted">No hay nada borrado.</p></section>}
+      {items && items.length === 0 && <section className="card empty-state"><Trash2 aria-hidden strokeWidth={1.6} /><h2>No hay nada borrado</h2><p className="muted">Lo que borres se queda aquí por si lo quieres recuperar.</p></section>}
       {items && items.length > 0 && (
         <section className="card">
           <ul className="list">
@@ -39,7 +40,7 @@ export default function Trash({ business }: { business: Business }) {
       <details className="card form fold-card">
         <summary><h2>Últimos cambios (14 días)</h2></summary>
         <p className="muted">Qué se anotó, cambió o borró y cuándo. El nombre sale solo si usan empleados con PIN.</p>
-        {changes && changes.length === 0 && <p className="muted">Sin movimientos en estos días.</p>}
+        {changes && changes.length === 0 && <p className="empty-line">Sin movimientos en estos días.</p>}
         <ul className="plain-list">
           {(changes ?? []).map((c) => (
             <li key={`${c.id}${c.at}`}><span>{c.what}<br /><small className="muted">{[c.action, ago(c.at), c.by && `lo anotó ${c.by}`].filter(Boolean).join(' · ')}</small></span></li>

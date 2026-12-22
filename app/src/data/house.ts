@@ -3,7 +3,8 @@
 import { createContact, listContacts } from './contacts'
 import { addDays, dayKey } from './dates'
 import { db } from './db'
-import { calcQuote, quoterSettings } from './quoter'
+import { calcQuote, DELIVERY_NOTE, quoterSettings } from './quoter'
+import { deliveryNow } from './deliveryNow'
 import { createQuote, DEFAULT_VALIDITY_DAYS, updateQuote, type QuoteItemInput } from './quotes'
 import { drumDoor } from './shopCalc3'
 import type { Business, HouseLine, Quote } from './types'
@@ -50,6 +51,14 @@ export function linePrice(business: Business, l: HouseLine): { cents: number; au
   try {
     return { cents: calcQuote(cfg, types, { type: l.type, q, km: 0, suave: true, pint: false, cub: !!types[l.type].cub, xmat: 0, xhrs: 0 }, mats, over).priceCents, auto: true }
   } catch { return { cents: 0, auto: true } }
+}
+
+/** Horas de trabajo de un renglón con precio calculado (0 si el precio se puso a mano o no tiene medida). */
+function lineHours(business: Business, l: HouseLine): number {
+  const { cfg, types, mats, over } = quoterSettings(business)
+  const { q } = lineQty(business, l)
+  if (l.manualCents !== undefined || !types[l.type] || l.type === 'otro' || !(q > 0)) return 0
+  try { return calcQuote(cfg, types, { type: l.type, q, km: 0, suave: true, pint: false, cub: !!types[l.type].cub, xmat: 0, xhrs: 0 }, mats, over).hours } catch { return 0 }
 }
 
 /** Para una puerta: la medida de corte de la hoja y de su marco (con los claros de siempre). */
@@ -105,7 +114,9 @@ export async function saveHouseQuote(business: Business, x: HouseSave): Promise<
   const sub = items.reduce((s, i) => s + Math.round(Math.round(i.quantity * i.unitPriceCents) * (1 - (i.discount?.type === 'percent' ? i.discount.value / 100 : 0))), 0)
   const taxRate = x.iva ? x.ivaRate : 0
   const total = Math.round(sub * (1 + taxRate / 100))
-  const input = { title: casas > 1 ? `${casas} casas iguales (${on.length} trabajos cada una)` : `Casa completa (${on.length} ${on.length === 1 ? 'trabajo' : 'trabajos'})`, contactId: contact.id, validUntil: addDays(dayKey(Date.now(), business.timezone), DEFAULT_VALIDITY_DAYS), taxRate, advanceCents: Math.round((total * cfg.anticipo) / 100), notes: '', items }
+  // La entrega sale de la carga del taller: las horas de cada renglón con precio calculado (lo puesto a mano no las trae).
+  const win = await deliveryNow(business, on.reduce((s, l) => s + lineHours(business, l), 0) * casas, x.quoteId)
+  const input = { title: casas > 1 ? `${casas} casas iguales (${on.length} trabajos cada una)` : `Casa completa (${on.length} ${on.length === 1 ? 'trabajo' : 'trabajos'})`, contactId: contact.id, validUntil: addDays(dayKey(Date.now(), business.timezone), DEFAULT_VALIDITY_DAYS), taxRate, advanceCents: Math.round((total * cfg.anticipo) / 100), notes: `${DELIVERY_NOTE} ${win.text}`, items }
   const q = x.quoteId ? await updateQuote(x.quoteId, input) : await createQuote(business.id, input)
   const houseInfo = { ...(x.m2 && x.m2 > 0 && { m2: x.m2 }), ...(casas > 1 && { casas }), ...(desc > 0 && casas > 1 && { descPct: desc }) }
   await db.quote.update(q.id, { house: x.lines, houseInfo, updatedAt: new Date().toISOString() })

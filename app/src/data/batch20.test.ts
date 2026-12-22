@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { createAppointment } from './agenda'
 import { createBusiness } from './business'
 import { createContact } from './contacts'
 import { db } from './db'
@@ -6,7 +7,7 @@ import { listJobs, startJob } from './jobs'
 import { createQuote } from './quotes'
 import { matches, searchAll } from './search'
 import type { Business } from './types'
-import { autoPlan, planByDay, planHorizon, planWeekDays, savePlan, togglePlanDay } from './weekPlan'
+import { autoPlan, planByDay, planHorizon, planStart, planWeekDays, savePlan, togglePlanDay } from './weekPlan'
 import { jobLeftHours } from './capacity'
 
 let biz: Business
@@ -30,6 +31,34 @@ describe('buscador', () => {
     await startJob(q.id)
     expect((await searchAll(biz, 'cocina')).some((h) => h.kind === 'obra')).toBe(true)
     expect(await searchAll(biz, 'a')).toEqual([])
+  })
+  it('una obra y una cita llevan directo a ellas, no a la lista', async () => {
+    const carla = await createContact(biz.id, 'customer', { name: 'Carla Soto' })
+    const q = await createQuote(biz.id, { title: 'Mueble de TV', contactId: carla.id, validUntil: '2026-12-30', items: [{ name: 'Mueble', quantity: 1, unitPriceCents: 900000 }] })
+    await startJob(q.id)
+    const job = (await listJobs(biz.id))[0]
+    const cita = await createAppointment(biz.id, { kind: 'medir', date: '2027-01-21', time: '10:00', title: 'Mueble TV Carla', address: '', note: '' })
+    expect((await searchAll(biz, 'mueble')).find((h) => h.kind === 'obra')?.to).toBe(`/obras?abrir=${job.id}`)
+    expect((await searchAll(biz, 'carla')).find((h) => h.kind === 'cita')?.to).toBe(`/agenda?dia=${cita.date}`)
+  })
+  it('las fechas se leen como en un calendario y el estado del pedido va en español', async () => {
+    await createAppointment(biz.id, { kind: 'medir', date: '2027-01-21', time: '17:00', title: 'Medir cocina', address: 'Morelos 8', note: '' })
+    expect((await searchAll(biz, 'medir cocina'))[0].detail).toBe('jueves 21 de enero de 2027, 5:00 p. m. · Morelos 8')
+    // Obra de un cliente borrado: el título no deja un punto colgando.
+    const beto = await createContact(biz.id, 'customer', { name: 'Beto Díaz' })
+    const q = await createQuote(biz.id, { title: 'Librero de pino', contactId: beto.id, validUntil: '2026-12-30', items: [{ name: 'Librero', quantity: 1, unitPriceCents: 500000 }] })
+    await startJob(q.id)
+    await db.contact.update(beto.id, { deletedAt: new Date().toISOString() })
+    await db.quote.update(q.id, { 'job.deliveryDate': '2027-02-03' })
+    const obra = (await searchAll(biz, 'librero')).find((h) => h.kind === 'obra')!
+    expect(obra.title).toBe('Librero de pino')
+    expect(obra.detail).toContain('entrega 3 feb 2027')
+    const now = new Date().toISOString()
+    await db.order.add({ id: 'o1', businessId: biz.id, number: 7, customerName: 'Pedro Lara', items: [], status: 'processing', totalCents: 0, source: 'manual', createdAt: now, updatedAt: now } as never)
+    expect((await searchAll(biz, 'pedro'))[0].detail).toBe('en proceso')
+    const ana = await createContact(biz.id, 'customer', { name: 'Ana Ruiz' })
+    await db.txn.add({ id: 't1', businessId: biz.id, type: 'sale', status: 'paid', date: '2026-12-22T18:00:00.000Z', amountCents: 650000, concept: 'Buró de nogal', contactId: ana.id, createdAt: now, updatedAt: now } as never)
+    expect((await searchAll(biz, 'buró'))[0].detail).toBe('Ana Ruiz · $6,500.00 · 22 dic 2026')
   })
 })
 
@@ -92,5 +121,14 @@ describe('día de la semana en las fechas', () => {
     expect(formatDayLong('2026-12-05', 2026)).toBe('sábado 5 de diciembre')
     expect(formatDayLong('2027-01-04T10:30', 2026)).toBe('lunes 4 de enero de 2027')
     expect(formatDayLong('')).toBe('')
+  })
+})
+
+describe('con qué semana abre el plan', () => {
+  it('el domingo abre en el lunes que viene; de lunes a sábado, en hoy', () => {
+    expect(planStart('2026-12-27')).toBe('2026-12-28')
+    expect(planWeekDays(planStart('2026-12-27'))[0]).toBe('2026-12-28')
+    expect(planStart('2026-12-26')).toBe('2026-12-26')
+    expect(planStart('2026-12-21')).toBe('2026-12-21')
   })
 })

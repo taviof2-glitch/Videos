@@ -1,0 +1,19 @@
+/* Estilos de «diseno3d». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* Aviso que sale abajo y se quita solo (ui/Toast): mismo look que el globo de ayuda. */
+.toast { position: fixed; left: var(--sp-4); right: var(--sp-4); bottom: calc(var(--tabbar-h) + var(--sp-3) + env(safe-area-inset-bottom, 0px)); z-index: var(--z-toast); width: fit-content; max-width: min(calc(100vw - 2 * var(--sp-4)), 480px); margin-inline: auto; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--tip-bg); color: var(--on-solid); box-shadow: var(--sh-3); font-size: var(--fs-md); font-weight: 600; line-height: 1.35; animation: pop-in var(--t-base) var(--ease-out); }
+.toast button.link { flex: none; min-height: var(--tap); display: inline-flex; align-items: center; padding-inline: var(--sp-2); color: var(--gold-hi); }
+/* Aviso de tope debajo de un campo de número (ui/NumField). */
+.num-note { color: var(--warn-ink); font-weight: 600; }
+/* Guardados (ui/SavedDocs): el nombre abre y «Quitar» queda aparte, los dos con área de toque completa. */
+.saved-docs li { gap: var(--sp-4); }
+.saved-docs button.link { min-height: var(--tap); display: flex; align-items: center; }
+.saved-docs button.link.grow { flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--sp-half); min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.saved-docs button.link.grow small { font-weight: 400; text-decoration: none; display: block; }
+.saved-docs button.danger-link { flex: none; padding-inline: var(--sp-2); }
+/* Cotizar una casa: el porqué de que no se guardó sale en la misma barra fija, arriba del total. */
+.house-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.house-bar > .error { grid-column: 1 / -1; margin: 0; }
+/* Medida con − y + (Diseñar en 3D): el aviso de tope baja a su propio renglón en vez de empujar el botón «+». */
+.size-step > span { flex-wrap: wrap; }
+.size-step > span > .num-note { order: 1; flex-basis: 100%; }

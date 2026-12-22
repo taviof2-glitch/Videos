@@ -5,15 +5,18 @@ import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { listContacts } from '../data/contacts'
 import { dayKey, formatDay, weekdayShort } from '../data/dates'
-import { isDelivered, isLate, listJobs, setJobStage, STAGE_LABEL, STAGES } from '../data/jobs'
-import { autoUseOnCut } from '../data/materialUse'
+import { isDelivered, isLate, listJobs, STAGE_LABEL, STAGES } from '../data/jobs'
 import { nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf } from '../data/workshop'
 import type { Business } from '../data/types'
+import { useActor } from '../ui/actor'
 import { celebrate } from '../ui/celebrate'
+import { advanceJob } from '../ui/jobNotify'
+import type { CutNote } from '../data/materialUse'
 import { useWakeLock } from '../ui/useTilt'
 import WorkCuts from '../ui/WorkCuts'
 import PiecesEditor, { PiecesSource } from '../ui/PiecesEditor'
 import { JobTimerCard } from '../ui/JobTimer'
+import { explicar } from '../ui/forms'
 
 /** Modo taller: pantalla grande y sencilla con la obra que toca, sus piezas y un botón gigante para pasarla de etapa. */
 export default function WorkMode({ business }: { business: Business }) {
@@ -21,6 +24,9 @@ export default function WorkMode({ business }: { business: Business }) {
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const [at, setAt] = useState(0)
   const [error, setError] = useState('')
+  // Lo que se descontó del taller al pasar la obra a corte.
+  const [used, setUsed] = useState<CutNote & { id: string }>()
+  const actor = useActor()
   // Qué lista se ve: la de cortes mientras la obra no pasa de corte; después, todas las piezas. Un toque la cambia.
   const [view, setView] = useState<{ key: string; v: 'cortes' | 'piezas' } | null>(null)
   const cutsRef = useRef<HTMLElement>(null)
@@ -47,15 +53,15 @@ export default function WorkMode({ business }: { business: Business }) {
   const prog = units.length ? pieceProgress(job, units) : undefined
   const vKey = `${item.id}|${job.stage}`
   const show = view?.key === vKey ? view.v : s <= STAGES.indexOf('corte') ? 'cortes' : 'piezas'
-  const advance = () => void setJobStage(item.id, next, today).then(async () => {
+  const advance = () => void advanceJob(business, item, next, { today, actor, customer: names?.get(item.contactId ?? '') ?? 'Cliente' }).then(({ cut }) => {
+    setUsed(cut && { id: item.id, ...cut })
     if (next === 'corte') {
-      await autoUseOnCut(business.id, item.id).catch(() => undefined)
       setView(null)
       setTimeout(() => cutsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
     }
     celebrate(STAGE_LABEL[next])
     setError('')
-  }, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))
+  }, (e) => setError(explicar(e, 'pasar de etapa')))
   return (
     <div className="workmode">
       <div className="wm-nav">
@@ -89,7 +95,7 @@ export default function WorkMode({ business }: { business: Business }) {
           <small className="muted">Toca una pieza para marcarla: cortada, enchapada, armada.</small>
           <ul className="wm-pieces">
             {units.map((u) => { const st = stateOf(job, u.no); return (
-              <li key={u.no}><button type="button" className={`s${st}`} onClick={() => void setPieceState(item.id, job, u.no, st >= 3 ? 0 : nextState(st, u.mdf)).catch((e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))}>
+              <li key={u.no}><button type="button" className={`s${st}`} onClick={() => void setPieceState(item.id, u.no, st >= 3 ? 0 : nextState(st, u.mdf)).catch((e) => setError(explicar(e, 'marcar la pieza')))}>
                 <b>#{u.no}</b><span>{u.name}<small>{u.l} × {u.a} mm</small></span><i>{PIECE_STATES[st]}</i>
               </button></li>
             ) })}
@@ -100,6 +106,7 @@ export default function WorkMode({ business }: { business: Business }) {
         </section>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {used?.id === item.id && <p className={`note-box ${used.ok ? 'ok' : 'warn'}`} role="status">{used.ok && '✓ '}{used.text}{used.choose && <> <Link to={`/obras?abrir=${item.id}`} className="link">Elegir el color</Link></>}</p>}
       {next && next !== 'liquidado' && <button type="button" className="wm-next" onClick={advance}><small>Siguiente etapa</small>{STAGE_LABEL[next]} →</button>}
       <Link to={`/obras?abrir=${item.id}`} className="btn ghost">Abrir la obra completa</Link>
     </div>

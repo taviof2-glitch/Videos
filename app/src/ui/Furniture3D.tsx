@@ -172,7 +172,7 @@ export default function Furniture3D({ width, height, depth, doors, drawers, titl
       if (canShareFiles()) await shareFile(new File([blob], name, { type: 'image/png' }), title, `${title} · ${business}`).catch(() => downloadBlob(blob, name))
       else await downloadBlob(blob, name)
       setMsg(both ? 'Imagen con las 2 vistas lista.' : 'Imagen lista.')
-    } catch { setMsg('No se pudo armar la imagen. Intenta otra vez.') }
+    } catch { setMsg('No se pudo armar la imagen. Vuelve a intentar.') }
   }
 
   return (

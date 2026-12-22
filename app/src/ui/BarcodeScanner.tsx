@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { BarcodeDetectorApi } from './scanner'
+import { useOverlay } from './useOverlay'
 
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'qr_code']
 
 export default function BarcodeScanner({ onDetected, onClose }: { onDetected: (code: string) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const [error, setError] = useState('')
+  const sheet = useRef<HTMLDivElement>(null)
+  useOverlay(true, onClose, sheet)
 
   useEffect(() => {
     if (!BarcodeDetectorApi) return
@@ -49,9 +52,9 @@ export default function BarcodeScanner({ onDetected, onClose }: { onDetected: (c
 
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Escanear código de barras">
-      <div className="sheet">
+      <div className="sheet" ref={sheet}>
         <h2>Escanear código</h2>
-        {error ? <p className="error">{error}</p> : <video ref={video} className="scanner" muted playsInline />}
+        {error ? <p className="error" role="alert">{error}</p> : <video ref={video} className="scanner" muted playsInline />}
         <p className="muted">Apunta la cámara al código de barras del producto.</p>
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
       </div>

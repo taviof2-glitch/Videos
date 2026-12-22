@@ -23,6 +23,9 @@ export function todayIn(timeZone: string, now = new Date()): string {
   }
 }
 
+/** Día en que cae un instante guardado (ISO en UTC) en la zona del negocio; '' si no es una fecha. */
+const dayOf = (iso: string | undefined, timeZone: string) => { const ms = Date.parse(iso ?? ''); return Number.isNaN(ms) ? '' : todayIn(timeZone, new Date(ms)) }
+
 const addDays = (key: string, n: number) => new Date(Date.parse(`${key}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 const hour = (t?: string) => {
   if (!t) return ''
@@ -61,7 +64,7 @@ export function buildDigest(rows: DigestRow[], now = new Date()): Digest {
   if (reviews + adjusts) lines.push(`⭐ Postventa: ${[reviews && `${reviews} para pedir reseña`, adjusts && `${adjusts} para ofrecer ajuste`].filter(Boolean).join(', ')}`)
 
   // Cotizaciones sin respuesta desde hace 3 días o más (y todavía vigentes).
-  const waiting = of<Quote>('quote').filter((q) => !q.deletedAt && q.status === 'pending' && q.createdAt.slice(0, 10) <= addDays(today, -3) && (!q.validUntil || q.validUntil >= today))
+  const waiting = of<Quote>('quote').filter((q) => !q.deletedAt && q.status === 'pending' && dayOf(q.createdAt, tz) <= addDays(today, -3) && (!q.validUntil || q.validUntil >= today))
   if (waiting.length) lines.push(`📄 ${waiting.length === 1 ? `1 cotización sin respuesta (${names.get(waiting[0].contactId) ?? waiting[0].title})` : `${waiting.length} cotizaciones sin respuesta`}: vale la pena escribirles`)
 
   // Saldos vencidos.
@@ -100,7 +103,7 @@ export function buildWeekly(rows: DigestRow[], now = new Date()): Digest {
   const names = new Map(of<Contact>('contact').map((c) => [c.id, c.name]))
   const seen = new Set<string>()
   const week = of<Transaction>('txn').filter((t) => {
-    const d = (t.date ?? '').slice(0, 10)
+    const d = dayOf(t.date, tz)
     if (t.deletedAt || seen.has(t.id) || d < from || d > today) return false
     seen.add(t.id)
     return true

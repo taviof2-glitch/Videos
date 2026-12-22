@@ -3,7 +3,7 @@ import { addChange } from './changes'
 import { settleJob } from './settle'
 import { ensureCategory, listCategories } from './categories'
 import { createContact, listContacts, updateContact } from './contacts'
-import { addDays, dayKey } from './dates'
+import { addDays, dayKey, formatDayLong } from './dates'
 import { addPayment } from './debts'
 import { listFixed, payFixed } from './fixed'
 import { listJobs, setJobPaid, setJobStage, STAGE_LABEL, startJob, updateJob } from './jobs'
@@ -19,7 +19,7 @@ import { addOffcut } from './offcuts'
 import { saveMonthGoal } from './cashcut'
 import { LEAD_TYPES, leadPricesOf, saveLeadPrices } from './leads'
 import { whatsappLink } from './reminder'
-import { autoUseOnCut } from './materialUse'
+import { autoUseOnCut, cutNote } from './materialUse'
 
 type Metodo = 'efectivo' | 'transferencia' | 'tarjeta' | 'otro'
 const METHOD: Record<Metodo, PaymentMethod> = { efectivo: 'cash', transferencia: 'transfer', tarjeta: 'card', otro: 'other' }
@@ -151,12 +151,12 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
         run: async () => {
           if ((a.etapa === 'liquidado' || a.liquidado === 'si') && job.balanceCents > 0) await settleJob(business.id, job.id)
           if (a.etapa) await setJobStage(job.id, a.etapa, today)
-          if (a.etapa === 'corte') await autoUseOnCut(business.id, job.id).catch(() => undefined)
+          const cut = a.etapa === 'corte' ? cutNote(await autoUseOnCut(business.id, job.id).catch(() => 'error' as const)) : undefined
           const patch = { ...(a.fecha_entrega && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha_entrega) && { deliveryDate: a.fecha_entrega }), ...(a.nota && { note: a.nota }), ...((a.horas_reales ?? -1) >= 0 && { realHours: a.horas_reales }), ...((a.material_real ?? -1) >= 0 && { realMaterialCents: cents(a.material_real!) }) }
           if (Object.keys(patch).length) await updateJob(job.id, patch)
           if (a.liquidado === 'no') await setJobPaid(job.id, false)
           if (a.cambio?.trim()) await addChange((await listJobs(business.id)).find((j) => j.id === job.id) ?? job, a.cambio, cents(a.cambio_monto ?? 0))
-          return { message: 'Obra actualizada.', link: '/obras', ...(a.etapa && { job: { customer: names.get(job.contactId ?? '') ?? '', title: job.title, stageLabel: STAGE_LABEL[a.etapa] } }) }
+          return { message: ['Obra actualizada.', cut?.text].filter(Boolean).join(' '), link: '/obras', ...(a.etapa && { job: { customer: names.get(job.contactId ?? '') ?? '', title: job.title, stageLabel: STAGE_LABEL[a.etapa] } }) }
         },
       }
     }
@@ -177,7 +177,7 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       const products = await listProducts(business.id)
       const found = (a.producto_id && products.find((p) => p.id.startsWith(a.producto_id))) || products.find((p) => norm(p.name) === norm(a.nombre))
       const changes = { ...(a.precio >= 0 && { priceCents: cents(a.precio) }), ...(a.costo >= 0 && { costCents: cents(a.costo) }), ...(a.existencias >= 0 && a.sobre_pedido !== 'si' && !found?.hasVariants && { stock: a.existencias }), ...(a.sobre_pedido && { madeToOrder: a.sobre_pedido === 'si' }), ...(a.descripcion && { description: a.descripcion }) }
-      const lines = [a.precio >= 0 && `Precio: ${money(cents(a.precio))}`, a.costo >= 0 && `Costo: ${money(cents(a.costo))}`, a.existencias >= 0 && a.sobre_pedido !== 'si' && `Existencias: ${a.existencias}`, a.sobre_pedido === 'si' && 'Sobre pedido', a.sobre_pedido === 'no' && 'Con existencias (no sobre pedido)', a.descripcion && `Descripción: ${a.descripcion}`].filter(Boolean) as string[]
+      const lines = [a.precio >= 0 && (found ? `Precio: de ${money(found.priceCents)} a ${money(cents(a.precio))}` : `Precio: ${money(cents(a.precio))}`), a.costo >= 0 && `Costo: ${money(cents(a.costo))}`, a.existencias >= 0 && a.sobre_pedido !== 'si' && `Existencias: ${a.existencias}`, a.sobre_pedido === 'si' && 'Sobre pedido', a.sobre_pedido === 'no' && 'Con existencias (no sobre pedido)', a.descripcion && `Descripción: ${a.descripcion}`].filter(Boolean) as string[]
       return {
         title: found ? `Cambiar «${found.name}»` : 'Producto nuevo',
         lines: [...(found ? [] : [a.nombre]), ...lines],
@@ -195,7 +195,7 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
         title: found ? `Cambiar a ${found.name}` : `${a.tipo === 'proveedor' ? 'Proveedor' : 'Cliente'} nuevo`,
         lines: [found ? found.name : a.nombre.trim(), ...(a.telefono.trim() ? [`Teléfono: ${a.telefono.trim()}`] : [])],
         run: async () => {
-          const c = found ? await updateContact(found.id, { name: found.name, phone: phone(a.telefono), documentId: found.documentId, notes: found.notes }) : await createContact(business.id, type, { name: a.nombre.trim(), phone: phone(a.telefono) })
+          const c = found ? await updateContact(found.id, { ...found, phone: phone(a.telefono) }) : await createContact(business.id, type, { name: a.nombre.trim(), phone: phone(a.telefono) })
           return { message: found ? 'Contacto actualizado.' : 'Contacto creado.', link: `/${a.tipo === 'proveedor' ? 'proveedores' : 'clientes'}/${c.id}` }
         },
       }
@@ -206,7 +206,7 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       const address = a.direccion.trim() || contact?.address || ''
       return {
         title: 'Cita por confirmar',
-        lines: [`${KIND_LABEL[a.tipo]} · ${a.fecha} ${formatTime(a.hora || undefined)}`, contact ? `Cliente: ${contact.name}` : a.cliente.trim() ? `Cliente: ${a.cliente.trim()} (nuevo)` : '', a.titulo, address && `Dirección: ${address}`, a.nota].filter(Boolean),
+        lines: [`${KIND_LABEL[a.tipo]} · ${formatDayLong(a.fecha)}, ${formatTime(a.hora || undefined).toLowerCase()}`, contact ? `Cliente: ${contact.name}` : a.cliente.trim() ? `Cliente: ${a.cliente.trim()} (nuevo)` : '', a.titulo, address && `Dirección: ${address}`, a.nota].filter(Boolean),
         run: async () => {
           const c = contact ?? (a.cliente.trim() ? await createContact(business.id, 'customer', { name: a.cliente.trim() }) : undefined)
           await createAppointment(business.id, { kind: a.tipo, date: a.fecha, time: a.hora, contactId: c?.id, title: a.titulo || (c ? '' : a.cliente), address, note: a.nota })
@@ -254,7 +254,8 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       const tel = phone(a.telefono) || c?.phone || ''
       return {
         title: `Mensaje para ${c?.name ?? a.nombre}`,
-        lines: [a.texto, ...(tel ? [] : ['(Sin teléfono guardado: WhatsApp te pedirá elegir el contacto.)'])],
+        // El número al que se va a abrir siempre a la vista: así se nota si no es el del cliente.
+        lines: [tel ? `Para el ${tel}${c?.phone && phone(c.phone) !== tel ? ` (el guardado de ${c.name} es ${c.phone})` : ''}` : '(Sin teléfono guardado: WhatsApp te pedirá elegir el contacto.)', a.texto],
         open: { href: whatsappLink(a.texto, tel, business.country), label: 'Abrir en WhatsApp', external: true },
         run: async () => ({ message: 'Mensaje listo.' }),
       }
@@ -276,7 +277,7 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       if (!t || !(a.precio_por_metro > 0)) throw new Error('Falta el mueble o el precio.')
       return {
         title: 'Precio del cotizador en línea',
-        lines: [`${t[1]}: ${money(cents(a.precio_por_metro))} por metro`],
+        lines: [`${t[1]}: de ${money(leadPricesOf(business)[t[0]])} a ${money(cents(a.precio_por_metro))} por metro`],
         run: async () => { await saveLeadPrices(business.id, { ...leadPricesOf(business), [t[0]]: cents(a.precio_por_metro) }); return { message: 'Precio actualizado.', link: '/negocio' } },
       }
     }

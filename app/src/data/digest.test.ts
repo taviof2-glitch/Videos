@@ -34,4 +34,9 @@ describe('resumen del día', () => {
     expect(d.empty).toBe(true)
     expect(d.body).toMatch(/no hay/)
   })
+  it('cuenta los días en la hora del negocio, no en UTC', () => {
+    // Hecha el 29 de noviembre a las 9 pm de México (día 30 en UTC): el 2 de diciembre ya son 3 días sin respuesta.
+    const late = { tbl: 'quote', data: { id: 'q9', status: 'pending', contactId: 'c1', title: 'Sala', createdAt: '2026-11-30T03:00:00Z', validUntil: '2026-12-10' } }
+    expect(buildDigest([rows[0], rows[1], late], now).body).toContain('1 cotización sin respuesta (Marta)')
+  })
 })

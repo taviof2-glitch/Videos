@@ -2,9 +2,9 @@
 // dejan su nombre y teléfono. Llega al negocio como pedido «cotizador en línea» con aviso al teléfono.
 import webpush from 'web-push'
 import { estimateRange, LEAD_TYPES } from '../src/data/leadTypes.js'
-import { SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
+import { pageCsp, safeCurrency, safeImg, SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
 
-type Req = { method?: string; query?: Record<string, string | string[] | undefined>; body?: unknown }
+type Req = { method?: string; query?: Record<string, string | string[] | undefined>; headers?: Record<string, string | string[] | undefined>; body?: unknown }
 type Res = { status: (n: number) => Res; setHeader: (k: string, v: string) => void; send: (b: string) => void }
 type Est = { name?: string; phone?: string; logo?: string; currency: string; prices?: Record<string, number>; galleryToken?: string }
 
@@ -41,15 +41,22 @@ export default async function handler(req: Req, res: Res) {
   const token = one(req.query?.t)
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
+  const nonce = crypto.randomUUID()
+  res.setHeader('Content-Security-Policy', pageCsp(nonce))
   const notFound = () => res.status(404).send(page('Cotizador', '<section class="card"><h1>Página no disponible</h1></section>'))
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return notFound()
   const r = await rpc('public_estimator', { p_token: token })
   const b = r && r.ok ? ((await r.json()) as Est | null) : null
   if (!b) return notFound()
-  const prices = Object.fromEntries(LEAD_TYPES.map(([k, , def]) => [k, b.prices?.[k] ?? def]))
-  const money = (c: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: b.currency || 'MXN', maximumFractionDigits: 0 }).format(c / 100)
+  // Los precios del negocio solo valen si son números: lo demás usa el precio de fábrica.
+  const prices = Object.fromEntries(LEAD_TYPES.map(([k, , def]) => { const v = b.prices?.[k]; return [k, typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.round(v) : def] }))
+  const cur = safeCurrency(b.currency)
+  const fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: cur, maximumFractionDigits: 0 })
+  const money = (c: number) => fmt.format(c / 100)
   const name = b.name || 'Muebles a la medida'
-  const logo = b.logo && /^data:image\/(png|jpeg|webp);base64,/.test(b.logo) ? `<img src="${b.logo}" alt="">` : ''
+  const logoSrc = safeImg(b.logo)
+  const logo = logoSrc ? `<img src="${esc(logoSrc)}" alt="">` : ''
+  const gallery = typeof b.galleryToken === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(b.galleryToken) ? b.galleryToken : ''
   const head = `<header>${logo}<div><h1>${esc(name)}</h1><div class="muted">Cotiza tu mueble a la medida</div></div></header>`
 
   if (req.method === 'POST') {
@@ -58,11 +65,17 @@ export default async function handler(req: Req, res: Res) {
     const meters = Math.min(20, Math.max(0.3, parseFloat(String(f.metros).replace(',', '.')) || 1))
     const [lo, hi] = estimateRange(prices[type[0]], meters)
     const what = `${type[1].replace(/ \(.*\)/, '')} de ${meters} m${f.alto ? ` × ${String(f.alto).slice(0, 6)} m de alto` : ''} (estimado ${money(lo)}–${money(hi)})`
-    const out = await rpc('public_lead', { p_token: token, p_name: String(f.nombre ?? ''), p_phone: String(f.telefono ?? ''), p_what: what, p_notes: String(f.notas ?? '').slice(0, 300), p_estimate: Math.round((lo + hi) / 2) })
+    const lead = { p_token: token, p_name: String(f.nombre ?? ''), p_phone: String(f.telefono ?? ''), p_what: what, p_notes: String(f.notas ?? '').slice(0, 300), p_estimate: Math.round((lo + hi) / 2) }
+    // Con la clave del servidor el pedido solo entra por esta página y el freno cuenta por cliente (su IP), no por la de Vercel.
+    // Mientras la migración 0021 no esté aplicada esa función no existe (404) y se usa la de antes.
+    const key = process.env.DIGEST_KEY
+    const ip = (one(req.headers?.['x-real-ip']) || one(req.headers?.['x-forwarded-for']).split(',')[0]).trim().slice(0, 60)
+    let out = key ? await rpc('public_lead', { ...lead, p_key: key, p_ip: ip }) : null
+    if (!out || out.status === 404) out = await rpc('public_lead', lead)
     if (!out || !out.ok) return res.status(400).send(page('Cotizador', `${head}<section class="card"><h2>No se pudo enviar</h2><p class="muted">Revisa tu nombre y un teléfono de 10 números, o intenta en unos minutos.</p><a class="btn" href="">Volver</a></section>`))
     const ok = (await out.json()) as { business?: string }
     if (ok.business) await notifyOwner(ok.business, `${String(f.nombre).slice(0, 40)} · ${what}`).catch(() => undefined)
-    return res.status(200).send(page('¡Listo!', `${head}<p class="ok">✓ ¡Gracias, ${esc(String(f.nombre).split(' ')[0])}! Recibimos tu solicitud. Te escribimos por WhatsApp con tu cotización formal.</p>${b.galleryToken ? `<a class="btn" href="/g/${esc(b.galleryToken)}">Ver nuestros trabajos</a>` : ''}`))
+    return res.status(200).send(page('¡Listo!', `${head}<p class="ok">✓ ¡Gracias, ${esc(String(f.nombre).split(' ')[0])}! Recibimos tu solicitud. Te escribimos por WhatsApp con tu cotización formal.</p>${gallery ? `<a class="btn" href="/g/${gallery}">Ver nuestros trabajos</a>` : ''}`))
   }
 
   const opts = LEAD_TYPES.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')
@@ -76,9 +89,9 @@ export default async function handler(req: Req, res: Res) {
   <label>WhatsApp<input name="telefono" inputmode="tel" required placeholder="10 números"></label>
   <button class="btn" type="submit">Quiero mi cotización</button>
 </form>
-${b.galleryToken ? `<a class="btn" style="background:transparent;color:inherit;border:1px solid var(--line)" href="/g/${esc(b.galleryToken)}">Ver trabajos que hemos hecho</a>` : ''}
-<script>
-const P=${JSON.stringify(prices)};const fmt=c=>new Intl.NumberFormat('es-MX',{style:'currency',currency:${JSON.stringify(b.currency || 'MXN')},maximumFractionDigits:0}).format(c/100);
+${gallery ? `<a class="btn" style="background:transparent;color:inherit;border:1px solid var(--line)" href="/g/${gallery}">Ver trabajos que hemos hecho</a>` : ''}
+<script nonce="${nonce}">
+const P=${JSON.stringify(prices).replace(/</g, '\\u003c')};const fmt=c=>new Intl.NumberFormat('es-MX',{style:'currency',currency:'${cur}',maximumFractionDigits:0}).format(c/100);
 const r=c=>Math.round(c/10000)*10000;function up(){const m=Math.max(.3,parseFloat((document.getElementById('metros').value||'1').replace(',','.'))||1);const mid=P[document.getElementById('tipo').value]*m;document.getElementById('precio').textContent=fmt(r(mid*.85))+' – '+fmt(r(mid*1.15))}
 document.getElementById('f').addEventListener('input',up);up();
 </script>`

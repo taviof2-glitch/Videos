@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ensureCategory, listCategories } from '../data/categories'
 import { formatMoney, parseMoney } from '../data/money'
 import { MAX_PHOTOS, createProduct, deleteProduct, getProduct, stockHistory, updateProduct } from '../data/products'
-import { formatQuantity, parseQuantity } from '../data/quantity'
+import { formatQuantity, parseQuantity, roundQty } from '../data/quantity'
 import type { Business, Product, StockReason } from '../data/types'
 import { variantNames } from '../data/variants'
 import BarcodeScanner from '../ui/BarcodeScanner'
@@ -48,6 +48,8 @@ function Editor({ business, product }: { business: Business; product?: Product }
   const [barcode, setBarcode] = useState(product?.barcode ?? '')
   const [name, setName] = useState(product?.name ?? '')
   const [stock, setStock] = useState(product ? String(product.stock) : '')
+  // Lo que había al abrir: `product` se actualiza solo si entra una compra o venta mientras el formulario está abierto.
+  const [openStock] = useState(product?.stock ?? 0)
   const [minStock, setMinStock] = useState(qtyToInput(product?.minStock ?? 0))
   const [price, setPrice] = useState(centsToInput(product?.priceCents ?? 0))
   const [cost, setCost] = useState(centsToInput(product?.costCents ?? 0))
@@ -86,14 +88,17 @@ function Editor({ business, product }: { business: Business; product?: Product }
     setError('')
     // Con variantes, el stock y el mínimo se llevan por variante (pestaña Variantes).
     const variants = !!product?.hasVariants
-    const stockQty = variants ? 0 : parseQuantity(stock)
+    // Vacío es 0, igual que el mínimo: el campo ya lo sugiere.
+    const stockQty = variants ? 0 : stock.trim() ? parseQuantity(stock) : 0
     const minQty = variants ? 0 : minStock.trim() ? parseQuantity(minStock) : 0
-    // En edición, una cantidad negativa (vendida sin stock) se deja como está si no se toca.
-    const keepNegative = variants || toOrder || (product && product.stock < 0 && stock === String(product.stock))
+    // En edición las existencias solo se mandan si se tocó el campo, y como diferencia contra lo que se vio al abrir:
+    // así una compra o venta hecha mientras tanto (otra pestaña, otro teléfono) no se pisa.
+    const stockTouched = !product || stock.trim() !== String(openStock)
+    const skipStock = variants || toOrder || !stockTouched
     const priceCents = price.trim() ? parseMoney(price) : 0
     const costCents = cost.trim() ? parseMoney(cost) : 0
     if (!name.trim()) return setError('Escribe el nombre del producto')
-    if (stockQty === null && !keepNegative) return setError('La cantidad disponible debe ser un número (0 o más)')
+    if (stockQty === null && !skipStock) return setError('La cantidad disponible debe ser un número (0 o más)')
     if (minQty === null) return setError('La cantidad mínima debe ser un número (0 o más)')
     if (priceCents === null) return setError('El precio no es válido')
     if (costCents === null) return setError('El costo no es válido')
@@ -110,15 +115,14 @@ function Editor({ business, product }: { business: Business; product?: Product }
         categoryId: catId,
         priceCents,
         costCents,
-        ...(!keepNegative && { stock: stockQty ?? 0 }),
         ...(!variants && !toOrder && { minStock: minQty }),
         photos,
         description,
         visibleInCatalog: inCatalog,
         madeToOrder: toOrder,
       }
-      if (product) await updateProduct(product.id, input)
-      else await createProduct(business.id, input)
+      if (product) await updateProduct(product.id, { ...input, ...(!skipStock && { stockDelta: roundQty((stockQty ?? 0) - openStock) }) })
+      else await createProduct(business.id, { ...input, ...(!skipStock && { stock: stockQty ?? 0 }) })
       haptic()
       navigate('/inventario')
     } catch (err) {
@@ -217,13 +221,13 @@ function Editor({ business, product }: { business: Business; product?: Product }
 
         {toOrder ? null : product?.hasVariants ? (
           <p className="muted">
-            Existencias: <strong>{formatQuantity(product.stock)}</strong> en total. Con variantes, el stock y el mínimo se cambian en cada variante.{' '}
+            Existencias: <strong>{formatQuantity(product.stock)}</strong> en total. Con variantes, las existencias y el mínimo se cambian en cada variante.{' '}
             <button type="button" className="link" onClick={() => setTab('variants')}>Ver variantes</button>
           </p>
         ) : (
           <div className="two">
             <label>
-              Cantidad disponible *
+              Cantidad disponible
               <input value={stock} onChange={(e) => setStock(e.target.value)} inputMode="decimal" placeholder="0" />
             </label>
             <label>
@@ -320,7 +324,7 @@ function StockHistory({ productId }: { productId: string }) {
   if (!moves?.length) return null
   return (
     <section className="card">
-      <h2>Movimientos de stock</h2>
+      <h2>Entradas y salidas</h2>
       <ul className="moves">
         {moves.map((m) => (
           <li key={m.id}>

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { Smartphone, X } from 'lucide-react'
 
 /** Evento de Chrome/Edge en Android y escritorio que permite instalar la app con un botón propio. */
@@ -55,26 +55,26 @@ export function useInstall(): { state: InstallState['kind']; install: () => Prom
   return { state, install }
 }
 
-/** Tarjeta con lo necesario para instalar Houselite en el celular. */
+/** Tarjeta con lo necesario para instalar Houselite en el teléfono. */
 export function InstallCard() {
   const { state, install } = useInstall()
   if (state === 'hidden') return null
   return (
     <section className="card">
-      <h2>Instalar en el celular</h2>
+      <h2>Instalar la app</h2>
       <p className="muted">Ábrela desde un ícono en tu pantalla de inicio, como cualquier app, y úsala aun sin internet.</p>
       {state === 'prompt' && <button type="button" className="btn primary" onClick={() => void install()}>Instalar Houselite</button>}
       {state === 'ios' && (
         <ol className="steps">
           <li>Abre esta página en <strong>Safari</strong>.</li>
           <li>Toca el botón <strong>Compartir</strong> (el cuadrado con la flecha hacia arriba).</li>
-          <li>Elige <strong>Añadir a pantalla de inicio</strong> y confirma.</li>
+          <li>Elige <strong>Agregar a Inicio</strong> (en algunos iPhone dice <strong>Añadir a pantalla de inicio</strong>) y confirma.</li>
         </ol>
       )}
       {state === 'manual' && (
         <ol className="steps">
           <li>Abre el menú del navegador (los tres puntos ⋮).</li>
-          <li>Elige <strong>Instalar app</strong> o <strong>Añadir a pantalla de inicio</strong>.</li>
+          <li>Elige <strong>Instalar app</strong> o <strong>Agregar a la pantalla principal</strong>.</li>
         </ol>
       )}
     </section>
@@ -86,24 +86,26 @@ const DISMISSED = 'installBannerDismissed'
 /** Aviso corto en Inicio, solo cuando se puede instalar con un toque o en iPhone; se puede cerrar. */
 export function InstallBanner() {
   const { state, install } = useInstall()
-  let dismissed = false
-  try {
-    dismissed = localStorage.getItem(DISMISSED) === '1'
-  } catch {
-    // sin almacenamiento: se muestra siempre
-  }
+  // Estado propio: cerrar el aviso no cambia si la app se puede instalar, así que nadie más lo volvería a pintar.
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(DISMISSED) === '1'
+    } catch {
+      return false // sin almacenamiento: se muestra, y la X lo cierra hasta recargar
+    }
+  })
   const close = () => {
+    setDismissed(true)
     try {
       localStorage.setItem(DISMISSED, '1')
     } catch {
       // nada que guardar
     }
-    emit()
   }
   if (dismissed || (state !== 'prompt' && state !== 'ios')) return null
   return state === 'prompt' ? (
     <div className="alert static">
-      <div><Smartphone className="i-inline" aria-hidden /> Instala Houselite en tu celular</div>
+      <div><Smartphone className="i-inline" aria-hidden /> Instala Houselite en tu teléfono</div>
       <div>
         <button type="button" className="chip on" onClick={() => void install()}>Instalar</button>
         <button type="button" className="chip" aria-label="Cerrar aviso" onClick={close}><X aria-hidden size={16} /></button>
@@ -111,7 +113,7 @@ export function InstallBanner() {
     </div>
   ) : (
     <div className="alert static">
-      <div><Smartphone className="i-inline" aria-hidden /> Para instalar: toca Compartir y luego «Añadir a pantalla de inicio»</div>
+      <div><Smartphone className="i-inline" aria-hidden /> Para instalar: toca Compartir y luego «Agregar a Inicio»</div>
       <button type="button" className="chip" aria-label="Cerrar aviso" onClick={close}><X aria-hidden size={16} /></button>
     </div>
   )

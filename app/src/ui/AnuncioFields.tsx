@@ -1,8 +1,8 @@
 import { useId } from 'react'
 import { formatMoney } from '../data/money'
 import { ANUNCIO_KINDS, BASE_LABEL, LETRA_LABEL, anuncio, letterCount, textWidth, type AnuncioBase, type AnuncioKind, type AnuncioLetra, type AnuncioSpec } from '../data/anuncio'
+import LiveNum from './LiveNum'
 
-const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 const GOLD = '#c9a13b', DARK = '#2b2b2b', PLATE = '#fbf6ea', WALL = '#b99672'
 
 /** Dibujo del anuncio en la pared, con su texto y su luz (solo para darse una idea). */
@@ -56,7 +56,7 @@ export default function AnuncioFields({ spec: s, onChange, currency, showCosts }
   const K = ANUNCIO_KINDS[s.kind]
   const neon = s.kind === 'neon'
   const money = (p: number) => formatMoney(Math.round(p * 100), currency)
-  const field = (k: keyof AnuncioSpec, label: string) => <label>{label}<input key={`${k}${String(s[k])}`} defaultValue={String(s[k])} onBlur={(e) => onChange({ ...s, [k]: num(e.target.value) })} inputMode="decimal" /></label>
+  const field = (k: keyof AnuncioSpec, label: string) => <label>{label}<LiveNum value={Number(s[k] ?? 0)} onChange={(n) => onChange({ ...s, [k]: n })} /></label>
   const text = (k: 'texto' | 'texto2', label: string, ph: string) => <label>{label}<input value={s[k]} onChange={(e) => onChange({ ...s, [k]: e.target.value })} placeholder={ph} maxLength={60} autoCapitalize="characters" /></label>
   const chips = <T extends string>(label: string, opts: Record<T, string>, v: T, set: (v: T) => void) => <div className="chips wrap" role="group" aria-label={label}>{(Object.keys(opts) as T[]).map((k) => <button key={k} type="button" className={`chip ${v === k ? 'on' : ''}`} aria-pressed={v === k} onClick={() => set(k)}>{opts[k]}</button>)}</div>
   return (
@@ -77,7 +77,7 @@ export default function AnuncioFields({ spec: s, onChange, currency, showCosts }
       <label className="check"><input type="checkbox" checked={s.instalar} onChange={(e) => onChange({ ...s, instalar: e.target.checked })} /><span>Va instalado en el lugar</span></label>
       {'error' in r ? <p className="note-box bad">{r.error}</p> : (<>
         <p className="note-box">{r.ancho} × {r.alto} cm{r.letras ? ` · ${r.letras} letras` : ''}{r.ledM ? ` · ${r.ledM} m de LED` : ''} · {r.horas} h{showCosts ? ` · material ${money(r.materialPesos)}` : ''}</p>
-        <ul className="notes">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
+        <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
         <details className="mini-fold"><summary>Lo que lleva ({r.partes.length})</summary>
           <div className="table-scroll"><table className="cut-table"><thead><tr><th>Material</th><th>Cuánto</th>{showCosts && <th>Costo</th>}</tr></thead><tbody>
             {r.partes.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.qty} {p.unit}</td>{showCosts && <td>{money(p.pesos)}</td>}</tr>)}
@@ -86,7 +86,7 @@ export default function AnuncioFields({ spec: s, onChange, currency, showCosts }
       </>)}
       <details className="mini-fold"><summary>Precios de materiales y horas</summary>
         <div className="two">{field('acrilicoM2', 'Acrílico de 3 mm, por m² ($)')}{field('espejoM2', 'Acrílico espejo, por m² ($)')}{field('pvcM2', 'PVC espumado de 10 mm, por m² ($)')}{field('mdfM2', 'MDF, por m² ($)')}{field('pinturaM2', 'Pintura, por m² ($)')}{field('corteML', 'Corte láser o router, por metro ($)')}{field('ledML', 'Tira o módulos LED, por metro ($)')}{field('neonML', 'Neón LED flexible, por metro ($)')}{field('fuente', 'Fuente de poder, c/u ($)')}{field('separador', 'Separador de pared, c/u ($)')}{field('insumos', 'Pegamento, cinta, cable y taquetes ($)')}{field('desperdicio', 'Material que se pierde al cortar (%)')}{field('hDiseno', 'Horas para pasar el diseño a corte')}{field('hLetra', 'Horas por letra (limpiar y pegar)')}{field('hLogo', 'Horas del logo')}{field('hBaseM2', 'Horas por m² de placa')}{field('hLedM', 'Horas por metro de LED')}{field('hInstalar', 'Horas de instalación')}</div>
-        <small className="muted">Estos precios son un punto de partida: pon los tuyos y se quedan guardados en este teléfono. «Cantidad» abajo es cuántos anuncios iguales.</small>
+        <small className="muted">Estos precios son un punto de partida: pon los tuyos y se guardan en tu negocio, para todos tus teléfonos. «Cantidad» abajo es cuántos anuncios iguales.</small>
       </details>
     </fieldset>
   )

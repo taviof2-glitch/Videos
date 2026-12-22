@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { profitVerdict } from './jobs'
+import { profitVerdict } from './jobProfit'
 
 describe('veredicto de ganancia', () => {
   it('bien si gana lo planeado; sugiere subir si queda corto o pierde', () => {

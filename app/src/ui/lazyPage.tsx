@@ -2,6 +2,7 @@
 // app seguía abierta, la pantalla no cargaba y todo quedaba en blanco (negro en modo oscuro). Aquí se reintenta, se
 // recarga la app una sola vez para tomar la versión nueva y, si aun así falla, se muestra un aviso con botón.
 import { Component, lazy, type ComponentType, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 
 const KEY = 'houselite-recarga'
 const report = (problem: string) => { if (import.meta.env.VITE_SYNC !== 'off') void import('../sync/diag').then(({ diag }) => diag('pantalla-falla', { problem: problem.slice(0, 300), path: location.pathname })).catch(() => undefined) }
@@ -32,7 +33,7 @@ export function lazyPage<T extends ComponentType<any>>(load: () => Promise<{ def
   })
 }
 
-/** Si una pantalla truena, en vez de quedar en blanco se avisa y se ofrece recargar. */
+/** Si una pantalla truena, en vez de quedar en blanco se avisa en palabras sencillas y se ofrece intentar de nuevo. */
 export class ErrorBoundary extends Component<{ children: ReactNode; /** Al cambiar de pantalla se quita el aviso. */ path: string }, { err?: string; at?: string }> {
   state: { err?: string; at?: string } = {}
   static getDerivedStateFromError(e: unknown) { return { err: String(e) } }
@@ -41,12 +42,15 @@ export class ErrorBoundary extends Component<{ children: ReactNode; /** Al cambi
   render() {
     if (!this.state.err) return this.props.children
     return (
-      <section className="card form" role="alert" style={{ margin: '1rem' }}>
-        <h2>Esta pantalla no cargó</h2>
-        <p className="muted">Tus datos están bien. Casi siempre es porque salió una versión nueva de la app.</p>
-        <button type="button" className="btn primary" onClick={() => location.reload()}>Recargar la app</button>
-        <a className="btn ghost" href="/">Ir al inicio</a>
-        <small className="muted">{this.state.err.slice(0, 160)}</small>
+      <section className="card form screen-error" role="alert">
+        <h2>No se pudo abrir esta pantalla</h2>
+        <p className="muted">Tus datos están bien. Revisa tu señal y vuelve a intentar.</p>
+        <button type="button" className="btn primary" onClick={() => location.reload()}>Intentar de nuevo</button>
+        {this.props.path !== '/' && <Link className="btn ghost" to="/">Ir al inicio</Link>}
+        <details>
+          <summary>Detalle técnico</summary>
+          <small className="muted">{this.state.err.slice(0, 300)}</small>
+        </details>
       </section>
     )
   }

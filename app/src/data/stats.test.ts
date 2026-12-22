@@ -82,6 +82,14 @@ describe('estadísticas del periodo', () => {
     expect(s.productProfitCents).toBe(90000 + 80000 + 160000)
   })
 
+  it('un mueble a la medida (línea sin producto) no cuenta como pura ganancia', async () => {
+    await createSale(B, { items: [{ name: 'Clóset a la medida', quantity: 1, unitPriceCents: 1500000 }], date: '2026-03-05T18:00:00.000Z' })
+    expect((await computeStats(B, 'month', '2026-03-15', MX)).productProfitCents).toBeUndefined()
+    const silla = await createProduct(B, { name: 'Silla', priceCents: 85000, costCents: 40000, stock: 5 })
+    await createSale(B, { items: [{ productId: silla.id, quantity: 1, unitPriceCents: 85000 }, { name: 'Flete', quantity: 1, unitPriceCents: 20000 }], date: '2026-03-06T18:00:00.000Z' })
+    expect((await computeStats(B, 'month', '2026-03-15', MX)).productProfitCents).toBe(45000)
+  })
+
   it('las barras usan el día del negocio (una venta a las 23:30 cae en su día)', async () => {
     await negocio()
     const s = await computeStats(B, 'month', '2026-03-15', MX)
@@ -114,7 +122,7 @@ describe('estadísticas del periodo', () => {
 
   it('un periodo vacío da ceros y listas vacías', async () => {
     const s = await computeStats(B, 'week', '2026-03-15', MX)
-    expect(s).toMatchObject({ salesCents: 0, salesCount: 0, avgTicketCents: 0, productProfitCents: 0, topProducts: [], expensesByCategory: [], incomeByMethod: [] })
+    expect(s).toMatchObject({ salesCents: 0, salesCount: 0, avgTicketCents: 0, productProfitCents: undefined, topProducts: [], expensesByCategory: [], incomeByMethod: [] })
     expect(s.buckets).toHaveLength(7)
   })
 })
@@ -149,7 +157,7 @@ describe('reporte', () => {
     for (const l of lines) expect(l.text.length).toBeLessThanOrEqual(80)
     expect(text).toMatch(/REPORTE · marzo.* 2026/)
     expect(text).toMatch(/Ventas registradas \(3, ticket promedio \$2,733\.33\)\s+\$8,200\.00/)
-    expect(text).toMatch(/Utilidad \(cobrado - pagado\)\s+\$6,600\.00/) // el signo − se escribe como - en el PDF
+    expect(text).toMatch(/Ganancia \(cobrado - gastado\)\s+\$6,600\.00/) // el signo − se escribe como - en el PDF
     expect(text).toMatch(/^1 mar.* 2026\s+\$1,700\.00$/m)
     expect(text).toMatch(/Silla\s+6\s+\$4,900\.00\s+\$2,500\.00/)
     expect(text).toMatch(/Materiales \(77 %\)\s+\$1,000\.00/)

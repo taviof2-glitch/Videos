@@ -3,13 +3,18 @@
 // (las reglas reales se prueban contra Postgres en src/sync/*.pg.test.ts). Necesita `playwright` (ya viene en el entorno).
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { createServer } from 'node:net'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require('playwright')
-const PORT = 4178
+// Un puerto libre: con uno fijo se podía probar sin querer otro servidor ya abierto (p. ej. el de desarrollo) en vez de dist/.
+const PORT = await new Promise((ok, bad) => {
+  const s = createServer().once('error', bad).listen(0, () => { const { port } = s.address(); s.close(() => ok(port)) })
+})
 const SUPABASE = 'opgiubxgxmzyjatexfzg.supabase.co'
 
-const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
+// Directo con node (sin npx): así, al terminar, se apaga el servidor y no solo quien lo abrió.
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore', cwd: new URL('..', import.meta.url) })
 const stop = () => server.kill()
 process.on('exit', stop)
 for (let i = 0; i < 50; i++) {
@@ -81,7 +86,7 @@ const check = (ok, text) => {
 const goto = (page, path) => page.evaluate((p) => { history.pushState({}, '', p); dispatchEvent(new PopStateEvent('popstate')) }, path)
 
 const browser = await chromium.launch()
-const context = await browser.newContext({ viewport: { width: 390, height: 800 }, serviceWorkers: 'block' })
+const context = await browser.newContext({ viewport: { width: 390, height: 800 } })
 await context.route(`https://${SUPABASE}/**`, fakeSupabase)
 const page = await context.newPage()
 page.on('pageerror', (e) => { console.log('✗ error de página:', e.message); failed++ })
@@ -102,10 +107,14 @@ try {
 
   await goto(page, '/inventario/nuevo')
   await page.getByLabel('Nombre', { exact: false }).first().fill('Banca')
-  await page.getByLabel('Cantidad disponible *').fill('5')
+  await page.getByLabel('Cantidad disponible').fill('5')
   await page.getByLabel('Precio de venta').fill('700')
   await page.getByRole('button', { name: /Guardar|Crear|Agregar/ }).last().click()
   await page.waitForTimeout(500)
+
+  // Las pantallas se descargan por separado: sin red las sirve el service worker, como en el teléfono. Se espera a que
+  // termine de guardarlas y tome la página, porque antes de eso la app todavía no puede abrir pantallas sin conexión.
+  await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller), undefined, { timeout: 30000 })
 
   // ── Sin red ──
   offline = true
@@ -119,7 +128,8 @@ try {
   await page.getByText(/Pedido P-[0-9A-F]{6}/).first().waitFor({ timeout: 5000 })
   check(true, 'sin red: el pedido se crea con folio provisional «P-…»')
   await goto(page, '/pedidos')
-  await page.getByText('Olga').first().waitFor()
+  // El renglón de la lista, no el «Olga» del detalle que todavía se ve mientras cambia la pantalla.
+  await page.locator('a.quote-row', { hasText: 'Olga' }).waitFor()
   const list = await page.locator('body').innerText()
   console.log('  lista:', JSON.stringify(list.replace(/\s+/g, ' ').slice(0, 200)))
   check(/P-[0-9A-F]{6}/.test(list), 'sin red: la lista muestra el folio provisional')

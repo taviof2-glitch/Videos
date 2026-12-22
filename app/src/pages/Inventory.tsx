@@ -10,7 +10,9 @@ import Thumb from '../ui/Thumb'
 import { useCan } from '../ui/actor'
 import { Package, TriangleAlert } from 'lucide-react'
 
-const STATUS_LABEL = { ok: 'Disponible', low: 'Stock bajo', out: 'Agotado' } as const
+const STATUS_LABEL = { ok: 'Disponible', low: 'Quedan pocos', out: 'Agotado' } as const
+
+const PAGE = 40
 
 export default function Inventory({ business }: { business: Business }) {
   const [params, setParams] = useSearchParams()
@@ -25,6 +27,11 @@ export default function Inventory({ business }: { business: Business }) {
     () => listProducts(business.id, { search, categoryId, onlyRestock }),
     [business.id, search, categoryId, onlyRestock],
   )
+
+  // El tope vuelve al principio cuando cambia la búsqueda o el filtro.
+  const listKey = `${search}|${categoryId}|${onlyRestock}`
+  const [page, setPage] = useState({ key: listKey, limit: PAGE })
+  const limit = page.key === listKey ? page.limit : PAGE
 
   function setFilter(key: string, value: string) {
     const next = new URLSearchParams(params)
@@ -87,14 +94,14 @@ export default function Inventory({ business }: { business: Business }) {
 
           {categories.length > 0 && (
             <div className="chips" role="group" aria-label="Categorías">
-              <button type="button" className={`chip ${categoryId ? '' : 'on'}`} onClick={() => setFilter('categoria', '')}>
+              <button type="button" className={`chip ${categoryId ? '' : 'on'}`} aria-pressed={!categoryId} onClick={() => setFilter('categoria', '')}>
                 Todas
               </button>
               {categories.map((c) => (
                 <button
                   key={c.id}
                   type="button"
-                  className={`chip ${categoryId === c.id ? 'on' : ''}`}
+                  className={`chip ${categoryId === c.id ? 'on' : ''}`} aria-pressed={categoryId === c.id}
                   onClick={() => setFilter('categoria', c.id)}
                 >
                   {c.name}
@@ -107,9 +114,10 @@ export default function Inventory({ business }: { business: Business }) {
             {products.length === 0 ? (
               <p className="muted">Ningún producto coincide con la búsqueda.</p>
             ) : (
-              products.map((p) => <ProductRow key={p.id} product={p} currency={business.currency} />)
+              products.slice(0, limit).map((p) => <ProductRow key={p.id} product={p} currency={business.currency} />)
             )}
           </section>
+          {products.length > limit && <button type="button" className="btn ghost" onClick={() => setPage({ key: listKey, limit: limit + PAGE })}>Ver más ({products.length - limit})</button>}
 
           <div className="quick">
             <Link to="/compras/nueva" className="btn primary">Registrar compra</Link>

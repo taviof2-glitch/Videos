@@ -3,8 +3,8 @@ import { defaultValues, templateOf, type BaseState } from './bases'
 import { createBusiness } from './business'
 import { createContact } from './contacts'
 import { db } from './db'
-import { startJob } from './jobs'
-import { baseItems, materialNeeds } from './materialNeeds'
+import { listJobs, setJobStage, startJob, updateJob } from './jobs'
+import { baseItems, materialDue, materialNeeds } from './materialNeeds'
 import { saveMaterial } from './materials'
 import { createQuote } from './quotes'
 import { DEFAULT_CONFIG } from './quoter'
@@ -91,5 +91,42 @@ describe('material editado a mano', () => {
     await autoUseOnCut(biz.id, id)
     expect((await db.business.get(biz.id))!.materials!.find((m) => m.id === nogal.id)!.stock).toBe(2)
     expect((await listJobs(biz.id)).find((j) => j.id === id)!.job.materialUse?.lines[0]).toMatchObject({ materialId: nogal.id, qty: 3 })
+  })
+})
+
+describe('unidades distintas', () => {
+  it('8 piezas de la obra contra cajas del taller: no inventa un faltante en cajas ni lo manda al pedido', async () => {
+    const id = await jobFromBase('Closet C', '2026-12-05')
+    const { updateJob } = await import('./jobs')
+    await updateJob(id, { materialList: [{ name: 'Bisagras', qty: 8, unit: 'piezas' }] })
+    await saveMaterial(biz.id, { name: 'Bisagras', unit: 'cajas', stock: 2, prices: [{ supplier: 'Tepa', priceCents: 38000 }] })
+    const b = (await db.business.get(biz.id))!
+    const n = await materialNeeds(b)
+    expect(n.lines).toMatchObject([{ name: 'Bisagras', unit: 'piezas', need: 8, short: 0, clash: 'cajas', materialId: '' }])
+    expect(n.buyCents).toBe(0)
+    expect(n.unknown).toEqual([])
+    expect(n.jobs[0].items[0]).toMatchObject({ unit: 'piezas', missing: 0, clash: 'cajas' })
+    const { purchaseList } = await import('./purchaseList')
+    expect(await purchaseList(b)).toEqual([])
+  })
+})
+
+describe('aviso de material antes de entregar', () => {
+  it('avisa de las obras por empezar que se entregan en 7 días o menos y les falta material', async () => {
+    const pronto = await jobFromBase('Closet pronto', '2026-12-08')
+    await jobFromBase('Closet lejos', '2026-12-09')
+    const tarde = await jobFromBase('Closet tarde', '2026-11-28')
+    const comprado = await jobFromBase('Closet comprado', '2026-12-02')
+    await setJobStage(comprado, 'material')
+    const b = (await db.business.get(biz.id))!
+    const due = materialDue(b, await listJobs(biz.id), '2026-12-01')
+    expect(due.map((d) => d.id)).toEqual([tarde, pronto])
+    expect(due[1]).toMatchObject({ title: 'Closet pronto', due: '2026-12-08' })
+    expect(due[1].missing).toBeGreaterThan(0)
+    // Con el material ya en el taller no avisa.
+    await updateJob(pronto, { materialList: [{ name: 'Jaladeras', qty: 4, unit: 'piezas' }] })
+    await updateJob(tarde, { materialList: [{ name: 'Jaladeras', qty: 2, unit: 'piezas' }] })
+    await saveMaterial(biz.id, { name: 'Jaladeras', unit: 'piezas', stock: 500 })
+    expect(materialDue((await db.business.get(biz.id))!, (await listJobs(biz.id)).filter((j) => j.id === pronto || j.id === tarde), '2026-12-01')).toEqual([])
   })
 })

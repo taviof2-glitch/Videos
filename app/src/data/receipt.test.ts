@@ -6,7 +6,7 @@ import { buildPdf, layoutLine, LETTER_PAPER, paginate, toLatin1, twoColumns, wra
 import { createProduct } from './products'
 import { buildReceipt, receiptFileName, receiptLines, receiptPdf, receiptText } from './receipt'
 import { createSale, getItems, getTransaction } from './transactions'
-import type { Business } from './types'
+import type { Business, Quote } from './types'
 
 const B = 'negocio-1'
 const business: Business = {
@@ -128,6 +128,54 @@ describe('comprobante', () => {
     expect(receiptLines(r).map((l) => l.text).join('\n')).toContain('Saldo pendiente')
     expect(receiptLines(r).map((l) => l.text).join('\n')).not.toMatch(/fiado/i)
     expect(r.payment).toBe('Anticipo recibido')
+  })
+
+  it('una venta fiada ya pagada completa dice «Liquidado», sin anticipo ni saldo, y hasta cuándo cubre la garantía', async () => {
+    const olga = await createContact(B, 'customer', { name: 'Olga' })
+    const sale = await createSale(B, { amountCents: 100000, contactId: olga.id, credit: true })
+    await addPayment(olga.id, 100000)
+    const paid = (await contactDebts(olga.id))[0].paidCents
+    const r = buildReceipt({ business, sale: (await getTransaction(sale.id))!, items: [], contact: olga, paidCents: paid, warrantyUntil: '2027-12-20' })
+    const text = receiptText(r)
+    expect(text).toContain('Pago: Liquidado')
+    expect(text).not.toMatch(/Anticipo|Saldo pendiente/)
+    expect(text).toMatch(/Garantía hasta el 20 dic.* 2027/)
+    expect(receiptLines(r).map((l) => l.text).join(' ')).toMatch(/Garantía hasta el/)
+  })
+
+  it('un encargo con anticipo dice «Recibo de anticipo», cuándo se entrega y cuándo se paga el resto', async () => {
+    const olga = await createContact(B, 'customer', { name: 'Olga' })
+    const sale = await createSale(B, { amountCents: 555000, contactId: olga.id, credit: true })
+    const job = { stage: 'anticipo', startedAt: '', deliveryDate: '2027-02-10' }
+    const quote = { transactionId: sale.id, quoter: { delivery: '3 semanas' }, job } as unknown as Quote
+    const r = buildReceipt({ business, sale, items: [], contact: olga, paidCents: 277500, quote })
+    const text = receiptText(r)
+    expect(text).toContain('Recibo de anticipo')
+    expect(text).toContain('El resto ($2,775.00) se paga al entregar')
+    expect(text).toMatch(/Entrega aprox\.: 10 feb.* 2027/)
+    expect(text).toContain('¡Gracias por tu confianza!')
+    expect(text).not.toMatch(/Comprobante de venta|Gracias por tu compra/)
+    const ticket = receiptLines(r).map((l) => l.text).join(' ')
+    expect(ticket).toContain('RECIBO DE ANTICIPO')
+    expect(ticket).toContain('se paga al entregar')
+    // Sin fecha de obra se dice el tiempo prometido; con fecha límite, esa.
+    const sinObra = buildReceipt({ business, sale: { ...sale, dueDate: '2027-03-01' }, items: [], paidCents: 277500, quote: { ...quote, job: undefined } })
+    expect(sinObra.deliveryLabel).toBe('Entrega aprox.: 3 semanas')
+    expect(receiptText(sinObra)).toMatch(/se paga a más tardar el 1 mar.* 2027/)
+    expect(receiptText(sinObra)).not.toContain('Fecha de liquidación')
+    // Ya entregado: no promete entrega ni «al entregar».
+    const entregado = buildReceipt({ business, sale, items: [], paidCents: 277500, quote: { ...quote, job: { ...job, deliveredAt: '2027-02-10' } } as unknown as Quote })
+    expect(entregado).toMatchObject({ title: 'Recibo de pago' })
+    expect(receiptText(entregado)).not.toMatch(/Entrega aprox|al entregar/)
+    // Liquidado.
+    expect(receiptText(buildReceipt({ business, sale, items: [], paidCents: 555000, quote }))).toContain('Recibo de pago · Pagado')
+  })
+
+  it('una venta de contado se queda como comprobante de venta aunque salga de una cotización', async () => {
+    const sale = await createSale(B, { amountCents: 25000, concept: 'Mesa' })
+    const r = buildReceipt({ business, sale, items: [], quote: { transactionId: sale.id, quoter: { delivery: '3 semanas' } } as unknown as Quote })
+    expect(r).toMatchObject({ title: 'Comprobante de venta', thanks: '¡Gracias por tu compra!' })
+    expect(r.deliveryLabel).toBeUndefined()
   })
 
   it('muestra el descuento de una línea en el texto y en el ticket', async () => {

@@ -269,6 +269,10 @@ describe('recordatorio por WhatsApp', () => {
     expect(reminderMessage({ ...base, overdue: false })).toBe('Hola Olga, te saluda Carpintería López. Te recuerdo que tienes un saldo pendiente de $1,250.50. Gracias por tu apoyo.')
     expect(reminderMessage({ ...base, dueDate: '2026-06-01', overdue: true })).toMatch(/vencido desde el 1 jun.* 2026/)
     expect(reminderMessage({ ...base, dueDate: '2026-07-01', overdue: false })).toMatch(/con fecha límite el 1 jul.* 2026/)
+    // Si solo una parte ya venció, no se llama vencido a todo el saldo.
+    const parte = reminderMessage({ ...base, dueDate: '2026-06-01', overdue: true, overdueCents: 50000 })
+    expect(parte).toMatch(/saldo pendiente de \$1,250\.50; de eso, \$500\.00 venció el 1 jun.* 2026\. Gracias/)
+    expect(reminderMessage({ ...base, dueDate: '2026-06-01', overdue: true, overdueCents: 125050 })).toMatch(/vencido desde el 1 jun/)
     const url = whatsappLink('Hola, ¿qué tal? & más', '33 1234 5678')
     expect(url).toBe('https://wa.me/523312345678?text=Hola%2C%20%C2%BFqu%C3%A9%20tal%3F%20%26%20m%C3%A1s')
     expect(whatsappLink('Hola', '')).toBe('https://wa.me/?text=Hola')
@@ -290,5 +294,28 @@ describe('editar un abono', () => {
     expect(live).toHaveLength(1)
     expect(live[0]).toMatchObject({ date: '2026-11-20T15:00:00.000Z', method: 'transfer', amountCents: 200000 })
     expect(await contactBalance(c.id)).toBe(300000)
+  })
+})
+
+describe('fecha y orden de los abonos', () => {
+  it('no acepta un abono con fecha futura, ni al anotarlo ni al editarlo', async () => {
+    const { editPayment } = await import('./debts')
+    const c = await cliente()
+    await fiar(c.id, 100000)
+    const future = new Date(Date.now() + 24 * 3600_000).toISOString()
+    await expect(addPayment(c.id, 1000, { date: future })).rejects.toThrow(/no puede ser futura/)
+    await expect(addPayment(c.id, 1000, { date: 'mañana' })).rejects.toThrow(/no es válida/)
+    expect(await contactBalance(c.id)).toBe(100000)
+    // Un reloj un par de minutos adelantado no estorba.
+    const batch = await addPayment(c.id, 1000, { date: new Date(Date.now() + 2 * 60_000).toISOString() })
+    await expect(editPayment(batch, { date: future })).rejects.toThrow(/no puede ser futura/)
+    expect(await contactBalance(c.id)).toBe(99000)
+  })
+
+  it('dos abonos con la misma fecha salen en el orden en que se anotaron, el último primero', () => {
+    const row = (batchId: string, amountCents: number, createdAt: string) => ({ id: batchId, businessId: B, transactionId: 't', contactId: 'c', batchId, direction: 'in' as const, amountCents, method: 'cash' as const, date: '2026-06-10T16:00:00.000Z', createdAt, updatedAt: createdAt })
+    const rows = [row('a', 150, '2026-06-10T16:00:01.000Z'), row('c', 500000, '2026-06-10T16:00:30.000Z'), row('b', 200000, '2026-06-10T16:00:15.000Z')]
+    expect(groupPayments(rows).map((b) => b.batchId)).toEqual(['c', 'b', 'a'])
+    expect(groupPayments([...rows].reverse()).map((b) => b.batchId)).toEqual(['c', 'b', 'a'])
   })
 })

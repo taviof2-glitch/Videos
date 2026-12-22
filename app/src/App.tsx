@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { getCurrentBusiness } from './data/business'
 import { migrateDocs } from './data/docs'
 import { seedDefaultExpenseCategories } from './data/categories'
+import { relinkLocalJobs } from './data/jobs'
 import { can, currentActor, type Permission } from './data/team'
 import { ActorContext, useActor } from './ui/actor'
 import Layout from './ui/Layout'
@@ -86,6 +87,11 @@ export default function App() {
   useEffect(() => {
     if (businessId) void seedDefaultExpenseCategories(businessId)
   }, [businessId])
+  // Obras guardadas en la venta de una cotización (como se hacía antes) pasan a la cotización, donde está su despiece.
+  // Con cuenta conectada lo hace la sincronización, después de bajar lo último (ver sync/runner.ts).
+  useEffect(() => {
+    if (businessId) void relinkLocalJobs(businessId)
+  }, [businessId])
   // Planos, diseños, casas y despieces que aún vivían dentro del negocio pasan a su propia fila (no se pisan entre teléfonos).
   const legacyDocs = !!(business && (business.rooms || business.designs || business.housePlans || business.cutProjects))
   useEffect(() => {
@@ -108,9 +114,11 @@ export default function App() {
   if (actor === null) return <UserGate business={business} />
 
   // Cotizador y Asistente no se desmontan al cambiar de pestaña: al regresar siguen como los dejaste.
+  // Solo entra aquí lo que el usuario puede ver: un rebote montado y escondido lo regresaría a Inicio en cada cambio de pantalla.
+  const aiOk = can(actor, 'balance')
   const keep = {
     '/cotizador': <Quoter business={business} />,
-    '/asistente': <Need perm="balance"><Assistant business={business} /></Need>,
+    ...(aiOk && { '/asistente': <Assistant business={business} /> }),
   }
   return (
     <ActorContext.Provider value={actor}>
@@ -143,7 +151,7 @@ export default function App() {
         <Route path="cotizaciones/:id" element={<QuoteDetail business={business} />} />
         <Route path="cotizaciones/:id/editar" element={<QuoteForm business={business} />} />
         <Route path="negocio" element={<Need perm="owner"><BusinessProfile business={business} /></Need>} />
-        <Route path="negocios" element={<Businesses business={business} />} />
+        <Route path="negocios" element={<Need perm="owner"><Businesses business={business} /></Need>} />
         <Route path="cotizador" element={null} />
         <Route path="material" element={<Need perm="inventory"><Materials business={business} /></Need>} />
         <Route path="obras" element={<Jobs business={business} />} />
@@ -160,13 +168,14 @@ export default function App() {
         <Route path="disenar" element={<Designer business={business} />} />
         <Route path="casa" element={<House business={business} />} />
         <Route path="herramientas" element={<Tools business={business} />} />
+        <Route path="herramientas/:tab" element={<Tools business={business} />} />
         <Route path="modo-taller" element={<WorkMode business={business} />} />
         <Route path="plan" element={<WeekPlan business={business} />} />
-        <Route path="material-necesario" element={<MaterialNeeds business={business} />} />
+        <Route path="material-necesario" element={<Need perm="inventory"><MaterialNeeds business={business} /></Need>} />
         <Route path="galeria" element={<Gallery business={business} />} />
-        <Route path="papelera" element={<Trash business={business} />} />
+        <Route path="papelera" element={<Need perm="owner"><Trash business={business} /></Need>} />
         <Route path="corte" element={<Need perm="balance"><CashCut business={business} /></Need>} />
-        <Route path="asistente" element={null} />
+        <Route path="asistente" element={aiOk ? null : <Navigate to="/" replace />} />
         <Route path="pagos" element={<Need perm="expenses"><FixedPayments business={business} /></Need>} />
         <Route path="compras" element={<Need perm="expenses"><Purchases business={business} /></Need>} />
         <Route path="compras/nueva" element={<Need perm="expenses"><PurchaseForm business={business} /></Need>} />

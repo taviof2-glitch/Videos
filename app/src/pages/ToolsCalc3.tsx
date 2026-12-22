@@ -4,6 +4,7 @@ import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { arcRadius, baseboards, counterHeight, drumDoor, jointFor, linearCut, panelDoor, solidTop, stairs, STANDARD_SIZES, tableSeats, mortarMix, type MixPart, tvPlacement, WOOD_MOVE, woodMovement } from '../data/shopCalc3'
 import type { Business } from '../data/types'
+import { useDraft } from '../ui/useDraft'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 function useFields<T extends Record<string, string>>(init: T) {
@@ -33,7 +34,7 @@ function DrumDoor() {
       <Pieces rows={[{ n: 'Cabecera (va completa)', l: r.cabecera.largo, a: r.cabecera.ancho, q: 1 }, { n: 'Marcos de los lados (se rebajan)', l: r.marcos.largo, a: r.marcos.ancho, q: 2 }]} />
       <h3>Bastidor de la puerta</h3>
       <Pieces rows={r.bastidor} />
-      <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+      <ul className="notes-list">{r.notes.map((n) => <li key={n}>{n}</li>)}</ul>
     </>) : <Bad>Revisa las medidas.</Bad>}
   </>)
 }
@@ -48,8 +49,8 @@ function PanelDoor() {
   </>)
 }
 
-function Linear({ sierra }: { sierra: number }) {
-  const [rows, setRows] = useState([{ largo: '2400', cant: '2' }, { largo: '900', cant: '4' }])
+function Linear({ sierra, businessId }: { sierra: number; businessId: string }) {
+  const [rows, setRows, clear] = useDraft(businessId, 'barras', [{ largo: '2400', cant: '2' }, { largo: '900', cant: '4' }])
   const f = useFields({ barra: '2440' })
   const r = linearCut(rows.map((x) => ({ largo: num(x.largo), cant: num(x.cant) })), f.n('barra'), sierra)
   return (<>
@@ -62,8 +63,9 @@ function Linear({ sierra }: { sierra: number }) {
       </div>
     ))}
     <button type="button" className="btn ghost small" onClick={() => setRows([...rows, { largo: '', cant: '1' }])}><Plus size={16} aria-hidden /> Agregar medida</button>
+    <button type="button" className="btn ghost small" onClick={clear}>Limpiar la lista</button>
     <Big small="Necesitas" after={`Se aprovecha el ${r.usedPct} %.`}>{r.bars.length} {r.bars.length === 1 ? 'barra' : 'barras'}</Big>
-    <ul className="notes">{r.bars.map((b, i) => <li key={i}>Barra {i + 1}: {b.cuts.join(' + ')} mm · sobran {b.left} mm</li>)}</ul>
+    <ul className="notes-list">{r.bars.map((b, i) => <li key={i}>Barra {i + 1}: {b.cuts.join(' + ')} mm · sobran {b.left} mm</li>)}</ul>
     {r.tooLong.length > 0 && <Bad>No caben en una barra: {r.tooLong.join(', ')} mm.</Bad>}
   </>)
 }
@@ -98,7 +100,7 @@ function Joint() {
     <label>Cómo se unen<select value={tipo} onChange={(e) => setTipo(e.target.value as 'canto' | 'cara')}><option value="canto">Cara contra canto (como lateral con base)</option><option value="cara">Cara contra cara (una encima de otra)</option></select></label>
     <div className="two">{f.field('a', 'Grosor que atraviesa (mm)')}{f.field('b', 'Grosor que recibe (mm)')}{f.field('l', 'Largo de la unión (mm)')}</div>
     <Big small="Tornillo" after={`${r.tornillos} tornillos, a ${r.marks.join(', ')} mm desde una orilla.`}>{r.calibre.split(' ')[0]} × {r.tornillo} mm</Big>
-    <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}<li>Con tarugos: {r.tarugos} de {r.tarugo} mm en las mismas marcas, con barreno de {r.tarugo} mm.</li></ul>
+    <ul className="notes-list">{r.notes.map((n) => <li key={n}>{n}</li>)}<li>Con tarugos: {r.tarugos} de {r.tarugo} mm en las mismas marcas, con barreno de {r.tarugo} mm.</li></ul>
   </>)
 }
 
@@ -109,7 +111,7 @@ function Stairs() {
     <div className="two">{f.field('h', 'Altura a subir, de piso a piso (mm)')}{f.field('fondo', 'Largo disponible (mm; 0 si sobra)')}</div>
     {r ? (<>
       <p className={`note-box ${r.ok ? '' : 'bad'}`}><span className="result-big">{r.escalones} escalones</span><br />Peralte de {r.peralte} mm y huella de {r.huella} mm. La escalera avanza {r.largo} mm.</p>
-      <ul className="notes">{r.notes.map((n) => <li key={n}>{n}</li>)}<li>Lo cómodo: peralte de 17 a 18 cm y huella de 27 a 30 cm.</li></ul>
+      <ul className="notes-list">{r.notes.map((n) => <li key={n}>{n}</li>)}<li>Lo cómodo: peralte de 17 a 18 cm y huella de 27 a 30 cm.</li></ul>
     </>) : <Bad>Pon la altura a subir.</Bad>}
   </>)
 }
@@ -163,8 +165,8 @@ function Mortar() {
     <h3>Tu receta</h3>
     <div className="two">{f.field('arena', 'Arena (paladas)')}{f.field('cemento', 'Cemento (cucharadas)')}{f.field('agua', 'Agua (litros)')}{f.field('porBulto', 'Cucharadas por bulto (opcional)')}</div>
     <h3>Lo que vas a gastar</h3>
-    <div className="chips wrap" role="group" aria-label="De qué sabes cuánto vas a gastar">{(['arena', 'cemento', 'agua', 'bultos'] as MixPart[]).map((k) => <button key={k} type="button" className={`chip ${de === k ? 'on' : ''}`} onClick={() => setDe(k)}>{k === 'arena' ? 'Arena' : k === 'cemento' ? 'Cemento' : k === 'agua' ? 'Agua' : 'Bultos'}</button>)}</div>
-    {f.field('cantidad', `Cuántas ${UNIT[de]}`)}
+    <div className="chips wrap" role="group" aria-label="De qué sabes cuánto vas a gastar">{(['arena', 'cemento', 'agua', 'bultos'] as MixPart[]).map((k) => <button key={k} type="button" className={`chip ${de === k ? 'on' : ''}`} aria-pressed={de === k} onClick={() => setDe(k)}>{k === 'arena' ? 'Arena' : k === 'cemento' ? 'Cemento' : k === 'agua' ? 'Agua' : 'Bultos'}</button>)}</div>
+    {f.field('cantidad', `Cantidad (${UNIT[de]})`)}
     {r ? (<>
       <Big small="Ocupas" after={`Es ${r.mezclas} veces la receta.`}>{de === 'cemento' || de === 'bultos' ? `${r.arena} paladas de arena` : `${r.cemento} cucharadas de cemento`}</Big>
       <ul className="moves">
@@ -190,7 +192,7 @@ export function Calc3({ k, business }: { k: string; business: Business }) {
     {k === 'mezcla' && <Mortar />}
     {k === 'tambor' && <DrumDoor />}
     {k === 'marco' && <PanelDoor />}
-    {k === 'barras' && <Linear sierra={cfg.sierra} />}
+    {k === 'barras' && <Linear sierra={cfg.sierra} businessId={business.id} />}
     {k === 'cubierta' && <SolidTop business={business} />}
     {k === 'movimiento' && <Movement />}
     {k === 'union' && <Joint />}

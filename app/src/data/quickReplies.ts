@@ -9,12 +9,12 @@ export type QuickReply = { id: string; title: string; text: string; /** Lo escri
 export type ReplyContext = { customer?: string; business: string; title?: string; balanceCents?: number; currency?: string; date?: string }
 
 export const DEFAULT_REPLIES: QuickReply[] = [
-  { id: 'listo', title: 'Ya está tu mueble', text: 'Hola {nombre}, te saluda {negocio}. Ya quedó listo tu pedido ({mueble}). ¿Qué día y a qué hora te lo podemos llevar?' },
-  { id: 'instalar', title: 'Mañana instalamos', text: 'Hola {nombre}, te saluda {negocio}. Mañana vamos a instalar tu pedido ({mueble}). ¿A qué hora nos puedes recibir? Si puedes, deja despejado el lugar.' },
-  { id: 'anticipo', title: 'Falta el anticipo', text: 'Hola {nombre}, te saluda {negocio}. Para apartar tu lugar en el taller y comprar el material de tu pedido ({mueble}) solo falta el anticipo. ¿Cuándo te queda bien darlo?' },
-  { id: 'saldo', title: 'Recordar el saldo', text: 'Hola {nombre}, te saluda {negocio}. Te recuerdo que de tu pedido ({mueble}) queda un saldo de {saldo}. ¿Cómo prefieres pagarlo, efectivo o transferencia?' },
-  { id: 'camino', title: 'Vamos en camino', text: 'Hola {nombre}, te saluda {negocio}. Ya vamos en camino con tu pedido ({mueble}). Llegamos en un ratito.' },
-  { id: 'avance', title: 'Cómo va tu mueble', text: 'Hola {nombre}, te saluda {negocio}. Vamos avanzando con tu pedido ({mueble}); la entrega está para el {fecha}. Cualquier duda aquí estamos.' },
+  { id: 'listo', title: 'Ya está tu mueble', text: 'Hola {nombre}, te saluda {negocio}. Ya terminamos tu {mueble}. ¿Qué día y a qué hora te lo podemos llevar?' },
+  { id: 'instalar', title: 'Mañana instalamos', text: 'Hola {nombre}, te saluda {negocio}. Mañana vamos a instalar tu {mueble}. ¿A qué hora nos puedes recibir? Si puedes, deja despejado el lugar.' },
+  { id: 'anticipo', title: 'Falta el anticipo', text: 'Hola {nombre}, te saluda {negocio}. Para apartar tu lugar en el taller y comprar el material de tu {mueble} solo falta el anticipo. ¿Cuándo te queda bien darlo?' },
+  { id: 'saldo', title: 'Recordar el saldo', text: 'Hola {nombre}, te saluda {negocio}. Te recuerdo que de tu {mueble} queda un saldo de {saldo}. ¿Cómo prefieres pagarlo, efectivo o transferencia?' },
+  { id: 'camino', title: 'Vamos en camino', text: 'Hola {nombre}, te saluda {negocio}. Ya vamos en camino con tu {mueble}. Llegamos en un ratito.' },
+  { id: 'avance', title: 'Cómo va tu mueble', text: 'Hola {nombre}, te saluda {negocio}. Vamos avanzando con tu {mueble}; la entrega está para el {fecha}. Cualquier duda aquí estamos.' },
   { id: 'medir', title: 'Ir a medir', text: 'Hola {nombre}, te saluda {negocio}. Para darte un precio exacto necesito ir a medir. ¿Qué día y a qué hora te queda bien?' },
   { id: 'gracias', title: 'Gracias por tu compra', text: 'Hola {nombre}, muchas gracias por confiar en {negocio}. Esperamos que lo disfrutes mucho. Si conoces a alguien que necesite un mueble, con gusto lo atendemos.' },
 ]
@@ -34,7 +34,8 @@ export function fillReply(text: string, c: ReplyContext): string {
     .replace(/\s*\(\s*\)/g, '')
     .replace(/ queda un saldo de\s*\./g, ' queda un saldo pendiente.')
     .replace(/; la entrega está para el\s*\./g, '.')
-    .replace(/\btu\s+(?=[,.;?]|se\b)/g, 'tu pedido ')
+    .replace(/\btu\s+(?=[,.;?]|se\b|solo\b|queda\b)/g, 'tu pedido ')
+    .replace(/\btu (?=(?:[2-9]|[1-9]\d+) )/g, 'tus ')
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\s+([,.;?])/g, '$1')
     .trim()

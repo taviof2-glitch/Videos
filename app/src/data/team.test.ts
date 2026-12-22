@@ -7,7 +7,7 @@ import { createOrder, payOrder } from './orders'
 import { createProduct } from './products'
 import { convertQuote, createQuote } from './quotes'
 import { createExpense, createSale } from './transactions'
-import { can, createEmployee, currentActor, listEmployees, lock, login, removeEmployee, setOwnerPin, SOLO_OWNER, teamEnabled, updateEmployee } from './team'
+import { can, createEmployee, currentActor, disableTeam, listEmployees, lock, login, removeEmployee, resetOwnerPin, setOwnerPin, SOLO_OWNER, teamEnabled, updateEmployee } from './team'
 
 let B: string
 beforeEach(async () => {
@@ -83,6 +83,44 @@ describe('empleados con PIN', () => {
     expect(['balance', 'expenses', 'inventory', 'void'].every((p) => can(o, p as never))).toBe(true)
     await updateEmployee(rosa.id, { permissions: ['balance'] })
     expect((await currentActor(B)) && can((await login(B, rosa.id, '1234')), 'balance')).toBe(true)
+  })
+})
+
+describe('quitar los PINs y recuperar el del dueño', () => {
+  it('quitar PINs pide el PIN del dueño y que no queden empleados que puedan entrar', async () => {
+    const owner = await setOwnerPin(B, '9999')
+    const rosa = await createEmployee(B, { name: 'Rosa', pin: '1234', permissions: [] })
+    await expect(disableTeam(B, '0000')).rejects.toThrow('PIN incorrecto')
+    await expect(disableTeam(B, '9999')).rejects.toThrow(/empleados/)
+    expect(await teamEnabled(B)).toBe(true)
+    await updateEmployee(rosa.id, { active: false })
+    await disableTeam(B, '9999')
+    expect(await teamEnabled(B)).toBe(false)
+    expect(await currentActor(B)).toEqual(SOLO_OWNER)
+    // El borrado viaja al otro teléfono: la fila del dueño queda marcada y en la cola de subida.
+    expect((await db.employee.get(owner.id))?.deletedAt).toBeTruthy()
+    expect((await db.outbox.toArray()).some((e) => e.tbl === 'employee' && e.rowId === owner.id)).toBe(true)
+  })
+
+  it('después de quitarlos se pueden volver a activar con otro PIN', async () => {
+    await setOwnerPin(B, '9999')
+    await disableTeam(B, '9999')
+    const again = await setOwnerPin(B, '4321')
+    expect(await teamEnabled(B)).toBe(true)
+    await lock(B)
+    expect((await login(B, again.id, '4321')).role).toBe('owner')
+  })
+
+  it('olvidé mi PIN: el dueño pone uno nuevo, queda dentro y el anterior ya no sirve', async () => {
+    const owner = await setOwnerPin(B, '9999')
+    await lock(B)
+    expect(await currentActor(B)).toBeNull()
+    await expect(resetOwnerPin(B, '12')).rejects.toThrow(/4 a 6/)
+    await resetOwnerPin(B, '2468')
+    expect((await currentActor(B))?.role).toBe('owner')
+    await lock(B)
+    await expect(login(B, owner.id, '9999')).rejects.toThrow('PIN incorrecto')
+    expect((await login(B, owner.id, '2468')).role).toBe('owner')
   })
 })
 

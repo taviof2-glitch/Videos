@@ -64,7 +64,7 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, real, rea
   }
 
   return (
-    <details className="card form fold-card my-price">
+    <details className="card form fold-card">
       <summary><h2>Mi precio <small className="muted">· {habit && habitCents > 0 && habitCents !== cents ? `la app aprendió: ${money(habitCents)}` : 'si lo darías en otra cantidad'}</small></h2></summary>
       <label>
         ¿En cuánto lo darías tú? <small className="muted">(sin IVA · sugerido {money(sugCents)})</small>
@@ -79,13 +79,13 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, real, rea
       {habit && habitCents > 0 && habitCents !== cents && (
         <p className="note-box" role="status">
           La app aprendió de {habit.n === 1 ? 'tu cotización' : `tus ${habit.n} cotizaciones`} de este mueble{habit.won ? ` (${habit.won} ${habit.won === 1 ? 'aceptada' : 'aceptadas'}${habit.lost ? `, ${habit.lost} ${habit.lost === 1 ? 'rechazada' : 'rechazadas'}` : ''})` : ''}: lo das {Math.abs(habit.pct)} % {habit.pct > 0 ? 'arriba' : 'abajo'} del sugerido. Serían <strong>{money(habitCents)}</strong> <small className="muted">(confianza {confWord(habit.conf)}; sube con cada cotización que guardas)</small>.{' '}
-          <button type="button" className="btn small" onClick={() => onChange(habitCents, [])}>Usar</button>
+          <button type="button" className="btn ghost small" onClick={() => onChange(habitCents, [])}>Usar</button>
         </p>
       )}
       {real && realExtra > 0 && (
         <p className="note-box" role="status">
           En tus obras de este mueble ({real.jobs}) {[(real.hoursPct ?? 0) > 0 && `te tardas ${real.hoursPct} % más`, (real.matPct ?? 0) > 0 && `gastas ${real.matPct} % más material`].filter(Boolean).join(' y ')} de lo cotizado. Para cubrirlo serían <strong>{money(cur + realExtra)}</strong>.{' '}
-          <button type="button" className="btn small" onClick={() => onChange(cur + realExtra, extras)}>Sumar {money(realExtra)}</button>
+          <button type="button" className="btn ghost small" onClick={() => onChange(cur + realExtra, extras)}>Sumar {money(realExtra)}</button>
         </p>
       )}
       {winTip && <p className="note-box">{winTip}</p>}

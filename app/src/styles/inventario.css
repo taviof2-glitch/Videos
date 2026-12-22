@@ -1,0 +1,39 @@
+/* Estilos de «inventario». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* Editor «Lo que lleva la obra»: abajo del material van cantidad, unidad y quitar en una sola fila. */
+.job-mat-qty { display: grid; grid-template-columns: 5rem minmax(0, 1fr) var(--tap); gap: var(--sp-2); align-items: center; }
+.job-mat-row:last-of-type { border-bottom: 0; }
+
+/* Variantes: lo de «Mínimo, costo y código» se abre debajo de cada variante. */
+.variant-list .mini-fold > .form { margin-top: var(--sp-2); }
+
+/* Qué comprar: la nota de un material que se cuenta en otra unidad va en su propio renglón, a lo ancho. */
+.need-table .need-note { display: block; margin-top: var(--sp-1); font-weight: 400; color: var(--warn-ink); }
+
+/* Material del taller: los 3 pasos de comprar en una sola fila (ícono arriba, texto corto abajo). */
+.buy-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.buy-steps .btn { flex-direction: column; gap: var(--sp-1); min-height: 64px; padding: var(--sp-2) var(--sp-1); font-size: var(--fs-sm); white-space: nowrap; }
+
+/* Con el formulario de un material, el lector de tickets o «Compré material» abierto, el «+» flotante taparía su botón de guardar. */
+body:has(.mat-form, .ticket-reader, .bought-mat) .fab { display: none; }
+
+/* «Compré material» en la obra: dos caminos grandes, lado a lado. */
+.bought-mat { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--inset); }
+.bought-mat > .link { justify-self: start; }
+.bought-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.bought-options.one { grid-template-columns: minmax(0, 1fr); }
+.bought-options .btn { flex-direction: column; gap: var(--sp-1); min-height: 76px; padding: var(--sp-2); font-size: var(--fs-md); background: var(--card); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
+/* «Ya llegó»: la hoja puede traer muchos renglones; se desliza por dentro. */
+.arrival-sheet { max-height: 92dvh; overflow-y: auto; }
+
+/* Registrar compra: la lista del buscador se desliza en vez de cortarse. */
+.picker.scroll { max-height: 50vh; overflow-y: auto; }
+.picker .picker-more { color: var(--muted); font-size: var(--fs-sm); }
+
+/* Material de la obra: sus botones se reparten a lo ancho y parten el texto; antes ensanchaban la tarjeta a 360 px. */
+.job-material .quick { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.job-material .quick .btn.small { width: 100%; white-space: normal; }
+
+/* Qué comprar: aviso de retazos del mismo color, en su propio renglón. */
+.need-rests { display: block; margin-top: var(--sp-1); color: var(--gold-ink); }

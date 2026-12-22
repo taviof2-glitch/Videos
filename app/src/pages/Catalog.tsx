@@ -12,7 +12,7 @@ import { accountError, type CatalogPage } from '../sync/backend'
 import { getCatalogPage, setCatalogPage, useSyncStatus } from '../sync/runner'
 import { TriangleAlert } from 'lucide-react'
 import { addTapizToCatalog } from '../data/catalogTapiz'
-import { TAPIZ_KINDS, TAPIZ_PRICES, type TapizKind, type TapizSpec } from '../data/tapiz'
+import { TAPIZ_KINDS, type TapizKind, type TapizSpec } from '../data/tapiz'
 import { tapizPhoto } from '../ui/tapizPhoto'
 
 /** Dónde vive la página pública del catálogo en vivo (la app desplegada la sirve en /catalogo/). */
@@ -148,7 +148,7 @@ export default function Catalog({ business }: { business: Business }) {
         <h2>Cómo publicarlo o actualizarlo</h2>
         <ol className="steps">
           <li>Marca abajo los productos que quieres mostrar.</li>
-          <li>Pulsa <strong>Descargar catálogo</strong>.</li>
+          <li>Toca <strong>Descargar catálogo</strong>.</li>
           <li>Abre la página de tu catálogo, entra a <strong>Administrar</strong>, elige el archivo y pulsa <strong>Publicar</strong>.</li>
         </ol>
         <p className="muted">Los clientes ven una copia: si cambias precios o existencias, vuelve a descargar y publicar. Nunca se muestran tus costos ni cuántas piezas tienes, solo si un producto está agotado.</p>
@@ -194,8 +194,8 @@ function TapizCatalog({ business }: { business: Business }) {
   const run = async () => {
     setBusy(true); setMsg(undefined)
     try {
-      let prices: Partial<TapizSpec> = {}
-      try { prices = Object.fromEntries(Object.entries(JSON.parse(localStorage.getItem('houselite-tapiz2') ?? '{}') as Partial<TapizSpec>).filter(([k]) => k in TAPIZ_PRICES)) } catch { /* sin precios guardados */ }
+      // Los precios de tela, espuma y madera son los del negocio (los mismos del Cotizador en cualquier teléfono).
+      const prices: Partial<TapizSpec> = business.quoter?.extras?.tapiz ?? {}
       const kinds = Object.keys(TAPIZ_KINDS) as TapizKind[]
       const photos = Object.fromEntries((await Promise.all(kinds.map(async (k) => [k, await tapizPhoto(k).catch(() => undefined)] as const))).filter(([, b]) => !!b))
       const r = await addTapizToCatalog(business, { prices, photos })

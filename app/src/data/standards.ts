@@ -1,6 +1,7 @@
 // Estándar del taller: dónde va cada pieza, las reglas con las que la app saca el despiece, los avisos cuando un mueble
 // se sale de ellas y el conteo exacto de material de una obra. Las reglas están redactadas con nuestras palabras.
 import { edgeLength, fasteners, hardwareList, MDF_SHEET, type BPiece, type Hardware } from './bases'
+import { BOTTOM_RE } from './pieceNames'
 import type { QuoterConfig } from './quoter'
 import type { CutSheet } from './workshop'
 
@@ -24,7 +25,7 @@ const ROLES: [RegExp, string, string][] = [
   [/^Techo y base/i, 'Arriba y abajo, entre los dos laterales', 'Canto al frente.'],
   [/^Techo/i, 'Arriba del mueble', 'Canto al frente; si va encima de los laterales, también en los costados.'],
   [/^(Cubierta|Tablero|Repisa de trabajo)/i, 'Arriba, encima de los laterales', 'Canto grueso en los 4 lados; el vuelo queda al frente.'],
-  [/^Base/i, 'Piso del mueble, entre los laterales', 'Va arriba del zoclo, con el canto al frente.'],
+  [BOTTOM_RE, 'Piso del mueble, entre los laterales', 'Va arriba del zoclo, con el canto al frente.'],
   [/^Zoclo/i, 'Abajo, bajo la base, entre los laterales', 'El del frente va metido 50 mm; el de atrás, al ras.'],
   [/^(Amarre|Travesa|Larguero)/i, 'Tira que une los laterales o va a la pared', 'Arriba y atrás; por ella se fija el mueble al muro.'],
   [/^(Divisi[oó]n|Vertical)/i, 'De pie adentro del mueble, entre la base y el techo', 'Canto al frente. Mide su lugar arriba y abajo para que quede a plomo.'],
@@ -123,7 +124,7 @@ export function shopStandards(cfg: Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' 
     ] },
     { title: 'Medidas de uso', rules: [
       'Cocina: bajos de 90 cm con cubierta y 60 de fondo; alacena de 30 a 35 de fondo, a 50–60 cm sobre la cubierta.',
-      'Closet: fondo de 55 a 60 cm. Tubo para ropa corta a 100 cm y para ropa larga a 150 cm de espacio libre.',
+      'Clóset: fondo de 55 a 60 cm. Tubo para ropa corta a 100 cm y para ropa larga a 150 cm de espacio libre.',
       'Escritorio de 75 cm de alto con 60 cm libres para las piernas. Buró a ras del colchón.',
       'Mueble de más de 1.50 m de alto: se fija a la pared.',
     ] },

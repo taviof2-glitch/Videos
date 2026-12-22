@@ -1,0 +1,20 @@
+/* Estilos de «cotizador». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* «Mi precio» quedó viejo: aviso junto al precio con sus tres salidas. */
+.price-drift { display: grid; gap: var(--sp-2); }
+.price-drift-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* Precio propio por debajo del costo, sobre la tarjeta negra. */
+/* Y el dato que falta para que el precio valga (texto del anuncio, una medida, la cantidad). */
+.quoter-big.under, .quoter-under, .quoter-miss { color: var(--hero-neg); }
+.quoter-under, .quoter-miss { font-weight: 700; }
+.quoter-miss { font-size: var(--fs-md); }
+/* Renglón de producto: el precio no se parte y «Quitar» queda a la derecha. */
+.quoter-lines .row-end { flex-shrink: 0; }
+/* Nombres largos («Barra / mostrador…»): el botón se parte en dos renglones en vez de salirse de la pantalla. */
+.chips.wrap > .chip { max-width: 100%; white-space: normal; text-align: left; }
+/* Los grupos de medidas no crecen más que la pantalla aunque traigan un botón de texto largo. */
+.quoter-main fieldset { min-width: 0; }
+.quoter-main fieldset .btn { max-width: 100%; white-space: normal; }
+/* La fila de electrodomésticos se desliza dentro de su tarjeta en vez de ensanchar toda la pantalla. */
+.quoter-main > *, .quoter-main .chips.scroll-x { min-width: 0; }
+.quoter-main > details { grid-template-columns: minmax(0, 1fr); }

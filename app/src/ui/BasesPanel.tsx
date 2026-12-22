@@ -1,24 +1,26 @@
 import { toeOf } from '../data/front'
+import { Star } from 'lucide-react'
 import ToCutsButton from './ToCuts'
-import { useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import Furniture3D from './Furniture3D'
 import StylePicker from './StylePicker'
 import Plan2D from './Plan2D'
+import PriceCard from './PriceCard'
+import Sheets from './Sheets'
 import FurniturePicker from './FurniturePicker'
 import OffcutTools from './OffcutTools'
 import { usableRests } from '../data/offcuts'
 import { removeFavorite, saveFavorite } from '../data/favorites'
 import { labelsPdf } from '../data/labels'
-import { fieldMm, fieldShown, APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState, type Layout, type BPiece } from '../data/bases'
+import { MAX_IGUALES, MDF_SHEET, STD_NOTE, clampCount, fieldCount, fieldIssues, fieldMm, fieldShown, fieldWide, APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState } from '../data/bases'
 import { releaseModule, setModuleWidth } from '../data/kitchen3d'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modulesOf, STD, walls, type KitchenState, type KKind, type KModule, type Pared, type Spot } from '../data/kitchen'
 import { formatMoney } from '../data/money'
+import { readNumber } from '../data/number'
 import { baseStd, priceFromCost, type QuoterConfig } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
 import { downloadBlob } from './share'
-
-const PALETTE = ['#cfe3d6', '#f4dcb4', '#d9d4ef', '#f3cfcf', '#cde4ef', '#e6e1c9', '#d6ead0', '#efd7e7']
 
 /** Bases: elige un mueble, ajusta medidas y sale el despiece, el acomodo en hojas y el precio. */
 /** Plantillas agregadas con medidas de catálogo: el dueño debe confirmarlas una vez. */
@@ -38,15 +40,27 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
   const t = templateOf(state.key)
   const [raw, setRaw] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(state.values).map(([k, v]) => [k, String(v)])))
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
-  const r = useMemo(() => calcBase(state, cfg), [state, cfg])
+  // El despiece se calcula un paso atrás de lo que se teclea, para que escribir nunca se trabe.
+  const shown = useDeferredValue(state)
+  const stale = shown !== state
+  const r = useMemo(() => calcBase(shown, cfg), [shown, cfg])
+  const issues = fieldIssues(state, raw)
+  const firstError = Object.values(issues).find((x) => x.level === 'error')
   const [okTick, setOkTick] = useState(0)
   const checked = (() => { void okTick; try { return localStorage.getItem(`houselite-medidas-ok-${state.key}`) === '1' } catch { return true } })()
   const price = priceFromCost(cfg, r.material, r.hours, km, state.opts.suave, baseStd(r))
-  const sheetM2 = (cfg.hojaL * cfg.hojaA) / 1e6
-  const used = r.board.sheets.length ? Math.round((r.m2 / (r.board.sheets.length * sheetM2)) * 100) : 0
+  // El flete va una vez por cotización; se dice cuánto es para que cuadre con la Biblioteca, que enseña cada módulo sin flete.
+  const fleteCents = km > 0 ? price.priceCents - priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r)).priceCents : 0
+  // Lo que de verdad quedó acomodado en las hojas (nunca más de 100 %); las piezas que no caben se avisan aparte.
+  const used = r.board.sheets.length ? Math.min(100, Math.round(r.board.sheets.reduce((a, sh) => a + sh.usedPct, 0) / r.board.sheets.length)) : 0
+  const noCaben = [...r.board.tooBig, ...r.mdf.tooBig].map((i) => r.built.pieces[i])
+  const avisos = r.built.notes.filter((n) => n.startsWith(STD_NOTE))
+  const [ask, setAsk] = useState<'pass' | 'add'>()
   const money = (c: number) => formatMoney(c, business.currency)
   const pesos = (p: number) => money(Math.round(p * 100))
   const text = cutText(state, r, cfg)
+  const hojas = `${r.board.sheets.length} hoja${r.board.sheets.length === 1 ? '' : 's'}`
+  const m2 = Math.round(r.m2 * 100) / 100
 
   function pick(key: string) {
     const nt = templateOf(key)
@@ -68,7 +82,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
     try {
       await saveFavorite(business, favName ?? baseTitle(state), state)
       setFavName(undefined)
-      setFavMsg({ ok: true, text: '⭐ Guardado en favoritos.' })
+      setFavMsg({ ok: true, text: 'Guardado en favoritos.' })
     } catch (e) { setFavMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }) }
   }
   function preset(i: number) {
@@ -80,9 +94,12 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
   }
   function setValue(k: string, v: string) {
     setRaw({ ...raw, [k]: v })
-    const n = parseFloat(v.replace(',', '.'))
-    onChange({ ...state, values: { ...state.values, [k]: Number.isFinite(n) ? n : 0 } })
+    const fd = t.fields.find((x) => x.k === k)
+    const n = readNumber(v) ?? 0
+    onChange({ ...state, values: { ...state.values, [k]: fd && fieldCount(fd) ? clampCount(fd, n) : n } })
   }
+  /** Al salir del campo, si lo escrito es un número, se enseña el que quedó (una cantidad pasada de su tope baja al tope). */
+  const settle = (k: string) => { if (raw[k] !== undefined && readNumber(raw[k]) !== null) setRaw(({ [k]: _done, ...rest }) => rest) }
   const setOpt = <K extends keyof BaseState['opts']>(k: K, v: BaseState['opts'][K]) => onChange({ ...state, opts: { ...state.opts, [k]: v } })
 
   async function copy() {
@@ -112,21 +129,42 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
     setMsg(ok ? { ok: true, text: `Se descargó ${name}: ábrelo en SketchCut PRO.` } : { ok: false, text: 'No se pudo descargar el archivo.' })
   }
 
+  // Al pasar a la cotización va el cálculo de lo que está escrito ahora mismo, no el de un paso atrás.
+  const fresh = () => (stale ? calcBase(state, cfg) : r)
+  const pass = () => onPass(state, fresh())
+  const add = () => { onAdd?.(state, fresh()); setMsg({ ok: true, text: 'Agregado a la cotización con varias partidas (pestaña Servicios).' }) }
+
   const listDiff = t.lista ? Math.round(t.lista * 100 * Math.max(1, state.opts.iguales)) - price.costCents : undefined
 
   return (
     <>
-      <section className="card quoter-price" aria-live="polite">
+      <PriceCard stale={stale} short={firstError
+        ? <><strong className="quoter-big">Faltan medidas</strong><small className="muted">{firstError.text}</small></>
+        : <><strong className="quoter-big">{money(price.priceCents)}</strong><small className="muted">{hojas} · {m2} m²</small></>}>
         <small className="muted">Precio sugerido · {baseTitle(state)}</small>
-        <strong className="quoter-big">{money(price.priceCents)}</strong>
-        <small className="muted">
-          {showCosts ? `Material ${pesos(r.material)} · ` : ''}{Math.round(r.hours * 10) / 10} h · {r.board.sheets.length} hoja{r.board.sheets.length === 1 ? '' : 's'} de tablero{r.mdf.sheets.length ? ` + ${r.mdf.sheets.length} de fondo` : ''}
-          <br />{Math.round(r.m2 * 100) / 100} m² de tablero en piezas{used ? ` · se aprovecha el ${used} % de ${r.board.sheets.length === 1 ? 'la hoja' : 'las hojas'}` : ''}{r.precio != null && r.m2 > 0 ? ` · ${pesos(Math.round(price.priceCents / 100 / r.m2))} por m²` : ''}
-        </small>
-      </section>
+        {firstError ? (
+          <>
+            <strong className="quoter-big">Faltan medidas</strong>
+            <small className="muted">{firstError.text}</small>
+          </>
+        ) : (
+          <>
+            <strong className="quoter-big">{money(price.priceCents)}</strong>
+            <small className="muted">
+              {showCosts ? `Material ${pesos(r.material)} · ` : ''}{Math.round(r.hours * 10) / 10} h · {noCaben.length ? `${noCaben.length === 1 ? 'falta 1 pieza' : `faltan ${noCaben.length} piezas`} por acomodar` : `${hojas} de tablero${r.mdf.sheets.length ? ` + ${r.mdf.sheets.length} de fondo` : ''}`}
+              <br />{m2} m² de tablero en piezas{used && !noCaben.length ? ` · se aprovecha el ${used} % de ${r.board.sheets.length === 1 ? 'la hoja' : 'las hojas'}` : ''}{r.precio != null && r.m2 > 0 ? ` · ${pesos(Math.round(price.priceCents / 100 / r.m2))} por m²` : ''}
+              {fleteCents > 0 && <><br />Incluye flete ({km} km): {money(fleteCents)}</>}
+            </small>
+          </>
+        )}
+      </PriceCard>
+      {noCaben.length > 0 && (
+        <p className="notice bad" role="alert">No caben en la hoja: {noCaben.map((pc) => `${pc.n} (${pc.l}×${pc.a})`).join(', ')}. Pártelas en dos o cambia la medida de la hoja en Mis costos. Mientras tanto, las hojas y el material salen incompletos.</p>
+      )}
+      {avisos.map((n) => <p key={n} className="notice warn" role="note">{n.slice(STD_NOTE.length)}</p>)}
 
       <details className="card form fold-card">
-        <summary><h2>⭐ Favoritos</h2></summary>
+        <summary><h2><Star className="i-inline" aria-hidden /> Favoritos</h2></summary>
         {business.favorites?.length ? (
           <div className="fav-row">
             {business.favorites.map((f) => (
@@ -167,24 +205,26 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           <p className="note-box" role="note">Este mueble trae medidas estándar. Revísalas contra lo que tú fabricas antes de cortar. <button type="button" className="link" onClick={() => { try { localStorage.setItem(`houselite-medidas-ok-${state.key}`, '1') } catch { /* sin espacio */ } setOkTick(okTick + 1) }}>Ya las revisé</button></p>
         )}
         {state.key === 'cocina' ? <KitchenForm k={state.kitchen ?? DEFAULT_KITCHEN} onChange={(kitchen) => onChange({ ...state, kitchen })} /> : (
-        <div className="two">
+        <div className="two fields">
             {t.fields.filter((fd) => fieldShown(fd, state.values)).map((fd) => (
-              <label key={fd.k}>
+              <label key={fd.k} className={fieldWide(fd) ? 'wide' : undefined}>
                 <span>{fd.label}{fieldMm(fd) && <small className="muted"> (mm)</small>}</span>
                 {fd.choices ? (
                   <select value={state.values[fd.k] ?? fd.def} onChange={(e) => setValue(fd.k, e.target.value)}>
                     {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 ) : (
-                  <input value={raw[fd.k] ?? String(fd.def)} onChange={(e) => setValue(fd.k, e.target.value)} inputMode="numeric" />
+                  <input value={raw[fd.k] ?? String(state.values[fd.k] ?? fd.def)} onChange={(e) => setValue(fd.k, e.target.value)} onBlur={() => settle(fd.k)} inputMode="numeric" aria-invalid={issues[fd.k]?.level === 'error' || undefined} />
                 )}
-                {!fd.choices && fieldMm(fd) && (state.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(state.values[fd.k] ?? fd.def) / 10} cm</small>}
+                {issues[fd.k]
+                  ? <small className={`hint ${issues[fd.k].level === 'error' ? 'error' : 'field-warn'}`} role={issues[fd.k].level === 'error' ? 'alert' : 'note'}>{issues[fd.k].text}</small>
+                  : !fd.choices && fieldMm(fd) && (state.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(state.values[fd.k] ?? fd.def) / 10} cm</small>}
               </label>
             ))}
           </div>
         )}
         <div className="two">
-          <label>
+          <label className="wide">
             Material del tablero
             <select value={state.opts.tablero ?? 'melamina'} onChange={(e) => {
               const v = e.target.value as Tablero
@@ -202,9 +242,11 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           </label>
           <label>
             ¿Cuántos iguales?
-            <input value={state.opts.iguales || ''} onChange={(e) => setOpt('iguales', Math.max(1, parseInt(e.target.value) || 1))} inputMode="numeric" />
+            <input value={raw.__n ?? String(state.opts.iguales || 1)} inputMode="numeric"
+              onChange={(e) => { setRaw({ ...raw, __n: e.target.value }); setOpt('iguales', Math.max(1, Math.min(MAX_IGUALES, parseInt(e.target.value) || 1))) }}
+              onBlur={() => setRaw(({ __n: _n, ...rest }) => rest)} />
           </label>
-          <label>
+          <label className="wide">
             Fondo
             <select value={state.opts.fondo} onChange={(e) => setOpt('fondo', e.target.value as BaseState['opts']['fondo'])}>
               <option value="embutido">Embutido en ranura</option>
@@ -213,7 +255,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
             </select>
           </label>
           {t.estilo && (
-            <label>
+            <label className="wide">
               Estructura
               <select value={state.opts.estilo} onChange={(e) => setOpt('estilo', e.target.value as BaseState['opts']['estilo'])}>
                 <option value="A">A · laterales completos</option>
@@ -256,9 +298,6 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           {r.tapas > 0 && <li>{r.tapas} tapa tornillos{r.clavos ? ` · ${r.clavos} clavos de 1" para fondos` : ''}{r.deslizadores ? ` · ${r.deslizadores} deslizadores` : ''}</li>}
           <li>{Math.round(r.hours * 10) / 10} horas de trabajo (con instalación)</li>
         </ul>
-        {r.board.tooBig.length + r.mdf.tooBig.length > 0 && (
-          <p className="error" role="alert">No caben en la hoja: {[...r.board.tooBig, ...r.mdf.tooBig].map((i) => `${i + 1}. ${r.built.pieces[i].n} (${r.built.pieces[i].l}×${r.built.pieces[i].a})`).join(', ')}. Pártelas o usa una hoja más grande.</p>
-        )}
         {showCosts && (
           <>
             <h3>Material: {pesos(r.material)}</h3>
@@ -289,7 +328,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           </table>
         </div>
         {r.built.pieces.some((p) => p.ranura) && <small className="muted">R = ranura para el fondo del cajón (4 mm de ancho, 8 de profundo, a 18 mm del borde).</small>}
-        {r.built.notes.map((n) => <p key={n} className="muted">{n}</p>)}
+        {r.built.notes.filter((n) => !n.startsWith(STD_NOTE)).map((n) => <p key={n} className="muted">{n}</p>)}
       </details>
 
       {(() => {
@@ -300,8 +339,8 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
       <details className="card fold-card" open>
         <summary><h2>Acomodo en hojas</h2></summary>
         <small className="muted">Meta: más de 90 % de uso por hoja. {state.opts.veta ? 'Con veta: ninguna pieza se gira.' : ''}</small>
-        <Sheets layout={r.board} pieces={r.built.pieces} l={cfg.hojaL} a={cfg.hojaA} label="Tablero" />
-        <Sheets layout={r.mdf} pieces={r.built.pieces} l={2440} a={1220} label="Fondo 3 mm" />
+        <Sheets layout={r.board} pieces={r.built.pieces} l={cfg.hojaL} a={cfg.hojaA} label="Tablero" veta={state.opts.veta} />
+        <Sheets layout={r.mdf} pieces={r.built.pieces} l={MDF_SHEET.l} a={MDF_SHEET.a} label="Fondo 3 mm" />
       </details>
 
       <OffcutTools business={business} esp={state.opts.esp} fixed={state.opts.veta} title={baseTitle(state)} sheetPrice={cfg.hoja} sheetArea={cfg.hojaL * cfg.hojaA}
@@ -313,8 +352,21 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         ]} />
 
       <section className="card form">
-        <button type="button" className="btn primary" onClick={() => onPass(state, r)}>Pasar al cotizador</button>
-        {onAdd && <button type="button" className="btn ghost" onClick={() => { onAdd(state, r); setMsg({ ok: true, text: 'Agregado a la cotización con varias partidas (pestaña Servicios).' }) }}>Agregar a la cotización</button>}
+        {ask && noCaben.length > 0 ? (
+          <div className="confirm" role="alertdialog" aria-label="Hay piezas que no caben en la hoja">
+            <p className="notice bad">Hay {noCaben.length === 1 ? '1 pieza que no cabe' : `${noCaben.length} piezas que no caben`} en la hoja: el material va a salir corto. ¿{ask === 'pass' ? 'Pasar al cotizador' : 'Agregar a la cotización'} de todos modos?</p>
+            <div className="quick">
+              <button type="button" className="btn ghost" onClick={() => setAsk(undefined)}>Revisar medidas</button>
+              <button type="button" className="btn primary" onClick={() => { const what = ask; setAsk(undefined); if (what === 'pass') pass(); else add() }}>Sí, {ask === 'pass' ? 'pasar' : 'agregar'} así</button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {firstError && <p className="notice bad" role="alert">Para cotizarlo, corrige las medidas marcadas en rojo. {firstError.text}</p>}
+            <button type="button" className="btn primary" disabled={!!firstError} onClick={() => (noCaben.length ? setAsk('pass') : pass())}>Pasar al cotizador</button>
+            {onAdd && <button type="button" className="btn ghost" disabled={!!firstError} onClick={() => (noCaben.length ? setAsk('add') : add())}>Agregar a la cotización</button>}
+          </>
+        )}
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => void copy()}>Copiar despiece</button>
           <a className="btn sale" href={whatsappLink(text, '', business.country)} target="_blank" rel="noopener noreferrer">Enviar despiece por WhatsApp</a>
@@ -328,34 +380,6 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
       </section>
       <Guide />
       <p className="muted center">Las medidas de los planos son guía; verifica en obra.</p>
-    </>
-  )
-}
-
-function Sheets({ layout, pieces, l, a, label }: { layout: Layout; pieces: BPiece[]; l: number; a: number; label: string }) {
-  return (
-    <>
-      {layout.sheets.map((s, si) => (
-        <figure key={si} className="cut-sheet">
-          <figcaption>{label} · hoja {si + 1} de {layout.sheets.length} · {s.usedPct} % de uso</figcaption>
-          <svg viewBox={`-4 -4 ${l + 8} ${a + 8}`} role="img" aria-label={`${label}, hoja ${si + 1}: ${s.placed.length} piezas, ${s.usedPct} % de uso`}>
-            <rect x="0" y="0" width={l} height={a} className="cut-board" />
-            {s.placed.map((p, k) => {
-              const big = Math.min(p.w, p.h) > 90 && Math.max(p.w, p.h) > 260
-              const fs = Math.max(26, Math.min(48, Math.min(p.w, p.h) / 3))
-              const pc = pieces[p.i]
-              return (
-                <g key={k}>
-                  <rect x={p.x} y={p.y} width={p.w} height={p.h} fill={PALETTE[p.i % PALETTE.length]} stroke="#4a5a50" strokeWidth={3} />
-                  <text x={p.x + p.w / 2} y={p.y + p.h / 2} fontSize={fs} fontWeight={700} fill="#1d1d1f" textAnchor="middle" dominantBaseline="central">
-                    {big ? `${p.i + 1} · ${pc.l}×${pc.a}` : p.i + 1}
-                  </text>
-                </g>
-              )
-            })}
-          </svg>
-        </figure>
-      ))}
     </>
   )
 }
@@ -409,7 +433,7 @@ function KitchenForm({ k, onChange }: { k: KitchenState; onChange: (k: KitchenSt
             <select aria-label={`Tipo del módulo ${i + 1}`} value={m.kind} onChange={(e) => editMods(mods.map((x) => (x.id === m.id ? { ...x, kind: e.target.value as KKind } : x)))}>
               {KINDS.map((kd) => <option key={kd} value={kd}>{KIND_NAME[kd]}</option>)}
             </select>
-<input className="kitchen-w" aria-label={`Ancho del módulo ${i + 1} (mm)`} key={`${m.id}-${m.ancho}`} defaultValue={m.ancho} inputMode="numeric" list="kitchen-std" onBlur={(e) => { const v = parseInt(e.target.value) || 0; if (v >= 20 && v !== m.ancho) editMods(setModuleWidth(k, mods, m.id, v)) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+<input aria-label={`Ancho del módulo ${i + 1} (mm)`} key={`${m.id}-${m.ancho}`} defaultValue={m.ancho} inputMode="numeric" list="kitchen-std" onBlur={(e) => { const v = parseInt(e.target.value) || 0; if (v >= 20 && v !== m.ancho) editMods(setModuleWidth(k, mods, m.id, v)) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
             {m.fijo ? <button type="button" className="chip on" aria-label={`Quitar la medida fija del módulo ${i + 1}`} onClick={() => editMods(releaseModule(k, mods, m.id))}>fija</button> : <span />}
             <button type="button" className="btn small ghost" aria-label={`Quitar el módulo ${i + 1}`} onClick={() => editMods(mods.filter((x) => x.id !== m.id))}>✕</button>
           </li>
@@ -432,7 +456,7 @@ function Guide() {
       <summary><strong>Guía rápida de taller</strong></summary>
       <ul>
         <li><strong>Alturas:</strong> el bajo de cocina termina en 90 cm (caja de 78, zoclo y cubierta). El zoclo mide de 10 a 15 cm y va al menos 7.5 cm hacia adentro de la puerta. La alacena va de 1.40 a 1.50 m del piso; si el bajo tiene poco fondo, súbela.</li>
-        <li><strong>Fondos:</strong> bajo de 55 a 60 cm, alacena de 30 a 35, torre de 60 (con horno, 60 exactos y salida de calor atrás) y closet de 58 a 60.</li>
+        <li><strong>Fondos:</strong> bajo de 55 a 60 cm, alacena de 30 a 35, torre de 60 (con horno, 60 exactos y salida de calor atrás) y clóset de 58 a 60.</li>
         <li><strong>Anchos de módulo:</strong> 30, 45, 50, 60, 75, 80, 90 y 100 cm. Horno, estufa y campana: 60 o 90.</li>
         <li><strong>Materiales:</strong> la estructura aguanta en 15 mm; las puertas mejor en 18 para que la bisagra muerda. El zoclo, de un material que aguante la humedad.</li>
         <li><strong>Bisagra de cazoleta:</strong> barreno de 35 mm a 14 de profundidad, con la orilla a 5 mm del canto (el centro queda a 22.5).</li>

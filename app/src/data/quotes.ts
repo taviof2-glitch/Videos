@@ -1,7 +1,8 @@
 import { addDays, dayKey, daysBetween, isValidDayKey } from './dates'
-import { addPayment } from './debts'
+import { addPayment, advanceDate } from './debts'
 import { db } from './db'
 import { docNumber, isLinked } from './folio'
+import { unsettled } from './jobState'
 import { actorId } from './team'
 import { formatQuantity, roundQty } from './quantity'
 import { createSale, lineTotal, type ItemInput } from './transactions'
@@ -201,10 +202,17 @@ export async function updateQuote(id: string, input: QuoteInput): Promise<Quote>
     const old = await liveQuote(id)
     if (old.status === 'converted') throw new Error('Ya se convirtió en venta: no se puede editar')
     const taxRate = await checkHeader(old.businessId, input)
-    const lines = await buildLines(old.businessId, input.items, await getQuoteItems(id))
+    const before = await getQuoteItems(id)
+    const lines = await buildLines(old.businessId, input.items, before)
     const totals = quoteTotals(lines, taxRate)
+    // Una opción ya aplicada describe el total: si cambian los artículos se suelta (elegir una opción la vuelve a anotar).
+    // La que el cliente eligió en su enlace y falta aplicar se queda: es su respuesta, y de ella sale el aviso de poner ese precio.
+    const { chosenOption, optionApplied, optionBase, ...rest } = old
+    const what = (ls: Pick<QuoteItem, 'name' | 'quantity' | 'unitPriceCents' | 'discountType' | 'discountValue'>[]) => JSON.stringify(ls.map((l) => [l.name, l.quantity, l.unitPriceCents, l.discountType ?? '', l.discountValue ?? 0]))
+    const keep = !optionApplied || (totals.totalCents === old.totalCents && what(lines) === what(before))
+    const kept = { ...rest, ...(keep && chosenOption !== undefined && { chosenOption, ...(optionApplied && { optionApplied }), ...(optionBase && { optionBase }) }) }
     const next: Quote = {
-      ...old, title: input.title?.trim() ?? '', contactId: input.contactId, validUntil: input.validUntil, taxRate,
+      ...kept, title: input.title?.trim() ?? '', contactId: input.contactId, validUntil: input.validUntil, taxRate,
       ...totalsFields(totals), ...checkPayment(input, totals.totalCents), notes: input.notes?.trim() ?? '', ...(input.quoter && { quoter: input.quoter }), ...(input.noSketch !== undefined && { noSketch: input.noSketch || undefined }), updatedAt: new Date().toISOString(),
     }
     await db.quoteItem.where({ quoteId: id }).delete()
@@ -266,6 +274,22 @@ export type ConvertOptions = {
   date?: string
 }
 
+/** ¿La venta de esta cotización convertida ya se borró? (La fila borrada sigue ahí con su marca; si aún no llega del otro teléfono, no cuenta.) */
+export async function saleGone(q: Pick<Quote, 'status' | 'transactionId'>): Promise<boolean> {
+  if (q.status !== 'converted' || !q.transactionId) return false
+  return !!(await db.txn.get(q.transactionId))?.deletedAt
+}
+
+/** Una cotización que quedó «convertida» sin venta vuelve a aceptada, para poder cobrarla, editarla o borrarla. */
+export async function reopenQuote(id: string): Promise<void> {
+  await db.transaction('rw', [db.quote, db.txn], async () => {
+    const q = await liveQuote(id)
+    if (!(await saleGone(q))) throw new Error('La venta de esta cotización sigue viva')
+    const job = q.job && unsettled(q.job)
+    await db.quote.put({ ...q, status: 'accepted', transactionId: undefined, ...(job && { job }), updatedAt: new Date().toISOString() })
+  })
+}
+
 /**
  * Convierte la cotización en una venta con los mismos artículos y precios (el IVA entra como una línea más).
  * Descuenta el stock de los productos. Todo o nada: si algo falla no queda venta ni cambio de estado.
@@ -275,7 +299,8 @@ export async function convertQuote(id: string, opts: ConvertOptions = {}): Promi
   const by = await actorId((await db.quote.get(id))?.businessId ?? '')
   return db.transaction('rw', [...STORES(), db.txn, db.txnItem, db.stockMovement, db.payment], async () => {
     const q = await liveQuote(id)
-    if (q.status === 'converted') throw new Error('Ya se convirtió en venta')
+    // Una «convertida» cuya venta ya no existe (se borró antes de que borrar la soltara) se puede volver a cobrar.
+    if (q.status === 'converted' && !(await saleGone(q))) throw new Error('Ya se convirtió en venta')
     if (q.status === 'rejected') throw new Error('La cotización está rechazada: márcala como pendiente para convertirla')
     if (advance !== 0 && (!Number.isInteger(advance) || advance < 0)) throw new Error('El anticipo no es válido')
     if (advance > 0 && !opts.credit) throw new Error('Un anticipo solo aplica a una venta fiada')
@@ -295,7 +320,7 @@ export async function convertQuote(id: string, opts: ConvertOptions = {}): Promi
       paymentMethod: opts.method, credit: opts.credit, dueDate: opts.dueDate, date: opts.date, createdBy: by,
     })
     if (sale.amountCents !== q.totalCents) throw new Error('El total de la venta no coincide con la cotización')
-    if (advance > 0) await addPayment(q.contactId, advance, { method: opts.method, transactionId: sale.id, createdBy: by })
+    if (advance > 0) await addPayment(q.contactId, advance, { method: opts.method, transactionId: sale.id, createdBy: by, ...(opts.date && { date: advanceDate(sale.date) }) })
     const quote: Quote = { ...q, status: 'converted', transactionId: sale.id, updatedAt: new Date().toISOString() }
     await db.quote.put(quote)
     return { sale, quote }
@@ -310,19 +335,25 @@ export const WARN_DAYS = 5
 /** Las cotizaciones que ya existían cuando llegó esta función tienen al menos su aviso de 5 días antes de borrarse. */
 const FEATURE_START = '2026-11-27'
 
-/** Solo se borran las que nunca se concretaron: pendientes o rechazadas, que no son obra ni venta. */
-export const autoDeletable = (q: Pick<Quote, 'status' | 'job' | 'transactionId' | 'deletedAt'>) => !q.deletedAt && (q.status === 'pending' || q.status === 'rejected') && !q.job && !q.transactionId
+/**
+ * Solo se borran las que nunca se concretaron: pendientes o rechazadas, que no son obra ni venta. Tampoco se borran las
+ * que ya avanzaron con el cliente: se fue a medir, escogió una opción o la aceptó desde su enlace.
+ */
+export const autoDeletable = (q: Pick<Quote, 'status' | 'job' | 'transactionId' | 'deletedAt' | 'visit' | 'chosenOption' | 'acceptedOnline'>) =>
+  !q.deletedAt && (q.status === 'pending' || q.status === 'rejected') && !q.job && !q.transactionId && !q.visit && q.chosenOption === undefined && !q.acceptedOnline
 
-/** El día en que se borra ('YYYY-MM-DD'). */
-export function deleteOn(q: Pick<Quote, 'createdAt' | 'keepUntil'>, timeZone: string): string {
-  if (q.keepUntil) return q.keepUntil
-  const base = addDays(dayKey(q.createdAt, timeZone), AUTO_DELETE_DAYS)
+type Deletable = Pick<Quote, 'createdAt' | 'updatedAt' | 'keepUntil'>
+
+/** El día en que se borra ('YYYY-MM-DD'): 30 días desde la última vez que se movió, o hasta cuándo se pidió conservar. */
+export function deleteOn(q: Deletable, timeZone: string): string {
+  const touched = q.updatedAt > q.createdAt ? q.updatedAt : q.createdAt
+  const base = addDays(dayKey(touched, timeZone), AUTO_DELETE_DAYS)
   const floor = addDays(FEATURE_START, WARN_DAYS + 1)
-  return base < floor ? floor : base
+  return [base, floor, q.keepUntil ?? ''].reduce((a, b) => (b > a ? b : a))
 }
 
 /** Cuántos días le quedan (0 = se borra hoy). */
-export const daysToDelete = (q: Pick<Quote, 'createdAt' | 'keepUntil'>, today: string, timeZone: string) => daysBetween(today, deleteOn(q, timeZone))
+export const daysToDelete = (q: Deletable, today: string, timeZone: string) => daysBetween(today, deleteOn(q, timeZone))
 
 /** Las que se borran en los próximos 5 días, de la más próxima a la más lejana. */
 export function deletingSoon(quotes: Quote[], today: string, timeZone: string): Quote[] {
@@ -336,10 +367,20 @@ export async function keepQuote(id: string, today: string, timeZone: string): Pr
   await db.quote.update(id, { keepUntil: addDays(from > today ? from : today, AUTO_DELETE_DAYS), updatedAt: new Date().toISOString() })
 }
 
-/** Borra (borrado lógico) las que ya llegaron a su día. Devuelve cuántas borró. */
+/**
+ * Borra (borrado lógico) las que ya llegaron a su día. Devuelve cuántas borró. Si tienen una cita pendiente en la Agenda
+ * se conservan hasta 30 días después de la cita.
+ */
 export async function purgeStaleQuotes(businessId: string, today: string, timeZone: string): Promise<number> {
-  const due = (await listQuotes(businessId)).filter((q) => autoDeletable(q) && deleteOn(q, timeZone) <= today)
+  const soon = deletingSoon(await listQuotes(businessId), today, timeZone)
+  if (!soon.length) return 0
   const now = new Date().toISOString()
+  const visits = new Map<string, string>()
+  for (const a of await db.appointment.where('businessId').equals(businessId).toArray()) {
+    if (a.linkId && !a.deletedAt && !a.done && a.date >= today && a.date > (visits.get(a.linkId) ?? '')) visits.set(a.linkId, a.date)
+  }
+  for (const q of soon) if (visits.has(q.id)) await db.quote.update(q.id, { keepUntil: addDays(visits.get(q.id)!, AUTO_DELETE_DAYS), updatedAt: now })
+  const due = soon.filter((q) => !visits.has(q.id) && deleteOn(q, timeZone) <= today)
   for (const q of due) await db.quote.update(q.id, { deletedAt: now, updatedAt: now })
   return due.length
 }

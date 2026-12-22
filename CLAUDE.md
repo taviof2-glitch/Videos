@@ -79,19 +79,56 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 2ca1950 Actualiza el bloque de recuperación de sesión en CLAUDE.md
 - cf90efa La entrega de cada cotización se pone sola según las horas de trabajo que hay en el taller
 - 7d754b5 Cotizador de anuncios y logos con luz LED dentro del Cotizador: placa con luz, letras 3D, halo, caja de luz y neón
 - 6c56801 Actualiza el bloque de recuperación de sesión en CLAUDE.md
 - 4923b51 Estándar del taller: revisión de todos los muebles, 14 muebles nuevos y modo para empleados con letra, lugar de cada pieza y conteo de material
-- 7d692a7 Gola, shaker y corredera oculta también en Bases, Diseñar en 3D y Cocina 3D; medidas del estilo en Mis costos
 
-**In-progress files (1):**
+**In-progress files (371):**
+- .impeccable/surfaces/app-src-index-css.md
 - CLAUDE.md
+- app/api/_auth.ts
+- app/api/assistant.ts
+- app/api/cotiza.ts
+- app/api/cotizacion.ts
+- app/api/daily.ts
+- app/api/furniture.ts
+- app/api/galeria.ts
+- app/api/push.ts
+- app/api/seguimiento.ts
+- app/api/ticket.ts
+- app/catalog/catalog.css
+- app/catalog/main.ts
+- app/scripts/e2e-flows.mjs
+- app/scripts/e2e-offline.mjs
+- app/src/App.tsx
+- app/src/data/actions.test.ts
+- app/src/data/actions.ts
+- app/src/data/activity.test.ts
+- app/src/data/activity.ts
+- app/src/data/anuncio.ts
+- app/src/data/assistant.ts
+- app/src/data/assistantMore.ts
+- app/src/data/attendance.test.ts
+- app/src/data/attendance.ts
+- app/src/data/backup.test.ts
+- app/src/data/backup.ts
+- app/src/data/bases.ts
+- app/src/data/batch17.test.ts
+- app/src/data/batch20.test.ts
+- app/src/data/batch21.test.ts
+- app/src/data/batch22.test.ts
+- app/src/data/business.ts
+- app/src/data/campaigns.ts
+- app/src/data/capacity.test.ts
+- app/src/data/capacity.ts
+- [truncated — 334 more files]
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-22 06:55:02 UTC
+**Hook generated:** 2026-12-22 18:48:52 UTC
 <!-- post-compact-recovery-end -->

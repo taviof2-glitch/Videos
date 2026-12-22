@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { db } from './db'
-import { adjustMaterial, bestPrice, deleteMaterial, isLow, listMaterials, saveMaterial, stockValueCents } from './materials'
+import { adjustMaterial, adjustMaterials, bestPrice, deleteMaterial, isLow, listMaterials, saveMaterial, stockValueCents } from './materials'
 import type { Business } from './types'
 
 let biz: Business
@@ -28,5 +28,20 @@ describe('material del taller', () => {
     expect((await list())[0]).toMatchObject({ name: 'Hoja blanca', prices: [] })
     await deleteMaterial(biz.id, hoja.id)
     expect(await list()).toEqual([])
+  })
+})
+
+describe('varios cambios al mismo tiempo', () => {
+  it('cinco toques seguidos en «+» suman cinco (antes el último pisaba a los demás)', async () => {
+    const canto = await saveMaterial(biz.id, { name: 'Cubrecanto', unit: 'metros', stock: 0 })
+    await Promise.all(Array.from({ length: 5 }, () => adjustMaterial(biz.id, canto.id, 1)))
+    expect((await list())[0].stock).toBe(5)
+  })
+  it('adjustMaterials suma todos los renglones en una sola escritura', async () => {
+    const a = await saveMaterial(biz.id, { name: 'Bisagras', unit: 'cajas', stock: 2 })
+    const b = await saveMaterial(biz.id, { name: 'Cubrecanto', unit: 'metros', stock: 0 })
+    const c = await saveMaterial(biz.id, { name: 'Hoja de melamina 15 mm', unit: 'hojas', stock: 1 })
+    await adjustMaterials(biz.id, [{ id: a.id, delta: 6 }, { id: b.id, delta: 40 }, { id: c.id, delta: 5 }])
+    expect((await list()).map((m) => m.stock)).toEqual([8, 40, 6])
   })
 })

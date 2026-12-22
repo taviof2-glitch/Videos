@@ -1,9 +1,15 @@
 import { useState } from 'react'
 import type { JobItem } from '../data/jobs'
 import { listMaterials } from '../data/materials'
-import { applyMaterialUse, planMaterialUse, undoMaterialUse, materialUseCost, type OffcutDraft, type UseLine } from '../data/materialUse'
+import { applyMaterialUse, boardColor, planMaterialUse, skippedText, undoMaterialUse, materialUseCost, type OffcutDraft, type UseLine } from '../data/materialUse'
+import { clashNote } from '../data/materialNeeds'
 import { formatMoney } from '../data/money'
+import { cantidad, sameUnit } from '../data/quantity'
 import type { Business } from '../data/types'
+import { explicar } from './forms'
+
+/** Se dijo a propósito que ese renglón no se descuenta (distinto de «falta elegir el color»). */
+const NO = 'no'
 
 /** Material de la obra: con su despiece se descuenta del taller y los sobrantes quedan como retazos. */
 export default function MaterialUseCard({ business, item }: { business: Business; item: JobItem }) {
@@ -14,7 +20,9 @@ export default function MaterialUseCard({ business, item }: { business: Business
   const [lines, setLines] = useState<(UseLine & { qtyText: string })[]>([])
   const [offcuts, setOffcuts] = useState<(OffcutDraft & { keep: boolean })[]>([])
   const [busy, setBusy] = useState(false)
-  const [color, setColor] = useState('Blanco')
+  // Mientras no se escriba a mano, el color de los retazos sigue a la hoja elegida.
+  const [typed, setTyped] = useState<string>()
+  const color = typed ?? boardColor(lines, materials, item.quote?.color)
   const [colorFondo, setColorFondo] = useState('Blanco')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
@@ -24,10 +32,11 @@ export default function MaterialUseCard({ business, item }: { business: Business
     return (
       <section className="note-box">
         <strong>Material descontado del taller</strong>
-        <ul className="plain-list">{use.lines.map((l, i) => <li key={i}>{l.qty} {l.unit} · {l.name}</li>)}</ul>
+        <ul className="plain-list">{use.lines.map((l, i) => <li key={i}>{cantidad(l.qty, l.unit)} · {l.name}</li>)}</ul>
+        {!!use.skipped?.length && <p>No se descontó: {skippedText(use.skipped)}. Si ya lo tienes en Material del taller, toca «Deshacer» y vuelve a descontar.</p>}
         {materialUseCost(use) > 0 && <p className="muted">Vale aprox. {money(materialUseCost(use))} (al mejor precio de tus proveedores).</p>}
         {use.offcutIds.length > 0 && <p className="muted">Dejó {use.offcutIds.length === 1 ? '1 retazo' : `${use.offcutIds.length} retazos`} en Material del taller.</p>}
-        <button type="button" className="link" disabled={busy} onClick={() => { setBusy(true); void undoMaterialUse(business.id, item.id).then(() => setMsg('Listo: el material regresó al taller.'), (e) => setError(e instanceof Error ? e.message : 'No se pudo')).finally(() => setBusy(false)) }}>Deshacer (regresar al taller)</button>
+        <button type="button" className="link" disabled={busy} onClick={() => { setBusy(true); void undoMaterialUse(business.id, item.id).then(() => setMsg('Listo: el material regresó al taller.'), (e) => setError(explicar(e, 'regresar el material'))).finally(() => setBusy(false)) }}>Deshacer (regresar al taller)</button>
         {msg && <p className="success" role="status">{msg}</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </section>
@@ -48,9 +57,11 @@ export default function MaterialUseCard({ business, item }: { business: Business
 
   async function save() {
     setError('')
+    if (lines.some((l) => l.choose && !l.materialId)) return setError('Elige el color de los tableros marcados, o «No descontar».')
     setBusy(true)
     try {
-      const chosen = lines.map((l) => ({ ...l, qty: parseFloat(l.qtyText.replace(',', '.')) || 0 })).filter((l) => l.materialId && l.qty > 0)
+      // Lo que no está en el taller también va: queda anotado en la obra que no se descontó.
+      const chosen = lines.map((l) => ({ ...l, qty: parseFloat(l.qtyText.replace(',', '.')) || 0 })).filter((l, i) => l.qty > 0 && l.materialId !== NO && (l.materialId || !plan?.lines[i]?.materialId))
       await applyMaterialUse(business.id, item.id, chosen, offcuts.filter((o) => o.keep).map(({ keep: _k, ...o }) => ({ ...o, color: (o.kind === 'fondo' ? colorFondo : color).trim() || 'Sin color' })))
       setOpen(false)
     } catch (e) {
@@ -65,27 +76,32 @@ export default function MaterialUseCard({ business, item }: { business: Business
       <h3>Material que lleva esta obra</h3>
       <p className="muted">Sale del despiece. Revisa a qué material del taller corresponde cada cosa; lo que no tengas registrado no se descuenta.</p>
       <ul className="ticket-lines">
-        {lines.map((l, i) => (
-          <li key={l.name}>
+        {lines.map((l, i) => {
+          const shop = materials.find((m) => m.id === l.materialId)
+          return (
+          <li key={i}>
             <strong>{l.name}</strong>
             <div className="two">
               <label>Del taller
                 <select value={l.materialId} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, materialId: e.target.value } : x)))}>
-                  <option value="">No descontar</option>
-                  {materials.map((m) => <option key={m.id} value={m.id}>{m.name} (hay {m.stock} {m.unit})</option>)}
+                  {l.choose ? <><option value="">Elige el color…</option><option value={NO}>No descontar</option></> : <option value="">No descontar</option>}
+                  {materials.map((m) => <option key={m.id} value={m.id}>{m.name} (hay {cantidad(m.stock, m.unit)})</option>)}
                 </select>
               </label>
               <label>Cantidad ({l.unit})<input value={l.qtyText} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, qtyText: e.target.value } : x)))} inputMode="decimal" /></label>
             </div>
+            {l.choose && !l.materialId && <p className="notice warn">No se sabe qué color lleva: elige la hoja que se usó. Si no está en la lista, pon «No descontar».</p>}
+            {shop && !sameUnit(l.unit, shop.unit) && <p className="notice warn">{clashNote(l.unit, shop.unit)} No se va a descontar.</p>}
           </li>
-        ))}
+          )
+        })}
       </ul>
       {offcuts.length > 0 && (
         <>
           <h3>Retazos que sobran</h3>
           <p className="muted">Lo que queda de cada hoja según el acomodo del corte (aproximado). Se guardan en la retacera con su color y grosor; desmarca los que no vayas a guardar.</p>
           <div className="two">
-            <label>Color del tablero<input value={color} onChange={(e) => setColor(e.target.value)} placeholder="Ej. Blanco, Nogal Tzalam" /></label>
+            <label>Color del tablero<input value={color} onChange={(e) => setTyped(e.target.value)} placeholder="Ej. Blanco, Nogal Tzalam" /></label>
             {offcuts.some((o) => o.kind === 'fondo') && <label>Color del fondo<input value={colorFondo} onChange={(e) => setColorFondo(e.target.value)} /></label>}
           </div>
           <ul className="plain-list">

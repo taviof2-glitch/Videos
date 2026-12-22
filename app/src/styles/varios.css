@@ -1,0 +1,52 @@
+/* Estilos de «varios». Usa solo los tokens de index.css (colores, radios, espacios); nada de colores fijos. */
+
+/* Agenda: el formulario de la cita se abre en su lugar y queda bajo la cabecera, no tapado por ella. */
+.agenda-form, .agenda-day { scroll-margin-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--sp-3)); }
+.agenda-form > h2:focus { outline: none; }
+/* El día al que te mandó el buscador. */
+.agenda-day.picked > h2 { width: fit-content; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--gold-soft); color: var(--gold-ink); }
+
+/* Aviso de un reloj de secado que ya terminó: se queda hasta que lo cierras. */
+.timer-alert { width: auto; }
+.timer-alert > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.timer-alert .link { flex: none; min-height: var(--tap); display: inline-flex; align-items: center; padding-inline: var(--sp-2); color: var(--gold-hi); }
+
+/* Asistente: al bajar al último mensaje, este queda arriba de la caja de texto pegada abajo (no debajo de ella). */
+.chat-end { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 5.5rem); }
+/* En el teléfono salen 4 sugerencias; «Ver más ideas» enseña el resto. */
+.chat-intro .more-ideas { display: none; }
+@media (max-width: 480px) {
+  .chat-intro .chips:not(.all) > .chip:nth-child(n+5) { display: none; }
+  .chat-intro .more-ideas { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap); }
+}
+
+/* Herramientas: índice por grupos. «Seguir con» es la última que abriste. */
+.tool-last { display: flex; align-items: center; gap: var(--sp-3); color: var(--ink); text-decoration: none; transition: transform var(--t-fast) var(--ease-out); }
+.tool-last:active { transform: scale(.98); }
+.tool-last > span { display: grid; min-width: 0; }
+.tool-last .mod-ic { flex: none; }
+.tool-last .mod-ic svg { width: 23px; height: 23px; color: var(--on-solid); }
+.tool-last > svg { flex: none; color: var(--muted); }
+
+/* Mis herramientas: los datos arriba y sus botones abajo, para que quepan a 360 px sin apretarse. */
+.tool-list { list-style: none; margin: 0; padding: 0; }
+.tool-list > li { display: grid; gap: var(--sp-1); padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+.tool-list > li:last-child { border-bottom: 0; }
+.tool-list > li > p { margin: 0; overflow-wrap: anywhere; }
+.tool-list .quick { margin: var(--sp-1) 0 0; }
+.tool-list .fav-row { margin-top: var(--sp-1); }
+.tool-list .fav-row > input { flex: 1 1 10rem; min-width: 0; }
+.tool-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.tool-acts > .danger-link { margin-left: auto; min-height: var(--tap); display: inline-flex; align-items: center; padding-inline: var(--sp-2); }
+
+/* ¿Cabe en la camioneta?: el mueble que no cabe también se puede quitar de la lista. */
+.truck-nofit { display: flex; align-items: center; gap: var(--sp-3); }
+.truck-nofit > span { flex: 1; min-width: 0; }
+.truck-nofit > .link { flex: none; min-height: var(--tap); display: inline-flex; align-items: center; }
+
+/* La tarjeta de una herramienta empieza con texto (el título ya está arriba, en la pantalla). */
+.tool-card > p:first-child { margin-top: 0; }
+
+/* Ruta del día: el botón va en su propio renglón, no encimado al texto. */
+.agenda-route { display: grid; gap: var(--sp-2); justify-items: start; }
+.agenda-day > .note-box + .agenda-list { margin-top: var(--sp-2); }

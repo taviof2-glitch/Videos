@@ -26,7 +26,6 @@ describe.skipIf(!PG_URL)('cuenta y conexión del negocio', () => {
       session = { userId: users[email], email }
       return session
     },
-    signUp: async () => {},
     resendConfirmation: async () => {},
     signOut: async () => {
       session = null
@@ -97,7 +96,7 @@ describe.skipIf(!PG_URL)('cuenta y conexión del negocio', () => {
     await expect(connectBusiness(biz.id)).rejects.toThrow(/forbidden/)
     expect(getSyncStatus().phase).toBe('not-linked')
     await createContact(biz.id, 'customer', { name: 'Local' })
-    await expect(downloadBusiness(biz.id)).rejects.toThrow(/ya está en este aparato/)
+    await expect(downloadBusiness(biz.id)).rejects.toThrow(/ya está en este teléfono/)
   })
 
   it('cerrar sesión deja lo pendiente en la cola', async () => {
@@ -108,6 +107,22 @@ describe.skipIf(!PG_URL)('cuenta y conexión del negocio', () => {
     await createContact(biz.id, 'customer', { name: 'Sin subir' })
     expect(await db.outbox.count()).toBe(1)
     expect(getSyncStatus().phase).toBe('signed-out')
+  })
+
+  it('volver a conectar tras cerrar sesión no pisa lo que cambió el otro teléfono, y sube lo que quedó pendiente', async () => {
+    const biz = await createBusiness({ name: 'Taller' })
+    const ana = await createContact(biz.id, 'customer', { name: 'Ana' })
+    await signIn('duena@taller.mx', 'secreta123')
+    await connectBusiness(biz.id)
+    await signOut()
+    // Mientras tanto, el otro teléfono le corrige el nombre y aquí se agrega un cliente.
+    await s.admin(`update sync_row set data = data || '{"name":"Ana López","updatedAt":"2026-12-20T10:00:00.000Z"}' where tbl = 'contact' and id = $1`, [ana.id])
+    await createContact(biz.id, 'customer', { name: 'Beto' })
+    await signIn('duena@taller.mx', 'secreta123')
+    await connectBusiness(biz.id)
+    expect((await db.contact.get(ana.id))?.name).toBe('Ana López')
+    expect((await s.admin(`select data->>'name' n from sync_row where tbl = 'contact' and business_id = $1 order by 1`, [biz.id])).map((r) => r.n)).toEqual(['Ana López', 'Beto'])
+    expect(await db.outbox.count()).toBe(0)
   })
 
   it('varios negocios: los dos se conectan y se sincronizan, la conexión sigue al negocio abierto y otro negocio de la cuenta se suma sin borrar nada', async () => {

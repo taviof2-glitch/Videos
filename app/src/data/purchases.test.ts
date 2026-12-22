@@ -199,3 +199,27 @@ describe('lista', () => {
     expect((await listPurchases(B)).map((x) => x.id)).toEqual([b.id, a.id])
   })
 })
+
+describe('comprar un producto sobre pedido', () => {
+  it('no sube existencias ni valor, sí el costo; al anular todo queda como al inicio', async () => {
+    const { summarize, listProducts } = await import('./products')
+    const p = await createProduct(B, { name: 'Cocina integral', priceCents: 3000000, costCents: 100000, madeToOrder: true })
+    const before = summarize(await listProducts(B))
+    const compra = await createPurchase(B, { items: [{ productId: p.id, quantity: 4, unitCostCents: 120000 }], paymentMethod: 'cash' })
+    expect(await stockOf(p.id)).toBe(0)
+    expect(await stockFromMovements(p.id)).toBe(0)
+    expect(await costOf(p.id)).toBe(120000)
+    expect(summarize(await listProducts(B)).costValueCents).toBe(0)
+    await voidPurchase(compra.id)
+    expect(await stockOf(p.id)).toBe(0)
+    expect(await stockFromMovements(p.id)).toBe(0)
+    expect(await costOf(p.id)).toBe(100000)
+    expect(summarize(await listProducts(B))).toEqual(before)
+  })
+  it('un sobre pedido que ya traía existencias guardadas no cuenta en el valor del inventario', async () => {
+    const { summarize, listProducts } = await import('./products')
+    const p = await createProduct(B, { name: 'Clóset', priceCents: 900000, costCents: 400000, stock: 4 })
+    await updateProduct(p.id, { madeToOrder: true })
+    expect(summarize(await listProducts(B)).costValueCents).toBe(0)
+  })
+})

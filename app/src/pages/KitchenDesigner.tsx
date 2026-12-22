@@ -2,22 +2,28 @@ import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Copy, CookingPot, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
 import { calcBase, CUBIERTA_LABEL, edgeText, type BaseState, type CubiertaTipo } from '../data/bases'
-import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, modDoors, modDrawers, modHeight, STD, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
-import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, releaseModule, setModuleWidth, wallFit } from '../data/kitchen3d'
+import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, MAX_WALL, MIN_WALL, modDoors, modDrawers, modHeight, safeKitchen, STD, wallLen, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
+import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, releaseModule, resizeWall, setModuleWidth, wallFit, withExtras } from '../data/kitchen3d'
+import { droppedNote, removeDoc, restoreDoc, saveDoc } from '../data/docs'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
+import { deliveryNow } from '../data/deliveryNow'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
 import type { Business } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import { threeViews } from '../ui/threeViews'
+import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
 import type { Api3D } from '../ui/Design3D'
+import NumField from '../ui/NumField'
+import SavedDocs from '../ui/SavedDocs'
+import { useToast } from '../ui/Toast'
+import { useDocs } from '../ui/useDocs'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
-const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
-const COLORS: Record<string, string> = { Blanco: '#f1f0ec', Arena: '#d9c9ae', Encino: '#b98f5f', Roble: '#c49a6c', Tzalam: '#a9825d', Nogal: '#8a5a36', Chocolate: '#4a3226', Gris: '#9a9c9e', Grafito: '#55585c', Negro: '#2e2e2e' }
+type Saved = { id: string; name: string; state: BaseState; color: string }
 const COUNTER: Record<CubiertaTipo, string> = { post: '#d8d4cc', piedra: '#3a3836', solido: '#f2f0ea' }
 const FORMAS: [Forma, string][] = [['lineal', 'Recta'], ['L', 'En L'], ['U', 'En U'], ['paralela', 'Paralela']]
 const KINDS: KKind[] = ['bajo', 'cajonera', 'fregadero', 'estufa', 'refri', 'torre', 'alacena', 'ajuste']
@@ -52,7 +58,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const navigate = useNavigate()
   const { cfg } = quoterSettings(business)
   const draft = (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string } | null } catch { return null } })()
-  const [state, setState] = useState<BaseState>(draft?.state ?? { key: 'cocina', values: {}, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: true, cubiertaTipo: 'post', iguales: 1, fondo: 'embutido', estilo: 'A' }, kitchen: DEFAULT_KITCHEN })
+  const [state, setState] = useState<BaseState>(draft?.state ? { ...draft.state, ...(draft.state.kitchen && { kitchen: safeKitchen(draft.state.kitchen) }) } : { key: 'cocina', values: {}, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: true, cubiertaTipo: 'post', iguales: 1, fondo: 'embutido', estilo: 'A' }, kitchen: DEFAULT_KITCHEN })
   const [color, setColor] = useState(draft?.color ?? 'Blanco')
   const [sel, setSel] = useState<string>()
   const [open, setOpen] = useState(false)
@@ -66,6 +72,10 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const api = useRef<Api3D | null>(null)
   const [busy, setBusy] = useState(false)
   const [dims, setDims] = useState(false)
+  const [name, setName] = useState('')
+  const { toast, say } = useToast()
+  // Diseños de mueble y cocinas se guardan en el mismo cajón: aquí solo salen las cocinas.
+  const saved = useDocs<Saved>(business.id, 'design').filter((x) => x.state.kitchen)
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
   const r = useMemo(() => calcBase(state, cfg), [state, cfg])
@@ -87,8 +97,20 @@ export default function KitchenDesigner({ business }: { business: Business }) {
 
   const change = (next: BaseState) => { setHistory([...history.slice(-30), state]); setState(next) }
   const setK = (patch: Partial<KitchenState>) => change({ ...state, kitchen: { ...k, ...patch } })
-  /** Cambios de forma o medidas vuelven a repartir solo (si la lista no se había tocado). */
-  const setShape = (patch: Partial<KitchenState>) => change({ ...state, kitchen: { ...k, ...patch, modules: undefined } })
+  /**
+   * Cambios de forma o de lugar de los aparatos: se vuelve a repartir todo. Si la lista ya se había acomodado a mano,
+   * avisa y deja regresar a como estaba.
+   */
+  const setShape = (patch: Partial<KitchenState>) => {
+    const before = state
+    change({ ...state, kitchen: { ...k, ...patch, modules: undefined } })
+    setSel(undefined)
+    if (k.modules) say('Se volvieron a repartir los módulos.', () => { setState(before); setHistory((h) => h.slice(0, Math.max(0, h.lastIndexOf(before)))) })
+  }
+  /** Alacenas, torre y mueble sobre el refri: con la lista hecha a mano solo entran o salen esos módulos. */
+  const setExtras = (patch: Partial<Pick<KitchenState, 'alacenas' | 'torre' | 'sobreRefri'>>) => setK({ ...patch, ...(k.modules && { modules: withExtras(k, k.modules, patch) }) })
+  /** Largo de una pared: con la lista hecha a mano se conserva y solo se reparten los de abajo sin medida fija. */
+  const setWallLen = (w: Pared, len: number) => { const next = { ...k, paredes: { ...k.paredes, [w]: len } }; setK({ paredes: next.paredes, ...(k.modules && { modules: resizeWall(next, k.modules, w) }) }) }
   const setMods = (list: typeof mods) => setK({ modules: list })
   // Arrastrar un módulo en el 3D lo cambia de lugar en su pared (brinca a sus vecinos); un toque lo elige.
   const dragUsed = useRef<number>(undefined)
@@ -106,6 +128,19 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     return { x: x0, y: y0, z: z0, w: Math.max(...selBoxes.map((b) => b.x + b.w)) - x0, h: Math.max(...selBoxes.map((b) => b.y + b.h)) - y0, d: Math.max(...selBoxes.map((b) => b.z + b.d)) - z0 }
   })() : undefined
   const undo = () => { const p = history[history.length - 1]; if (p) { setState(p); setHistory(history.slice(0, -1)) } }
+
+  async function saveKitchen() {
+    const n = name.trim()
+    if (!n) return
+    const same = saved.find((x) => x.name.toLowerCase() === n.toLowerCase())
+    const gone = await saveDoc(business.id, 'design', { id: same?.id ?? crypto.randomUUID(), name: n, state: { ...state, kitchen: { ...k, modules: mods } }, color })
+    setName(''); say(`Cocina «${n}» guardada.${droppedNote(gone)}`)
+  }
+  const openSaved = (x: Saved) => { change({ ...x.state, ...(x.state.kitchen && { kitchen: safeKitchen(x.state.kitchen) }) }); setColor(x.color); setSel(undefined); say(`Abriste «${x.name}».`) }
+  async function removeSaved(x: Saved) {
+    await removeDoc(x.id)
+    say(`Se quitó «${x.name}».`, () => void restoreDoc(business.id, x.id))
+  }
 
   async function image() {
     const c = canvas.current
@@ -132,53 +167,53 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     setErr('')
     try {
       const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: { ...state, kitchen: { ...k, modules: mods } } } as QuoterForm
-      const q = await saveQuoterQuote(business, form, { customer, phone, description: `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: '', iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? '#c49a6c' : COLORS[color] ?? '#c49a6c', counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina', handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
+      const win = await deliveryNow(business, r.hours)
+      const q = await saveQuoterQuote(business, form, { customer, phone, description: `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
+      await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? MELAMINA_FALLBACK : MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK, counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina', handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
 
   return (
     <>
-      <h1><CookingPot className="i-inline" aria-hidden /> Diseñar cocina en 3D</h1>
+      <h1>Diseñar cocina en 3D</h1>
+      <div className="split-view">
       <section className="card form">
-        <div className="chips wrap" role="group" aria-label="Forma">{FORMAS.map(([f, l]) => <button key={f} type="button" className={`chip ${k.forma === f ? 'on' : ''}`} onClick={() => setShape({ forma: f })}>{l}</button>)}</div>
-        <div className="house-nums">{walls(k).map((w) => <label key={w}>Pared {w} (mm)<input value={k.paredes[w]} onChange={(e) => setShape({ paredes: { ...k.paredes, [w]: num(e.target.value) } })} inputMode="numeric" /></label>)}</div>
+        <div className="chips wrap" role="group" aria-label="Forma">{FORMAS.map(([f, l]) => <button key={f} type="button" className={`chip ${k.forma === f ? 'on' : ''}`} aria-pressed={k.forma === f} onClick={() => setShape({ forma: f })}>{l}</button>)}</div>
+        <div className="house-nums">{walls(k).map((w) => <label key={w}>Pared {w} (mm)<NumField value={k.paredes[w]} min={MIN_WALL} max={MAX_WALL} unit="mm" onCommit={(n) => setWallLen(w, n)} /></label>)}</div>
         <details>
           <summary>Dónde van fregadero, estufa y refri</summary>
           {(['fregadero', 'estufa', 'refri'] as const).map((a) => (
             <div key={a} className="house-nums">
               <label>{a === 'fregadero' ? 'Fregadero' : a === 'estufa' ? 'Estufa' : 'Refri'}: pared<select value={k[a].pared} onChange={(e) => setShape({ [a]: { ...k[a], pared: e.target.value as Pared } })}>{walls(k).map((w) => <option key={w} value={w}>{w}</option>)}</select></label>
-              <label>Desde el inicio (mm)<input value={k[a].pos} onChange={(e) => setShape({ [a]: { ...k[a], pos: num(e.target.value) } })} inputMode="numeric" /></label>
-              <label>Ancho (mm)<input value={k[a].ancho} onChange={(e) => setShape({ [a]: { ...k[a], ancho: num(e.target.value) } })} inputMode="numeric" /></label>
+              <label>Desde el inicio (mm)<NumField value={k[a].pos} min={0} max={Math.max(0, wallLen(k, k[a].pared) - k[a].ancho)} unit="mm" onCommit={(n) => setShape({ [a]: { ...k[a], pos: n } })} /></label>
+              <label>Ancho (mm)<NumField value={k[a].ancho} min={300} max={1200} unit="mm" onCommit={(n) => setShape({ [a]: { ...k[a], ancho: n } })} /></label>
             </div>
           ))}
         </details>
         <div className="row-between">
-          <label className="check"><input type="checkbox" checked={k.alacenas} onChange={(e) => setShape({ alacenas: e.target.checked })} /><span>Alacenas</span></label>
-          <label className="check"><input type="checkbox" checked={k.torre} onChange={(e) => setShape({ torre: e.target.checked })} /><span>Torre</span></label>
-          <label className="check"><input type="checkbox" checked={!!k.sobreRefri} onChange={(e) => setShape({ sobreRefri: e.target.checked })} /><span>Mueble arriba del refri</span></label>
+          <label className="check"><input type="checkbox" checked={k.alacenas} onChange={(e) => setExtras({ alacenas: e.target.checked })} /><span>Alacenas</span></label>
+          <label className="check"><input type="checkbox" checked={k.torre} onChange={(e) => setExtras({ torre: e.target.checked })} /><span>Torre</span></label>
+          <label className="check"><input type="checkbox" checked={!!k.sobreRefri} onChange={(e) => setExtras({ sobreRefri: e.target.checked })} /><span>Mueble arriba del refri</span></label>
           <label className="check"><input type="checkbox" checked={state.opts.suave} onChange={(e) => change({ ...state, opts: { ...state.opts, suave: e.target.checked } })} /><span>Cierre suave</span></label>
         </div>
-        <div className="two">
-          <label className="check"><input type="checkbox" checked={state.opts.cubierta} onChange={(e) => change({ ...state, opts: { ...state.opts, cubierta: e.target.checked } })} /><span>Incluir cubierta</span></label>
-          <label>Cubierta<select value={state.opts.cubiertaTipo ?? 'post'} onChange={(e) => change({ ...state, opts: { ...state.opts, cubiertaTipo: e.target.value as CubiertaTipo } })}>{(Object.keys(CUBIERTA_LABEL) as CubiertaTipo[]).map((c) => <option key={c} value={c}>{CUBIERTA_LABEL[c]}</option>)}</select></label>
-        </div>
+        <label className="check"><input type="checkbox" checked={state.opts.cubierta} onChange={(e) => change({ ...state, opts: { ...state.opts, cubierta: e.target.checked } })} /><span>Incluir cubierta</span></label>
+        {state.opts.cubierta && <label>Tipo de cubierta<select value={state.opts.cubiertaTipo ?? 'post'} onChange={(e) => change({ ...state, opts: { ...state.opts, cubiertaTipo: e.target.value as CubiertaTipo } })}>{(Object.keys(CUBIERTA_LABEL) as CubiertaTipo[]).map((c) => <option key={c} value={c}>{CUBIERTA_LABEL[c]}</option>)}</select></label>}
         {warns.map((w) => <p key={w} className="note-box bad">{w}</p>)}
       </section>
 
-      <section className="card form">
+      <section className="card form split-stage">
         <h2>En 3D <small className="muted">· gírala con el dedo</small></h2>
         <small className="muted">Agarra un mueble y arrástralo sobre su pared para cambiarlo de lugar.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : COLORS[color] ?? '#c49a6c'} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} onGrab={onGrab} highlight={open ? undefined : selBox} />
+          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} onGrab={onGrab} highlight={open ? undefined : selBox} />
         </Suspense>
         <div className="chips scroll-x" role="group" aria-label="Color">
-          {Object.keys(COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} onClick={() => setColor(c)}><span className="swatch" style={{ background: COLORS[c] }} />{c}</button>)}
-          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
+          {Object.keys(MELAMINA_COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} aria-pressed={color === c} onClick={() => setColor(c)}><span className="swatch" style={{ background: MELAMINA_COLORS[c] }} />{c}</button>)}
+          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} aria-pressed={color === s.id} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
         <details className="mini-fold"><summary>Jaladeras y medidas</summary>
-        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Tipo de jaladera</small>{HANDLES.filter(([h]) => h !== 'ninguna').map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} onClick={() => change({ ...state, opts: { ...state.opts, gola: false, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
+        <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Tipo de jaladera</small>{HANDLES.filter(([h]) => h !== 'ninguna').map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} aria-pressed={handle === h} onClick={() => change({ ...state, opts: { ...state.opts, gola: false, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
         <StylePicker state={state} onChange={change} />
         <div className="chips wrap"><button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas de las paredes</button></div>
         </details>
@@ -191,7 +226,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
 
       <details className="card form fold-card">
         <summary><h2>Agregar un módulo <small className="muted">· catálogo</small></h2></summary>
-        {walls(k).length > 1 && <div className="chips wrap" role="group" aria-label="En qué pared"><small className="muted">En la pared</small>{walls(k).map((w) => <button key={w} type="button" className={`chip ${toWall === w ? 'on' : ''}`} onClick={() => { setWall(w); setSel(undefined) }}>{w}</button>)}</div>}
+        {walls(k).length > 1 && <div className="chips wrap" role="group" aria-label="En qué pared"><small className="muted">En la pared</small>{walls(k).map((w) => <button key={w} type="button" className={`chip ${toWall === w ? 'on' : ''}`} aria-pressed={toWall === w} onClick={() => { setWall(w); setSel(undefined) }}>{w}</button>)}</div>}
         {CATALOG.map((g) => (
           <div key={g.group} className="mod-group">
             <small className="muted">{g.group}</small>
@@ -211,7 +246,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
               {[false, true].map((up) => (
                 <div key={String(up)} className="chips wrap kitchen-row">
                   <small className="muted">{up ? 'Arriba' : 'Abajo'}</small>
-                  {mods.filter((m) => m.pared === w && isUpper(m) === up).map((m) => <button key={m.id} type="button" className={`chip ${sel === m.id ? 'on' : ''}`} onClick={() => { if (!k.modules) setMods(mods); setSel(m.id) }}>{KIND_NAME[m.kind]} {Math.round(m.ancho / 10)}</button>)}
+                  {mods.filter((m) => m.pared === w && isUpper(m) === up).map((m) => <button key={m.id} type="button" className={`chip ${sel === m.id ? 'on' : ''}`} aria-pressed={sel === m.id} onClick={() => { if (!k.modules) setMods(mods); setSel(m.id) }}>{KIND_NAME[m.kind]} {Math.round(m.ancho / 10)}</button>)}
                   <button type="button" className="chip" aria-label={`Agregar ${up ? 'alacena' : 'módulo'} en la pared ${w}`} onClick={() => { const nm = newModule(w, up ? 'alacena' : 'bajo', 600); setMods([...mods, nm]); setSel(nm.id) }}><Plus size={14} aria-hidden /></button>
                 </div>
               ))}
@@ -221,14 +256,14 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         {selMod && (
           <div className="design-tools">
             <strong>{KIND_NAME[selMod.kind]} de {selMod.ancho} mm · pared {selMod.pared}{selMod.fijo ? ' · medida fija' : ''}</strong>
-            <div className="chips wrap">{KINDS.map((x) => <button key={x} type="button" className={`chip ${selMod.kind === x ? 'on' : ''}`} onClick={() => setMods(mods.map((m) => (m.id === selMod.id ? { ...m, kind: x } : m)))}>{KIND_NAME[x]}</button>)}</div>
-            <div className="chips wrap">{STD.map((wd) => <button key={wd} type="button" className={`chip ${selMod.ancho === wd ? 'on' : ''}`} onClick={() => setWidth(selMod.id, wd)}>{wd / 10}</button>)}</div>
+            <div className="chips wrap" role="group" aria-label="Tipo de módulo">{KINDS.map((x) => <button key={x} type="button" className={`chip ${selMod.kind === x ? 'on' : ''}`} aria-pressed={selMod.kind === x} onClick={() => setMods(mods.map((m) => (m.id === selMod.id ? { ...m, kind: x } : m)))}>{KIND_NAME[x]}</button>)}</div>
+            <div className="chips wrap" role="group" aria-label="Ancho en centímetros">{STD.map((wd) => <button key={wd} type="button" className={`chip ${selMod.ancho === wd ? 'on' : ''}`} aria-pressed={selMod.ancho === wd} onClick={() => setWidth(selMod.id, wd)}>{wd / 10}</button>)}</div>
             <div className="two">
-              <label>Ancho a mano (mm)<input key={`${selMod.id}-${selMod.ancho}`} defaultValue={selMod.ancho} onBlur={(e) => { const v = num(e.target.value); if (v >= 20 && Math.round(v) !== selMod.ancho) setWidth(selMod.id, v) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} inputMode="numeric" /></label>
-              {(selMod.kind === 'alacena' || selMod.kind === 'torre') && <label>Alto (mm)<input key={`${selMod.id}-${selMod.kind}`} defaultValue={modHeight(selMod)} onChange={(e) => { const v = num(e.target.value); if (v >= 250) patchMod(selMod.id, { alto: Math.round(v) }) }} inputMode="numeric" /></label>}
+              <label>Ancho a mano (mm)<NumField key={selMod.id} value={selMod.ancho} min={20} max={1200} unit="mm" onCommit={(n) => setWidth(selMod.id, n)} /></label>
+              {(selMod.kind === 'alacena' || selMod.kind === 'torre') && <label>Alto (mm)<NumField key={`${selMod.id}-${selMod.kind}`} value={modHeight(selMod)} min={selMod.kind === 'torre' ? 1500 : 250} max={selMod.kind === 'torre' ? 2400 : 1000} unit="mm" onCommit={(n) => patchMod(selMod.id, { alto: n })} /></label>}
             </div>
-            {(selMod.kind === 'bajo' || selMod.kind === 'fregadero' || selMod.kind === 'alacena') && <div className="chips wrap" role="group" aria-label="Puertas"><small className="muted">Puertas</small>{[0, 1, 2].map((n) => <button key={n} type="button" className={`chip ${modDoors(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { puertas: n })}>{n === 0 ? 'Abierto' : n}</button>)}</div>}
-            {selMod.kind === 'cajonera' && <div className="chips wrap" role="group" aria-label="Cajones"><small className="muted">Cajones</small>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`chip ${modDrawers(selMod) === n ? 'on' : ''}`} onClick={() => patchMod(selMod.id, { cajones: n })}>{n}</button>)}</div>}
+            {(selMod.kind === 'bajo' || selMod.kind === 'fregadero' || selMod.kind === 'alacena') && <div className="chips wrap" role="group" aria-label="Puertas"><small className="muted">Puertas</small>{[0, 1, 2].map((n) => <button key={n} type="button" className={`chip ${modDoors(selMod) === n ? 'on' : ''}`} aria-pressed={modDoors(selMod) === n} onClick={() => patchMod(selMod.id, { puertas: n })}>{n === 0 ? 'Abierto' : n}</button>)}</div>}
+            {selMod.kind === 'cajonera' && <div className="chips wrap" role="group" aria-label="Cajones"><small className="muted">Cajones</small>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`chip ${modDrawers(selMod) === n ? 'on' : ''}`} aria-pressed={modDrawers(selMod) === n} onClick={() => patchMod(selMod.id, { cajones: n })}>{n}</button>)}</div>}
             {selMod.fijo ? <button type="button" className="btn ghost small" onClick={() => setMods(releaseModule(k, mods, selMod.id))}>Quitar medida fija (que se reparta sola)</button> : <small className="muted">Si le pones medida, queda fija y los demás de esta fila sin medida fija se reparten en partes iguales.</small>}
             {(() => {
               // Cerrar la pared con este módulo: se encoge o se estira lo que falte (solo los de abajo cuentan para el largo).
@@ -272,6 +307,18 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Es la misma cocina de Bases → Cocina completa: la cotización lleva su despiece por módulo para el taller y el material. <Link to="/disenar">Diseñar otro mueble</Link></small></details>
         {err && <p className="error" role="alert">{err}</p>}
       </section>
+
+      <section className="card form">
+        <h2>Cocinas guardadas</h2>
+        <div className="fav-row">
+          <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void saveKitchen() }} placeholder="Ej. Cocina de la Sra. Lupita" aria-label="Nombre de la cocina" />
+          <button type="button" className="btn ghost small" disabled={!name.trim()} onClick={() => void saveKitchen()}>Guardar cocina</button>
+        </div>
+        {saved.length === 0 && <p className="empty-line">Ponle nombre y guárdala para abrirla otro día.</p>}
+        <SavedDocs items={saved} detail={(x) => kitchenTitle(x.state.kitchen ?? DEFAULT_KITCHEN)} onOpen={openSaved} onRemove={(x) => void removeSaved(x)} />
+      </section>
+      </div>
+      {toast}
     </>
   )
 }

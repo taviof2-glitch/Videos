@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { clockIn, clockOut, DEFAULT_RATE_CENTS, hoursLabel, listShifts, listWorkers, nowTime, payOf, payWorkerWeek, removeShift, removeWorker, saveShift, saveWorker, shiftMinutes, timeLabel, weekRows, weekText } from './attendance'
 import { createBusiness } from './business'
 import { db } from './db'
-import { listTransactions } from './transactions'
+import { paidTo, payWeek, samePerson, weekPayroll } from './payroll'
+import { createExpense, listTransactions } from './transactions'
 
 describe('horas del equipo', () => {
   beforeEach(async () => { await db.delete(); await db.open() })
@@ -28,13 +29,53 @@ describe('horas del equipo', () => {
     await expect(saveWorker(b.id, { name: ' ' })).rejects.toThrow('nombre')
   })
 
+  it('una semana ya pagada por la raya o a mano se reconoce para no pagarla dos veces', async () => {
+    const b = await createBusiness({ name: 'Taller' })
+    const monday = '2026-12-14'
+    const w = await saveWorker(b.id, { name: 'Beto Ruiz' })
+    await saveShift(b.id, { workerId: w.id, day: '2026-12-15', in: '08:00', out: '16:00' })
+    expect(paidTo(await weekPayroll(b, monday), 'Beto Ruiz')).toBe(0)
+    await payWeek(b.id, { who: 'beto', hours: 8 }, monday, 40000)
+    const other = await payWeek(b.id, { who: 'Ana', hours: 8 }, monday, 30000)
+    await payWeek(b.id, { who: 'Beto', hours: 8 }, '2026-12-07', 99900) // otra semana no cuenta
+    expect(paidTo(await weekPayroll(b, monday), 'Beto Ruiz')).toBe(40000)
+    // Lo pagado en Horas del equipo se ve desde la raya, y esa pantalla puede descontar lo suyo.
+    const [row] = weekRows([w], await listShifts(b.id), monday)
+    const pay = await payWorkerWeek(b.id, row, monday, row.dueCents)
+    expect(paidTo(await weekPayroll(b, monday), 'Beto')).toBe(80000)
+    expect(paidTo(await weekPayroll(b, monday), 'Beto Ruiz', [pay.id])).toBe(40000)
+    // Gasto de «Nómina» escrito a mano: cuenta en la semana en que se anotó.
+    await createExpense(b.id, { amountCents: 5000, categoryId: other.categoryId!, paymentMethod: 'cash', concept: 'Pago a Beto', date: '2026-12-17T18:00:00.000Z' })
+    expect(paidTo(await weekPayroll(b, monday), 'Beto')).toBe(85000)
+    expect(paidTo(await weekPayroll(b, '2026-12-21'), 'Beto')).toBe(0)
+  })
+
+  it('reconoce a la misma persona aunque el nombre venga corto', () => {
+    expect(samePerson('Beto', 'beto ruiz')).toBe(true)
+    expect(samePerson('José Peña', 'jose')).toBe(true)
+    expect(samePerson('Juan P.', 'Juan Pérez')).toBe(true)
+    expect(samePerson('Juan López', 'Juan Pérez')).toBe(false)
+    expect(samePerson('', 'Juan')).toBe(false)
+  })
+
+  it('salida olvidada: al otro día no se sella sola, se pide la hora', async () => {
+    const b = await createBusiness({ name: 'Taller' })
+    const w = await saveWorker(b.id, { name: 'Beto' })
+    const s = await clockIn(b.id, w.id, '2026-12-21', '08:00')
+    await expect(clockOut(b.id, s.id, '07:55', '2026-12-22')).rejects.toThrow('otro día')
+    expect((await listShifts(b.id))[0].out).toBeUndefined()
+    // Se corrige a mano con la hora en que de verdad salió.
+    await saveShift(b.id, { id: s.id, workerId: w.id, day: s.day, in: s.in, out: '17:00' })
+    expect(shiftMinutes((await listShifts(b.id))[0])).toBe(540)
+  })
+
   it('entrada, salida, horas a mano y pago de la semana', async () => {
     const b = await createBusiness({ name: 'Taller' })
     const w = await saveWorker(b.id, { name: 'Ana' })
     const s = await clockIn(b.id, w.id, '2026-12-14', '08:00')
     await expect(clockIn(b.id, w.id, '2026-12-14', '09:00')).rejects.toThrow('sin salida')
-    await clockOut(b.id, s.id, '16:00')
-    await expect(clockOut(b.id, s.id, '17:00')).rejects.toThrow('ya tiene salida')
+    await clockOut(b.id, s.id, '16:00', '2026-12-14')
+    await expect(clockOut(b.id, s.id, '17:00', '2026-12-14')).rejects.toThrow('ya tiene salida')
     await saveShift(b.id, { workerId: w.id, day: '2026-12-15', in: '08:00', out: '13:30', breakMin: 30 })
     await saveShift(b.id, { workerId: w.id, day: '2026-12-22', in: '08:00', out: '10:00' })
     await expect(saveShift(b.id, { workerId: w.id, day: '2026-12-15', in: '08:00', out: '08:20', breakMin: 30 })).rejects.toThrow('comida')

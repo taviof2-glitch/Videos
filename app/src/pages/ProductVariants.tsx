@@ -1,10 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { formatMoney, parseMoney } from '../data/money'
-import { formatQuantity, parseQuantity } from '../data/quantity'
+import { formatQuantity, parseQuantity, roundQty } from '../data/quantity'
 import type { Business, Product, ProductVariant } from '../data/types'
 import { ATTR_PRESETS, hasKnownFactors, suggestedPrice, variantFactor, WOODS } from '../data/woods'
-import { cleanAttributes, listVariants, removeVariants, setVariantAttributes, updateVariant, variantCombos } from '../data/variants'
+import { cleanAttributes, listVariants, removeVariants, setVariantAttributes, updateVariants, variantCombos, type VariantChanges } from '../data/variants'
+import { haptic } from '../ui/celebrate'
 
 type AttrRow = { name: string; values: string }
 const toAttrs = (rows: AttrRow[]) => rows.map((r) => ({ name: r.name, values: r.values.split(',') }))
@@ -58,7 +59,7 @@ export default function ProductVariants({ business, product }: { business: Busin
     <>
       <section className="card form">
         <h2>Atributos</h2>
-        <p className="muted">Por ejemplo <strong>Acabado</strong>: Natural, Nogal y <strong>Tamaño</strong>: Chico, Grande. Se crea una variante por combinación, cada una con su stock.</p>
+        <p className="muted">Por ejemplo <strong>Acabado</strong>: Natural, Nogal y <strong>Tamaño</strong>: Chico, Grande. Se crea una variante por combinación, cada una con sus existencias.</p>
         {rows.map((r, i) => (
           <div key={i} className="attr-row">
             <label>
@@ -85,38 +86,18 @@ export default function ProductVariants({ business, product }: { business: Busin
           ))}
         </div>
         {rows.some((r) => /madera/i.test(r.name)) && <small className="muted">Maderas que conozco (puedes escribir otras): {WOODS.map(([n]) => n).join(', ')}.</small>}
-        <button type="button" className="btn primary" disabled={busy} onClick={() => void generate()}>
+        <button type="button" className={product.hasVariants ? 'btn ghost' : 'btn primary'} disabled={busy} onClick={() => void generate()}>
           {product.hasVariants ? 'Actualizar variantes' : 'Crear variantes'}{preview ? ` (${preview})` : ''}
         </button>
         {message && <p className={message.ok ? 'success-text' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
       </section>
 
-      {product.hasVariants && variants && (
-        <section className="card">
-          <h2>Variantes · {formatQuantity(product.stock)} en total</h2>
-          {variants.some((v) => hasKnownFactors(v.values)) && product.priceCents > 0 && (
-            <div className="note-box">
-              <p style={{ margin: 0 }}>Precios sugeridos a partir de {formatMoney(product.priceCents, business.currency)} (pino, mediana): {variants.map((v) => `${v.name} ${formatMoney(suggestedPrice(product.priceCents, v.values), business.currency)}`).join(' · ')}</p>
-              <button type="button" className="btn primary small" style={{ marginTop: 8 }} disabled={busy} onClick={() => {
-                setBusy(true)
-                void Promise.all(variants.map((v) => updateVariant(v.id, { priceCents: variantFactor(v.values) === 1 ? null : suggestedPrice(product.priceCents, v.values) })))
-                  .then(() => setMessage({ ok: true, text: 'Precios puestos. Cámbialos abajo si alguno no te cuadra.' }), (e) => setMessage({ ok: false, text: e instanceof Error ? e.message : 'No se pudieron poner' }))
-                  .finally(() => setBusy(false))
-              }}>Poner estos precios</button>
-            </div>
-          )}
-          <ul className="variant-list">
-            {variants.map((v) => (
-              <VariantRow key={`${v.id}-${v.updatedAt}`} variant={v} product={product} currency={business.currency} />
-            ))}
-          </ul>
-        </section>
-      )}
+      {product.hasVariants && variants && <VariantList business={business} product={product} variants={variants} />}
 
       {product.hasVariants &&
         (confirmRemove ? (
           <section className="card confirm">
-            <p>¿Quitar todas las variantes? Solo se puede si todas están en 0; el producto vuelve a llevar un solo stock.</p>
+            <p>¿Quitar todas las variantes? Solo se puede si todas están en 0; el producto vuelve a llevar una sola cantidad.</p>
             <div className="quick">
               <button type="button" className="btn ghost" onClick={() => setConfirmRemove(false)}>Cancelar</button>
               <button type="button" className="btn expense" onClick={() => void remove()}>Sí, quitar</button>
@@ -129,71 +110,140 @@ export default function ProductVariants({ business, product }: { business: Busin
   )
 }
 
-function VariantRow({ variant: v, product, currency }: { variant: ProductVariant; product: Product; currency: string }) {
-  const [stock, setStock] = useState(String(v.stock))
-  const [min, setMin] = useState(v.minStock ? String(v.minStock) : '')
-  const [price, setPrice] = useState(centsToInput(v.priceCents))
-  const [cost, setCost] = useState(centsToInput(v.costCents))
-  const [barcode, setBarcode] = useState(v.barcode)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  const label = v.name
+/** Lo que se está escribiendo en una variante. `base` = existencias que había cuando se empezó a cambiar la cantidad. */
+type Draft = { stock: string; min: string; price: string; cost: string; barcode: string; base: number }
+const draftOf = (v: ProductVariant): Draft => ({ stock: String(v.stock), min: v.minStock ? String(v.minStock) : '', price: centsToInput(v.priceCents), cost: centsToInput(v.costCents), barcode: v.barcode, base: v.stock })
+const stockTouched = (d: Draft) => d.stock.trim() !== String(d.base)
+const isDirty = (d: Draft, v: ProductVariant) => { const o = draftOf(v); return stockTouched(d) || d.min !== o.min || d.price !== o.price || d.cost !== o.cost || d.barcode !== o.barcode }
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault()
-    setError('')
-    setSaved(false)
-    const keepNegative = v.stock < 0 && stock === String(v.stock)
-    const stockQty = keepNegative ? v.stock : parseQuantity(stock)
-    const minQty = min.trim() ? parseQuantity(min) : 0
-    const priceCents = price.trim() ? parseMoney(price) : null
-    const costCents = cost.trim() ? parseMoney(cost) : null
-    if (stockQty === null) return setError('La cantidad debe ser un número (0 o más)')
-    if (minQty === null) return setError('La cantidad mínima debe ser un número (0 o más)')
-    if (price.trim() && priceCents === null) return setError('El precio no es válido')
-    if (cost.trim() && costCents === null) return setError('El costo no es válido')
+/** Lo que cambió en una variante, listo para guardar; lanza si algo no es un número. */
+function changesOf(d: Draft, v: ProductVariant): VariantChanges {
+  const o = draftOf(v)
+  const out: VariantChanges = {}
+  if (stockTouched(d)) {
+    const qty = parseQuantity(d.stock)
+    if (qty === null) throw new Error('la cantidad debe ser un número (0 o más)')
+    out.stockDelta = roundQty(qty - d.base)
+  }
+  if (d.min !== o.min) {
+    const min = d.min.trim() ? parseQuantity(d.min) : 0
+    if (min === null) throw new Error('el mínimo debe ser un número (0 o más)')
+    out.minStock = min
+  }
+  for (const [key, text, was, what] of [['priceCents', d.price, o.price, 'el precio'], ['costCents', d.cost, o.cost, 'el costo']] as const) {
+    if (text === was) continue
+    const cents = text.trim() ? parseMoney(text) : null
+    if (text.trim() && cents === null) throw new Error(`${what} no es válido`)
+    out[key] = cents
+  }
+  if (d.barcode !== o.barcode) out.barcode = d.barcode
+  return out
+}
+
+/** Todas las variantes con un solo «Guardar variantes». Lo escrito se queda aunque una venta mueva existencias mientras tanto. */
+function VariantList({ business, product, variants }: { business: Business; product: Product; variants: ProductVariant[] }) {
+  // Solo las variantes con cambios sin guardar; las demás siguen solas lo que haya en el inventario.
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>()
+  const shown = (v: ProductVariant): Draft => {
+    const d = drafts[v.id]
+    if (!d) return draftOf(v)
+    // Si no se tocó la cantidad, se enseña la de ahora (pudo entrar una venta o una compra).
+    return stockTouched(d) ? d : { ...d, stock: String(v.stock), base: v.stock }
+  }
+  const dirty = variants.filter((v) => drafts[v.id] && isDirty(shown(v), v))
+
+  function change(v: ProductVariant, patch: Partial<Draft>) {
+    setMessage(undefined)
+    const next = { ...shown(v), ...patch }
+    setDrafts((all) => {
+      const { [v.id]: _old, ...rest } = all
+      return isDirty(next, v) ? { ...rest, [v.id]: next } : rest
+    })
+  }
+
+  async function save(list: { id: string; changes: VariantChanges }[], done: string) {
+    setBusy(true)
+    setMessage(undefined)
     try {
-      await updateVariant(v.id, { stock: stockQty, minStock: minQty, priceCents, costCents, barcode })
-      setSaved(true)
+      await updateVariants(list)
+      setDrafts((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !list.some((x) => x.id === id))))
+      haptic()
+      setMessage({ ok: true, text: done })
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar')
+      setMessage({ ok: false, text: err instanceof Error ? err.message : 'No se pudo guardar' })
     }
+    setBusy(false)
+  }
+
+  function saveAll() {
+    const list: { id: string; changes: VariantChanges }[] = []
+    for (const v of dirty) {
+      try {
+        list.push({ id: v.id, changes: changesOf(shown(v), v) })
+      } catch (err) {
+        return setMessage({ ok: false, text: `«${v.name}»: ${err instanceof Error ? err.message : 'revisa los datos'}` })
+      }
+    }
+    void save(list, list.length === 1 ? 'Variante guardada.' : `${list.length} variantes guardadas.`)
   }
 
   return (
-    <li>
-      <form onSubmit={save} className="form" noValidate aria-label={`Variante ${label}`}>
-        <strong>{label}</strong>
-        <div className="two">
-          <label>
-            Existencias
-            <input value={stock} onChange={(e) => setStock(e.target.value)} inputMode="decimal" aria-label={`Existencias de ${label}`} />
-          </label>
-          <label>
-            Mínimo
-            <input value={min} onChange={(e) => setMin(e.target.value)} inputMode="decimal" placeholder="0" aria-label={`Mínimo de ${label}`} />
-          </label>
+    <section className="card">
+      <h2>Variantes · {formatQuantity(product.stock)} en total</h2>
+      {variants.some((v) => hasKnownFactors(v.values)) && product.priceCents > 0 && (
+        <div className="note-box stack">
+          <span>Precios sugeridos a partir de {formatMoney(product.priceCents, business.currency)} (pino, mediana): {variants.map((v) => `${v.name} ${formatMoney(suggestedPrice(product.priceCents, v.values), business.currency)}`).join(' · ')}</span>
+          <button type="button" className="btn ghost small" disabled={busy} onClick={() => void save(variants.map((v) => ({ id: v.id, changes: { priceCents: variantFactor(v.values) === 1 ? null : suggestedPrice(product.priceCents, v.values) } })), 'Precios puestos. Cámbialos abajo si alguno no te cuadra.')}>Poner estos precios</button>
         </div>
-        <div className="two">
-          <label>
-            Precio
-            <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" placeholder={`${formatMoney(product.priceCents, currency)} (del producto)`} aria-label={`Precio de ${label}`} />
-          </label>
-          <label>
-            Costo
-            <input value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" placeholder={`${formatMoney(product.costCents, currency)} (del producto)`} aria-label={`Costo de ${label}`} />
-          </label>
-        </div>
+      )}
+      <p className="muted">Precio y costo vacíos = los del producto.</p>
+      <ul className="variant-list">
+        {variants.map((v) => <VariantRow key={v.id} variant={v} draft={shown(v)} onChange={(patch) => change(v, patch)} product={product} currency={business.currency} />)}
+      </ul>
+      {message && <p className={message.ok ? 'success' : 'error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+      <button type="button" className="btn primary sticky-save" disabled={busy || dirty.length === 0} onClick={saveAll}>
+        {busy ? 'Guardando…' : dirty.length > 1 ? `Guardar variantes (${dirty.length})` : 'Guardar variantes'}
+      </button>
+    </section>
+  )
+}
+
+function VariantRow({ variant: v, draft: d, onChange, product, currency }: { variant: ProductVariant; draft: Draft; onChange: (patch: Partial<Draft>) => void; product: Product; currency: string }) {
+  const label = v.name
+  return (
+    <li className="form">
+      <strong>{label}</strong>
+      <div className="two">
         <label>
-          Código de barras
-          <input value={barcode} onChange={(e) => setBarcode(e.target.value)} inputMode="numeric" placeholder="Opcional" aria-label={`Código de ${label}`} />
+          Existencias
+          <input value={d.stock} onChange={(e) => onChange({ stock: e.target.value })} inputMode="decimal" aria-label={`Existencias de ${label}`} />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <div className="row-between">
-          <small className={saved ? 'success-text' : 'muted'}>{saved ? '✓ Guardado' : 'Precio y costo vacíos = los del producto'}</small>
-          <button type="submit" className="btn ghost small">Guardar</button>
+        <label>
+          Precio
+          <input value={d.price} onChange={(e) => onChange({ price: e.target.value })} inputMode="decimal" placeholder={formatMoney(product.priceCents, currency)} aria-label={`Precio de ${label}`} />
+        </label>
+      </div>
+      <details className="mini-fold">
+        <summary>Mínimo, costo y código</summary>
+        <div className="form">
+          <div className="two">
+            <label>
+              Mínimo
+              <input value={d.min} onChange={(e) => onChange({ min: e.target.value })} inputMode="decimal" placeholder="0" aria-label={`Mínimo de ${label}`} />
+            </label>
+            <label>
+              Costo
+              <input value={d.cost} onChange={(e) => onChange({ cost: e.target.value })} inputMode="decimal" placeholder={formatMoney(product.costCents, currency)} aria-label={`Costo de ${label}`} />
+            </label>
+          </div>
+          <label>
+            Código de barras
+            <input value={d.barcode} onChange={(e) => onChange({ barcode: e.target.value })} inputMode="numeric" placeholder="Opcional" aria-label={`Código de ${label}`} />
+          </label>
         </div>
-      </form>
+      </details>
     </li>
   )
 }

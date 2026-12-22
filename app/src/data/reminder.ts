@@ -24,9 +24,14 @@ export function whatsappLink(text: string, phone = '', country = 'MX'): string {
   return `https://wa.me/${number ?? ''}?text=${encodeURIComponent(text)}`
 }
 
-export function reminderMessage(o: { name: string; businessName: string; balanceCents: number; currency: string; dueDate?: string; overdue: boolean }): string {
+/** Para escribir el título a media frase: «Cocina integral» → «cocina integral», «COCINA» → «cocina»; «Clóset Sra. Lupita» conserva «Sra. Lupita». */
+export const softTitle = (t: string) => (t === t.toUpperCase() ? t.toLowerCase() : t.charAt(0).toLowerCase() + t.slice(1))
+
+/** `overdueCents`: cuánto del saldo ya venció. Si es solo una parte, el mensaje lo dice aparte para no llamar vencido a todo. */
+export function reminderMessage(o: { name: string; businessName: string; balanceCents: number; currency: string; dueDate?: string; overdue: boolean; overdueCents?: number }): string {
   const first = o.name.trim().split(/\s+/)[0]
   const money = formatMoney(o.balanceCents, o.currency)
-  const due = !o.dueDate ? '' : o.overdue ? `, vencido desde el ${formatDay(o.dueDate)}` : `, con fecha límite el ${formatDay(o.dueDate)}`
+  const part = o.overdue && o.overdueCents !== undefined && o.overdueCents > 0 && o.overdueCents < o.balanceCents
+  const due = !o.dueDate ? '' : part ? `; de eso, ${formatMoney(o.overdueCents!, o.currency)} venció el ${formatDay(o.dueDate)}` : o.overdue ? `, vencido desde el ${formatDay(o.dueDate)}` : `, con fecha límite el ${formatDay(o.dueDate)}`
   return `Hola ${first}, te saluda ${o.businessName}. Te recuerdo que tienes un saldo pendiente de ${money}${due}. Gracias por tu apoyo.`
 }

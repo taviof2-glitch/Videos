@@ -39,7 +39,7 @@ export function setBigText(on: boolean): void {
   applyBigText(on)
 }
 
-// Modo sencillo: en este aparato se esconde lo que no es de diario (el menú Más queda en seis botones e Inicio sin «Descubre»).
+// Modo sencillo: en este aparato se esconde lo que no es de diario (el menú Más queda en lo de todos los días e Inicio sin «Lo que más usas»).
 const SIMPLE = 'houselite-sencillo'
 /** Lo de todos los días; lo demás sigue ahí con «Ver todo el menú» o el buscador. */
 export const SIMPLE_ROUTES = ['/cotizador', '/cotizaciones', '/obras', '/ventas', '/clientes', '/agenda', '/material-necesario']

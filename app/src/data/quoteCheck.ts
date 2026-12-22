@@ -1,10 +1,11 @@
 // Revisión antes de enviar una cotización: errores y olvidos comunes, y si el precio se sale de lo que sí se ha vendido
 // en trabajos parecidos. Son reglas (no manda nada a internet), así que sale al instante y sin costo.
 import { categoryLabel, categoryOf } from './galleryCats'
+import { quoteMaterialCents } from './jobProfit'
 import type { Business, Quote, QuoteItem } from './types'
 
 export type CheckLevel = 'error' | 'aviso' | 'dato'
-export type QuoteWarning = { level: CheckLevel; text: string }
+export type QuoteWarning = { level: CheckLevel; text: string; /** Se arregla con un toque: poner la entrega que sale hoy. */ fix?: 'entrega' }
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b)
@@ -14,10 +15,10 @@ const median = (xs: number[]) => {
 /** Precio por unidad de medida de una cotización del cotizador (por metro o por pieza), sin IVA. */
 const unitPrice = (q: Quote) => (q.quoter && q.quoter.q > 0 ? q.subtotalCents / q.quoter.q : 0)
 
-export function checkQuote(o: { quote: Quote; items: QuoteItem[]; business: Business; all: Quote[]; today: string; hasPhone: boolean; fmt: (cents: number) => string }): QuoteWarning[] {
+export function checkQuote(o: { quote: Quote; items: QuoteItem[]; business: Business; all: Quote[]; today: string; hasPhone: boolean; fmt: (cents: number) => string; /** La entrega que saldría hoy con la carga del taller. */ deliveryNow?: { from: string; to: string; text: string } }): QuoteWarning[] {
   const { quote: q, items, all, today, fmt } = o
   const out: QuoteWarning[] = []
-  const add = (level: CheckLevel, text: string) => out.push({ level, text })
+  const add = (level: CheckLevel, text: string, fix?: QuoteWarning['fix']) => out.push({ level, text, ...(fix && { fix }) })
   const words = `${q.title} ${items.map((i) => i.name).join(' ')} ${q.notes}`.toLowerCase()
 
   if (!items.length || q.totalCents <= 0) add('error', 'La cotización está en ceros: no tiene artículos con precio.')
@@ -49,6 +50,11 @@ export function checkQuote(o: { quote: Quote; items: QuoteItem[]; business: Busi
   }
 
   if (!q.advanceCents && q.totalCents >= 300000) add('aviso', 'No pide anticipo. En muebles a la medida conviene pedirlo para comprar el material.')
+  // El Cotizador ya sugiere un anticipo que cubre el material: esto avisa cuando se bajó a mano.
+  if (q.advanceCents > 0 && q.advanceCents < q.totalCents) {
+    const material = quoteMaterialCents(o.business, q)
+    if (material && q.advanceCents < material) add('aviso', `El anticipo (${fmt(q.advanceCents)}) no alcanza para el material (${fmt(material)}): pondrías el resto de tu bolsa.`)
+  }
   if (!o.hasPhone) add('dato', 'El cliente no tiene teléfono guardado: no podrás mandársela por WhatsApp con un toque.')
   if (!q.color && q.quoter && /closet|cocina|mueble|ropero|librero|escritorio|barra|recep/.test(words)) add('dato', 'No tiene color o acabado elegido (Muestrario → escoger color).')
   if (/cocina/.test(words) && !/cubierta|granito|cuarzo|postformado/.test(words)) add('aviso', 'Es una cocina y no dice nada de la cubierta: aclara si va incluida o no.')
@@ -57,5 +63,9 @@ export function checkQuote(o: { quote: Quote; items: QuoteItem[]; business: Busi
   if (!/garant[ií]a/.test(words)) add('dato', 'No menciona la garantía.')
   const delivery = q.quoter?.delivery ?? ''
   if (!delivery && !/entrega|d[ií]as h[aá]biles|semanas/.test(words)) add('dato', 'No dice el tiempo de entrega.')
+  // La entrega se puso sola por la carga del taller: se avisa cuando lo más pronto que saldría hoy ya pasa de lo prometido.
+  const now = o.deliveryNow
+  const promised = q.quoter?.deliveryAuto ? q.quoter.deliveryTo : undefined
+  if (now && promised && !q.job && (q.status === 'pending' || q.status === 'accepted') && (now.from > promised || promised < today)) add('aviso', `La entrega que dice (${delivery}) ya no sale con tu carga de hoy: sería ${now.text}.`, 'entrega')
   return out
 }

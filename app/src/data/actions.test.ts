@@ -70,6 +70,12 @@ describe('acciones del asistente', () => {
     const [c] = await db.contact.toArray()
     expect(c).toMatchObject({ type: 'supplier', name: 'Herrajes Tepa', phone: '3781112233' })
   })
+
+  it('cambiar el teléfono de un cliente no le borra dirección, cumpleaños ni quién lo recomendó', async () => {
+    const c = await createContact(biz.id, 'customer', { name: 'Ana Ruiz', phone: '378 100 0000', address: 'Hidalgo 12, Centro', birthday: '05-10', referredBy: 'Doña Lupe', notes: 'Paga puntual' })
+    await run({ type: 'contacto', nombre: 'Ana Ruiz', contacto_id: c.id, tipo: 'cliente', telefono: '378 222 3344' })
+    expect(await db.contact.get(c.id)).toMatchObject({ phone: '3782223344', address: 'Hidalgo 12, Centro', birthday: '05-10', referredBy: 'Doña Lupe', notes: 'Paga puntual' })
+  })
   it('avisa cuando no encuentra lo que se pide', async () => {
     await expect(prepareAction(biz, { type: 'abono', nombre: 'Nadie', contacto_id: '', de: 'cliente', monto: 100, metodo: 'efectivo' })).rejects.toThrow(/No encontré/)
     await expect(prepareAction(biz, { type: 'estado_cotizacion', numero: 99, estado: 'aceptada' })).rejects.toThrow(/#99/)
@@ -77,7 +83,10 @@ describe('acciones del asistente', () => {
   })
   it('cita en la agenda y marcarla hecha', async () => {
     const ana = await createContact(biz.id, 'customer', { name: 'Ana Ruiz' })
-    await run({ type: 'cita', tipo: 'instalar', fecha: '2026-12-01', hora: '10:00', cliente: 'Ana Ruiz', cliente_id: '', titulo: 'Closet', direccion: 'Hidalgo 10', nota: '' })
+    const cita: AppAction = { type: 'cita', tipo: 'instalar', fecha: '2026-12-01', hora: '10:00', cliente: 'Ana Ruiz', cliente_id: '', titulo: 'Closet', direccion: 'Hidalgo 10', nota: '' }
+    // La tarjeta por confirmar dice el día como se lee, no «2026-12-01».
+    expect((await prepareAction(await fresh(), cita)).lines[0]).toMatch(/^Instalar · martes 1 de diciembre( de 2026)?, 10:00 a\. m\.$/)
+    await run(cita)
     const [a] = await db.appointment.toArray()
     expect(a).toMatchObject({ kind: 'instalar', contactId: ana.id, address: 'Hidalgo 10', time: '10:00' })
     await run({ type: 'estado_cita', cita_id: a.id.slice(0, 8), hecha: true })

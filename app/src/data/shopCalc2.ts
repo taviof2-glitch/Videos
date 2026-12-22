@@ -81,9 +81,10 @@ export function angleCut(a: number, b: number): { largo: number; ang: number; co
   return { largo: r1(Math.hypot(a, b)), ang: r1(ang), comp: r1(90 - ang) }
 }
 
-/** Alturas sugeridas en un closet (desde el piso), según su alto. */
+/** Alturas sugeridas en un closet (desde el piso), según su alto. Las que quedarían arriba del closet no salen. */
 export function closetHeights(alto: number): { label: string; mm: number }[] {
   const out: { label: string; mm: number }[] = []
+  const fits = (label: string, mm: number) => { if (mm <= alto) out.push({ label, mm }) }
   const maletero = alto >= 2250
   const top = maletero ? Math.min(2050, alto - 350) : alto
   if (maletero) out.push({ label: 'Repisa del maletero', mm: top })
@@ -91,20 +92,21 @@ export function closetHeights(alto: number): { label: string; mm: number }[] {
   out.push({ label: 'Tubo de arriba (camisas y sacos)', mm: tuboAlto })
   if (tuboAlto >= 1900) out.push({ label: 'Tubo de abajo (doble colgado)', mm: tuboAlto - 1000 })
   out.push({ label: 'Tubo para vestidos y abrigos largos', mm: Math.min(tuboAlto, 1700) })
-  out.push({ label: 'Tubo para pantalón doblado', mm: 1250 })
+  fits('Tubo para pantalón doblado', 1250)
   out.push({ label: 'Entrepaños de ropa doblada: uno cada', mm: 320 })
-  out.push({ label: 'Cajones: hasta esta altura para verlos por dentro', mm: 1100 })
+  fits('Cajones: hasta esta altura para verlos por dentro', 1100)
   out.push({ label: 'Zapatera: entrepaño cada', mm: 180 })
   return out
 }
 
 /** Tablillas de lambrín: cuántas van y la separación exacta para que cierre parejo (tablilla en las dos orillas). */
 export function slats(i: { muro: number; tablilla: number; separacion: number }): { n: number; gap: number } | undefined {
-  if (!(i.tablilla > 0) || i.muro < i.tablilla) return undefined
-  const n = Math.max(2, Math.round((i.muro + i.separacion) / (i.tablilla + i.separacion)))
-  const gap = (i.muro - n * i.tablilla) / (n - 1)
-  if (gap < 0) return slats({ ...i, separacion: i.separacion + 1 })
-  return { n, gap: r1(gap) }
+  if (!(i.tablilla > 0) || !(i.muro >= i.tablilla)) return undefined
+  if (i.muro < 2 * i.tablilla) return { n: 1, gap: 0 }
+  const sep = Math.max(0, i.separacion || 0)
+  let n = Math.max(2, Math.round((i.muro + sep) / (i.tablilla + sep)))
+  while (n > 2 && n * i.tablilla > i.muro) n--
+  return { n, gap: r1((i.muro - n * i.tablilla) / (n - 1)) }
 }
 
 export const LED_SOURCES = [24, 36, 60, 100, 150, 200, 300, 400, 600]

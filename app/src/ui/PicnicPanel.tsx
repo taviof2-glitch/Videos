@@ -1,13 +1,13 @@
 import { formatMoney } from '../data/money'
 import { picnic, type PicnicSpec } from '../data/picnic'
+import LiveNum from './LiveNum'
 
-const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 
 /** Campos de la mesa de picnic dentro del Cotizador: personas, tablas, piezas con pies tablares y precios de la madera. */
 export default function PicnicFields({ spec: s, onChange, currency, showCosts }: { spec: PicnicSpec; onChange: (s: PicnicSpec) => void; currency: string; showCosts: boolean }) {
   const r = picnic(s)
   const money = (c: number) => formatMoney(c, currency)
-  const field = (k: keyof PicnicSpec, label: string) => <label>{label}<input key={`${k}${s[k]}`} defaultValue={String(s[k])} onBlur={(e) => onChange({ ...s, [k]: num(e.target.value) })} inputMode="decimal" /></label>
+  const field = (k: keyof PicnicSpec, label: string) => <label>{label}<LiveNum value={Number(s[k] ?? 0)} onChange={(n) => onChange({ ...s, [k]: n })} /></label>
   return (
     <fieldset className="desk-box">
       <legend>Mesa de picnic <small className="muted">(madera maciza, patas en «A»)</small></legend>
@@ -27,7 +27,7 @@ export default function PicnicFields({ spec: s, onChange, currency, showCosts }:
           <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Pies t.</th></tr></thead><tbody>
             {r.piezas.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.q}</td><td>{p.grueso}×{p.ancho}" × {p.largoCm} cm</td><td>{p.pt}</td></tr>)}
           </tbody></table>
-          <ul className="notes">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
+          <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
         </details>
       </>) : <p className="note-box bad">Pon entre 2 y 16 personas.</p>}
       <details className="mini-fold"><summary>Precios de la madera y horas</summary>

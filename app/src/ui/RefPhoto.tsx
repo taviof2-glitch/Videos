@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Camera } from 'lucide-react'
 import { addRefPhoto, firstRefPhoto, loadRefs, MAX_REF_PHOTOS, removeRefPhoto, type Ref } from '../data/refPhoto'
 import { shrinkPhoto } from './photoShrink'
+import { explicar } from './forms'
 
 /** Fotos de referencia de todas las cotizaciones y ventas del negocio (para las listas). */
 export function useRefs(businessId: string): Map<string, Ref> {
@@ -40,7 +41,7 @@ export function RefPhotoField({ id, r, readOnly }: { id: string; r?: Ref; readOn
   const i = Math.min(at, Math.max(0, list.length - 1))
   const src = list[i]
   const full = list.length >= MAX_REF_PHOTOS
-  const run = (fn: () => Promise<void>, then?: () => void) => { setError(''); void fn().then(then, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar')) }
+  const run = (fn: () => Promise<void>, then?: () => void) => { setError(''); void fn().then(then, (e) => setError(explicar(e, 'guardar la foto'))) }
   const pick = async (files: FileList | null) => {
     if (!files?.length) return
     setBusy(true); setError('')
@@ -51,7 +52,7 @@ export function RefPhotoField({ id, r, readOnly }: { id: string; r?: Ref; readOn
         if (p.preview.length > 190_000) p = await shrinkPhoto(file, 640, 0.6)
         await addRefPhoto(id, p.preview)
       }
-    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo guardar la foto') }
+    } catch (e) { setError(explicar(e, 'guardar la foto')) }
     finally { setBusy(false); if (input.current) input.current.value = '' }
   }
   if (readOnly && !src) return null
@@ -71,7 +72,7 @@ export function RefPhotoField({ id, r, readOnly }: { id: string; r?: Ref; readOn
       {!readOnly && (
         <div className="quick ref-acts">
           <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => void pick(e.target.files)} />
-          {!full && <button type="button" className="btn ghost small" disabled={busy} onClick={() => input.current?.click()}><Camera size={16} aria-hidden /> {busy ? 'Guardando…' : r?.own ? 'Agregar otra foto' : src ? 'Poner otra foto' : 'Poner foto de referencia'}</button>}
+          {!full && <button type="button" className="btn ghost small" disabled={busy} onClick={() => input.current?.click()}><Camera size={16} aria-hidden /> {busy ? 'Guardando…' : r?.own ? 'Agregar otra foto' : src ? 'Poner otra foto' : 'Poner foto'}</button>}
           {r?.own && i > 0 && <button type="button" className="btn ghost small" disabled={busy} onClick={() => run(() => firstRefPhoto(id, i), () => setAt(0))}>Poner de primera</button>}
           {r?.own && <button type="button" className="btn ghost small" disabled={busy} onClick={() => run(() => removeRefPhoto(id, i), () => setAt(Math.max(0, i - 1)))}>{list.length > 1 ? 'Quitar esta' : 'Quitar'}</button>}
         </div>

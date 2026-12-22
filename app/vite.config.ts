@@ -29,7 +29,8 @@ export default defineConfig({
               description: 'Ventas, gastos, deudas e inventario de tu negocio.',
               lang: 'es',
               theme_color: '#f2f2f7',
-              background_color: '#0a0a0a',
+              // Igual al fondo claro de la app (--bg): la pantalla de arranque ya no parpadea en negro.
+              background_color: '#f2f2f7',
               display: 'standalone',
               id: '/',
               // «Compartir → Houselite» desde WhatsApp u otra app (Android/Chrome): abre /compartir con el texto.
@@ -53,5 +54,5 @@ export default defineConfig({
           }),
         ]),
   ],
-  test: { environment: 'node', setupFiles: ['./src/test-setup.ts'] },
+  test: { environment: 'node', setupFiles: ['./src/test-setup.ts'], css: { include: [/\.css/] } },
 })

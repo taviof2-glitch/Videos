@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { DEFAULT_SPECS } from './cutlist'
 import { db } from './db'
-import { addJobPhoto, awaitingPayment, balanceDue, balanceReminder, removeJobPhoto, dueThisWeek, isLate, jobLosing, jobProfit, jobSummary, listJobs, removeJob, setJobStage, shoppingList, shoppingText, startJob, updateJob, warrantyUntil } from './jobs'
+import { addJobPhoto, awaitingPayment, balanceDue, balanceReminder, removeJobPhoto, dueThisWeek, isLate, jobSummary, listJobs, parseHours, relinkSaleJobs, removeJob, setJobStage, startJob, updateJob, warrantyUntil } from './jobs'
+import { jobLosing, jobProfit, jobsProfitBetween, shoppingList, shoppingText } from './jobProfit'
 import { DEFAULT_CONFIG, saveQuoterQuote } from './quoter'
-import { getQuote } from './quotes'
+import { getQuote, setQuoteStatus } from './quotes'
 import type { Business } from './types'
 
 let biz: Business
@@ -15,7 +16,31 @@ beforeEach(async () => {
   biz = await createBusiness({ name: 'Taller' })
 })
 
+describe('horas escritas a mano', () => {
+  it('acepta coma o punto decimal; lo que no es una cantidad no se guarda', () => {
+    expect(['2,5', ' 2.5 ', '2.5 h', '0', '', 'abc', '-3'].map(parseHours)).toEqual([2.5, 2.5, 2.5, 0, undefined, undefined, undefined])
+  })
+})
+
+describe('ganancia de una obra que no salió del cotizador', () => {
+  it('anotar horas sin material no infla la ganancia supuesta', () => {
+    const item = { incomeCents: 1280000, job: { stage: 'corte' as const, startedAt: '' } }
+    const before = jobProfit({}, item)
+    const after = jobProfit({}, { ...item, job: { ...item.job, realHours: 2.5 } })
+    expect(after.profitCents).toBe(before.profitCents)
+    expect(after.laborCents).toBeGreaterThan(0)
+    expect(after.materialCents + after.laborCents).toBe(before.realCostCents)
+  })
+})
+
 describe('obras del taller', () => {
+  it('pasar a obra una cotización rechazada la reabre como aceptada', async () => {
+    const q = await saveQuoterQuote(biz, tv, x)
+    await setQuoteStatus(q.id, 'rejected')
+    await startJob(q.id)
+    expect(await getQuote(q.id)).toMatchObject({ status: 'accepted', job: { stage: 'anticipo' } })
+  })
+
   it('una cotización pasa a obra y avanza por etapas; al instalar se anota la entrega', async () => {
     const q = await saveQuoterQuote(biz, tv, x)
     await startJob(q.id, { deliveryDate: '2026-12-05' })
@@ -80,6 +105,25 @@ describe('obras del taller', () => {
     expect((await getQuote(q.id))!.job!.realHours).toBeUndefined()
   })
 
+  it('el cronómetro a medias no infla la ganancia: cuenta lo planeado hasta que la obra queda lista', async () => {
+    const q = await saveQuoterQuote(biz, tv, x)
+    await startJob(q.id)
+    const item = (await listJobs(biz.id))[0]
+    const antes = jobProfit(biz, item)
+    // Tres segundos de corte: no hay horas reales todavía.
+    const corto = { ...item, job: { ...item.job, timer: { ms: { corte: 3000 } } } }
+    expect(jobProfit(biz, corto)).toMatchObject({ hoursFrom: 'cotizador', profitCents: antes.profitCents })
+    // Media hora trabajada de una obra en corte: sigue contando lo planeado.
+    const medias = { ...item, job: { ...item.job, stage: 'corte' as const, timer: { ms: { corte: 1_800_000 } }, realHours: 0.5 } }
+    expect(jobProfit(biz, medias)).toMatchObject({ hoursFrom: 'cotizador', hours: antes.hours, profitCents: antes.profitCents })
+    // Ya lista: las horas del cronómetro son las reales.
+    expect(jobProfit(biz, { ...medias, job: { ...medias.job, stage: 'listo' as const } })).toMatchObject({ hoursFrom: 'real', hours: 0.5 })
+    // Si ya se pasó de lo planeado, cuenta lo trabajado aunque no esté lista.
+    expect(jobProfit(biz, { ...medias, job: { ...medias.job, realHours: antes.hours + 5 } })).toMatchObject({ hoursFrom: 'real' })
+    // Horas escritas a mano (sin cronómetro): siempre son reales.
+    expect(jobProfit(biz, { ...item, job: { ...item.job, realHours: 0.5 } })).toMatchObject({ hoursFrom: 'real', hours: 0.5 })
+  })
+
   it('garantía: corre desde la entrega', () => {
     expect(warrantyUntil({ stage: 'instalado', startedAt: '', deliveredAt: '2026-12-04', warrantyMonths: 12 })).toBe('2027-12-04')
     expect(warrantyUntil({ stage: 'corte', startedAt: '', warrantyMonths: 12 })).toBeUndefined()
@@ -112,7 +156,7 @@ describe('saldo y fotos de la obra', () => {
     expect(balanceDue(quote)).toBe(quote.totalCents)
     const msg = balanceReminder({ customer: 'Ana López', businessName: 'Taller', title: quote.title, balanceCents: balanceDue(quote), currency: 'MXN' })
     expect(msg).toContain('Hola Ana,')
-    expect(msg).toContain('mueble de tv')
+    expect(msg).toContain('mueble de TV')
     await setJobStage(q.id, 'liquidado')
     expect((await jobSummary(biz, '2026-11-25')).unpaid).toBe(0)
   })
@@ -189,7 +233,7 @@ describe('gastos y compras ligados a una obra', () => {
     const { createBusiness } = await import('./business')
     const { createContact } = await import('./contacts')
     const { createSale, createExpense } = await import('./transactions')
-    const { listJobs, jobProfit, startJob } = await import('./jobs')
+    const { listJobs, startJob } = await import('./jobs')
     const b = await createBusiness({ name: 'Taller' })
     const c = await createContact(b.id, 'customer', { name: 'Ana' })
     const sale = await createSale(b.id, { amountCents: 1000000, credit: true, contactId: c.id })
@@ -202,5 +246,77 @@ describe('gastos y compras ligados a una obra', () => {
     const fresh = (await (await import('./db')).db.business.get(b.id))!
     expect(jobProfit(fresh, j)?.realCostCents).toBe(350000)
     expect(jobProfit(fresh, j)?.profitCents).toBe(650000)
+  })
+})
+
+describe('la obra de una venta que salió de una cotización', () => {
+  it('pasar a obra la venta deja la obra en la cotización, con su despiece', async () => {
+    const { convertQuote } = await import('./quotes')
+    const q = await saveQuoterQuote(biz, tv, x)
+    const { sale } = await convertQuote(q.id, { credit: true })
+    expect(await startJob(sale.id)).toBe(q.id)
+    const [job] = await listJobs(biz.id)
+    expect(job).toMatchObject({ id: q.id, kind: 'quote' })
+    expect(job.quote?.quoter?.cut).toBeDefined()
+    expect(job.sale?.id).toBe(sale.id)
+    expect((await db.txn.get(sale.id))!.job).toBeUndefined()
+    await expect(startJob(sale.id)).rejects.toThrow('ya es una obra')
+  })
+  it('una obra que quedó guardada en la venta no pierde su cotización y se pasa a ella', async () => {
+    const { convertQuote } = await import('./quotes')
+    const { createExpense, getTransaction } = await import('./transactions')
+    const q = await saveQuoterQuote(biz, tv, x)
+    const { sale } = await convertQuote(q.id, { credit: true })
+    // Así se guardaba antes: la obra en la venta.
+    await db.txn.update(sale.id, { job: { stage: 'corte', startedAt: '2026-12-01T10:00:00.000Z', note: 'Color nogal' } })
+    const gasto = await createExpense(biz.id, { amountCents: 120000, concept: 'Melamina', jobId: sale.id })
+    const [antes] = await listJobs(biz.id)
+    expect(antes.quote?.quoter?.cut).toBeDefined()
+    expect(antes.incomeCents).toBe(q.subtotalCents)
+    expect(await relinkSaleJobs(biz.id)).toBe(1)
+    const [job] = await listJobs(biz.id)
+    expect(job).toMatchObject({ id: q.id, kind: 'quote', spentCents: 120000 })
+    expect(job.job).toMatchObject({ stage: 'corte', note: 'Color nogal' })
+    expect((await db.txn.get(sale.id))!.job).toBeUndefined()
+    expect((await getTransaction(gasto.id))?.jobId).toBe(q.id)
+    expect(await relinkSaleJobs(biz.id)).toBe(0)
+  })
+})
+
+describe('cambios seguidos en una obra', () => {
+  it('nota, fecha y etapa guardadas al mismo tiempo no se pisan', async () => {
+    const q = await saveQuoterQuote(biz, tv, x)
+    await startJob(q.id)
+    await Promise.all([updateJob(q.id, { note: 'Instalar por la tarde' }), updateJob(q.id, { deliveryDate: '2026-12-20' }), setJobStage(q.id, 'corte', '2026-12-02')])
+    expect((await getQuote(q.id))!.job).toMatchObject({ note: 'Instalar por la tarde', deliveryDate: '2026-12-20', stage: 'corte' })
+  })
+  it('dos piezas marcadas al mismo tiempo quedan las dos, igual que dos cambios del cliente y dos días del plan', async () => {
+    const { setPieceState } = await import('./workshop')
+    const { addChange } = await import('./changes')
+    const { togglePlanDay } = await import('./weekPlan')
+    const q = await saveQuoterQuote(biz, tv, x)
+    await startJob(q.id)
+    const [item] = await listJobs(biz.id)
+    await Promise.all([setPieceState(q.id, 1, 1), setPieceState(q.id, 2, 3)])
+    await Promise.all([addChange(item, 'Un cajón más', 50000), addChange(item, 'Otro color', 0)])
+    await Promise.all([togglePlanDay(item, '2026-12-03'), togglePlanDay(item, '2026-12-04')])
+    const job = (await getQuote(q.id))!.job!
+    expect(job.pieceState).toEqual({ '1': 1, '2': 3 })
+    expect(job.changes?.map((c) => c.text).sort()).toEqual(['Otro color', 'Un cajón más'])
+    expect(job.planDays).toEqual(['2026-12-03', '2026-12-04'])
+  })
+})
+
+describe('ganancia de obras en un periodo', () => {
+  it('suma las que se empezaron en esos días y dice si es aproximada', async () => {
+    const q = await saveQuoterQuote(biz, tv, x)
+    await startJob(q.id)
+    const [item] = await listJobs(biz.id)
+    const at = (startedAt: string, extra = {}) => ({ ...item, job: { ...item.job, startedAt, ...extra } })
+    const inside = at('2026-12-01T06:00:00.000Z'), last = at('2027-01-01T05:00:00.000Z', { realMaterialCents: 150000, realHours: 10 }), before = at('2026-12-01T05:00:00.000Z')
+    const one = jobProfit(biz, inside).profitCents, other = jobProfit(biz, last).profitCents
+    expect(jobsProfitBetween(biz, [inside, last, before], '2026-12-01', '2026-12-31')).toEqual({ count: 2, profitCents: one + other, auto: true })
+    expect(jobsProfitBetween(biz, [last], '2026-12-01', '2026-12-31')?.auto).toBe(false)
+    expect(jobsProfitBetween(biz, [before], '2026-12-01', '2026-12-31')).toBeUndefined()
   })
 })

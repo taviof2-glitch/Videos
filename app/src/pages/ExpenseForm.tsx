@@ -5,6 +5,8 @@ import DateInput from '../ui/DateInput'
 import { useEffect, useState } from 'react'
 import { clearFormDraft, loadFormDraft, pick, saveFormDraft } from '../ui/formDraft'
 import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
+import { useBack } from '../ui/from'
+import { isFutureDay } from '../data/dates'
 import { ensureCategory, listCategories } from '../data/categories'
 import { recentRepeats } from '../data/quick'
 import { formatMoney } from '../data/money'
@@ -14,8 +16,9 @@ import type { Business, PaymentMethod, Transaction } from '../data/types'
 import ContactSelect from '../ui/ContactSelect'
 import CreditFields from '../ui/CreditFields'
 import JobSelect from '../ui/JobSelect'
-import { METHODS, NEW_OPTION, fromLocalInput, resolveContactId, toLocalInput } from '../ui/forms'
+import { METHODS, NEW_OPTION, endOfToday, fromLocalInput, resolveContactId, toLocalInput } from '../ui/forms'
 import { ChevronLeft } from 'lucide-react'
+import { REGISTRAR_GASTO } from '../ui/words'
 
 /** S06: nuevo gasto (`/gasto/nuevo`) o edición (`/gasto/:id/editar`). */
 export default function ExpenseForm({ business }: { business: Business }) {
@@ -51,6 +54,7 @@ export default function ExpenseForm({ business }: { business: Business }) {
 
 function Editor({ business, expense }: { business: Business; expense?: Transaction }) {
   const navigate = useNavigate()
+  const back = useBack('/balance')
   const categories = useLiveQuery(() => listCategories(business.id, 'expense'), [business.id]) ?? []
   const repeats = useLiveQuery(() => recentRepeats(business.id, 'expense'), [business.id]) ?? []
   // Gasto nuevo a medias: si saliste sin guardar, sigue lo que llevabas.
@@ -88,6 +92,7 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
     if (!cents) return setError('Escribe el monto del gasto')
     const when = fromLocalInput(date)
     if (!when) return setError('La fecha no es válida')
+    if (isFutureDay(when, business.timezone)) return setError('La fecha no puede ser después de hoy')
     setSaving(true)
     try {
       let catId = categoryId
@@ -95,9 +100,9 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
       const supplier = await resolveContactId(business.id, 'supplier', contactId, newContact, setContactId)
       const input = { amountCents: cents, concept, categoryId: catId, paymentMethod: method, date: when, contactId: supplier, credit, dueDate: credit ? due : undefined, jobId }
       const saved = expense ? await updateExpense(expense.id, input) : await createExpense(business.id, input)
-      celebrate('Gasto registrado')
+      celebrate(expense ? 'Cambios guardados' : 'Gasto registrado')
       if (!expense) clearFormDraft('gasto', business.id)
-      navigate(`/gasto/${saved.id}`, { replace: true })
+      navigate(`/gasto/${saved.id}`, { replace: true, state: back.state })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo guardar')
       setSaving(false)
@@ -107,8 +112,8 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
   return (
     <>
       <section className="row-between">
-        <Link to={expense ? `/gasto/${expense.id}` : '/balance'} className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
-        <h1 className="grow">{expense ? 'Editar gasto' : 'Nuevo gasto'}</h1>
+        <Link to={expense ? `/gasto/${expense.id}` : back.to} state={expense ? back.state : undefined} className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
+        <h1 className="grow">{expense ? 'Editar gasto' : REGISTRAR_GASTO}</h1>
       </section>
       {restored && <p className="draft-note" role="status">Sigues donde te quedaste. <button type="button" className="link" onClick={startOver}>Empezar de cero</button></p>}
       <form onSubmit={submit} className="card form" noValidate>
@@ -157,11 +162,11 @@ function Editor({ business, expense }: { business: Business; expense?: Transacti
         <JobSelect businessId={business.id} value={jobId} onChange={setJobId} />
         <label>
           Fecha y hora
-          <DateInput time value={date} onChange={(e) => setDate(e.target.value)} />
+          <DateInput time max={endOfToday()} value={date} onChange={(e) => setDate(e.target.value)} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn expense sticky-save" type="submit" disabled={saving}>
-          {saving ? 'Guardando…' : expense ? 'Guardar cambios' : credit ? 'Registrar a crédito' : 'Registrar gasto'}
+          {saving ? 'Guardando…' : expense ? 'Guardar cambios' : credit ? 'Registrar a crédito' : REGISTRAR_GASTO}
         </button>
       </form>
     </>

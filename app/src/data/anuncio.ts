@@ -159,7 +159,9 @@ export function anuncioSummary(s: AnuncioSpec): string {
   const r = anuncio(s)
   const txt = [s.texto.trim(), s.texto2.trim()].filter(Boolean).join(' / ')
   const size = 'error' in r ? '' : `${r.ancho} × ${r.alto} cm`
-  const letras = s.kind === 'neon' ? '' : `letras de ${LETRA_LABEL[s.letras].replace(/ \(.*/, '').toLowerCase()}${letterCount(s.texto) ? ` de ${s.letraAlto} cm` : ''}`
+  // Un anuncio de puro logo no lleva letras: no se mencionan.
+  const n1 = letterCount(s.texto), n2 = letterCount(s.texto2)
+  const letras = s.kind === 'neon' || !(n1 + n2) ? '' : `letras de ${LETRA_LABEL[s.letras].replace(/ \(.*/, '').toLowerCase()} de ${n1 ? s.letraAlto : s.letra2Alto} cm`
   return [txt && `«${txt}»`, size, letras, s.logo && 'con logo en relieve', K?.luz, s.instalar ? 'instalado' : 'sin instalación'].filter(Boolean).join(', ')
 }
 

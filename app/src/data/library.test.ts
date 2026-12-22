@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildBase, calcBase, defaultOpts, defaultValues, templateOf, GOLA_LUZ, GOLA_UNERO, type BaseState } from './bases'
+import { buildBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, templateOf, GOLA_LUZ, GOLA_UNERO, type BaseState } from './bases'
 import { COLLECTIONS, itemsOf, moduleLine, projectTotals, restyle, searchItems } from './library'
 import { DEFAULT_CONFIG, DEFAULT_TYPES } from './quoter'
 
@@ -14,6 +14,15 @@ describe('biblioteca de módulos', () => {
       expect(items.length, c.name).toBeGreaterThan(0)
       for (const it of items) expect(moduleLine(it.state, cfg, DEFAULT_TYPES).priceCents, `${c.name} / ${it.name}`).toBeGreaterThan(0)
     }
+  })
+
+  it('cada módulo se calcula una sola vez y se vuelve a calcular si cambian las medidas o los costos', () => {
+    const s = st('coc_bajo')
+    const r = calcBaseOnce(s, cfg)
+    expect(r).toEqual(calcBase(s, cfg))
+    expect(calcBaseOnce(structuredClone(s), cfg)).toBe(r)
+    expect(calcBaseOnce(st('coc_bajo', { ancho: 1200 }), cfg).m2).toBeGreaterThan(r.m2)
+    expect(calcBaseOnce(s, { ...cfg, hoja: cfg.hoja * 2 }).material).toBeGreaterThan(r.material)
   })
 
   it('la colección de gola solo trae muebles de cocina y sin jaladeras', () => {

@@ -1,13 +1,15 @@
 // Motor de sincronización: sube lo que hay en `outbox`, descarga lo nuevo del servidor y recalcula el stock.
 // No sabe nada de Supabase: habla con un `SyncTransport` (ver replica/sync-design.md).
+import { isNetworkError } from './backend'
 import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
 import type { AppDB } from '../data/db'
+import { keepJob } from '../data/jobs'
 import { roundQty } from '../data/quantity'
-import type { ProductVariant, StockMovement } from '../data/types'
+import type { ProductVariant, Quote, StockMovement } from '../data/types'
 import { markRemote } from './outbox'
 import { type PhotoStore, syncPhotos } from './photos'
-import { CHILD_TABLES, CHILDREN_OF, type ChildTable, LEDGER_TABLES, LOCAL_FIELDS, type OutboxEntry, ROW_TABLES, tableKind } from './tables'
+import { CHILD_TABLES, CHILDREN_OF, type ChildTable, cursorKey, LEDGER_TABLES, LOCAL_FIELDS, ROW_TABLES, tableKind } from './tables'
 
 type Data = Record<string, unknown>
 
@@ -26,8 +28,9 @@ export interface PullRow {
   rev: number | string
 }
 export interface SyncTransport {
-  push(businessId: string, changes: Change[]): Promise<Assigned[]>
-  pull(businessId: string, after: number, limit: number): Promise<PullRow[]>
+  /** `signal`: la vuelta se soltó; la petición debe cortarse para que no llegue tarde y pise algo más nuevo. */
+  push(businessId: string, changes: Change[], signal?: AbortSignal): Promise<Assigned[]>
+  pull(businessId: string, after: number, limit: number, signal?: AbortSignal): Promise<PullRow[]>
   /** Fotos en Storage; sin esto (versión sin servidor) las fotos solo viven en el dispositivo. */
   photos?: PhotoStore
 }
@@ -35,8 +38,14 @@ export interface SyncTransport {
 const SYNCED = [...ROW_TABLES, ...LEDGER_TABLES, ...Object.keys(CHILD_TABLES)]
 const PUSH_BATCH = 200
 const PULL_PAGE = 500
+// Una obra con fotos pesa de 1 a 2 MB: los envíos se arman por peso para que con mala señal cada uno alcance a subir.
+const PUSH_MAX_CHARS = 800_000
 
-const cursorKey = (businessId: string) => `cursor:${businessId}`
+/** Una vuelta que ya se soltó no sigue: ni manda, ni guarda nada más. */
+function stopIfReleased(signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason ?? new Error('timeout: la vuelta se soltó')
+}
+
 const uploadKey = (businessId: string) => `upload:${businessId}`
 
 /** A qué negocio pertenece una fila (el negocio mismo no tiene businessId). */
@@ -51,7 +60,6 @@ function toServer(tbl: string, row: Data): Data {
   return out
 }
 
-/** Arma los cambios de unas filas (cada documento con todas sus líneas actuales). Las filas que ya no existen se omiten. */
 /** Lo último que este teléfono subió de cada fila: así, cuando regresa en la descarga, no se confunde con el cambio de otra persona. */
 const sent = new Map<string, string>()
 const CLASH_NAME: Record<string, string> = { quote: 'una cotización', contact: 'un contacto', product: 'un producto', appointment: 'una cita', txn: 'una venta o gasto', order: 'un pedido', doc: 'un plano o diseño' }
@@ -66,6 +74,7 @@ function noteClash(tbl: string, id: string, local: Data) {
   } catch { /* sin espacio: no se avisa */ }
 }
 
+/** Arma los cambios de unas filas (cada documento con todas sus líneas actuales). Las filas que ya no existen se omiten. */
 async function buildChanges(db: AppDB, businessId: string, keys: { tbl: string; rowId: string }[]): Promise<Change[]> {
   const changes: Change[] = []
   const seen = new Set<string>()
@@ -100,34 +109,99 @@ async function applyAssigned(db: AppDB, assigned: Assigned[], doneSeqs: number[]
   })
 }
 
-/** Sube todo lo pendiente de este negocio. Devuelve cuántas filas subió. */
-export async function push(db: AppDB, transport: SyncTransport, businessId: string, onStep?: (step: SyncStep) => void): Promise<number> {
+/** Una fila con sus líneas (viajan juntas, la fila primero) y las entradas de la cola que quedan resueltas al subirla. */
+interface Unit {
+  changes: Change[]
+  seqs: number[]
+  size: number
+}
+
+const unitOf = (changes: Change[], seqs: number[] = []): Unit => ({ changes, seqs, size: JSON.stringify(changes).length })
+
+/** Parte las filas en envíos de hasta `PUSH_MAX_CHARS`; una fila más pesada que eso viaja sola. */
+function byWeight(units: Unit[]): Unit[][] {
+  const groups: Unit[][] = []
+  let size = 0
+  for (const u of units) {
+    if (!groups.length || size + u.size > PUSH_MAX_CHARS) {
+      groups.push([])
+      size = 0
+    }
+    groups[groups.length - 1].push(u)
+    size += u.size
+  }
+  return groups
+}
+
+/**
+ * Manda un envío. Si el servidor lo rechaza (no es falla de red) y trae varias filas, lo parte a la mitad hasta
+ * aislar la fila mala: las demás suben y esa se queda en la cola. Devuelve el error de la fila mala, si hubo.
+ */
+async function sendUnits(transport: SyncTransport, businessId: string, units: Unit[], onSent: (assigned: Assigned[], units: Unit[]) => Promise<void>, signal?: AbortSignal): Promise<unknown> {
+  stopIfReleased(signal)
+  const changes = units.flatMap((u) => u.changes)
+  let assigned: Assigned[] = []
+  try {
+    if (changes.length) assigned = await transport.push(businessId, changes, signal)
+  } catch (e) {
+    if (isNetworkError(e)) throw e
+    if (units.length === 1) return e
+    const half = Math.ceil(units.length / 2)
+    const first = await sendUnits(transport, businessId, units.slice(0, half), onSent, signal)
+    const second = await sendUnits(transport, businessId, units.slice(half), onSent, signal)
+    return first ?? second
+  }
+  await onSent(assigned, units)
+  return undefined
+}
+
+/** Sube todo lo pendiente de este negocio. Devuelve cuántas filas subió. Si el servidor rechazó alguna, sube las demás y al final lanza ese error. */
+export async function push(db: AppDB, transport: SyncTransport, businessId: string, onStep?: (step: SyncStep) => void, signal?: AbortSignal): Promise<number> {
+  const step = (s: SyncStep) => {
+    stopIfReleased(signal)
+    onStep?.(s)
+  }
   let after = 0
   let pushed = 0
+  let rejected: unknown
   for (;;) {
-    onStep?.('push:leer-cola')
+    step('push:leer-cola')
     const entries = await db.outbox.where('seq').above(after).limit(PUSH_BATCH).toArray()
-    if (!entries.length) return pushed
+    if (!entries.length) {
+      if (rejected !== undefined) throw rejected
+      return pushed
+    }
     after = entries[entries.length - 1].seq!
-    onStep?.(`push:armar-${entries.length}`)
-    const { changes, doneSeqs } = await db.transaction('r', SYNCED.map((t) => db.table(t)), async () => {
-      const mine: OutboxEntry[] = []
-      const done: number[] = []
+    step(`push:armar-${entries.length}`)
+    const { units, gone } = await db.transaction('r', SYNCED.map((t) => db.table(t)), async () => {
+      const byRow = new Map<string, Unit>()
+      const gone: number[] = []
       for (const e of entries) {
         const row = (await db.table(e.tbl).get(e.rowId)) as Data | undefined
         // Las entradas de otro negocio se quedan en la cola (T14); las de filas que ya no existen se descartan.
         if (row && businessOf(e.tbl, row) !== businessId) continue
-        done.push(e.seq!)
-        if (row) mine.push(e)
+        if (!row) {
+          gone.push(e.seq!)
+          continue
+        }
+        const key = `${e.tbl}:${e.rowId}`
+        let unit = byRow.get(key)
+        if (!unit) byRow.set(key, (unit = unitOf(await buildChanges(db, businessId, [e]))))
+        unit.seqs.push(e.seq!)
       }
-      return { changes: await buildChanges(db, businessId, mine), doneSeqs: done }
+      return { units: [...byRow.values()], gone }
     })
-    onStep?.(`push:enviar-${changes.length}`)
-    for (const c of changes) if ('row' in c && typeof c.row.updatedAt === 'string') sent.set(`${c.tbl}:${String(c.row.id)}`, c.row.updatedAt)
-    const assigned = changes.length ? await transport.push(businessId, changes) : []
-    onStep?.('push:aplicar')
-    await applyAssigned(db, assigned, doneSeqs)
-    pushed += changes.filter((c) => 'row' in c).length
+    if (gone.length) await applyAssigned(db, [], gone)
+    for (const group of byWeight(units)) {
+      step(`push:enviar-${group.length}`)
+      for (const u of group) for (const c of u.changes) if ('row' in c && typeof c.row.updatedAt === 'string') sent.set(`${c.tbl}:${String(c.row.id)}`, c.row.updatedAt)
+      const failed = await sendUnits(transport, businessId, group, async (assigned, done) => {
+        step('push:aplicar')
+        await applyAssigned(db, assigned, done.flatMap((u) => u.seqs))
+        pushed += done.filter((u) => u.changes.length).length
+      }, signal)
+      rejected ??= failed
+    }
   }
 }
 
@@ -170,6 +244,12 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         const local = (await table.get(r.id)) as Data | undefined
         const remoteAt = r.data?.updatedAt as string | undefined
         if (local && remoteAt && remoteAt !== local.updatedAt && remoteAt !== sent.get(`${r.tbl}:${r.id}`)) noteClash(r.tbl, r.id, local)
+        if (local && r.data && (r.tbl === 'quote' || r.tbl === 'txn')) {
+          const remote = r.data as Partial<Quote>
+          const sale = remote.transactionId ? await db.txn.get(remote.transactionId) : undefined
+          const kept = keepJob(local, remote, sale?.deletedAt ? sale : undefined, pending.has(`txn:${sale?.id}`))
+          if (kept) await table.put(kept)
+        }
         continue
       }
       let data = r.data
@@ -188,37 +268,54 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
   })
 }
 
-/** Descarga lo nuevo del servidor. Devuelve cuántas filas recibió. */
-export async function pull(db: AppDB, transport: SyncTransport, businessId: string, onStep?: (step: SyncStep) => void): Promise<number> {
+/**
+ * Descarga lo nuevo del servidor. Devuelve cuántas filas recibió.
+ * Solo termina con una página vacía: el servidor corta las páginas por peso (~3 MB), así que una con pocas filas no dice
+ * que ya no haya más (basta que la siguiente fila sea muy pesada).
+ */
+export async function pull(db: AppDB, transport: SyncTransport, businessId: string, onStep?: (step: SyncStep) => void, signal?: AbortSignal): Promise<number> {
+  const step = (s: SyncStep) => {
+    stopIfReleased(signal)
+    onStep?.(s)
+  }
   let pulled = 0
   for (;;) {
-    onStep?.('pull:cursor')
+    step('pull:cursor')
     const cursor = Number((await db.syncState.get(cursorKey(businessId)))?.value ?? 0)
-    onStep?.('pull:pedir')
-    const rows = await transport.pull(businessId, cursor, PULL_PAGE)
+    step('pull:pedir')
+    const rows = await transport.pull(businessId, cursor, PULL_PAGE, signal)
     if (!rows.length) return pulled
-    onStep?.(`pull:aplicar-${rows.length}`)
+    step(`pull:aplicar-${rows.length}`)
     await applyPage(db, businessId, rows)
     pulled += rows.length
-    if (rows.length < PULL_PAGE) return pulled
   }
 }
 
 /** El paso en que va la vuelta: «push», «pull», «photos» y, tras los dos puntos, el detalle (para saber dónde se atora). */
 export type SyncStep = string
 
-/** Los datos: primero sube (así lo propio nunca queda pendiente al descargar) y luego descarga. */
-export async function syncData(db: AppDB, transport: SyncTransport, businessId: string, onStep?: (step: SyncStep) => void) {
-  const pushed = await push(db, transport, businessId, onStep)
-  const pulled = await pull(db, transport, businessId, onStep)
+/**
+ * Los datos: primero baja (así se ve lo que cambió otra persona o el cliente en su enlace mientras aquí hay algo
+ * sin subir, y sale el aviso), luego sube y, si subió algo, vuelve a bajar lo que el servidor corrigió (folios, lo aceptado en línea).
+ * `afterPull` corre con lo último ya bajado y antes de subir: ahí van los arreglos de datos viejos, que con datos atrasados
+ * pisarían lo que avanzó el otro teléfono.
+ */
+export async function syncData(db: AppDB, transport: SyncTransport, businessId: string, onStep?: (step: SyncStep) => void, afterPull?: (pulled: number) => Promise<unknown>, signal?: AbortSignal) {
+  const first = await pull(db, transport, businessId, onStep, signal)
+  stopIfReleased(signal)
+  await afterPull?.(first)
+  // Después de bajar: lo que se vuelve a encolar ya trae lo último del servidor y no pisa nada.
+  await requeueMissed(db, businessId)
+  const pushed = await push(db, transport, businessId, onStep, signal)
+  const pulled = first + (pushed ? await pull(db, transport, businessId, onStep, signal) : 0)
   return { pushed, pulled }
 }
 
 /** Las fotos van aparte: así los datos quedan al día aunque Storage falle o vaya lento. */
-export async function syncPhotosRound(db: AppDB, transport: SyncTransport, businessId: string) {
+export async function syncPhotosRound(db: AppDB, transport: SyncTransport, businessId: string, signal?: AbortSignal) {
   if (!transport.photos) return
-  const { uploaded } = await syncPhotos(db, transport.photos, businessId)
-  if (uploaded) await push(db, transport, businessId)
+  const { uploaded } = await syncPhotos(db, transport.photos, businessId, signal)
+  if (uploaded) await push(db, transport, businessId, undefined, signal)
 }
 
 /** Una vuelta completa: datos y luego fotos. */
@@ -230,7 +327,47 @@ export async function syncOnce(db: AppDB, transport: SyncTransport, businessId: 
 }
 
 /** Orden de subida inicial: primero lo que otras filas mencionan. Las líneas viajan con su documento. */
-const UPLOAD_ORDER = ['business', 'category', 'contact', 'product', 'productVariant', 'txn', 'purchase', 'quote', 'order', 'stockMovement', 'payment'] as const
+export const UPLOAD_ORDER = ['business', 'category', 'contact', 'employee', 'product', 'productVariant', 'txn', 'purchase', 'quote', 'order', 'appointment', 'doc', 'stockMovement', 'payment'] as const
+
+/** Hay una subida inicial que se cortó a medias y falta terminarla. */
+export const uploadPending = async (db: AppDB, businessId: string) => !!(await db.syncState.get(uploadKey(businessId)))
+
+/**
+ * Antes, la subida inicial se saltaba empleados, citas y guardados (planos, diseños, despieces, Mi dinero, Horas) y
+ * además borraba su cola. Una sola vez por negocio conectado, esas filas se vuelven a poner en la cola.
+ */
+const MISSED_TABLES = ['employee', 'appointment', 'doc'] as const
+const requeueKey = (businessId: string) => `repair:upload-v2:${businessId}`
+
+/** Este negocio ya tiene completo lo de `MISSED_TABLES` en el servidor (se acaba de subir o de bajar entero). */
+export const markUploadComplete = (db: AppDB, businessId: string) => db.syncState.put({ key: requeueKey(businessId), value: true })
+
+async function requeueMissed(db: AppDB, businessId: string) {
+  if (await db.syncState.get(requeueKey(businessId))) return
+  await db.transaction('rw', [...MISSED_TABLES.map((t) => db.table(t)), db.outbox, db.syncState], async () => {
+    for (const tbl of MISSED_TABLES) {
+      // También las borradas (traen deletedAt): así el borrado llega al otro teléfono.
+      const ids = (await db.table(tbl).where('businessId').equals(businessId).primaryKeys()) as string[]
+      if (ids.length) await db.outbox.bulkAdd(ids.map((rowId) => ({ tbl, rowId })))
+    }
+    await markUploadComplete(db, businessId)
+  })
+}
+
+type UploadProgress = { tbl: string; lastId: string; done: number; outboxSeq: number }
+
+/**
+ * Deja la marca de «subida inicial pendiente» (o devuelve el avance que ya había). Va antes de reclamar el negocio y del
+ * primer envío: si se corta ahí, el siguiente intento sabe que todavía falta subirlo todo.
+ */
+export async function beginUpload(db: AppDB, businessId: string): Promise<UploadProgress> {
+  const saved = (await db.syncState.get(uploadKey(businessId)))?.value as Partial<UploadProgress> | undefined
+  // Un avance guardado por una versión anterior (apuntaba a la tabla por posición) no sirve: se empieza de nuevo, que no daña.
+  if (saved && (UPLOAD_ORDER as readonly string[]).includes(saved.tbl ?? '')) return saved as UploadProgress
+  const progress: UploadProgress = { tbl: UPLOAD_ORDER[0], lastId: '', done: 0, outboxSeq: (await db.outbox.orderBy('seq').last())?.seq ?? 0 }
+  await db.syncState.put({ key: uploadKey(businessId), value: { ...progress } })
+  return progress
+}
 
 /**
  * Primera conexión: sube todos los datos del negocio que hay en este dispositivo, por lotes.
@@ -240,29 +377,43 @@ export async function uploadAll(db: AppDB, transport: SyncTransport, businessId:
   const count = async (tbl: string) =>
     tbl === 'business' ? 1 : db.table(tbl).filter((r: Data) => r.businessId === businessId).count()
   const total = (await Promise.all(UPLOAD_ORDER.map(count))).reduce((a, b) => a + b, 0)
-  type Progress = { table: number; lastId: string; done: number; outboxSeq: number }
-  const saved = (await db.syncState.get(uploadKey(businessId)))?.value as Progress | undefined
-  const lastSeq = (await db.outbox.orderBy('seq').last())?.seq ?? 0
-  const progress: Progress = saved ?? { table: 0, lastId: '', done: 0, outboxSeq: lastSeq }
+  const progress = await beginUpload(db, businessId)
   onProgress?.(progress.done, total)
-  for (; progress.table < UPLOAD_ORDER.length; progress.table++, progress.lastId = '') {
-    const tbl = UPLOAD_ORDER[progress.table]
+  for (let i = (UPLOAD_ORDER as readonly string[]).indexOf(progress.tbl); i < UPLOAD_ORDER.length; i++) {
+    const tbl = UPLOAD_ORDER[i]
+    if (tbl !== progress.tbl) {
+      progress.tbl = tbl
+      progress.lastId = ''
+    }
     for (;;) {
       const rows = (await db.table(tbl).where('id').above(progress.lastId).limit(PUSH_BATCH).toArray()) as Data[]
       if (!rows.length) break
       progress.lastId = rows[rows.length - 1].id as string
       const mine = rows.filter((r) => businessOf(tbl, r) === businessId)
       if (mine.length) {
-        await transport.push(businessId, await buildChanges(db, businessId, mine.map((r) => ({ tbl, rowId: r.id as string }))))
+        const units: Unit[] = []
+        for (const r of mine) units.push(unitOf(await buildChanges(db, businessId, [{ tbl, rowId: r.id as string }])))
+        for (const group of byWeight(units)) {
+          const failed = await sendUnits(transport, businessId, group, async () => undefined)
+          if (failed !== undefined) throw failed
+        }
         progress.done += mine.length
       }
       await db.syncState.put({ key: uploadKey(businessId), value: { ...progress } })
       onProgress?.(progress.done, total)
     }
   }
-  // Lo que estaba en la cola antes de empezar ya subió; lo escrito durante la subida se queda y se sube después.
-  await db.transaction('rw', [db.outbox, db.syncState], async () => {
-    await db.outbox.where('seq').belowOrEqual(progress.outboxSeq).delete()
+  // Lo de este negocio que estaba en la cola antes de empezar ya subió; lo escrito durante la subida y lo de otros
+  // negocios del aparato se queda y se sube después.
+  await db.transaction('rw', [...UPLOAD_ORDER.map((t) => db.table(t)), db.outbox, db.syncState], async () => {
+    const old = await db.outbox.where('seq').belowOrEqual(progress.outboxSeq).toArray()
+    const done: number[] = []
+    for (const e of old) {
+      const row = (await db.table(e.tbl).get(e.rowId)) as Data | undefined
+      if (!row || businessOf(e.tbl, row) === businessId) done.push(e.seq!)
+    }
+    await db.outbox.bulkDelete(done)
     await db.syncState.delete(uploadKey(businessId))
+    await markUploadComplete(db, businessId)
   })
 }

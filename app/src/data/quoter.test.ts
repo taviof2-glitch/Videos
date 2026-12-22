@@ -64,6 +64,13 @@ describe('costos del negocio', () => {
     expect(quoterSettings(b).cfg.hoja).toBe(1100)
     expect(Object.keys(quoterSettings(b).types)).toContain('mesa')
   })
+  it('no guarda un costo que no es número ni en 0 la hoja, el sueldo o las horas', async () => {
+    const { cfg, types } = quoterSettings(biz)
+    for (const bad of [{ hoja: 0 }, { sueldo: 0 }, { hDia: 0 }, { margen: NaN }, { gastos: -1 }]) await expect(saveQuoterSettings(biz.id, { ...cfg, ...bad }, types)).rejects.toThrow(/Revisa este número/)
+    expect((await db.business.get(biz.id))!.quoter).toBeUndefined()
+    await saveQuoterSettings(biz.id, { ...cfg, gastos: 0 }, types)
+    expect(quoterSettings((await db.business.get(biz.id))!).cfg.gastos).toBe(0)
+  })
 })
 
 describe('guardar como cotización de Conta', () => {
@@ -411,7 +418,7 @@ describe('más muebles por medidas: librero, baño y barra', () => {
     expect((await getQuote(q.id))!.title).toBe('Librero')
     expect((await getQuote(q.id))!.quoter!.cut!.spec.kind).toBe('librero')
     const bano = await saveQuoterQuote(biz, { ...base, type: 'bano', med: DEFAULT_SPECS.bano }, { ...x, customer: 'Luis' })
-    expect((await getQuoteItems(bano.id))[0].name).toContain('Mueble de baño · 1 pieza · 80 × 60 × 45 cm, 2 puertas')
+    expect((await getQuoteItems(bano.id))[0].name).toContain('Mueble de baño · 80 × 60 × 45 cm, 2 puertas')
   })
 
   it('la barra por medidas conserva su cubierta y su nombre', () => {

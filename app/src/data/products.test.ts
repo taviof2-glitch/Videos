@@ -170,3 +170,16 @@ describe('productos sobre pedido', () => {
     expect(stockStatus(back)).toBe('out')
   })
 })
+
+describe('editar sin pisar lo que entró mientras tanto', () => {
+  it('guardar solo el precio deja las existencias de ahora; cambiar la cantidad aplica la diferencia', async () => {
+    const p = await createProduct(B, { name: 'Banco', priceCents: 50000, stock: 10 })
+    // El formulario se abrió viendo 10; mientras, entró una compra de 5.
+    await adjustStock(p.id, 5, 'purchase')
+    expect((await updateProduct(p.id, { priceCents: 55000 })).stock).toBe(15)
+    // El dueño cambió 10 → 12 en el formulario: son 2 más sobre lo que haya.
+    expect((await updateProduct(p.id, { stockDelta: 2 })).stock).toBe(17)
+    expect(await stockFromMovements(p.id)).toBe(17)
+    await expect(updateProduct(p.id, { stockDelta: -20 })).rejects.toThrow(/negativa/)
+  })
+})

@@ -15,6 +15,7 @@ const TABS = [
   { value: 'cancelados', label: 'Cancelados' },
 ] as const
 type Tab = (typeof TABS)[number]['value']
+const PAGE = 40
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 /** S19: pedidos de los clientes. */
@@ -30,6 +31,10 @@ export default function Orders({ business }: { business: Business }) {
       return inTab && (!q || normalize(`${o.customerName} ${docNumber(o)}`).includes(q))
     })
   }, [orders, tab, search])
+  // El tope vuelve al principio cuando cambia la pestaña o la búsqueda.
+  const listKey = `${tab}|${search}`
+  const [page, setPage] = useState({ key: listKey, limit: PAGE })
+  const limit = page.key === listKey ? page.limit : PAGE
 
   return (
     <>
@@ -60,10 +65,11 @@ export default function Orders({ business }: { business: Business }) {
           </div>
           <input type="search" placeholder="Buscar por cliente o número" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar pedido" />
           {shown.length === 0 ? (
-            <section className="card"><p className="muted">No hay pedidos en esta lista.</p></section>
+            <section className="card"><p className="empty-line">No hay pedidos en esta lista.</p></section>
           ) : (
+            <>
             <section className="card list">
-              {shown.map((o) => (
+              {shown.slice(0, limit).map((o) => (
                 <Link key={o.id} to={`/pedidos/${o.id}`} className="quote-row">
                   <div className="row-between">
                     <strong>{docNumber(o)} · {o.customerName || 'Sin nombre'}</strong>
@@ -76,6 +82,8 @@ export default function Orders({ business }: { business: Business }) {
                 </Link>
               ))}
             </section>
+            {shown.length > limit && <button type="button" className="btn ghost" onClick={() => setPage({ key: listKey, limit: limit + PAGE })}>Ver más ({shown.length - limit})</button>}
+            </>
           )}
         </>
       )}

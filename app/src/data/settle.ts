@@ -1,27 +1,29 @@
 // Liquidar una obra: además de marcarla, anota el dinero. Si la cotización no era venta, se vuelve una venta pagada;
 // si era una venta fiada, se abona lo que faltaba. Así lo cobrado entra a Balance, Corte y Estadísticas.
 import { addPayment } from './debts'
-import { listJobs, setJobPaid } from './jobs'
-import { convertQuote } from './quotes'
+import { findJob, listJobs, setJobPaid } from './jobs'
+import { convertQuote, saleGone } from './quotes'
 import type { PaymentMethod } from './types'
 
-export type Settled = { cents: number; how: 'venta' | 'abono' | 'nada' }
+/** `saleId`: la venta donde quedó anotado el dinero, para poder abrirla. */
+export type Settled = { cents: number; how: 'venta' | 'abono' | 'nada'; saleId?: string }
 
 export async function settleJob(businessId: string, id: string, method?: PaymentMethod): Promise<Settled> {
-  const item = (await listJobs(businessId)).find((j) => j.id === id)
+  const item = findJob(await listJobs(businessId), id)
   if (!item) throw new Error('No se encontró la obra')
   // Cotización que todavía no es venta: no hay nada cobrado en la app, entra completa como venta pagada.
-  if (item.kind === 'quote' && item.quote && !item.sale && item.quote.status !== 'converted') {
+  // (Una «convertida» solo entra aquí si su venta se borró; si la venta aún no llega del otro teléfono, no se cobra dos veces.)
+  if (item.kind === 'quote' && item.quote && !item.sale && (item.quote.status !== 'converted' || (await saleGone(item.quote)))) {
     if (item.quote.status === 'rejected') throw new Error('La cotización está rechazada: márcala como pendiente para cobrarla')
     const { sale } = await convertQuote(id, { method })
-    return { cents: sale.amountCents, how: 'venta' }
+    return { cents: sale.amountCents, how: 'venta', saleId: sale.id }
   }
   // Venta fiada con saldo: se abona lo que falta.
   if (item.sale?.status === 'credit' && item.sale.contactId && item.balanceCents > 0) {
     await addPayment(item.sale.contactId, item.balanceCents, { method, transactionId: item.sale.id })
-    return { cents: item.balanceCents, how: 'abono' }
+    return { cents: item.balanceCents, how: 'abono', saleId: item.sale.id }
   }
-  // Sin venta ligada (cotización convertida cuya venta ya no existe): solo queda la marca.
+  // Venta de contado o ya saldada (o que aún no llega a este teléfono): el dinero ya está anotado, solo falta la marca.
   if (item.balanceCents > 0) await setJobPaid(id, true)
   return { cents: 0, how: 'nada' }
 }

@@ -1,17 +1,20 @@
 // Cotizador rápido: del costo real del trabajo (material, horas, sueldo, gastos del taller) al precio que conviene cobrar.
 // Viene del «Cotizador Houselite» que se hizo como página en claude.ai; aquí cada cotización se guarda como una Cotización de Conta.
-import { DEFAULT_PICNIC, picnic, picnicSummary } from './picnic'
+import { DEFAULT_PICNIC, PICNIC_PRICES, picnic, picnicSummary, type PicnicSpec } from './picnic'
 import { DEFAULT_NIDO, nido, nidoSummary } from './nido'
-import { DEFAULT_TAPIZ, tapiz, tapizName, tapizSummary } from './tapiz'
-import { DEFAULT_TARIMA, tarima, tarimaName, tarimaSummary } from './tarima'
-import { DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary } from './anuncio'
+import { DEFAULT_TAPIZ, TAPIZ_PRICES, tapiz, tapizName, tapizSummary, type TapizSpec } from './tapiz'
+import { DEFAULT_TARIMA, TARIMA_PRICES, tarima, tarimaName, tarimaSummary, type TarimaSpec } from './tarima'
+import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, type AnuncioSpec } from './anuncio'
 import { createContact, listContacts } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
-import { calcBase, defaultOpts, defaultValues, templateOf } from './bases'
+import { baseTitle, calcBase, calcBaseOnce, defaultOpts, defaultValues, templateOf, type BaseState } from './bases'
+import { serviceTitle } from './services'
 import { isVanity } from './vanity-sketch'
-import { addDays, dayKey } from './dates'
+import { addDays, dayKey, isValidDayKey } from './dates'
 import { db } from './db'
 import { formatMoney } from './money'
+import { stableKey } from './stableKey'
+import { cantidad, unitOne } from './quantity'
 import { createQuote, DEFAULT_VALIDITY_DAYS, updateQuote } from './quotes'
 import type { Business, Quote, QuoterSnapshot } from './types'
 
@@ -31,6 +34,8 @@ export type QuoterConfig = {
   gastos: number
   dias: number
   hDia: number
+  /** Días de trabajo que tarda en llegar el material antes de empezar una obra. */
+  diasSurtir: number
   margen: number
   anticipo: number
   km: number
@@ -134,7 +139,7 @@ export type QuoterConfig = {
 
 export const DEFAULT_CONFIG: QuoterConfig = {
   hoja: 1100, fondo: 380, bisS: 32, bisN: 12, corr: 220, jal: 40, pintM2: 220, hPint: 0.8, cubML: 950, desp: 15,
-  sueldo: 20000, gastos: 8000, dias: 24, hDia: 9, margen: 30, anticipo: 50, km: 3.5,
+  sueldo: 20000, gastos: 8000, dias: 24, hDia: 9, diasSurtir: 3, margen: 30, anticipo: 50, km: 3.5,
   deskHBase: 4, deskHCajon: 1.5, deskFaldon: 35, deskCajonM2: 0.45, deskExtra: 0, deskLista: 0,
   medHBase: 2, medHM2: 1.2, medHPuerta: 0.5, medHModulo: 0.5, medModuloExtra: 0, tuboML: 120, rielML: 350, cantoML: 8,
   m2Precio: 1000, m2Herr: 20, m2Min: 400,
@@ -145,7 +150,7 @@ export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
   hoja: 'Hoja de melamina ($)', fondo: 'Hoja de fondo 3 mm ($)', bisS: 'Bisagra de cierre suave, c/u ($)', bisN: 'Bisagra normal, c/u ($)',
   corr: 'Par de correderas ($)', jal: 'Jaladera, c/u ($)', pintM2: 'Pintura y sellador por m² ($)', hPint: 'Horas de pintura por m²',
   cubML: 'Cubierta postformada por metro ($)', desp: 'Desperdicio de material (%)', sueldo: 'Sueldo que quieres ganar al mes ($)',
-  gastos: 'Gastos fijos del taller al mes ($)', dias: 'Días que trabajas al mes', hDia: 'Horas por día', margen: 'Ganancia del negocio (%)',
+  gastos: 'Gastos fijos del taller al mes ($)', dias: 'Días que trabajas al mes', hDia: 'Horas por día', diasSurtir: 'Días para surtir material (antes de empezar)', margen: 'Ganancia del negocio (%)',
   anticipo: 'Anticipo (%)', km: 'Gasolina por km ($)',
   deskHBase: 'Horas base del escritorio (sin cajones)', deskHCajon: 'Horas por cada cajón (en cualquier mueble)', deskFaldon: 'Alto del faldón trasero (cm)',
   deskCajonM2: 'Melamina por cajón (m²)', deskExtra: 'Material extra por escritorio ($): tornillos, canto, etc.', deskLista: 'Tu precio de lista por escritorio ($, 0 si no tienes)',
@@ -226,12 +231,7 @@ export function quoterSettings(business: Pick<Business, 'quoter'>): { cfg: Quote
   return { cfg: { ...DEFAULT_CONFIG, ...saved?.cfg, ...(saved?.cfg?.esp === 16 && { esp: 15 }) }, types: 'otro' in types ? types : { ...types, otro: DEFAULT_TYPES.otro }, mats: saved?.mats ?? DEFAULT_MATS, serv: saved?.serv ?? {}, over: saved?.over ?? {} }
 }
 
-/** Días desde que se guardaron los costos del cotizador; `undefined` si nunca se han confirmado. */
-export function pricesAgeDays(business: Pick<Business, 'quoter'>, now = Date.now()): number | undefined {
-  const at = business.quoter?.pricedAt
-  return at ? Math.max(0, Math.floor((now - Date.parse(at)) / 86400000)) : undefined
-}
-export const PRICES_STALE_DAYS = 60
+export { PRICES_STALE_DAYS, pricesAgeDays } from './quoterPrices'
 
 /** Anticipo sugerido: el porcentaje del negocio, pero nunca menos que el material (para no poner de tu bolsa). */
 export function suggestAdvance(totalCents: number, pct: number, materialCents = 0): { cents: number; coversMaterial: boolean } {
@@ -240,12 +240,101 @@ export function suggestAdvance(totalCents: number, pct: number, materialCents = 
   return materialCents > byPct ? { cents: mat, coversMaterial: true } : { cents: byPct, coversMaterial: false }
 }
 
+/** Costos que no pueden quedar en 0: con ellos se divide o se saca el precio (hoja, sueldo, tiempo del mes, medida de la hoja). */
+export const REQUIRED_COSTS = ['hoja', 'sueldo', 'dias', 'hDia', 'hojaL', 'hojaA', 'esp'] as const satisfies readonly (keyof QuoterConfig)[]
+
+/** Los costos que no se pueden guardar así: lo que no es un número, lo negativo y los obligatorios en 0. */
+export function badCosts(cfg: QuoterConfig): (keyof QuoterConfig)[] {
+  const required: readonly string[] = REQUIRED_COSTS
+  const keys = [...new Set([...(Object.keys(cfg) as (keyof QuoterConfig)[]), ...REQUIRED_COSTS])]
+  return keys.filter((k) => {
+    const v = cfg[k] as number | undefined
+    if (required.includes(k)) return !(typeof v === 'number' && Number.isFinite(v) && v > 0)
+    return v !== undefined && (!Number.isFinite(v) || v < 0)
+  })
+}
+
 export async function saveQuoterSettings(businessId: string, cfg: QuoterConfig, types: Record<string, JobType>, mats?: Mat[], serv?: import('./services').ServConfig, over?: JobOverrides): Promise<void> {
+  const bad = badCosts(cfg)
+  if (bad.length) throw new Error(`Revisa este número: ${bad.map((k) => CONFIG_LABELS[k] ?? k).join(', ')}.`)
   const old = (await db.business.get(businessId))?.quoter
   const list = (mats ?? old?.mats ?? []).filter((m) => m.n.trim() && m.hoja > 0).map((m) => ({ n: m.n.trim(), hoja: m.hoja }))
   const services = serv ?? old?.serv
   const own = Object.fromEntries(Object.entries(over ?? old?.over ?? {}).filter(([, v]) => v && Object.keys(v).length))
-  await db.business.update(businessId, { quoter: { pricedAt: new Date().toISOString(), cfg, types, ...(list.length && { mats: list }), ...(services && { serv: services }), ...(Object.keys(own).length && { over: own }) }, updatedAt: new Date().toISOString() })
+  await db.business.update(businessId, { quoter: { ...(old?.extras && { extras: old.extras }), ...(old?.diasNo?.length && { diasNo: old.diasNo }), pricedAt: new Date().toISOString(), cfg, types, ...(list.length && { mats: list }), ...(services && { serv: services }), ...(Object.keys(own).length && { over: own }) }, updatedAt: new Date().toISOString() })
+}
+
+/**
+ * Precios de los trabajos con cotizador propio (mesa de picnic, tapizados, tarima y anuncios): viven en el negocio para
+ * que el mismo mueble salga al mismo precio en los dos teléfonos y entren al respaldo. Solo precios: las medidas no.
+ */
+export type QuoterExtras = { picnic?: Partial<PicnicSpec>; tapiz?: Partial<TapizSpec>; tarima?: Partial<TarimaSpec>; anuncio?: Partial<AnuncioSpec> }
+const EXTRA_KEYS = { picnic: PICNIC_PRICES, tapiz: TAPIZ_PRICES, tarima: TARIMA_PRICES, anuncio: ANUNCIO_PRICES } as const satisfies Record<keyof QuoterExtras, object>
+
+/** Solo las llaves de precio de cada trabajo (lo demás, como medidas o texto, se descarta). */
+export function pricesOnly(x: { [K in keyof QuoterExtras]?: object }): QuoterExtras {
+  const out: Record<string, object> = {}
+  for (const k of Object.keys(EXTRA_KEYS) as (keyof QuoterExtras)[]) {
+    const v = x[k]
+    if (!v || typeof v !== 'object') continue
+    const kept = Object.fromEntries(Object.entries(v).filter(([kk, vv]) => kk in EXTRA_KEYS[k] && vv !== undefined && vv !== null))
+    if (Object.keys(kept).length) out[k] = kept
+  }
+  return out as QuoterExtras
+}
+
+/** Solo los precios que cambiaron entre dos versiones del mismo trabajo (cambiar una medida no guarda ningún precio). */
+export function pricesTouched<K extends keyof QuoterExtras>(k: K, prev: object, next: object): QuoterExtras {
+  const old = prev as Record<string, unknown>
+  return pricesOnly({ [k]: Object.fromEntries(Object.entries(next).filter(([kk, v]) => old[kk] !== v)) })
+}
+
+/** Guarda en el negocio los precios de esos trabajos (se suman a los que ya hay). */
+export async function saveQuoterExtras(businessId: string, x: { [K in keyof QuoterExtras]?: object }): Promise<void> {
+  const patch = pricesOnly(x)
+  if (!Object.keys(patch).length) return
+  await db.transaction('rw', db.business, async () => {
+    const old = (await db.business.get(businessId))?.quoter
+    const extras: QuoterExtras = { ...old?.extras }
+    for (const k of Object.keys(patch) as (keyof QuoterExtras)[]) (extras as Record<string, object>)[k] = { ...old?.extras?.[k], ...patch[k] }
+    await db.business.update(businessId, { quoter: { ...old, extras }, updatedAt: new Date().toISOString() })
+  })
+}
+
+const EXTRA_FACTORY: Record<keyof QuoterExtras, Record<string, unknown>> = EXTRA_KEYS
+
+/**
+ * Los precios que quedaron solo en un teléfono y sí hay que subir, precio por precio: los distintos a los de fábrica que el
+ * negocio no tenga (o tenga como de fábrica). Lo que el negocio ya tiene propio manda.
+ */
+export function localToUpload(saved: QuoterExtras | undefined, local: { [K in keyof QuoterExtras]?: object }): QuoterExtras {
+  const out: Record<string, object> = {}
+  for (const [k, prices] of Object.entries(pricesOnly(local)) as [keyof QuoterExtras, object][]) {
+    const has = (saved?.[k] ?? {}) as Record<string, unknown>
+    const factory = EXTRA_FACTORY[k]
+    const own = Object.fromEntries(Object.entries(prices).filter(([kk, v]) => v !== factory[kk] && (has[kk] === undefined || has[kk] === factory[kk])))
+    if (Object.keys(own).length) out[k] = own
+  }
+  return out as QuoterExtras
+}
+
+/** Sube al negocio los precios que solo estaban en este teléfono, comparando con lo que hay guardado en ese momento. */
+export async function mergeLocalExtras(businessId: string, local: { [K in keyof QuoterExtras]?: object }): Promise<void> {
+  await db.transaction('rw', db.business, async () => {
+    await saveQuoterExtras(businessId, localToUpload((await db.business.get(businessId))?.quoter?.extras, local))
+  })
+}
+
+/** «MM-DD» (cada año) o «AAAA-MM-DD» (un solo día). */
+export const isOffDay = (s: string) => /^\d{2}-\d{2}$/.test(s) ? isValidDayKey(`2024-${s}`) : isValidDayKey(s)
+
+/** Guarda los días que no se trabaja (vacaciones, fiestas del pueblo): la fecha de entrega los brinca. */
+export async function saveOffDays(businessId: string, days: string[]): Promise<void> {
+  const list = [...new Set(days.map((d) => d.trim()).filter(isOffDay))].sort()
+  await db.transaction('rw', db.business, async () => {
+    const { diasNo: _old, ...rest } = (await db.business.get(businessId))?.quoter ?? {}
+    await db.business.update(businessId, { quoter: { ...rest, ...(list.length && { diasNo: list }) }, updatedAt: new Date().toISOString() })
+  })
 }
 
 /** Closet sencillo abierto con tubos (medidas en cm); el material y las horas salen del despiece de Bases. */
@@ -513,7 +602,7 @@ export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type'
   if (f.type === TARIMA_KEY && !types[TARIMA_KEY]) return { n: tarimaName(f.tarima ?? DEFAULT_TARIMA), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === NIDO_KEY && !types[NIDO_KEY]) return { n: 'Base de cama', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === PICNIC_KEY && !types[PICNIC_KEY]) return { n: 'Mesa de picnic', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
-  if (f.type === TABLAS_KEY && !types[TABLAS_KEY]) return { n: 'Tablas de melamina', u: 'juego', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
+  if (f.type === TABLAS_KEY && !types[TABLAS_KEY]) return { n: 'Tablas de melamina', u: 'juegos', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === BOARD_KEY && !types[BOARD_KEY]) return { n: 'Tabla de picar', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === DESK_KEY && !types[DESK_KEY]) return deskJob(f.desk ?? DEFAULT_DESK, cfg)
   if (f.type === SIMPLE_KEY && !types[SIMPLE_KEY]) return simpleJob(f.simple ?? DEFAULT_SIMPLE, cfg)
@@ -607,10 +696,62 @@ export type QuoterResult = {
   fijoCents?: number
   /** Contra tu precio de lista: lo que cobrarías y lo que te quedaría (negativo = pérdida). */
   list?: { totalCents: number; diffCents: number }
+  /** Falta un dato (texto del anuncio, una medida, la cantidad): el precio no vale y no se puede guardar ni mandar. */
+  error?: string
+  /** Un número se ve raro (20 metros de largo): solo se avisa. */
+  warn?: string
 }
 
 /** El precio sale de lo que cuesta (material + sueldo + taller + gasolina) más el margen, redondeado hacia arriba a $50. */
 export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, mats: Mat[] = [], over?: JobOverrides): QuoterResult {
+  const r = calcRaw(cfg0, types, f, mats, over)
+  const error = formError(costsFor(cfg0, over, f.type), types, f)
+  const warn = error ? undefined : formWarn(types, f)
+  return { ...r, ...(error && { error }), ...(warn && { warn }) }
+}
+
+/** Las medidas en cm que escribió el dueño para lo que cotiza, con su nombre (para decir cuál falta o cuál se ve rara). */
+function formDims(types: Record<string, JobType>, f: QuoterForm): [string, number][] {
+  if (f.type === DESK_KEY && !types[DESK_KEY] && f.desk) return [['largo', f.desk.largo], ['fondo', f.desk.fondo], ['alto', f.desk.alto]]
+  if (f.type === SIMPLE_KEY && !types[SIMPLE_KEY] && f.simple) return [['ancho', f.simple.ancho], ['alto', f.simple.alto], ['fondo', f.simple.fondo]]
+  if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY] && f.recep) return [['largo', f.recep.largo], ['alto', f.recep.alto], ['fondo', f.recep.fondo]]
+  if (f.type === BOARD_KEY && !types[BOARD_KEY]) { const b = f.board ?? DEFAULT_BOARD; return [['ancho', b.ancho], ['largo', b.largo]] }
+  if (isMeasured(types, f)) return [['largo', f.med!.largo], ['alto', f.med!.alto], ['fondo', f.med!.fondo]]
+  return []
+}
+
+/** Lo que falta para que el precio valga; sin nada que falte, `undefined`. */
+function formError(cfg: QuoterConfig, types: Record<string, JobType>, f: QuoterForm): string | undefined {
+  const own = (k: string) => f.type === k && !types[k]
+  if (own(ANUNCIO_KEY)) { const b = anuncio(f.anuncio ?? DEFAULT_ANUNCIO); if ('error' in b) return b.error }
+  if (own(TAPIZ_KEY)) { const b = tapiz(f.tapiz ?? DEFAULT_TAPIZ, cfg); if ('error' in b) return b.error }
+  if (own(TARIMA_KEY)) { const b = tarima(f.tarima ?? DEFAULT_TARIMA, cfg); if ('error' in b) return b.error }
+  if (own(NIDO_KEY)) { const b = nido(f.nido ?? DEFAULT_NIDO, cfg); if ('error' in b) return b.error }
+  if (own(PICNIC_KEY) && !picnic(f.picnic ?? DEFAULT_PICNIC)) return 'Pon para cuántas personas es la mesa (de 2 a 16).'
+  if (own(TABLAS_KEY) && !(f.tablas ?? DEFAULT_TABLAS).tablas.some(okTabla)) return 'Pon el largo, el ancho y cuántas tablas son.'
+  if (!(f.q > 0)) return 'Pon la cantidad.'
+  const falta = formDims(types, f).find(([, v]) => !(v > 0))
+  if (falta) return `Falta una medida: pon el ${falta[0]}.`
+  if (f.type === 'otro' && f.base) {
+    // Solo los muebles de Bases que tienen medida propia (la cocina del asistente y el diseño libre no).
+    const t = templateOf(f.base.key)
+    const [w0, h0] = t.dims(defaultValues(t))
+    const [w, h] = t.dims({ ...defaultValues(t), ...f.base.values })
+    if (w0 > 0 && h0 > 0 && (!(w > 0) || !(h > 0))) return 'Falta una medida: revisa el ancho y el alto.'
+  }
+  if (f.type === 'otro' && !f.base && !f.serv && !f.parts?.length && !(f.xmat > 0) && !(f.xhrs > 0)) return 'Pon el material y las horas del trabajo.'
+  return undefined
+}
+
+/** Un número que casi seguro es un dedazo: se avisa sin estorbar. */
+function formWarn(types: Record<string, JobType>, f: QuoterForm): string | undefined {
+  const big = formDims(types, f).find(([, v]) => v > 1200)
+  if (big) return `Revisa el ${big[0]}: ${big[1]} cm son ${Math.round(big[1]) / 100} m.`
+  if (f.q > 999) return `Revisa la cantidad: ${f.q} es mucho.`
+  return undefined
+}
+
+function calcRaw(cfg0: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, mats: Mat[] = [], over?: JobOverrides): QuoterResult {
   const cfg = costsFor(cfg0, over, f.type)
   if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) {
     // Igual que en Bases: material y horas del despiece (con «cuántos iguales» = cantidad) y el precio de costo + margen.
@@ -699,11 +840,48 @@ export function standardOf(cfg: QuoterConfig, f: Pick<QuoterForm, 'base' | 'part
   if (!bases.length) return undefined
   const out = { precio: 0, mat: 0, hrs: 0 }
   for (const b of bases) {
-    const r = calcBase(b, cfg)
+    const r = calcBaseOnce(b, cfg)
     if (r.precio == null) return undefined
     out.precio += r.precio; out.mat += r.material; out.hrs += r.hours
   }
   return out
+}
+
+/** Material y horas de un mueble de Bases guardado, como se calculan hoy, más los extras que traía. */
+export function todayBase(cfg0: QuoterConfig, s: { base: import('./bases').BaseState; xmat: number; xhrs: number; std?: { mat: number; hrs: number } }, over?: JobOverrides): { xmat: number; xhrs: number } {
+  const b = calcBaseOnce(s.base, costsFor(cfg0, over, 'otro'))
+  // Las de antes no guardaban el costo del puro mueble: lo que pase del de hoy se toma como extra.
+  const was = s.std ?? { mat: b.material, hrs: b.hours }
+  return { xmat: b.material + Math.max(0, s.xmat - was.mat), xhrs: b.hours + Math.max(0, s.xhrs - was.hrs) }
+}
+
+/** Las partidas guardadas con sus muebles de Bases al costo de hoy, y el material y horas de toda la cotización. */
+export function todayParts(cfg0: QuoterConfig, s: { parts: import('./services').Part[]; xmat: number; xhrs: number }, over?: JobOverrides) {
+  const cfg = costsFor(cfg0, over, 'otro')
+  let { xmat, xhrs } = s
+  const parts = s.parts.map((p) => {
+    if (!p.base) return p
+    const b = calcBaseOnce(p.base, cfg)
+    xmat += b.material - p.material
+    xhrs += b.hours - p.hours
+    return { ...p, material: b.material, hours: b.hours }
+  })
+  return { parts, xmat, xhrs }
+}
+
+/**
+ * Lo que ya se le cotizó al cliente, sin IVA y sin los productos de `lines`: `cents` es el mueble con los demás de su
+ * proyecto y `mainCents` solo el mueble. Al reabrir se respeta mientras no se cambie nada de lo cotizado.
+ */
+export function savedPrice(business: Pick<Business, 'quoter'>, q: Pick<Quote, 'quoter' | 'subtotalCents'>): { cents: number; mainCents: number; projectCents: number } | undefined {
+  const s = q.quoter
+  if (!s || s.soloLineas) return undefined
+  const { cfg, types, mats, over } = quoterSettings(business)
+  const form = s as QuoterForm
+  const more = s.sumMore !== false && cutSpecOf(types, form) ? (s.cut?.more ?? []) : []
+  const projectCents = projectExtras(cfg, types, form, more, mats, over).reduce((a, e) => a + e.result.priceCents, 0)
+  const cents = q.subtotalCents - (s.lines ?? []).reduce((a, l) => a + l.priceCents, 0)
+  return cents - projectCents > 0 ? { cents, mainCents: cents - projectCents, projectCents } : undefined
 }
 
 /** El precio de un trabajo ya resuelto (lo que lleva por unidad). */
@@ -726,10 +904,14 @@ function calcJob(cfg0: QuoterConfig, t: JobType, f: QuoterForm, mats: Mat[], std
   const gain = 1 + cfg.margen / 100
   // Trabajo con precio por m² propio (por medidas, escritorio, closet sencillo): su costo base es el de melamina de siempre,
   // así pintura, cubierta, un tablero más caro, extras y flete se suman encima a costo + ganancia.
+  const own = !!std
   if (!std && t.precio != null) std = { precio: q * t.precio, mat: q * (t.h * cfg0.hoja * (1 + cfg.desp / 100) + (f.sinFondo ? 0 : t.f * cfg.fondo) + t.b * (f.suave ? cfg.bisS : cfg.bisN) + t.c * cfg.corr + t.j * cfg.jal + t.m), hrs: q * t.hr }
   // Con estándar por m²: el mueble vale su precio; lo que se le sume encima (extras, flete) va a costo + ganancia.
+  // En un mueble de Bases los extras nunca restan: si lo guardado es menor que el mueble de hoy, es que cambió su costo.
+  const dMat = std ? (own ? Math.max(0, mat - std.mat) : mat - std.mat) : 0
+  const dHrs = std ? (own ? Math.max(0, hours - std.hrs) : hours - std.hrs) : 0
   const price = std
-    ? Math.ceil(Math.max(0, std.precio + gain * (mat - std.mat + ((hours - std.hrs) * (cfg.sueldo + cfg.gastos)) / hMes + Math.max(0, f.km || 0) * 2 * cfg.km)) / 50) * 50
+    ? Math.ceil(Math.max(0, std.precio + gain * (dMat + (dHrs * (cfg.sueldo + cfg.gastos)) / hMes + Math.max(0, f.km || 0) * 2 * cfg.km)) / 50) * 50
     : Math.ceil((cost * gain) / 50) * 50
   const out: QuoterResult = {
     priceCents: cents(price), costCents: cents(cost), materialCents: cents(mat), laborCents: cents(labor), shopCents: cents(shop), profitCents: cents(price - cost),
@@ -749,7 +931,8 @@ export type ProjectExtra = { spec: CutSpec; name: string; summary: string; resul
  * mismas opciones que el principal (herrajes, pintura, cubierta, material) y sin gasolina, que ya va en el principal.
  */
 export function projectExtras(cfg0: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, more: CutSpec[] = [], mats: Mat[] = [], over?: JobOverrides): ProjectExtra[] {
-  return more.map((spec) => {
+  return more.map((spec0) => {
+    const spec: CutSpec = f.sinFondo ? { ...spec0, sinFondo: true } : spec0
     const desk = spec.kind === 'escritorio'
     const cfg = costsFor(cfg0, over, desk ? DESK_KEY : (KIND_TYPE[spec.kind] ?? spec.kind))
     const deskSpec = { largo: spec.largo, fondo: spec.fondo, alto: spec.alto, cajones: spec.cajones, ...(spec.retorno && { retorno: spec.retorno }) }
@@ -759,15 +942,48 @@ export function projectExtras(cfg0: QuoterConfig, types: Record<string, JobType>
   })
 }
 
-const UNIT_SINGULAR: Record<string, string> = { 'metros lineales': 'metro', piezas: 'pieza' }
-export const unitName = (u: string) => UNIT_SINGULAR[u] ?? u
+export const unitName = unitOne
+/** La cantidad con su unidad en singular o plural: «1 pieza», «2 juegos», «3 metros lineales». */
+export const qtyText = cantidad
 
-export type MessageExtras = { customer: string; description: string; delivery: string; iva: boolean; ivaRate: number; /** Los demás muebles del proyecto, si se suman al precio. */ project?: ProjectExtra[]; /** Otros productos ya armados en la misma cotización. */ lines?: QLine[] }
+export type MessageExtras = { customer: string; description: string; delivery: string; iva: boolean; ivaRate: number; /** Los demás muebles del proyecto, si se suman al precio. */ project?: ProjectExtra[]; /** Otros productos ya armados en la misma cotización. */ lines?: QLine[]; /** La cotización lleva solo los productos de `lines`: lo que está en el formulario no se cobra ni se menciona. */ soloLineas?: boolean }
+
+/** Medidas de un mueble de Bases como las lee el cliente: ancho × alto × fondo en cm (los mm se quedan en el despiece). */
+export function baseCm(b: BaseState): string {
+  const t = templateOf(b.key)
+  const dims = t.dims({ ...defaultValues(t), ...b.values }).filter((x) => x > 0).map((x) => Math.round(x) / 10)
+  if (!dims.length) return ''
+  return `${dims.join(' × ')} cm${b.opts.tablero === 'mdf' ? ', en MDF' : b.opts.tablero === 'madera' ? ', en madera' : ''}`
+}
+
+/** El nombre con que el cliente ve el producto: un mueble de Bases o un servicio llevan el suyo, no «Otro a la medida». */
+export function displayName(types: Record<string, JobType>, f: QuoterForm, cfg: QuoterConfig): string {
+  if (f.type === 'otro' && f.base) return templateOf(f.base.key).name.replace(' (asistente)', '')
+  if (f.type === 'otro' && f.serv) return serviceTitle(f.serv)
+  return (jobOf(types, f, cfg) ?? Object.values(types)[0]).n
+}
+
+/** La cantidad que se le enseña al cliente: en un mueble de Bases son los «iguales» (su precio ya viene multiplicado). */
+export const displayQty = (f: QuoterForm): number => (f.type === 'otro' && f.base ? Math.max(1, Math.round(f.base.opts.iguales || 1)) : f.q)
 
 /** Las medidas y opciones de lo que se cotiza, en palabras (para el mensaje y la cotización). */
 export function jobSummary(types: Record<string, JobType>, f: QuoterForm): string {
-  return f.type === ANUNCIO_KEY && f.anuncio ? anuncioSummary(f.anuncio) : f.type === TARIMA_KEY && f.tarima ? tarimaSummary(f.tarima) : f.type === TAPIZ_KEY && f.tapiz ? tapizSummary(f.tapiz) : f.type === NIDO_KEY && f.nido ? nidoSummary(f.nido) : f.type === PICNIC_KEY && f.picnic ? picnicSummary(f.picnic) : f.type === RECEPTION_KEY && f.recep ? receptionSummary(f.recep) : f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === TABLAS_KEY && f.tablas ? tablasSummary(f.tablas) : f.type === DOOR_KEY && f.door ? doorSummary(f.door) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
+  return f.type === 'otro' && f.base ? (baseCm(f.base) && `medidas ${baseCm(f.base)}`) : f.type === ANUNCIO_KEY && f.anuncio ? anuncioSummary(f.anuncio) : f.type === TARIMA_KEY && f.tarima ? tarimaSummary(f.tarima) : f.type === TAPIZ_KEY && f.tapiz ? tapizSummary(f.tapiz) : f.type === NIDO_KEY && f.nido ? nidoSummary(f.nido) : f.type === PICNIC_KEY && f.picnic ? picnicSummary(f.picnic) : f.type === RECEPTION_KEY && f.recep ? receptionSummary(f.recep) : f.type === BOARD_KEY && f.board ? boardSummary(f.board) : f.type === TABLAS_KEY && f.tablas ? tablasSummary(f.tablas) : f.type === DOOR_KEY && f.door ? doorSummary(f.door) : f.type === DESK_KEY && f.desk ? `medidas ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? `medidas ${simpleSummary(f.simple)}` : isMeasured(types, f) ? `medidas ${medSummary(f.med!)}` : ''
 }
+
+/** ¿El trabajo va instalado en el lugar o solo se entrega? Tablas, mesas, tapizados, tarima, bases de cama y pintura se entregan. */
+export function entregaDe(types: Record<string, JobType>, f: QuoterForm, x: { lines?: QLine[]; soloLineas?: boolean } = {}): 'instalado' | 'entregado' {
+  const one = (g: QuoterForm): boolean => {
+    if (g.type === ANUNCIO_KEY && !types[ANUNCIO_KEY]) return (g.anuncio ?? DEFAULT_ANUNCIO).instalar
+    if ([BOARD_KEY, TABLAS_KEY, PICNIC_KEY, TAPIZ_KEY, TARIMA_KEY, NIDO_KEY].some((k) => g.type === k && !types[k])) return false
+    return types[g.type]?.u !== 'm²'
+  }
+  const lines = x.lines ?? []
+  const forms = [...lines.map((l) => l.form), ...(x.soloLineas && lines.length ? [] : [f])]
+  return forms.some(one) ? 'instalado' : 'entregado'
+}
+/** La frase de qué incluye, igual en el mensaje y en las notas de la cotización. */
+export const incluyeText = (e: 'instalado' | 'entregado') => (e === 'instalado' ? 'Incluye material, fabricación e instalación.' : 'Incluye material y fabricación.')
 
 /** Otro producto de la misma cotización: lo que se armó en el cotizador, con su precio ya calculado. */
 export type QLine = { name: string; detail: string; q: number; u: string; priceCents: number; costCents: number; hours: number; form: QuoterForm }
@@ -778,10 +994,79 @@ export function lineOf(cfg0: QuoterConfig, types: Record<string, JobType>, f: Qu
   const t = jobOf(types, f, cfg) ?? Object.values(types)[0]
   const r = calcQuote(cfg0, types, f, mats, over)
   const detail = [jobSummary(types, f), f.mat ?? '', r.withPaint && !t.pint ? 'acabado pintado' : '', r.withTop ? 'con cubierta' : ''].filter(Boolean).join(', ')
-  return { name: t.n, detail, q: f.q, u: t.u, priceCents: r.priceCents, costCents: r.costCents, hours: r.hours, form: f }
+  return { name: displayName(types, f, cfg), detail, q: displayQty(f), u: t.u, priceCents: r.priceCents, costCents: r.costCents, hours: r.hours, form: f }
 }
 
-const lineText = (l: QLine, money: (c: number) => string) => `*${l.name}*: ${l.q} ${l.q === 1 ? unitName(l.u) : l.u}${l.detail ? ` (${l.detail})` : ''} — ${money(l.priceCents)}`
+/** Los demás muebles del proyecto como productos de la cotización, cada uno con el precio que ya se estaba cobrando. */
+export function projectLines(cfg: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, project: ProjectExtra[], mats: Mat[] = [], over?: JobOverrides): QLine[] {
+  return project.map((e) => {
+    const s = e.spec
+    const desk = s.kind === 'escritorio'
+    const form: QuoterForm = {
+      type: desk ? DESK_KEY : (KIND_TYPE[s.kind] ?? s.kind), q: 1, km: 0, suave: f.suave, pint: f.pint, cub: f.cub, xmat: 0, xhrs: 0, ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }),
+      ...(desk ? { desk: { largo: s.largo, fondo: s.fondo, alto: s.alto, cajones: s.cajones, ...(s.retorno && { retorno: s.retorno }) } } : { med: s }),
+    }
+    return { ...lineOf(cfg, types, form, mats, over), name: e.name, q: 1, u: 'piezas', priceCents: e.result.priceCents, costCents: e.result.costCents, hours: e.result.hours }
+  })
+}
+
+/**
+ * La huella de un producto: si no cambia, sigue siendo el mismo mueble. La distancia es de la obra, no del mueble: no cuenta.
+ * Tampoco los precios del negocio (tela, tablas, acrílico...), que pueden llegar cambiados del otro teléfono.
+ */
+export function itemKey(f: QuoterForm): string {
+  const out: Record<string, unknown> = { ...f, km: 0 }
+  for (const [k, prices] of Object.entries(EXTRA_KEYS)) {
+    const v = f[k as keyof QuoterExtras]
+    if (v) out[k] = Object.fromEntries(Object.entries(v).filter(([kk]) => !(kk in prices)))
+  }
+  return stableKey(out)
+}
+
+/** La huella de todo lo cotizado (el mueble y los demás de su proyecto): mientras no cambie, se respeta el precio guardado. */
+export const heldKeyOf = (f: QuoterForm, sumMore: boolean, more: CutSpec[]): string => stableKey([f, sumMore, more])
+
+/** Medidas guardadas hace tiempo, con lo que hoy llevan de más puesto como de fábrica: al recargar el borrador salen idénticas. */
+export function fillSpecs<T extends Partial<Pick<QuoterForm, 'board' | 'tablas' | 'recep' | 'picnic' | 'nido' | 'tapiz' | 'tarima' | 'anuncio'>>>(m: T): T {
+  return {
+    ...m,
+    ...(m.board && { board: { ...DEFAULT_BOARD, ...m.board } }), ...(m.tablas && { tablas: { ...DEFAULT_TABLAS, ...m.tablas } }), ...(m.recep && { recep: { ...DEFAULT_RECEPTION, ...m.recep } }),
+    ...(m.picnic && { picnic: { ...DEFAULT_PICNIC, ...m.picnic } }), ...(m.tapiz && { tapiz: { ...DEFAULT_TAPIZ, ...m.tapiz } }), ...(m.tarima && { tarima: { ...DEFAULT_TARIMA, ...m.tarima } }), ...(m.anuncio && { anuncio: { ...DEFAULT_ANUNCIO, ...m.anuncio } }),
+    // Las bases de cama de antes siempre llevaban la individual, aunque no lo digan.
+    ...(m.nido && { nido: { ...DEFAULT_NIDO, individual: true, ...m.nido } }),
+  }
+}
+
+/** Cambiar la distancia con los productos ya agregados: se mueve el flete de los que lo llevan (si ninguno lo lleva, el del primero que pueda). */
+export function linesWithKm(cfg: QuoterConfig, types: Record<string, JobType>, lines: QLine[], km: number, mats: Mat[] = [], over?: JobOverrides): QLine[] {
+  const move = (l: QLine): QLine => {
+    const form = { ...l.form, km }
+    const [a, b] = [calcQuote(cfg, types, l.form, mats, over), calcQuote(cfg, types, form, mats, over)]
+    return { ...l, form, priceCents: l.priceCents + b.priceCents - a.priceCents, costCents: l.costCents + b.costCents - a.costCents }
+  }
+  if (lines.some((l) => l.form.km > 0)) return lines.map((l) => (l.form.km > 0 ? move(l) : l))
+  const first = lines.findIndex((l) => move(l).costCents !== l.costCents)
+  return lines.map((l, i) => (i === first ? move(l) : l))
+}
+
+const lineText = (l: QLine, money: (c: number) => string) => `*${l.name}*: ${qtyText(l.q, l.u)}${l.detail ? ` (${l.detail})` : ''} — ${money(l.priceCents)}`
+
+/** La descripción que escribió el dueño. Las cotizaciones de antes traían ahí el nombre y las medidas del mueble de Bases, que ya salen solos: esa no se repite. */
+function ownText(f: QuoterForm, description: string): string {
+  const d = description.trim()
+  return f.type === 'otro' && f.base && baseCm(f.base) && d === baseTitle(f.base) ? '' : d
+}
+
+/**
+ * El artículo de un producto. Lo que se cuenta por pieza o por juego va con su cantidad y su precio por pieza (si la división
+ * sale exacta); lo que va por metro, o no divide exacto, queda como un solo artículo con la cantidad en el nombre.
+ */
+function itemOf(name: string, q: number, u: string, priceCents: number, details: string[]) {
+  const unit = unitName(u)
+  const counted = (unit === 'pieza' || unit === 'juego') && Number.isInteger(q) && q > 0
+  const own = counted && priceCents % q === 0
+  return { name: [name, !own && qtyText(q, u), ...details].filter(Boolean).join(' · '), unit: own ? unit : counted && unit === 'pieza' ? 'juego' : 'trabajo', quantity: own ? q : 1, unitPriceCents: own ? priceCents / q : priceCents }
+}
 
 /** El texto de la cotización para mandar por WhatsApp. */
 export function quoteMessage(business: Pick<Business, 'name' | 'currency'>, cfg: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, r: QuoterResult, x: MessageExtras): string {
@@ -791,19 +1076,27 @@ export function quoteMessage(business: Pick<Business, 'name' | 'currency'>, cfg:
   const extras = [desk, f.mat ?? '', r.withPaint && !t.pint ? 'acabado pintado' : '', r.withTop ? 'con cubierta' : '', f.suave && (t.b || t.c) ? 'herrajes de cierre suave' : ''].filter(Boolean).join(', ')
   const project = x.project ?? []
   const lines = x.lines ?? []
-  const price = r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
+  const solo = !!x.soloLineas && lines.length > 0
+  const price = (solo ? 0 : r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0)) + lines.reduce((a, l) => a + l.priceCents, 0)
   const total = x.iva ? Math.round(price * (1 + x.ivaRate / 100)) : price
-  const advance = suggestAdvance(total, cfg.anticipo, r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0)).cents
+  const advance = suggestAdvance(total, cfg.anticipo, solo ? 0 : r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0)).cents
+  const boards = !solo && f.type === BOARD_KEY
+  const own = ownText(f, x.description)
+  const entrega = entregaDe(types, f, x)
   return [
     `Hola${x.customer ? ` ${x.customer}` : ''}, te comparto la cotización de ${business.name}:`,
     '',
     ...lines.map((l) => lineText(l, money)),
-    `*${t.n}*: ${f.q} ${f.q === 1 ? unitName(t.u) : t.u}${extras ? ` (${extras})` : ''}${project.length || lines.length ? ` — ${money(r.priceCents)}` : ''}${x.description ? `\n${x.description}` : ''}`,
-    ...project.map((e) => `*${e.name}*: 1 pieza (medidas ${e.summary}) — ${money(e.result.priceCents)}`),
+    ...(solo
+      ? (x.description ? [x.description] : [])
+      : [
+          `*${displayName(types, f, cfg)}*: ${qtyText(displayQty(f), t.u)}${extras ? ` (${extras})` : ''}${project.length || lines.length ? ` — ${money(r.priceCents)}` : ''}${own ? `\n${own}` : ''}`,
+          ...project.map((e) => `*${e.name}*: 1 pieza (medidas ${e.summary}) — ${money(e.result.priceCents)}`),
+        ]),
     '',
     x.iva ? `Precio: ${money(price)} + IVA ${x.ivaRate} %\nTotal: *${money(total)}*` : `Precio: *${money(total)}*`,
-    f.type === BOARD_KEY ? `${money(r.perUnitCents)} cada una${r.wholesalePct ? ` (precio de mayoreo: ${r.wholesalePct} % de descuento, antes ${money(r.listUnitCents ?? 0)})` : ''}. Madera natural, lijada y curada.` : 'Incluye material, fabricación e instalación.',
-    f.type === BOARD_KEY ? `Anticipo para iniciar: ${money(advance)}, el resto al entregar.` : `Anticipo para iniciar: ${money(advance)}, el resto al instalar.`,
+    boards ? `${money(r.perUnitCents)} cada una${r.wholesalePct ? ` (precio de mayoreo: ${r.wholesalePct} % de descuento, antes ${money(r.listUnitCents ?? 0)})` : ''}. Madera natural, lijada y curada.` : incluyeText(entrega),
+    `Anticipo para iniciar: ${money(advance)}, el resto al ${entrega === 'instalado' ? 'instalar' : 'entregar'}.`,
     `Entrega aprox.: ${x.delivery.trim() || 'por confirmar'}`,
     `Vigencia de la cotización: ${DEFAULT_VALIDITY_DAYS} días.`,
     '',
@@ -817,7 +1110,7 @@ export function withMyPrice(r: QuoterResult, q: number, mine?: number): QuoterRe
   return { ...r, priceCents: mine, perUnitCents: Math.round(mine / Math.max(1, q)), profitCents: r.profitCents + (mine - r.priceCents) }
 }
 
-export type SaveExtras = MessageExtras & { phone: string; quoteId?: string; /** Grosor y veta elegidos en el despiece. */ cutPrefs?: { grosor: number; girar: boolean; more?: CutSpec[] }; /** Incluir el boceto en la cotización del cliente. */ sketch?: boolean; /** Precio del dueño para el producto que se arma (sin IVA); reemplaza al sugerido. */ myPriceCents?: number; /** Lo que eligió agregar de las sugerencias. */ myExtras?: { t: string; cents: number }[]; /** false = los demás muebles del proyecto no se suman al precio. */ sumMore?: boolean }
+export type SaveExtras = MessageExtras & { phone: string; quoteId?: string; /** Grosor y veta elegidos en el despiece. */ cutPrefs?: { grosor: number; girar: boolean; more?: CutSpec[] }; /** Incluir el boceto en la cotización del cliente. */ sketch?: boolean; /** Precio del dueño para el producto que se arma (sin IVA); reemplaza al sugerido. */ myPriceCents?: number; /** Lo que eligió agregar de las sugerencias. */ myExtras?: { t: string; cents: number }[]; /** Precio con que ya estaba guardado el producto (sin IVA) y que se respeta porque no se cambió nada. */ heldCents?: number; /** false = los demás muebles del proyecto no se suman al precio. */ sumMore?: boolean; /** La entrega se puso sola por la carga del taller: su rango (AAAA-MM-DD). */ deliveryWin?: { from: string; to: string } }
 
 /** Las medidas para el despiece de lo que se cotiza (solo muebles cotizados por medidas). */
 export function cutSpecOf(types: Record<string, JobType>, f: QuoterForm, grosor = 15): CutSpec | undefined {
@@ -848,6 +1141,20 @@ export async function saveQuoteCut(quoteId: string, specs: CutSpec | CutSpec[], 
   await db.quote.update(quoteId, { quoter: { ...q.quoter, cut: buildCut(Array.isArray(specs) ? specs : [specs], girar) }, updatedAt: new Date().toISOString() })
 }
 
+/** Así empieza el renglón de la entrega en las notas de una cotización. */
+export const DELIVERY_NOTE = 'Entrega aprox.:'
+
+/** Pone en una cotización la entrega que sale hoy con la carga del taller (texto, rango y la línea de las notas). */
+export async function refreshQuoteDelivery(quoteId: string, win: { from: string; to: string; text: string }): Promise<void> {
+  const q = await db.quote.get(quoteId)
+  if (!q?.quoter) throw new Error('Esa cotización no salió del cotizador')
+  const line = `${DELIVERY_NOTE} ${win.text}`
+  const rows = (q.notes ?? '').split('\n')
+  const at = rows.findIndex((l) => l.startsWith(DELIVERY_NOTE))
+  const notes = (at >= 0 ? rows.map((l, i) => (i === at ? line : l)) : [line, ...rows]).filter(Boolean).join('\n')
+  await db.quote.update(quoteId, { notes, quoter: { ...q.quoter, delivery: win.text, deliveryFrom: win.from, deliveryTo: win.to, deliveryAuto: true }, updatedAt: new Date().toISOString() })
+}
+
 /**
  * Guarda el trabajo como una Cotización de Conta (con el cliente: si no existe se crea). Con `quoteId` actualiza esa cotización.
  * La cotización conserva los datos del cotizador para poder abrirla y cambiarla después.
@@ -855,38 +1162,58 @@ export async function saveQuoteCut(quoteId: string, specs: CutSpec | CutSpec[], 
 export async function saveQuoterQuote(business: Business, f: QuoterForm, x: SaveExtras): Promise<Quote> {
   const { cfg: cfg0, types, mats, over } = quoterSettings(business)
   const cfg = costsFor(cfg0, over, f.type)
-  const t = jobOf(types, f, cfg)
-  if (!t) throw new Error('Ese tipo de trabajo ya no existe')
   const name = x.customer.trim()
   if (!name) throw new Error('Escribe el nombre del cliente para guardar la cotización')
+  const findContact = async () => (await listContacts(business.id, 'customer')).find((c) => c.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0) ?? (await createContact(business.id, 'customer', { name, phone: x.phone.trim() }))
+  const lineItem = (l: QLine) => itemOf(l.name, l.q, l.u, l.priceCents, [l.detail.replace(/^medidas /, '')])
+  const validUntil = addDays(dayKey(Date.now(), business.timezone), DEFAULT_VALIDITY_DAYS)
+  const notes = [x.delivery.trim() && `${DELIVERY_NOTE} ${x.delivery.trim()}`, incluyeText(entregaDe(types, f, x))].filter(Boolean).join('\n')
+  const auto = x.deliveryWin && x.delivery.trim() ? { deliveryFrom: x.deliveryWin.from, deliveryTo: x.deliveryWin.to, deliveryAuto: true } : {}
+  const taxRate = x.iva ? x.ivaRate : 0
+
+  // Solo los productos ya agregados: lo que está en el formulario no se guarda (queda un «otro» vacío para que obras y taller no lo cuenten).
+  if (x.soloLineas && x.lines?.length) {
+    const ls = x.lines
+    const total = Math.round(ls.reduce((a, l) => a + l.priceCents, 0) * (1 + taxRate / 100))
+    const snapshot: QuoterSnapshot = { type: 'otro', q: 1, suave: false, pint: false, cub: false, km: 0, xmat: 0, xhrs: 0, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: ls.reduce((a, l) => a + l.costCents, 0), lines: ls, soloLineas: true }
+    const input = {
+      title: ls.length === 1 ? ls[0].name : `${ls[0].name} y ${ls.length === 2 ? ls[1].name.toLowerCase() : `${ls.length - 1} productos más`}`,
+      contactId: (await findContact()).id, validUntil, taxRate, advanceCents: suggestAdvance(total, cfg.anticipo, 0).cents, notes,
+      items: ls.map(lineItem), quoter: snapshot,
+    }
+    return x.quoteId ? updateQuote(x.quoteId, input) : createQuote(business.id, input)
+  }
+
+  const t = jobOf(types, f, cfg)
+  if (!t) throw new Error('Ese tipo de trabajo ya no existe')
   if (!(f.q > 0)) throw new Error('La cantidad debe ser mayor que cero')
-  const r0 = calcQuote(cfg0, types, f, mats, over)
+  const r0 = withMyPrice(calcQuote(cfg0, types, f, mats, over), f.q, x.heldCents)
+  if (r0.error) throw new Error(r0.error)
   if (r0.priceCents <= 0) throw new Error('El precio es cero: revisa los costos del trabajo')
   const r = withMyPrice(r0, f.q, x.myPriceCents)
 
-  const existing = (await listContacts(business.id, 'customer')).find((c) => c.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0)
-  const contact = existing ?? (await createContact(business.id, 'customer', { name, phone: x.phone.trim() }))
+  const contact = await findContact()
+  const std = f.type === 'otro' && f.base ? calcBaseOnce(f.base, cfg) : undefined
   const cutSpec = cutSpecOf(types, f, x.cutPrefs?.grosor)
   // Los demás muebles del proyecto se cobran en su propia línea (salvo que se pida no sumarlos).
   const extras = cutSpec && x.sumMore !== false ? projectExtras(cfg0, types, f, x.cutPrefs?.more, mats, over) : []
   const lines = x.lines ?? []
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
-  const taxRate = x.iva ? x.ivaRate : 0
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
+  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(std && { std: { mat: std.material, hrs: std.hours } }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
   // Un mueble de Bases se llama como el mueble (Buró, Cómoda…), no «Otro a la medida».
-  const tn = f.type === 'otro' && f.base ? templateOf(f.base.key).name : t.n
+  // El artículo lleva las mismas medidas y opciones que el mensaje (sale de la misma función).
+  const sum = jobSummary(types, f).replace(/^medidas /, '')
+  const tn = displayName(types, f, cfg)
   const input = {
     title: lines.length ? `${lines[0].name} y ${lines.length + extras.length === 1 ? tn.toLowerCase() : `${lines.length + extras.length} productos más`}` : extras.length ? `${tn} y ${extras.length === 1 ? extras[0].name.toLowerCase() : `${extras.length} muebles más`}` : tn,
     contactId: contact.id,
-    validUntil: addDays(dayKey(Date.now(), business.timezone), DEFAULT_VALIDITY_DAYS),
+    validUntil,
     taxRate,
     advanceCents: suggestAdvance(total, cfg.anticipo, r.materialCents + extras.reduce((a, e) => a + e.result.materialCents, 0)).cents,
-    notes: [x.delivery.trim() && `Entrega aprox.: ${x.delivery.trim()}`].filter(Boolean).join('\n'),
-    items: [...lines.map((l) => ({ name: `${l.name} · ${l.q} ${l.q === 1 ? unitName(l.u) : l.u}${l.detail ? ` · ${l.detail}` : ''}`, quantity: 1, unitPriceCents: l.priceCents })), { name: `${tn} · ${f.q} ${f.q === 1 ? unitName(t.u) : t.u}${f.type === TARIMA_KEY && f.tarima ? ` · ${tarimaSummary(f.tarima)}` : f.type === TAPIZ_KEY && f.tapiz ? ` · ${tapizSummary(f.tapiz)}` : f.type === NIDO_KEY && f.nido ? ` · ${nidoSummary(f.nido)}` : f.type === PICNIC_KEY && f.picnic ? ` · ${picnicSummary(f.picnic)}` : f.type === RECEPTION_KEY && f.recep ? ` · ${receptionSummary(f.recep)}` : f.type === BOARD_KEY && f.board ? ` · ${boardSummary(f.board)}` : f.type === TABLAS_KEY && f.tablas ? ` · ${tablasSummary(f.tablas)}` : f.type === DOOR_KEY && f.door && doorSummary(f.door) ? ` · ${doorSummary(f.door)}` : f.type === DESK_KEY && f.desk ? ` · ${deskSummary(f.desk)}` : f.type === SIMPLE_KEY && f.simple ? ` · ${simpleSummary(f.simple)}` : isMeasured(types, f) ? ` · ${medSummary(f.med!)}` : ''}${f.mat ? ` · ${f.mat}` : ''}${x.description.trim() ? ` · ${x.description.trim()}` : ''}`, quantity: 1, unitPriceCents: r.priceCents }, ...extras.map((e) => ({ name: `${e.name} · 1 pieza · ${e.summary}${f.mat ? ` · ${f.mat}` : ''}`, quantity: 1, unitPriceCents: e.result.priceCents }))],
+    notes,
+    items: [...lines.map(lineItem), itemOf(tn, displayQty(f), t.u, r.priceCents, [sum, r.wholesalePct ? `mayoreo −${r.wholesalePct} %` : '', f.mat ?? '', ownText(f, x.description)]), ...extras.map((e) => itemOf(e.name, 1, 'piezas', e.result.priceCents, [e.summary, f.mat ?? '']))],
     quoter: snapshot,
   }
-  // Las tablas de picar van con su cantidad y su precio por pieza.
-  if (f.type === BOARD_KEY && f.board && !types[BOARD_KEY]) input.items[lines.length] = { ...input.items[lines.length], name: `Tabla de picar · ${boardSummary(f.board)}${r.wholesalePct ? ` · mayoreo −${r.wholesalePct} %` : ''}${x.description.trim() ? ` · ${x.description.trim()}` : ''}`, quantity: Math.round(f.q), unitPriceCents: r.perUnitCents }
   return x.quoteId ? updateQuote(x.quoteId, input) : createQuote(business.id, input)
 }

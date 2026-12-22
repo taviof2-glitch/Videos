@@ -1,11 +1,11 @@
 // Elegir qué se va a cotizar: un botón con el dibujo del mueble puesto y, al tocarlo, una hoja con buscador,
 // familias (cocinas, closets, recámara…) y cada mueble con su dibujo. Reemplaza a la lista larga.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { searchPicks, type PickItem } from './pickSearch'
 import TypeGlyph from './TypeGlyph'
+import { useOverlay } from './useOverlay'
 
-export type PickItem = { /** Valor que regresa (clave del trabajo o `base:<plantilla>`). */ v: string; n: string; g: string; /** Cómo se cotiza, en corto. */ tag: string; /** Otras palabras con las que se le busca. */ alias?: string }
-
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 const glyphOf = (i: PickItem) => `${i.v} ${i.n.toLowerCase()}`
 
 export default function FurniturePicker({ value, items, onPick }: { value: string; items: PickItem[]; onPick: (v: string) => void }) {
@@ -15,20 +15,22 @@ export default function FurniturePicker({ value, items, onPick }: { value: strin
   const cur = items.find((i) => i.v === value)
   const groups = useMemo(() => [...new Set(items.map((i) => i.g))], [items])
   const shown = useMemo(() => {
-    const words = norm(q).split(/\s+/).filter(Boolean)
-    if (!words.length) return items.filter((i) => !group || i.g === group)
-    // Primero los que lo traen en el nombre, luego por sus otras palabras y al final por familia; sin repetir.
-    const score = (i: PickItem) => (words.every((w) => norm(i.n).includes(w)) ? 0 : words.every((w) => norm(`${i.n} ${i.alias ?? ''}`).includes(w)) ? 1 : words.every((w) => norm(`${i.n} ${i.alias ?? ''} ${i.g}`).includes(w)) ? 2 : 9)
-    const seen = new Set<string>()
-    return items.map((i) => [score(i), i] as const).filter(([sc, i]) => sc < 9 && !seen.has(i.v) && !!seen.add(i.v)).sort((x, y) => x[0] - y[0]).map(([, i]) => i)
+    if (q.trim()) return searchPicks(items, q)
+    return items.filter((i) => !group || i.g === group)
   }, [items, q, group])
 
+  // El Cotizador se queda montado al cambiar de pantalla: al irse (con «atrás» o por el menú) la hoja se cierra y suelta la página.
+  const at = useLocation()
+  const place = `${at.key} ${at.pathname}${at.search}`
+  const [openAt, setOpenAt] = useState(place)
+  if (openAt !== place) { setOpenAt(place); setOpen(false) }
+
+  const sheet = useRef<HTMLDivElement>(null)
+  useOverlay(open, () => setOpen(false), sheet)
   useEffect(() => {
     if (!open) return
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('keydown', key)
     document.body.style.overflow = 'hidden'
-    return () => { document.removeEventListener('keydown', key); document.body.style.overflow = '' }
+    return () => { document.body.style.overflow = '' }
   }, [open])
 
   const pick = (v: string) => { setOpen(false); setQ(''); onPick(v) }
@@ -42,7 +44,7 @@ export default function FurniturePicker({ value, items, onPick }: { value: strin
         <span className="pick-open-go">Cambiar</span>
       </button>
       {open && (
-        <div className="pick-sheet" role="dialog" aria-modal="true" aria-label="Elegir qué se va a hacer">
+        <div className="pick-sheet" ref={sheet} role="dialog" aria-modal="true" aria-label="Elegir qué se va a hacer">
           <header className="pick-head">
             <strong>¿Qué vas a cotizar?</strong>
             <button type="button" className="btn ghost small" onClick={() => setOpen(false)}>Cerrar</button>

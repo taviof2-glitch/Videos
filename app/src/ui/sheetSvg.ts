@@ -1,6 +1,10 @@
 // Dibujo de una hoja del despiece (SVG en texto, sirve igual en pantalla y en la hoja de imprimir): cada pieza con su
 // número y medida, los cantos pintados en la orilla que llevan, la veta, y los retazos rayados con su medida.
-import type { MaterialPlan } from '../data/cutProject'
+import type { BPiece, Sheet } from '../data/bases'
+import type { CutMaterial, MaterialPlan } from '../data/cutProject'
+
+/** Lo mínimo para dibujar una hoja: sirve el plan del despiece y también el acomodo de Bases. */
+export type SheetPlan = { material: Pick<CutMaterial, 'id' | 'l' | 'a' | 'veta'>; pieces: Pick<BPiece, 'n' | 'e'>[]; layout: { sheets: Sheet[]; cuts?: MaterialPlan['layout']['cuts'] } }
 
 const EDGE: Record<string, string> = { D: '#1f8a4c', G: '#d2691e' }
 /** Un tono suave por tipo de pieza, para distinguirlas de un vistazo (se imprime bien en blanco y negro). */
@@ -8,7 +12,7 @@ const TINT = ['#fffdf7', '#eaf3ff', '#eef8e8', '#fdf0e4', '#f3ecfb', '#e8f6f5', 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 /** `nums[i]` = número que se le muestra a la pieza i del plan; `sel` = pieza resaltada. */
-export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1, fmt: (mm: number) => string = (mm) => String(Math.round(mm)), order = false): string {
+export function sheetSvg(pl: SheetPlan, si: number, nums: number[], sel = -1, fmt: (mm: number) => string = (mm) => String(Math.round(mm)), order = false): string {
   const { veta } = pl.material
   const s = pl.layout.sheets[si]
   const W = s.size?.l ?? pl.material.l, H = s.size?.a ?? pl.material.a
@@ -57,7 +61,7 @@ export function sheetSvg(pl: MaterialPlan, si: number, nums: number[], sel = -1,
     out.push(`<title>${nums[q.i]}. ${esc(p.n)} ${dims}</title></g>`)
   }
   // Orden de los cortes de sierra: cada uno va de lado a lado del pedazo que se está cortando.
-  if (order) (pl.layout.cuts[si] ?? []).forEach((c, n) => {
+  if (order) (pl.layout.cuts?.[si] ?? []).forEach((c, n) => {
     const mx = (c.x1 + c.x2) / 2, my = (c.y1 + c.y2) / 2
     out.push(`<line x1="${c.x1}" y1="${c.y1}" x2="${c.x2}" y2="${c.y2}" stroke="#c0392b" stroke-width="7" stroke-dasharray="26 14"/><circle cx="${mx}" cy="${my}" r="34" fill="#c0392b"/><text x="${mx}" y="${my}" text-anchor="middle" dominant-baseline="central" font-size="38" font-weight="700" fill="#fff">${n + 1}</text>`)
   })

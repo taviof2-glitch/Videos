@@ -1,52 +1,185 @@
 // Obras del taller: una cotización aceptada o una venta fiada (un encargo) se sigue por etapas hasta entregarla y cobrarla.
 // El seguimiento vive en la misma cotización o venta (`job`), así viaja con ella entre aparatos.
-import { edgeMeters, pack, type CutSpec } from './cutlist'
 import { addDays, dayKey, weekStart } from './dates'
 import { db } from './db'
-import { calcQuote, deskJob, measuredJob, quoterSettings, type QuoterConfig, type QuoterForm } from './quoter'
+import { jobKey, unsettled } from './jobState'
 import { listQuotes } from './quotes'
-import { docNumber } from './folio'
+import { softTitle } from './reminder'
+import { stableKey } from './stableKey'
+import { quoteOfSale } from './transactions'
+import { docNumber, everSynced } from './folio'
 import type { Business, JobStage, Quote, QuoteJob, Transaction } from './types'
 
 export const STAGES: JobStage[] = ['anticipo', 'material', 'corte', 'armado', 'listo', 'instalado', 'liquidado']
 export const STAGE_LABEL: Record<JobStage, string> = {
-  anticipo: 'Pedido recibido', material: 'Material comprado', corte: 'En corte', armado: 'En armado', listo: 'Listo para entregar', instalado: 'Instalado', liquidado: 'Liquidado',
+  anticipo: 'Por empezar', material: 'Material comprado', corte: 'En corte', armado: 'En armado', listo: 'Listo para entregar', instalado: 'Instalado', liquidado: 'Liquidado',
 }
 /** Etapas en que la obra ya se entregó. */
 const DELIVERED: JobStage[] = ['instalado', 'liquidado']
 export const isDelivered = (job: QuoteJob) => DELIVERED.includes(job.stage)
 
-type Holder = { job?: QuoteJob }
+type Holder = { job?: QuoteJob; jobRemoved?: string }
 
-/** La obra puede vivir en una cotización o en una venta: se busca por id en las dos. */
+/**
+ * La obra puede vivir en una cotización o en una venta: se busca por id en las dos. Lee y escribe en una sola transacción,
+ * para que dos cambios seguidos (la nota al salir del campo y el botón de etapa) no se pisen.
+ */
 async function patchJob(id: string, fn: (h: Holder) => QuoteJob): Promise<void> {
-  const updatedAt = new Date().toISOString()
-  const q = await db.quote.get(id)
-  if (q && !q.deletedAt) return void (await db.quote.update(id, { job: fn(q), updatedAt }))
-  const t = await db.txn.get(id)
-  if (t && !t.deletedAt && t.type === 'sale') return void (await db.txn.update(id, { job: fn(t), updatedAt }))
-  throw new Error('No se encontró la cotización ni la venta')
+  await db.transaction('rw', db.quote, db.txn, async () => {
+    const updatedAt = new Date().toISOString()
+    const q = await db.quote.get(id)
+    if (q && !q.deletedAt) return void (await db.quote.update(id, { job: fn(q), updatedAt }))
+    const t = await db.txn.get(id)
+    if (t && !t.deletedAt && t.type === 'sale') {
+      // La obra pudo pasar de la venta a su cotización con la pantalla abierta: se sigue escribiendo donde vive.
+      const src = await quoteOfSale(t)
+      if (src?.job) return void (await db.quote.update(src.id, { job: fn(src), updatedAt }))
+      return void (await db.txn.update(id, { job: fn(t), updatedAt }))
+    }
+    throw new Error('No se encontró la cotización ni la venta')
+  })
 }
 
-/** Pasa una cotización o venta a obra (empieza en «pedido recibido»). */
-export async function startJob(id: string, input: { deliveryDate?: string } = {}): Promise<void> {
+/**
+ * Sin fecha escrita, la obra de una cotización nace con la entrega que sale hoy de la carga del taller (o la que ya se
+ * le prometió al cliente, si es más tarde). Se cambia en los detalles de la obra.
+ */
+export async function autoDeliveryDate(quote: Quote | undefined): Promise<string | undefined> {
+  try {
+    const business = quote && (await db.business.get(quote.businessId))
+    if (!quote || !business) return undefined
+    // El cálculo de la entrega trae todo el cotizador: se carga hasta que hace falta, para que la app abra rápido.
+    const { deliveryWindow, quoteHours } = await import('./capacity')
+    const quotes = await listQuotes(business.id)
+    const win = deliveryWindow(business, await listJobs(business.id, quotes), dayKey(Date.now(), business.timezone), quoteHours(business, quote), quotes, quote.id)
+    const promised = quote.quoter?.deliveryTo
+    return promised && promised > win.to ? promised : win.to
+  } catch { return undefined }
+}
+
+/**
+ * Pasa una cotización o venta a obra (empieza en «Por empezar») y devuelve el id donde quedó la obra. Si la venta
+ * salió de una cotización, la obra vive en la cotización: ahí están sus medidas, su despiece y sus horas.
+ */
+export async function startJob(id: string, input: { deliveryDate?: string } = {}): Promise<string> {
   const q = await db.quote.get(id)
   // Una cotización ya convertida en venta y la venta son el mismo trabajo: solo puede ser obra una de las dos.
   if (q?.transactionId && (await db.txn.get(q.transactionId))?.job) throw new Error('La venta de esa cotización ya es una obra')
   const sale = q ? undefined : await db.txn.get(id)
-  const linked = sale && (await listQuotes(sale.businessId)).find((x) => x.transactionId === id && !!x.job)
-  if (linked) throw new Error('La cotización de esa venta ya es una obra')
-  await patchJob(id, (q) => {
-    if (q.job) throw new Error('Eso ya es una obra')
-    return { stage: 'anticipo', startedAt: new Date().toISOString(), ...(input.deliveryDate && { deliveryDate: input.deliveryDate }) }
+  const src = sale && (await quoteOfSale(sale))
+  if (src?.job) throw new Error('La cotización de esa venta ya es una obra')
+  const at = src?.id ?? id
+  const deliveryDate = input.deliveryDate || (await autoDeliveryDate(src ?? q))
+  await patchJob(at, (h) => {
+    if (h.job) throw new Error('Eso ya es una obra')
+    return { stage: 'anticipo', startedAt: new Date().toISOString(), ...(deliveryDate && { deliveryDate }) }
   })
-  // Pasarla a obra es aceptarla: que no siga como «Pendiente» en Cotizaciones.
-  if (q?.status === 'pending') { const now = new Date().toISOString(); await db.quote.update(id, { status: 'accepted', acceptedAt: now, updatedAt: now }) }
+  // Pasarla a obra es aceptarla (o reabrirla, si estaba rechazada): que no siga como «Pendiente» ni como perdida en Cotizaciones.
+  if (q?.status === 'pending' || q?.status === 'rejected') { const now = new Date().toISOString(); await db.quote.update(id, { status: 'accepted', acceptedAt: now, updatedAt: now }) }
+  return at
+}
+
+const jobText = (a?: string, b?: string) => (!b || a?.includes(b) ? a : !a || b.includes(a) ? b : `${a}\n${b}`)
+
+/**
+ * La misma obra guardada en dos lados (los dos teléfonos la movieron, o uno sigue con la versión vieja): manda la de la
+ * cotización, pero no se pierde lo que solo está en la venta: fotos, bitácora, cambios, notas y una etapa puesta después.
+ * Nunca toma de ahí la marca de «pagada»: eso escondería dinero por cobrar.
+ */
+export function mergeJobs(main: QuoteJob, old: QuoteJob, oldIsNewer: boolean): QuoteJob {
+  const { paid: _p, ...extra } = old
+  const out: QuoteJob = { ...(oldIsNewer && extra), ...main }
+  if ((old.stageAt ?? '') > (main.stageAt ?? '')) {
+    out.stage = old.stage
+    out.stageAt = old.stageAt
+    if (old.deliveredAt) out.deliveredAt = old.deliveredAt
+    else delete out.deliveredAt
+  }
+  const note = jobText(main.note, old.note)
+  if (note) out.note = note
+  const more = (old.photos ?? []).map((p, i) => ({ p, stage: old.photoStages?.[i] ?? 'anticipo' as JobStage })).filter((x) => !main.photos?.includes(x.p))
+  if (more.length) {
+    const mine = main.photos ?? []
+    out.photos = [...mine, ...more.map((x) => x.p)]
+    out.photoStages = [...mine.map((_, i) => main.photoStages?.[i] ?? 'anticipo' as JobStage), ...more.map((x) => x.stage)]
+  }
+  const log = (old.log ?? []).filter((l) => !main.log?.some((m) => m.at === l.at && m.text === l.text))
+  if (log.length) out.log = [...(main.log ?? []), ...log].sort((a, b) => a.at.localeCompare(b.at))
+  const changes = (old.changes ?? []).filter((c) => !main.changes?.some((m) => m.id === c.id))
+  if (changes.length) out.changes = [...(main.changes ?? []), ...changes]
+  return out
+}
+
+/**
+ * La sincronización bajó una cotización o venta que aquí tiene un cambio sin subir. Gana la de aquí, menos en la obra: si
+ * esta copia todavía no la conocía, la toma (subirla sin obra la borraría de los dos teléfonos), y una que el dueño quitó
+ * a propósito (`jobRemoved`) no revive, se haya quitado aquí o en el otro. `voided`: la venta de esa cotización, borrada aquí;
+ * `fresh`, si ese borrado aún no sube. Devuelve la fila corregida, o undefined si no hay nada que cambiar.
+ */
+export function keepJob<T extends Holder>(local: T, remote: Holder, voided?: Holder, fresh = false): T | undefined {
+  const next: T = { ...local }
+  if (remote.jobRemoved !== undefined) {
+    if (next.job && jobKey(next.job) === remote.jobRemoved) {
+      delete next.job
+      next.jobRemoved = remote.jobRemoved
+    }
+    next.jobRemoved ??= remote.jobRemoved
+  }
+  if (remote.job && jobKey(remote.job) !== local.jobRemoved) {
+    // Solo la obra que viene de allá puede traer un cobro que aquí ya se deshizo; la de aquí ya se corrigió al borrar la venta.
+    const clean = (job: QuoteJob) => (voided ? unsettled(job) : job)
+    if (!next.job) next.job = clean(remote.job)
+    // Al borrar la venta aquí, su obra pasó a la cotización sin saber lo que ya había avanzado en el otro teléfono.
+    else if (fresh && voided?.job && jobKey(next.job) === jobKey(remote.job)) next.job = clean(mergeJobs(remote.job, next.job, true))
+  }
+  return JSON.stringify(next) === JSON.stringify(local) ? undefined : next
+}
+
+/**
+ * Obras que quedaron guardadas en la venta aunque la venta salió de una cotización (así se guardaban antes): pasan a la
+ * cotización, con los gastos y las citas de Agenda que apuntaban a la venta. Si la cotización ya tiene la obra, la de la
+ * venta se junta con ella y se quita: nunca queda en las dos. Devuelve cuántas quitó de la venta.
+ * Con cuenta conectada solo la llama la sincronización, después de bajar lo último; al abrir la app, ver `relinkLocalJobs`.
+ */
+export async function relinkSaleJobs(businessId: string): Promise<number> {
+  return db.transaction('rw', db.quote, db.txn, db.appointment, async () => {
+    const byId = new Map((await liveSales(businessId)).map((t) => [t.id, t]))
+    const updatedAt = new Date().toISOString()
+    const home = new Map<string, string>()
+    let moved = 0
+    for (const q of await listQuotes(businessId)) {
+      const t = q.transactionId ? byId.get(q.transactionId) : undefined
+      if (!t || (!t.job && !q.job)) continue
+      home.set(t.id, q.id)
+      if (!t.job) continue
+      const { job, ...rest } = t
+      // Una que ya se quitó a propósito solo se borra de la venta.
+      const next = q.jobRemoved === jobKey(job) ? q.job : q.job ? mergeJobs(q.job, job, t.updatedAt > q.updatedAt) : job
+      if (stableKey(next) !== stableKey(q.job)) await db.quote.update(q.id, { job: next, updatedAt })
+      await db.txn.put({ ...rest, updatedAt })
+      moved++
+    }
+    if (!home.size) return moved
+    // También los que llegaron después apuntando a la venta (se anotaron en el teléfono que aún no la movía).
+    await db.txn.where('[businessId+type]').equals([businessId, 'expense']).filter((x) => !x.deletedAt && !!x.jobId && home.has(x.jobId)).modify((x) => { x.jobId = home.get(x.jobId!); x.updatedAt = updatedAt })
+    await db.appointment.where({ businessId }).filter((a) => !a.deletedAt && !!a.linkId && home.has(a.linkId)).modify((a) => { a.linkId = home.get(a.linkId!); a.updatedAt = updatedAt })
+    return moved
+  })
+}
+
+/** Al abrir la app: solo en un negocio que no vive en la nube. Si vive ahí, estos datos pueden estar atrasados. */
+export async function relinkLocalJobs(businessId: string): Promise<number> {
+  return (await everSynced(businessId)) ? 0 : relinkSaleJobs(businessId)
 }
 
 const need = (q: Holder): QuoteJob => {
   if (!q.job) throw new Error('No es una obra')
   return q.job
+}
+
+/** Cambia la obra a partir de como está guardada en este momento (no de la copia que trae la pantalla). */
+export async function mutateJob(id: string, fn: (job: QuoteJob) => QuoteJob): Promise<void> {
+  await patchJob(id, (h) => fn(need(h)))
 }
 
 /** Cambia de etapa. Al llegar a «instalado» se anota el día de entrega (de ahí corre la garantía). */
@@ -59,7 +192,13 @@ export async function setJobStage(quoteId: string, stage: JobStage, today?: stri
   })
 }
 
-export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'planHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'qc' | 'signature' | 'signedAt' | 'survey' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'changes' | 'finish' | 'log' | 'est' | 'timer' | 'costs'>>
+/** Horas escritas a mano: «2,5», «2.5» o «2.5 h» → 2.5. undefined si está vacío, no es un número o es negativo. */
+export const parseHours = (text: string): number | undefined => {
+  const n = parseFloat(text.trim().replace(',', '.'))
+  return Number.isFinite(n) && n >= 0 ? n : undefined
+}
+
+export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'planHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'qc' | 'signature' | 'signedAt' | 'survey' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'assemblyDone' | 'changes' | 'finish' | 'log' | 'est' | 'timer' | 'costs'>>
 
 /** Código nuevo para el enlace de seguimiento (difícil de adivinar). */
 export function newTrackToken(): string {
@@ -107,19 +246,25 @@ export async function updateJob(quoteId: string, patch: JobPatch): Promise<void>
   })
 }
 
-/** Quita la obra (la cotización o la venta se quedan). */
+/** Quita la obra (la cotización o la venta se quedan). Se apunta cuál, para que no regrese con una copia atrasada del otro teléfono. */
 export async function removeJob(id: string): Promise<void> {
-  const updatedAt = new Date().toISOString()
-  const q = await db.quote.get(id)
-  if (q?.job) {
-    const { job: _j, ...rest } = q
-    return void (await db.quote.put({ ...rest, updatedAt }))
-  }
-  const t = await db.txn.get(id)
-  if (t?.job) {
-    const { job: _j, ...rest } = t
-    await db.txn.put({ ...rest, updatedAt })
-  }
+  await db.transaction('rw', db.quote, db.txn, async () => {
+    const updatedAt = new Date().toISOString()
+    // Si la obra llegó guardada en la venta y en su cotización, se quita de las dos: si no, volvería a salir.
+    let q = await db.quote.get(id)
+    const t = await db.txn.get(q ? (q.transactionId ?? '') : id)
+    if (!q && t) q = await quoteOfSale(t)
+    const gone = q?.job ?? t?.job
+    if (!gone) return
+    if (q) {
+      const { job: _j, ...rest } = q
+      await db.quote.put({ ...rest, jobRemoved: jobKey(gone), updatedAt })
+    }
+    if (t?.job) {
+      const { job: _j, ...rest } = t
+      await db.txn.put({ ...rest, jobRemoved: jobKey(gone), updatedAt })
+    }
+  })
 }
 
 /** Una obra en el tablero, venga de una cotización o de una venta fiada. */
@@ -165,8 +310,12 @@ export async function spentByJob(businessId: string): Promise<Map<string, number
   return spent
 }
 
-export async function listJobs(businessId: string): Promise<JobItem[]> {
-  const [quotes, sales, paid, spent] = await Promise.all([listQuotes(businessId), liveSales(businessId), paidBySale(businessId), spentByJob(businessId)])
+/** La obra con ese id. También acepta el de su venta: así la buscan los enlaces de cuando la obra vivía ahí. */
+export const findJob = (jobs: JobItem[], id: string | undefined): JobItem | undefined => (id ? (jobs.find((j) => j.id === id) ?? jobs.find((j) => j.sale?.id === id)) : undefined)
+
+/** `known`: las cotizaciones ya leídas por quien llama, para no volver a leer toda la tabla (trae las fotos de cada obra). */
+export async function listJobs(businessId: string, known?: Quote[]): Promise<JobItem[]> {
+  const [quotes, sales, paid, spent] = await Promise.all([known ?? listQuotes(businessId), liveSales(businessId), paidBySale(businessId), spentByJob(businessId)])
   const byId = new Map(sales.map((t) => [t.id, t]))
   const out: JobItem[] = []
   // Nombres de los artículos de las cotizaciones hechas a mano: de ahí se propone su despiece.
@@ -176,11 +325,17 @@ export async function listJobs(businessId: string): Promise<JobItem[]> {
   for (const q of quotes) {
     if (!q.job) continue
     const sale = q.transactionId ? byId.get(q.transactionId) : undefined
-    out.push({ id: q.id, kind: 'quote', job: q.job, title: q.title, hint: [q.title, ...(itemNames.get(q.id) ?? [])].join(' · '), contactId: q.contactId, folio: docNumber(q), totalCents: q.totalCents, incomeCents: q.subtotalCents, balanceCents: q.job.paid ? 0 : sale ? saleBalance(sale, paid) : balanceDue(q), quote: q, ...(sale && { sale }), ...(spent.get(q.id) && { spentCents: spent.get(q.id) }) })
+    const spentCents = (spent.get(q.id) ?? 0) + (sale ? (spent.get(sale.id) ?? 0) : 0)
+    out.push({ id: q.id, kind: 'quote', job: q.job, title: q.title, hint: [q.title, ...(itemNames.get(q.id) ?? [])].join(' · '), contactId: q.contactId, folio: docNumber(q), totalCents: q.totalCents, incomeCents: q.subtotalCents, balanceCents: q.job.paid ? 0 : sale ? saleBalance(sale, paid) : balanceDue(q), quote: q, ...(sale && { sale }), ...(spentCents && { spentCents }) })
   }
+  const bySale = new Map(quotes.filter((q) => q.transactionId).map((q) => [q.transactionId!, q]))
   for (const t of sales) {
     if (!t.job) continue
-    out.push({ id: t.id, kind: 'sale', job: t.job, title: t.concept || 'Venta', hint: t.concept ?? '', contactId: t.contactId, folio: `Venta del ${t.date.slice(8, 10)}/${t.date.slice(5, 7)}`, totalCents: t.amountCents, incomeCents: t.amountCents, balanceCents: t.job.paid ? 0 : saleBalance(t, paid), sale: t, ...(spent.get(t.id) && { spentCents: spent.get(t.id) }) })
+    // Obra guardada en la venta de una cotización (llegó así de otro teléfono): no pierde su cotización.
+    const q = bySale.get(t.id)
+    // Si llegó en las dos, ya salió arriba con su cotización: aquí sería la misma obra (y el mismo saldo) dos veces.
+    if (q?.job) continue
+    out.push({ id: t.id, kind: 'sale', job: t.job, title: t.concept || q?.title || 'Venta', hint: q ? [q.title, ...(itemNames.get(q.id) ?? [])].join(' · ') : (t.concept ?? ''), contactId: t.contactId, folio: q ? docNumber(q) : `Venta del ${t.date.slice(8, 10)}/${t.date.slice(5, 7)}`, totalCents: t.amountCents, incomeCents: q ? q.subtotalCents : t.amountCents, balanceCents: t.job.paid ? 0 : saleBalance(t, paid), sale: t, ...(q && { quote: q }), ...(spent.get(t.id) && { spentCents: spent.get(t.id) }) })
   }
   return out
 }
@@ -190,8 +345,8 @@ export async function listJobs(businessId: string): Promise<JobItem[]> {
  * Ventas que se pueden pasar a obra: las fiadas que aún deben. Con `includePaid`, también las ya liquidadas o de contado
  * de los últimos 6 meses (pagadas pero quizá sin entregar).
  */
-export async function salesForJobs(businessId: string, includePaid = false, today = new Date().toISOString().slice(0, 10)): Promise<{ sale: Transaction; balanceCents: number }[]> {
-  const [quotes, sales, paid] = await Promise.all([listQuotes(businessId), liveSales(businessId), paidBySale(businessId)])
+export async function salesForJobs(businessId: string, includePaid = false, today = new Date().toISOString().slice(0, 10), known?: Quote[]): Promise<{ sale: Transaction; balanceCents: number }[]> {
+  const [quotes, sales, paid] = await Promise.all([known ?? listQuotes(businessId), liveSales(businessId), paidBySale(businessId)])
   const taken = new Set(quotes.filter((q) => q.job && q.transactionId).map((q) => q.transactionId!))
   return sales
     .filter((t) => !t.job && !taken.has(t.id) && (t.status === 'credit' || includePaid))
@@ -207,8 +362,9 @@ export type PendingJob = { id: string; kind: 'sale' | 'quote'; title: string; co
  * Lo que ya se vendió o aceptó y no se ha pasado a obra, para no tener que buscarlo: ventas (fiadas con saldo, o de los
  * últimos 6 meses) y cotizaciones aceptadas sin venta. No salen las que se marcaron «No es obra».
  */
-export async function pendingJobs(businessId: string, today = new Date().toISOString().slice(0, 10)): Promise<PendingJob[]> {
-  const [sales, quotes] = await Promise.all([salesForJobs(businessId, true, today), listQuotes(businessId)])
+export async function pendingJobs(businessId: string, today = new Date().toISOString().slice(0, 10), known?: Quote[]): Promise<PendingJob[]> {
+  const quotes = known ?? (await listQuotes(businessId))
+  const sales = await salesForJobs(businessId, true, today, quotes)
   const out: PendingJob[] = sales.filter(({ sale }) => !sale.noJob).map(({ sale, balanceCents }) => ({ id: sale.id, kind: 'sale', title: sale.concept || 'Venta', contactId: sale.contactId, date: sale.date.slice(0, 10), totalCents: sale.amountCents, balanceCents, folio: 'Venta' }))
   for (const q of quotes) {
     if (q.job || q.noJob || q.status !== 'accepted' || q.transactionId) continue
@@ -235,6 +391,12 @@ export async function setJobPaid(id: string, paid: boolean): Promise<void> {
   })
 }
 
+/**
+ * ¿Falta cobrarla? «Liquidada» cierra la cuenta, menos si su venta fiada todavía debe (p. ej. se anuló el último abono):
+ * ahí manda el saldo, igual que en Deudas.
+ */
+export const jobOwes = (j: Pick<JobItem, 'job' | 'balanceCents' | 'sale'>) => !j.job.paid && j.balanceCents > 0 && (j.job.stage !== 'liquidado' || j.sale?.status === 'credit')
+
 /** Atrasada: tiene fecha, ya pasó y no se ha entregado. */
 export const isLate = (job: QuoteJob, today: string) => !!job.deliveryDate && job.deliveryDate < today && !isDelivered(job)
 /** Se entrega esta semana (de hoy al domingo) y no se ha entregado. */
@@ -250,6 +412,9 @@ export function warrantyUntil(job: QuoteJob): string | undefined {
   return `${first.getUTCFullYear()}-${String(first.getUTCMonth() + 1).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`
 }
 
+/** En qué paso conviene abrir «Entregar y cobrar» (0 revisión, 1 firma, 2 cobro, 3 recibo): el primero que falta. */
+export const deliverStep = (job: QuoteJob, balanceCents: number) => (!job.qc?.length ? 0 : !job.signature ? 1 : balanceCents > 0 ? 2 : 3)
+
 /** Ya se instaló pero falta liquidarla. */
 export const awaitingPayment = (job: QuoteJob) => job.stage === 'instalado'
 /** Lo que falta cobrar de una cotización que aún no es venta: todo (el anticipo acordado todavía no se recibe). */
@@ -259,144 +424,15 @@ export const balanceDue = (quote: Quote) => Math.max(0, quote.totalCents)
 export function balanceReminder(o: { customer: string; businessName: string; title: string; balanceCents: number; currency: string }): string {
   const first = o.customer.trim().split(/\s+/)[0]
   const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: o.currency }).format(o.balanceCents / 100)
-  return `Hola${first ? ` ${first}` : ''}, gracias por tu confianza. Te escribo de ${o.businessName}: ya quedó instalado tu ${o.title.toLowerCase()} y queda pendiente el saldo de ${money}. ¿Cuándo te queda bien liquidarlo? Cualquier detalle, aquí estoy.`
+  return `Hola${first ? ` ${first}` : ''}, gracias por tu confianza. Te escribo de ${o.businessName}: ya quedó instalado tu ${softTitle(o.title)} y queda pendiente el saldo de ${money}. ¿Cuándo te queda bien liquidarlo? Cualquier detalle, aquí estoy.`
 }
 
 export type JobSummary = { active: number; late: number; thisWeek: number; unpaid: number }
 export async function jobSummary(business: Business, today = dayKey(Date.now(), business.timezone)): Promise<JobSummary> {
-  const jobs = (await listJobs(business.id)).map((x) => x.job)
-  const items = await listJobs(business.id)
+  return summarizeJobs(await listJobs(business.id), today)
+}
+/** El resumen de unas obras ya leídas. */
+export function summarizeJobs(items: JobItem[], today: string): JobSummary {
+  const jobs = items.map((x) => x.job)
   return { active: jobs.filter((j) => j.stage !== 'liquidado').length, late: jobs.filter((j) => isLate(j, today)).length, thisWeek: jobs.filter((j) => dueThisWeek(j, today)).length, unpaid: items.filter((x) => awaitingPayment(x.job) && x.balanceCents > 0).length }
-}
-
-export type JobProfit = {
-  /** Lo que se cobra sin IVA. */
-  incomeCents: number
-  /** Lo que el cotizador calculó que costaría (si la cotización salió de él). */
-  estimatedCostCents?: number
-  realCostCents: number
-  profitCents: number
-  /** Diferencia contra lo estimado: positivo = costó más de lo previsto. */
-  overCents?: number
-  /** Desglose del costo: material (y compras) y la mano de obra con los gastos del taller. */
-  materialCents: number
-  laborCents: number
-  hours: number
-  /** De dónde salió el material: tickets y lo anotado, lo descontado del taller, el cálculo del cotizador o no se sabe. */
-  materialFrom: 'real' | 'taller' | 'cotizador' | 'margen'
-  /** De dónde salieron las horas: las anotadas o el cálculo del cotizador (o las de siempre si no salió de él). */
-  hoursFrom: 'real' | 'plan' | 'cotizador' | 'margen'
-  /** Todo o parte es calculado (no anotado): la ganancia es aproximada. */
-  auto: boolean
-}
-
-/** Lo que el cotizador calcula hoy para la cotización de una obra: material y horas. */
-function quoterEstimate(business: Pick<Business, 'quoter'>, quote: Quote | undefined, est?: QuoteJob['est']): { materialCents: number; hours: number } | undefined {
-  // Sin cotización del cotizador, sirve lo que el dueño dijo que es («qué mueble es» y cuánto).
-  const snap = quote?.quoter ?? (est && est.q > 0 ? { type: est.type, q: est.q, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0 } : undefined)
-  if (!snap) return undefined
-  try {
-    const { cfg, types, mats, over } = quoterSettings(business)
-    const r = calcQuote(cfg, types, snap as unknown as QuoterForm, mats, over)
-    if (!(r.hours > 0) || !Number.isFinite(r.hours) || !Number.isFinite(r.materialCents)) return undefined
-    return { materialCents: Math.max(0, r.materialCents), hours: r.hours }
-  } catch { return undefined } // cotización vieja o incompleta
-}
-
-/**
- * La ganancia de una obra, siempre: lo cobrado menos el material y las horas (al costo por hora del taller: sueldo más
- * gastos fijos). Usa lo real cuando existe (tickets «para la obra», material y horas anotados, material descontado del
- * taller) y, lo que falte, lo calcula solo con el cotizador. Si la obra no salió del cotizador y no hay nada anotado,
- * supone el margen de siempre del negocio.
- */
-export function jobProfit(business: Pick<Business, 'quoter'>, item: Pick<JobItem, 'job' | 'incomeCents' | 'quote' | 'spentCents'>): JobProfit {
-  const { job, incomeCents } = item
-  const { cfg } = quoterSettings(business)
-  const hourly = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
-  const est = quoterEstimate(business, item.quote, job.est)
-  const noted = (item.spentCents ?? 0) + (job.realMaterialCents ?? 0)
-  const fromShop = job.materialUse ? job.materialUse.lines.reduce((a, l) => a + l.costCents, 0) : 0
-  const hasRealMat = noted > 0 || job.realMaterialCents !== undefined
-  const estimatedCostCents = item.quote?.quoter?.costCents
-  let materialFrom: JobProfit['materialFrom'], materialCents: number
-  if (hasRealMat) { materialFrom = 'real'; materialCents = noted }
-  else if (fromShop > 0) { materialFrom = 'taller'; materialCents = fromShop }
-  else if (est) { materialFrom = 'cotizador'; materialCents = est.materialCents }
-  else { materialFrom = 'margen'; materialCents = 0 }
-  let hoursFrom: JobProfit['hoursFrom'], hours: number
-  if (job.realHours !== undefined) { hoursFrom = 'real'; hours = job.realHours }
-  else if (job.planHours) { hoursFrom = 'plan'; hours = job.planHours }
-  else if (est) { hoursFrom = 'cotizador'; hours = est.hours }
-  else { hoursFrom = 'margen'; hours = 0 }
-  let laborCents = Math.round(hours * hourly * 100)
-  let realCostCents = materialCents + laborCents
-  if (materialFrom === 'margen' && hoursFrom === 'margen') {
-    // Nada anotado y no salió del cotizador: se supone la ganancia de siempre del negocio.
-    realCostCents = Math.round(incomeCents / (1 + cfg.margen / 100))
-    materialCents = realCostCents
-    laborCents = 0
-  } else if (hoursFrom === 'margen') {
-    // Hay material real pero no horas ni cotizador: solo cuenta el material.
-    laborCents = 0
-    realCostCents = materialCents
-  }
-  return {
-    incomeCents, realCostCents, profitCents: incomeCents - realCostCents, materialCents, laborCents, hours: Math.round(hours * 10) / 10, materialFrom, hoursFrom,
-    auto: materialFrom === 'cotizador' || materialFrom === 'margen' || hoursFrom !== 'real',
-    ...(estimatedCostCents !== undefined && { estimatedCostCents, overCents: realCostCents - estimatedCostCents }),
-  }
-}
-
-/** La obra ya va perdiendo o gastó más material del que se calculó (solo con gastos reales anotados). */
-export const jobLosing = (p: JobProfit) => p.materialFrom === 'real' && (p.profitCents < 0 || (p.estimatedCostCents !== undefined && (p.overCents ?? 0) > 0))
-
-/**
- * Veredicto al terminar una obra: cuánto ganaste de verdad contra lo que planeaba el cotizador y, si quedó corto,
- * cuánto subirle al precio la próxima vez para ganar lo planeado.
- */
-export function profitVerdict(p: Pick<JobProfit, 'incomeCents' | 'estimatedCostCents' | 'realCostCents' | 'profitCents'>): { tone: 'good' | 'ok' | 'bad'; planned?: number; raisePct?: number } {
-  const planned = p.estimatedCostCents !== undefined ? p.incomeCents - p.estimatedCostCents : undefined
-  if (p.profitCents < 0) return { tone: 'bad', planned, raisePct: Math.ceil(((p.realCostCents * 1.15) / Math.max(1, p.incomeCents) - 1) * 100) }
-  if (planned !== undefined && planned > 0 && p.profitCents < planned * 0.85) {
-    // Para ganar lo planeado con el costo real: precio nuevo = costo real + ganancia planeada.
-    return { tone: 'ok', planned, raisePct: Math.max(1, Math.ceil(((p.realCostCents + planned) / Math.max(1, p.incomeCents) - 1) * 100)) }
-  }
-  return { tone: 'good', planned }
-}
-
-export type ShoppingItem = { name: string; qty: number; unit: string }
-
-/** Lo que hay que comprar para una obra con despiece: hojas (según el acomodo), herrajes, tubos y riel. */
-export function shoppingList(quote: Quote, cfg: QuoterConfig): ShoppingItem[] {
-  const cut = quote.quoter?.cut
-  if (!cut) return []
-  const specs: CutSpec[] = [cut.spec, ...(cut.more ?? [])]
-  const out: ShoppingItem[] = []
-  const add = (name: string, qty: number, unit: string) => {
-    if (qty > 0) out.push({ name, qty: Math.round(qty * 10) / 10, unit })
-  }
-  add(`Hoja de melamina de ${cut.spec.grosor} mm (2.44 × 1.22 m)`, pack(cut.pieces, 'melamina', cut.girar).sheets.length, 'hojas')
-  add('Hoja de fondo de 3 mm (2.44 × 1.22 m)', pack(cut.pieces, 'fondo', cut.girar).sheets.length, 'hojas')
-  let bisagras = 0, correderas = 0, jaladeras = 0, riel = 0
-  for (const s of specs) {
-    const t = s.kind === 'escritorio' ? deskJob({ largo: s.largo, fondo: s.fondo, alto: s.alto, cajones: s.cajones, retorno: s.retorno }, cfg) : measuredJob(s, cfg)
-    bisagras += t.b
-    correderas += t.c
-    jaladeras += t.j
-    if (s.kind === 'closet' && s.puertaTipo === 'corrediza' && s.puertas > 0) riel += s.largo / 100
-  }
-  add('Cubrecanto', Math.ceil(edgeMeters(cut.pieces)), 'metros')
-  add('Bisagras', bisagras, 'piezas')
-  add('Correderas', correderas, 'pares')
-  add('Jaladeras', jaladeras, 'piezas')
-  add('Riel para puertas corredizas', riel, 'metros')
-  const tubes = cut.pieces.filter((p) => p.material === 'tubo')
-  add('Tubo para colgar', tubes.reduce((a, p) => a + (p.qty * p.largo) / 100, 0), 'metros')
-  add('Soportes de tubo', tubes.reduce((a, p) => a + p.qty * 2, 0), 'piezas')
-  return out
-}
-
-export function shoppingText(quote: Quote, cfg: QuoterConfig, customer: string): string {
-  const items = shoppingList(quote, cfg)
-  return [`*Lista de compras: ${quote.title}${customer ? ` (${customer})` : ''}*`, ...items.map((i) => `${i.qty} ${i.unit} — ${i.name}`)].join('\n')
 }

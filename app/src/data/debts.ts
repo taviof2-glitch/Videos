@@ -87,6 +87,14 @@ export async function debtSummary(businessId: string, kind: DebtKind, today: str
   }
 }
 
+/** Un abono no puede tener fecha futura; 5 minutos de margen por si el reloj del teléfono va adelantado. */
+function checkNotFuture(iso: string) {
+  if (Date.parse(iso) > Date.now() + 5 * 60_000) throw new Error('La fecha no puede ser futura')
+}
+
+/** El anticipo de una venta lleva la fecha de la venta, pero nunca una que aún no llega (venta de hoy con una hora más tarde). */
+export const advanceDate = (saleDate: string, now = new Date().toISOString()) => (saleDate > now ? now : saleDate)
+
 export type PaymentInput = {
   /** Interno: quién lo registró cuando lo llama otra operación que ya lo averiguó. */
   createdBy?: string
@@ -105,9 +113,12 @@ export async function addPayment(contactId: string, amountCents: number, input: 
   const by = 'createdBy' in input ? input.createdBy : await actorId((await db.contact.get(contactId))?.businessId ?? '')
   return db.transaction('rw', [db.txn, db.payment, db.contact], async () => {
     const contact = await db.contact.get(contactId)
-    if (!contact || contact.deletedAt) throw new Error('El contacto no existe')
+    if (!contact) throw new Error('El contacto no existe')
+    if (contact.deletedAt) throw new Error(`Este ${contact.type === 'customer' ? 'cliente' : 'proveedor'} se borró. Recupéralo en Más → Papelera para anotar su pago`)
     if (!Number.isInteger(amountCents) || amountCents <= 0) throw new Error('El abono debe ser mayor que cero')
+    if (input.date !== undefined && Number.isNaN(Date.parse(input.date))) throw new Error('La fecha no es válida')
     const date = input.date === undefined ? new Date().toISOString() : new Date(input.date).toISOString()
+    checkNotFuture(date)
     const kind: DebtKind = contact.type === 'customer' ? 'receivable' : 'payable'
     const open = (await contactDebts(contactId)).filter(
       (i) => i.txn.type === debtTxnType(kind) && i.remainingCents > 0 && (!input.transactionId || i.txn.id === input.transactionId),
@@ -150,8 +161,9 @@ export async function editPayment(batchId: string, changes: { date?: string; met
     const rows = await db.payment.where('batchId').equals(batchId).filter((p) => !p.deletedAt).toArray()
     if (!rows.length) throw new Error('El abono no existe')
     const now = new Date().toISOString()
+    if (changes.date && Number.isNaN(Date.parse(changes.date))) throw new Error('La fecha no es válida')
     const date = changes.date ? new Date(changes.date).toISOString() : rows[0].date
-    if (Number.isNaN(Date.parse(date))) throw new Error('La fecha no es válida')
+    if (changes.date) checkNotFuture(date)
     const newBatch = crypto.randomUUID()
     await db.payment.where('batchId').equals(batchId).filter((p) => !p.deletedAt).modify({ deletedAt: now, updatedAt: now })
     await db.payment.bulkAdd(rows.map((p) => ({ ...p, id: crypto.randomUUID(), batchId: newBatch, date, method: changes.method ?? p.method, createdAt: now, updatedAt: now })))
@@ -168,14 +180,15 @@ export async function listPayments(businessId: string, range: { from?: string; t
     .toArray()
 }
 
-export type PaymentBatch = Pick<Payment, 'batchId' | 'contactId' | 'direction' | 'method' | 'date'> & { amountCents: number }
+export type PaymentBatch = Pick<Payment, 'batchId' | 'contactId' | 'direction' | 'method' | 'date' | 'createdAt'> & { amountCents: number }
 
+/** Un renglón por abono, el más reciente primero. Si dos tienen la misma fecha (el formulario va al minuto), primero el que se anotó al último. */
 export function groupPayments(rows: Payment[]): PaymentBatch[] {
   const map = new Map<string, PaymentBatch>()
   for (const p of rows) {
     const b = map.get(p.batchId)
     if (b) b.amountCents += p.amountCents
-    else map.set(p.batchId, { batchId: p.batchId, contactId: p.contactId, direction: p.direction, method: p.method, date: p.date, amountCents: p.amountCents })
+    else map.set(p.batchId, { batchId: p.batchId, contactId: p.contactId, direction: p.direction, method: p.method, date: p.date, createdAt: p.createdAt, amountCents: p.amountCents })
   }
-  return [...map.values()].sort((a, b) => b.date.localeCompare(a.date))
+  return [...map.values()].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
 }

@@ -67,12 +67,12 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
       {kitchen && (
         <>
           <div className="two">
-            <label>
+            <label className="wide">
               ¿Cuántos módulos en total?
               <input value={form.nMod ?? ''} placeholder="Solos" inputMode="numeric" onChange={(e) => onChange({ ...form, nMod: e.target.value })} />
             </label>
             {!int(form.nMod ?? '') && (
-              <label>
+              <label className="wide">
                 Reparto
                 <select value={form.reparto} onChange={(e) => onChange({ ...form, reparto: e.target.value as Reparto })}>
                   {(Object.keys(REPARTO_LABEL) as Reparto[]).map((r) => <option key={r} value={r}>{REPARTO_LABEL[r]}</option>)}

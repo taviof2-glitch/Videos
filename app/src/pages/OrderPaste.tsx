@@ -2,7 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { formatMoney } from '../data/money'
-import { createOrder, orderDraftFromMessage, type OrderDraft } from '../data/orders'
+import { docNumber } from '../data/folio'
+import { createOrder, orderDraftFromMessage, shortOf, type OrderDraft } from '../data/orders'
 import { listProducts, unitPrice } from '../data/products'
 import { formatQuantity } from '../data/quantity'
 import { lineTotal } from '../data/transactions'
@@ -74,12 +75,14 @@ export default function OrderPaste({ business }: { business: Business }) {
             {draft.input.items.map((i, k) => {
               const p = products?.find((x) => x.id === i.productId)
               const today = p ? unitPrice(p, p.variants?.find((v) => v.id === i.variantId)) : undefined
+              const left = shortOf(products ?? [], i)
               return (
                 <li key={k}>
                   <span>
                     {formatQuantity(i.quantity)} × {i.name}
                     <small className="muted"> · {money(i.unitPriceCents)} c/u</small>
-                    {today !== undefined && today !== i.unitPriceCents && <small className="warn" style={{ display: 'block' }}><TriangleAlert className="i-inline" aria-hidden /> Cambió de precio: hoy cuesta {money(today)}</small>}
+                    {today !== undefined && today !== i.unitPriceCents && <small className="warn line-note"><TriangleAlert className="i-inline" aria-hidden /> Cambió de precio: hoy cuesta {money(today)}</small>}
+                    {left !== undefined && <small className="warn line-note"><TriangleAlert className="i-inline" aria-hidden /> Solo hay {formatQuantity(left)} en inventario.</small>}
                   </span>
                   <strong>{money(lineTotal(i.quantity, i.unitPriceCents))}</strong>
                 </li>
@@ -90,7 +93,12 @@ export default function OrderPaste({ business }: { business: Business }) {
           {draft.input.notes && <p className="muted notes">Notas: {draft.input.notes}</p>}
           {draft.unmatched.map((u) => <p key={u} className="warn"><TriangleAlert className="i-inline" aria-hidden /> {u}</p>)}
           <p className="muted">Los precios son los que vio el cliente. Los puedes cambiar editando el pedido.</p>
-          <button type="button" className="btn sale" disabled={saving} onClick={() => void create()}>{saving ? 'Creando…' : 'Crear pedido'}</button>
+          {draft.duplicateOf && (
+            <p className="notice warn paste-dup" role="status">
+              Este pedido ya lo capturaste: es el <Link to={`/pedidos/${draft.duplicateOf.id}`}>{docNumber(draft.duplicateOf)}</Link>. Si el cliente pidió lo mismo otra vez, créalo de todos modos.
+            </p>
+          )}
+          <button type="button" className={draft.duplicateOf ? 'btn ghost' : 'btn sale'} disabled={saving} onClick={() => void create()}>{saving ? 'Creando…' : draft.duplicateOf ? 'Crear de todos modos' : 'Crear pedido'}</button>
         </section>
       )}
     </>

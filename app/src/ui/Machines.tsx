@@ -6,6 +6,7 @@ import { addMachine, addTask, listMachines, markDone, nextDue, removeMachine, re
 import { parseMoney } from '../data/money'
 import { createExpense } from '../data/transactions'
 import type { Business, Machine, MachineTask } from '../data/types'
+import { explicar } from './forms'
 
 /** Maquinaria del taller: tareas de mantenimiento con aviso cuando tocan, y su gasto (categoría «Mantenimiento»). */
 export default function Machines({ business, today }: { business: Business; today: string }) {
@@ -21,12 +22,12 @@ export default function Machines({ business, today }: { business: Business; toda
       {list.length === 0 && <p className="muted">Agrega tus máquinas y cada cuánto hay que darles mantenimiento. Te aviso en Inicio cuando toque.</p>}
       {list.map((m) => <MachineRow key={m.id} business={business} m={m} today={today} onMsg={setMsg} onErr={setErr} />)}
       {missing.length > 0 && (
-        <div className="chips wrap">{missing.map(([n, tasks]) => <button key={n} type="button" className="chip" onClick={() => void addMachine(business.id, n, tasks, today).catch((e) => setErr(e instanceof Error ? e.message : 'No se pudo'))}>+ {n}</button>)}</div>
+        <div className="chips wrap">{missing.map(([n, tasks]) => <button key={n} type="button" className="chip" onClick={() => void addMachine(business.id, n, tasks, today).catch((e) => setErr(explicar(e, 'agregar la máquina')))}>+ {n}</button>)}</div>
       )}
       {adding ? (
         <div className="fav-row">
           <input aria-label="Nombre de la máquina" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Lijadora" style={{ flex: 1, minWidth: 0 }} />
-          <button type="button" className="btn primary small" onClick={() => void addMachine(business.id, name, [], today).then(() => { setAdding(false); setName('') }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo'))}>Agregar</button>
+          <button type="button" className="btn primary small" onClick={() => void addMachine(business.id, name, [], today).then(() => { setAdding(false); setName('') }, (e) => setErr(explicar(e, 'agregar la máquina')))}>Agregar</button>
         </div>
       ) : <button type="button" className="btn ghost small" onClick={() => setAdding(true)}>Otra máquina</button>}
       {msg && <p className="success" role="status">{msg}</p>}
@@ -67,7 +68,7 @@ function MachineRow({ business, m, today, onMsg, onErr }: { business: Business; 
             {doing?.id === t.id && (
               <div className="fav-row">
                 <input aria-label="Cuánto costó" value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" placeholder="¿Costó algo? $ (opcional)" style={{ flex: 1, minWidth: 0 }} />
-                <button type="button" className="btn primary small" onClick={() => void done(t).catch((e) => onErr(e instanceof Error ? e.message : 'No se pudo'))}>Guardar</button>
+                <button type="button" className="btn primary small" onClick={() => void done(t).catch((e) => onErr(explicar(e, 'guardar el mantenimiento')))}>Guardar</button>
               </div>
             )}
           </div>
@@ -76,7 +77,7 @@ function MachineRow({ business, m, today, onMsg, onErr }: { business: Business; 
       <div className="fav-row">
         <input aria-label="Nueva tarea" value={task} onChange={(e) => setTask(e.target.value)} placeholder="Nueva tarea" style={{ flex: 2, minWidth: 0 }} />
         <input aria-label="Cada cuántos días" value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" style={{ width: 60 }} />
-        <button type="button" className="btn ghost small" onClick={() => void addTask(business.id, m.id, task, Number(days), today).then(() => setTask(''), (e) => onErr(e instanceof Error ? e.message : 'No se pudo'))}>+</button>
+        <button type="button" className="btn ghost small" onClick={() => void addTask(business.id, m.id, task, Number(days), today).then(() => setTask(''), (e) => onErr(explicar(e, 'agregar la tarea')))}>+</button>
       </div>
       <button type="button" className="link danger-link" onClick={() => void removeMachine(business.id, m.id)}>Quitar máquina</button>
     </fieldset>

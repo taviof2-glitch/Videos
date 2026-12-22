@@ -125,15 +125,17 @@ export async function createProduct(businessId: string, input: ProductInput): Pr
 }
 
 /**
- * Edita un producto. Si cambia la cantidad disponible, se guarda un movimiento de ajuste
- * por la diferencia: el historial de stock nunca se reescribe.
+ * Edita un producto. Las existencias se cambian con `stockDelta` (cuánto sumar o restar a lo que haya AHORA): así una
+ * compra o venta hecha mientras el formulario estaba abierto no se pierde. `stock` (cantidad fija) queda para quien
+ * sabe el número exacto. En los dos casos se guarda un movimiento de ajuste: el historial nunca se reescribe.
  */
-export async function updateProduct(id: string, changes: Partial<ProductInput>): Promise<Product> {
+export async function updateProduct(id: string, changes: Partial<ProductInput> & { stockDelta?: number }): Promise<Product> {
   return db.transaction('rw', [db.product, db.productVariant, db.stockMovement], async () => {
     const current = await db.product.get(id)
     if (!current || current.deletedAt) throw new Error('El producto no existe')
-    if (current.hasVariants && changes.stock !== undefined && roundQty(changes.stock) !== current.stock) {
-      throw new Error('Este producto tiene variantes: su stock se cambia en cada variante')
+    const stock = changes.stockDelta !== undefined ? roundQty(current.stock + changes.stockDelta) : changes.stock !== undefined ? roundQty(changes.stock) : current.stock
+    if (current.hasVariants && stock !== current.stock) {
+      throw new Error('Este producto tiene variantes: sus existencias se cambian en cada variante')
     }
     const next: Product = {
       ...current,
@@ -142,7 +144,7 @@ export async function updateProduct(id: string, changes: Partial<ProductInput>):
       ...('categoryId' in changes && { categoryId: changes.categoryId || undefined }),
       ...(changes.priceCents !== undefined && { priceCents: changes.priceCents }),
       ...(changes.costCents !== undefined && { costCents: changes.costCents }),
-      ...(changes.stock !== undefined && { stock: roundQty(changes.stock) }),
+      stock,
       ...(changes.minStock !== undefined && { minStock: roundQty(changes.minStock) }),
       ...(changes.photos !== undefined && { photos: changes.photos }),
       ...(changes.description !== undefined && { description: changes.description.trim() || undefined }),
@@ -177,8 +179,8 @@ export async function adjustStock(productId: string, delta: number, reason: Stoc
     } else if (p.hasVariants) {
       throw new Error(`Elige la variante de "${p.name}"`)
     }
-    // Sobre pedido: vender, pedir o anular no mueve existencias (se fabrica cada vez).
-    if (p.madeToOrder && (reason === 'sale' || reason === 'order' || reason === 'void')) return p
+    // Sobre pedido: se fabrica cada vez, así que vender, pedir, comprar o anular no mueve existencias. Solo el ajuste a mano.
+    if (p.madeToOrder && reason !== 'adjust') return p
     const m = movement(p, delta, reason, transactionId, variant?.id)
     await db.stockMovement.add(m)
     if (variant) await db.productVariant.put({ ...variant, stock: roundQty(variant.stock + m.delta), updatedAt: m.createdAt })
@@ -285,8 +287,9 @@ export const unitCost = (p: Pick<Product, 'costCents'>, v?: Pick<ProductVariant,
 export const unitPrice = (p: Pick<Product, 'priceCents'>, v?: Pick<ProductVariant, 'priceCents'>) => v?.priceCents ?? p.priceCents
 
 export function summarize(products: ProductWithVariants[]): InventorySummary {
+  // Sobre pedido no hay existencias guardadas: no vale nada en el inventario.
   const value = (p: ProductWithVariants) =>
-    p.variants?.length ? p.variants.reduce((sum, v) => sum + Math.max(v.stock, 0) * unitCost(p, v), 0) : Math.max(p.stock, 0) * p.costCents
+    p.madeToOrder ? 0 : p.variants?.length ? p.variants.reduce((sum, v) => sum + Math.max(v.stock, 0) * unitCost(p, v), 0) : Math.max(p.stock, 0) * p.costCents
   return {
     count: products.length,
     restock: products.filter(needsRestock).length,

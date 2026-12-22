@@ -92,7 +92,7 @@ export async function removeVariants(productId: string): Promise<void> {
     if (!p || p.deletedAt) throw new Error('El producto no existe')
     const variants = await listVariants(productId)
     const withStock = variants.find((v) => v.stock !== 0)
-    if (withStock) throw new Error(`Para quitar las variantes, deja en 0 el stock de cada una ("${withStock.name}" tiene ${withStock.stock})`)
+    if (withStock) throw new Error(`Para quitar las variantes, deja en 0 las existencias de cada una ("${withStock.name}" tiene ${withStock.stock})`)
     const now = new Date().toISOString()
     for (const v of variants) await db.productVariant.update(v.id, { deletedAt: now, updatedAt: now })
     await db.product.update(productId, { hasVariants: false, variantAttributes: undefined, updatedAt: now })
@@ -105,6 +105,8 @@ export type VariantChanges = {
   priceCents?: number | null
   costCents?: number | null
   stock?: number
+  /** Cuánto sumar o restar a lo que haya ahora (en vez de `stock`): no pisa una venta o compra hecha mientras tanto. */
+  stockDelta?: number
   minStock?: number
 }
 
@@ -131,8 +133,8 @@ export async function updateVariant(variantId: string, changes: VariantChanges):
       if (!Number.isFinite(min) || min < 0) throw new Error('La cantidad mínima no puede ser negativa')
       next.minStock = min
     }
-    if (changes.stock !== undefined) {
-      const stock = roundQty(changes.stock)
+    if (changes.stock !== undefined || changes.stockDelta !== undefined) {
+      const stock = roundQty(changes.stockDelta !== undefined ? v.stock + changes.stockDelta : changes.stock!)
       if (stock !== v.stock) {
         if (!Number.isFinite(stock) || stock < 0) throw new Error('La cantidad disponible no puede ser negativa')
         const delta = roundQty(stock - v.stock)
@@ -143,6 +145,16 @@ export async function updateVariant(variantId: string, changes: VariantChanges):
     }
     await db.productVariant.put(next)
     return next
+  })
+}
+
+/** Guarda varias variantes juntas: o se guardan todas o ninguna. Si una falla, el error dice cuál. */
+export async function updateVariants(list: { id: string; changes: VariantChanges }[]): Promise<void> {
+  await db.transaction('rw', [db.product, db.productVariant, db.stockMovement], async () => {
+    for (const { id, changes } of list) {
+      const name = (await db.productVariant.get(id))?.name
+      await updateVariant(id, changes).catch((e) => { throw new Error(`${name ? `«${name}»: ` : ''}${e instanceof Error ? e.message : 'no se pudo guardar'}`) })
+    }
   })
 }
 

@@ -3,8 +3,8 @@ import { edgeText } from '../data/bases'
 import Sketch from './Sketch'
 import { hasIndividual, nido, nidoSketch, nidoSummary, NIDO_MATERIAL, NIDO_SIZES, type NidoMaterial, type NidoSpec } from '../data/nido'
 import type { QuoterConfig } from '../data/quoter'
+import LiveNum from './LiveNum'
 
-const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 
 /** Campos de la base de cama dentro del Cotizador: la base sencilla y, en secciones aparte, los cajones y la cama extra que se saca. */
 export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec; onChange: (s: NidoSpec) => void; cfg: QuoterConfig }) {
@@ -12,7 +12,7 @@ export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec;
   const ind = hasIndividual(s)
   // Con la cama extra los cajones van del otro lado y lleva al menos 2; sola puede ir sin cajones.
   const drawerOpts = ind ? [2, 3, 4] : [0, 2, 3, 4]
-  const field = (k: keyof NidoSpec, label: string) => <label>{label}<input key={`${k}${String(s[k])}`} defaultValue={String(s[k])} onBlur={(e) => onChange({ ...s, [k]: num(e.target.value) })} inputMode="decimal" /></label>
+  const field = (k: keyof NidoSpec, label: string) => <label>{label}<LiveNum value={Number(s[k] ?? 0)} onChange={(n) => onChange({ ...s, [k]: n })} /></label>
   return (
     <fieldset className="desk-box">
       <legend>Base de cama</legend>
@@ -27,7 +27,7 @@ export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec;
       {ind && <div className="two">{field('indA', 'Individual: ancho (cm)')}{field('indL', 'Individual: largo (cm)')}</div>}
       {'error' in r ? <p className="note-box bad">{r.error}</p> : (<>
         <p className="note-box">{Math.round(r.baseL / 10)} × {Math.round(r.baseA / 10)} cm · {r.hojas} hojas · {r.horas} h</p>
-        <ul className="notes">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
+        <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
         <Sketch drawing={{ title: `Base de cama · ${nidoSummary(s)}`, sketch: nidoSketch(s) }} />
         <details className="mini-fold"><summary>Despiece ({r.piezas.reduce((t, p) => t + p.q, 0)} piezas)</summary>
           <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida (mm)</th><th>Cantos</th></tr></thead><tbody>

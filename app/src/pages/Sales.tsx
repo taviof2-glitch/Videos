@@ -2,9 +2,11 @@ import { RefThumb, useRefs } from '../ui/RefPhoto'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useHere } from '../ui/from'
 import { listContacts } from '../data/contacts'
 import { formatMoney } from '../data/money'
 import { listTransactions } from '../data/transactions'
+import { REGISTRAR_VENTA } from '../ui/words'
 import type { Business } from '../data/types'
 import { formatDateTime, METHOD_LABEL, movementTitle } from '../ui/forms'
 import { ReceiptText } from 'lucide-react'
@@ -20,6 +22,7 @@ const PAGE = 60
 
 /** Todas las ventas anotadas, de la más nueva a la más vieja. */
 export default function Sales({ business }: { business: Business }) {
+  const here = useHere()
   const [tab, setTab] = useState<Tab>('todas')
   const refs = useRefs(business.id)
   const [search, setSearch] = useState('')
@@ -46,7 +49,7 @@ export default function Sales({ business }: { business: Business }) {
     <>
       <section className="row-between">
         <h1>Ventas</h1>
-        <Link to="/venta/nueva" className="btn primary small">+ Venta</Link>
+        <Link to="/venta/nueva" state={here} className="btn primary small">{REGISTRAR_VENTA}</Link>
       </section>
       {!sales ? (
         <p className="loading">Cargando…</p>
@@ -55,7 +58,7 @@ export default function Sales({ business }: { business: Business }) {
           <ReceiptText aria-hidden strokeWidth={1.75} />
           <h2>Aún no hay ventas</h2>
           <p className="muted">Aquí salen todas las ventas que anotes, también las que nacen de una cotización.</p>
-          <Link to="/venta/nueva" className="btn primary">Anotar una venta</Link>
+          <Link to="/venta/nueva" state={here} className="btn primary">{REGISTRAR_VENTA}</Link>
         </section>
       ) : (
         <>
@@ -68,13 +71,13 @@ export default function Sales({ business }: { business: Business }) {
           </div>
           <input type="search" placeholder="Buscar por concepto o cliente" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar venta" />
           {shown.length === 0 ? (
-            <section className="card"><p className="muted">No hay ventas en esta lista.</p></section>
+            <section className="card"><p className="empty-line">No hay ventas en esta lista.</p></section>
           ) : (
             <>
               <p className="muted">{shown.length === 1 ? '1 venta' : `${shown.length} ventas`} · {money(total)}</p>
               <section className="card list">
                 {shown.slice(0, limit).map(({ t, title, who }) => (
-                  <Link key={t.id} to={`/venta/${t.id}`} className="quote-row">
+                  <Link key={t.id} to={`/venta/${t.id}`} state={here} className="quote-row">
                     <div className="with-ref">
                       <RefThumb r={refs.get(t.id)} />
                       <div className="grow">

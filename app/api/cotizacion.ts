@@ -1,14 +1,14 @@
 // Cotización por enlace (/c/<código>): el cliente la ve con sus opciones y los datos de pago, y puede aceptarla.
 // Al aceptar, la cotización queda «Aceptada» (con la opción elegida) y le llega un aviso al negocio.
 import webpush from 'web-push'
-import { SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
+import { pageCsp, safeCurrency, safeImg, SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
 
 type Req = { method?: string; query?: Record<string, string | string[] | undefined>; body?: unknown }
 type Res = { status: (n: number) => Res; setHeader: (k: string, v: string) => void; send: (b: string) => void }
 type Q = {
   business: { name?: string; phone?: string; country?: string; logo?: string; currency: string; payInfo?: { bank?: string; clabe?: string; holder?: string; link?: string } }
   customer?: string; number?: number; title?: string; status: string; validUntil?: string; totalCents: number; taxCents?: number; taxRate?: number
-  advanceCents?: number; notes?: string; options?: { name: string; priceCents: number; desc: string }[]; chosenOption?: number; acceptedOnline?: string
+  advanceCents?: number; notes?: string; options?: { name: string; priceCents: number; desc: string }[]; chosenOption?: number; optionApplied?: boolean; acceptedOnline?: string
   items: { name: string; quantity: number; unit?: string; unitPriceCents: number }[]
 }
 
@@ -32,6 +32,9 @@ code{font-size:1.05rem;letter-spacing:.04em}
 </style></head><body><main>${body}</main></body></html>`
 }
 
+// El botón de copiar no lleva datos dentro del código: lee la CLABE del texto que ya está en la página.
+const copyScript = (nonce: string) => `<script nonce="${nonce}">document.getElementById('copiar').addEventListener('click',function(){var b=this;navigator.clipboard.writeText(document.getElementById('clabe').textContent).then(function(){b.textContent='CLABE copiada ✓'})})</script>`
+
 async function notifyOwner(business: string, title: string) {
   const pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY, key = process.env.DIGEST_KEY
   if (!pub || !priv || !key) return
@@ -43,15 +46,45 @@ async function notifyOwner(business: string, title: string) {
   await Promise.all(subs.map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 86_400 }).catch(() => undefined)))
 }
 
+/**
+ * ¿Falta poner en la cotización el precio de la opción que eligió el cliente? Solo se dice que sí cuando consta;
+ * si no se puede saber, la página muestra el total guardado, que es el que puso el taller.
+ */
+function optionPending(q: Q, chosen: { name: string; priceCents: number }, justChosen: boolean): boolean {
+  // Con IVA el total ya aplicado puede quedar a centavos del precio de la opción: menos de un peso de diferencia es el mismo precio.
+  if (Math.abs(chosen.priceCents - q.totalCents) < 100) return false
+  if (q.optionApplied !== undefined) return !q.optionApplied
+  // El servidor sin la migración 0020 no manda `optionApplied`. La acaba de elegir en esta página: el taller no la ha tocado.
+  if (justChosen) return true
+  // Al aplicar una más cara, la app agrega su renglón («Opción Media: …»): si está, ese precio ya va en el total (aunque después se haya editado).
+  const line = `Opción ${chosen.name}`
+  if (q.items.some((i) => i.name === line || i.name.startsWith(`${line}:`))) return false
+  // Sin su renglón y con el total exacto de otra opción más barata, la cotización sigue como estaba antes de elegir.
+  return !!q.acceptedOnline && chosen.priceCents > q.totalCents && q.options!.some((o) => o.priceCents === q.totalCents)
+}
+
 export default async function handler(req: Req, res: Res) {
   const token = one(req.query?.t)
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
+  const nonce = crypto.randomUUID()
+  res.setHeader('Content-Security-Policy', pageCsp(nonce))
   const notFound = () => res.status(404).send(page('Cotización', '<section class="card"><h1>Enlace no válido</h1><p class="muted">Esta cotización ya no está disponible. Pide una nueva a quien te la mandó.</p></section>'))
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return notFound()
 
+  const load = async () => {
+    const r = await rpc('public_quote', { p_token: token })
+    return r && r.ok ? ((await r.json()) as Q | null) : null
+  }
+  let q = await load()
+  if (!q) return notFound()
+  const before = q.chosenOption
+  // «Hoy» en la hora del taller: una cotización vencida se ve, pero ya no se puede aceptar.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date())
+  const expired = q.status === 'pending' && !!q.validUntil && q.validUntil.slice(0, 10) < today
+
   let justAccepted = false
-  if (req.method === 'POST') {
+  if (req.method === 'POST' && q.status === 'pending' && !expired) {
     const body = (typeof req.body === 'string' ? Object.fromEntries(new URLSearchParams(req.body)) : (req.body as Record<string, string>)) ?? {}
     const opt = body.o !== undefined && body.o !== '' ? Number(body.o) : null
     const r = await rpc('public_accept_quote', { p_token: token, p_option: Number.isInteger(opt) ? opt : null })
@@ -59,34 +92,44 @@ export default async function handler(req: Req, res: Res) {
     if (out?.ok && out.business) {
       justAccepted = true
       await notifyOwner(out.business, `${out.title || 'Cotización'}${out.number ? ` #${out.number}` : ''}`).catch(() => undefined)
+      q = (await load()) ?? q
     }
   }
 
-  const r = await rpc('public_quote', { p_token: token })
-  const q = r && r.ok ? ((await r.json()) as Q | null) : null
-  if (!q) return notFound()
-  const money = (c: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: q.business.currency || 'MXN' }).format(c / 100)
+  const fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: safeCurrency(q.business.currency) })
+  const money = (c: number) => fmt.format(c / 100)
   const name = q.business.name || 'Tu carpintería'
-  const logo = q.business.logo && /^data:image\/(png|jpeg|webp);base64,/.test(q.business.logo) ? `<img src="${q.business.logo}" alt="">` : ''
+  const logoSrc = safeImg(q.business.logo)
+  const logo = logoSrc ? `<img src="${esc(logoSrc)}" alt="">` : ''
   const phone = (q.business.phone ?? '').replace(/\D/g, '')
   const wa = (text: string) => (phone ? `https://wa.me/${phone.length === 10 ? `52${phone}` : phone}?text=${encodeURIComponent(text)}` : '')
   const p = q.business.payInfo
+  // La CLABE solo lleva números y el enlace de pago solo puede ser https: lo demás no se muestra.
+  const clabe = String(p?.clabe ?? '').replace(/\D/g, '')
+  const payLink = typeof p?.link === 'string' && /^https:\/\//.test(p.link) ? p.link : ''
   const accepted = q.status === 'accepted' || q.status === 'converted'
   const chosen = q.chosenOption !== undefined ? q.options?.[q.chosenOption] : undefined
+  // Si eligió una opción y el taller aún no pone ese precio en la cotización, lo que debe ver junto a los datos de pago
+  // es el precio de SU opción, con el anticipo en la misma proporción (la misma cuenta que hace la app al aplicarla).
+  const applied = !chosen || q.status !== 'accepted' || !optionPending(q, chosen, justAccepted && before !== q.chosenOption)
+  const total = applied ? q.totalCents : chosen.priceCents
+  const advance = applied || !q.advanceCents ? q.advanceCents : Math.min(total, Math.round((q.advanceCents * total) / Math.max(1, q.totalCents) / 100) * 100)
+  const num = q.number ? ` #${q.number}` : ''
   const valid = q.validUntil ? new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${q.validUntil}T12:00:00Z`)) : ''
 
-  const body = `<header>${logo}<div><h1>${esc(name)}</h1><div class="muted">Cotización${q.number ? ` #${q.number}` : ''}${q.customer ? ` para ${esc(q.customer)}` : ''}</div></div></header>
+  const body = `<header>${logo}<div><h1>${esc(name)}</h1><div class="muted">Cotización${num}${q.customer ? ` para ${esc(q.customer)}` : ''}</div></div></header>
 ${justAccepted || (accepted && q.acceptedOnline) ? `<p class="ok">✓ ¡Gracias! Recibimos tu aceptación${chosen ? ` (opción ${esc(chosen.name)})` : ''}. Te contactamos para el anticipo y la fecha.</p>` : ''}
 <section class="card"><h2>${esc(q.title || 'Tu cotización')}</h2>
 ${q.items.map((i) => `<div class="row"><span>${i.quantity} × ${esc(i.name)}</span><span>${money(Math.round(i.quantity * i.unitPriceCents))}</span></div>`).join('')}
-${q.taxCents ? `<div class="row muted"><span>IVA ${q.taxRate}%</span><span>${money(q.taxCents)}</span></div>` : ''}
-<div class="row"><strong>Total</strong><span class="total">${money(q.totalCents)}</span></div>
-${q.advanceCents ? `<div class="row muted"><span>Anticipo</span><span>${money(q.advanceCents)}</span></div>` : ''}
-${q.notes ? `<p class="muted">${esc(q.notes)}</p>` : ''}${valid ? `<p class="muted">Vigente hasta el ${esc(valid)}.</p>` : ''}</section>
-${!accepted && q.status === 'pending' ? `<form method="post" class="card"><h2>${q.options?.length ? 'Elige tu opción' : '¿Te gusta?'}</h2>
-${(q.options ?? []).map((o, i) => `<label class="opt"><input type="radio" name="o" value="${i}" ${i === 1 || (q.options!.length === 1 && i === 0) ? 'checked' : ''}><span><strong>${esc(o.name)} · ${money(o.priceCents)}</strong><br><span class="muted">${esc(o.desc)}</span></span></label>`).join('')}
+${applied && q.taxCents ? `<div class="row muted"><span>IVA ${q.taxRate}%</span><span>${money(q.taxCents)}</span></div>` : ''}
+${!applied ? `<div class="row"><span>Opción ${esc(chosen.name)}</span><span>${total >= q.totalCents ? '+' : '−'}${money(Math.abs(total - q.totalCents))}</span></div>` : ''}
+<div class="row"><strong>Total</strong><span class="total">${money(total)}</span></div>
+${advance ? `<div class="row muted"><span>Anticipo</span><span>${money(advance)}</span></div>` : ''}
+${q.notes ? `<p class="muted">${esc(q.notes)}</p>` : ''}${valid ? `<p class="muted">${expired ? `Esta cotización venció el ${esc(valid)}. Pide una actualizada y con gusto te la mandamos.` : `Vigente hasta el ${esc(valid)}.`}</p>` : ''}</section>
+${q.status === 'pending' && !expired ? `<form method="post" class="card"><h2>${q.options?.length ? 'Elige tu opción' : '¿Te gusta?'}</h2>
+${(q.options ?? []).map((o, i) => `<label class="opt"><input type="radio" name="o" value="${i}" required${q.options!.length === 1 ? ' checked' : ''}><span><strong>${esc(o.name)} · ${money(o.priceCents)}</strong><br><span class="muted">${esc(o.desc)}</span></span></label>`).join('')}
 <button class="btn" type="submit">Acepto la cotización</button></form>` : ''}
-${p && (p.clabe || p.link) ? `<section class="card"><h2>Datos para tu pago</h2>${p.bank ? `<div class="row"><span>Banco</span><strong>${esc(p.bank)}</strong></div>` : ''}${p.clabe ? `<div class="row"><span>CLABE</span><code id="clabe">${esc(p.clabe)}</code></div><button class="btn ghost" type="button" onclick="navigator.clipboard.writeText('${esc(p.clabe)}').then(()=>this.textContent='CLABE copiada ✓')">Copiar CLABE</button>` : ''}${p.holder ? `<div class="row"><span>A nombre de</span><strong>${esc(p.holder)}</strong></div>` : ''}${p.link ? `<p><a class="btn" href="${esc(p.link)}">Pagar con tarjeta</a></p>` : ''}</section>` : ''}
-${phone ? `<a class="btn wa" href="${wa(`Hola, tengo una duda sobre la cotización${q.number ? ` #${q.number}` : ''}.`)}">Preguntar por WhatsApp</a>` : ''}`
+${p && (clabe || payLink) ? `<section class="card"><h2>Datos para tu pago</h2>${p.bank ? `<div class="row"><span>Banco</span><strong>${esc(String(p.bank))}</strong></div>` : ''}${clabe ? `<div class="row"><span>CLABE</span><code id="clabe">${clabe}</code></div><button class="btn ghost" type="button" id="copiar">Copiar CLABE</button>` : ''}${p.holder ? `<div class="row"><span>A nombre de</span><strong>${esc(String(p.holder))}</strong></div>` : ''}${payLink ? `<p><a class="btn" href="${esc(payLink)}" rel="noopener">Pagar con tarjeta</a></p>` : ''}</section>${clabe ? copyScript(nonce) : ''}` : ''}
+${phone ? (expired ? `<a class="btn wa" href="${wa(`Hola, quiero actualizar la cotización${num}.`)}">Pedir una actualizada por WhatsApp</a>` : `<a class="btn wa" href="${wa(`Hola, tengo una duda sobre la cotización${num}.`)}">Preguntar por WhatsApp</a>`) : ''}`
   return res.status(200).send(page(`${q.title || 'Cotización'} · ${name}`, body))
 }

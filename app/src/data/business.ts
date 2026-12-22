@@ -5,6 +5,11 @@ import type { Business } from './types'
 
 const CURRENT = 'currentBusinessId'
 
+/** Giros que se ofrecen al crear o editar el negocio (los de un taller como este). */
+export const BUSINESS_TYPES = ['Carpintería y muebles', 'Cocinas y clósets', 'Anuncios y letreros', 'Tapicería', 'Otro']
+/** La lista para el selector: si el negocio ya tiene guardado otro giro, va primero para no perderlo. */
+export const businessTypeOptions = (current?: string) => (current && !BUSINESS_TYPES.includes(current) ? [current, ...BUSINESS_TYPES] : BUSINESS_TYPES)
+
 export type NewBusiness = Pick<Business, 'name'> & Partial<Omit<Business, 'id' | 'name' | 'createdAt' | 'updatedAt'>>
 
 export async function createBusiness(input: NewBusiness): Promise<Business> {

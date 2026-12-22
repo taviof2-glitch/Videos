@@ -1,14 +1,13 @@
 import { stuckJobs, upcomingDates } from '../data/crm'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link } from 'react-router-dom'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backupStatus } from '../data/backup'
 import { balanceForRange, changeVsYesterday } from '../data/balance'
-import { addDays, dayKey, periodRange, shiftAnchor } from '../data/dates'
 import { debtSummary } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
-import { dueThisWeek, isDelivered, isLate, jobLosing, jobProfit, jobSummary, listJobs, pendingJobs } from '../data/jobs'
-import { dayNumber, formatDay, weekdayShort } from '../data/dates'
+import { dueThisWeek, isDelivered, isLate, listJobs, pendingJobs, summarizeJobs } from '../data/jobs'
+import { addDays, dayNumber, formatDay, periodRange, shiftAnchor, weekdayLong, weekdayShort } from '../data/dates'
 import { listContacts } from '../data/contacts'
 import GoalRing from '../ui/GoalRing'
 import { awaitingAdvance, loadIncoming } from '../data/incoming'
@@ -19,47 +18,38 @@ import { dueTasks, listMachines } from '../data/machines'
 import { monthGoal } from '../data/cashcut'
 import { formatTime, KIND_LABEL, listAppointments } from '../data/agenda'
 import { isLow, listMaterials } from '../data/materials'
-import { formatMoney } from '../data/money'
-import { PRICES_STALE_DAYS, pricesAgeDays } from '../data/quoter'
+import { formatMoney, formatMoneyShort } from '../data/money'
+import { PRICES_STALE_DAYS, pricesAgeDays } from '../data/quoterPrices'
 import { listProducts } from '../data/products'
 import { listOrders } from '../data/orders'
 import { deletingSoon, listQuotes, needsAttention, purgeStaleQuotes } from '../data/quotes'
+import { docNumber } from '../data/folio'
+import { optionsToApply } from '../data/quoteOptions'
 import type { Business } from '../data/types'
-import type { Permission } from '../data/team'
+import { useToday } from '../ui/useToday'
+import { bumpMenuUse, menuAllowed, readMenuUse, topMenu } from '../ui/menuUse'
+import { COBRADO, GANANCIA, GASTADO, REGISTRAR_GASTO, REGISTRAR_VENTA } from '../ui/words'
 import { useActor, useCan } from '../ui/actor'
+import { useSyncStatus } from '../sync/runner'
 import { InstallBanner } from '../ui/install'
-import { type LucideIcon, Banknote, MessageCircle, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, Package, Plus, ShoppingBag, ShoppingCart, Sparkles, TriangleAlert, Wrench, Truck, Users, Zap } from 'lucide-react'
+import { type LucideIcon, Banknote, MessageCircle, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, PartyPopper, Plus, ShoppingCart, TriangleAlert, Wrench, Zap } from 'lucide-react'
 
-const MODULES: { label: string; to: string; icon: LucideIcon; color: string; need?: Permission }[] = [
-  { label: 'Inventario', color: '#a2845e', to: '/inventario', icon: Package },
-  { label: 'Estadísticas', color: '#34c759', to: '/estadisticas', icon: ChartLine, need: 'balance' },
-  { label: 'Cotizaciones', color: '#0a84ff', to: '/cotizaciones', icon: FileText },
-  { label: 'Cotizador', color: '#ff9500', to: '/cotizador', icon: Zap },
-  { label: 'Obras', color: '#5856d6', to: '/obras', icon: Hammer },
-  { label: 'Agenda', color: '#5856d6', to: '/agenda', icon: CalendarDays },
-  { label: 'Pagos fijos', color: '#34c759', to: '/pagos', icon: CalendarClock, need: 'expenses' },
-  { label: 'Clientes', color: '#0a84ff', to: '/clientes', icon: Users },
-  { label: 'Proveedores', color: '#a2845e', to: '/proveedores', icon: Truck, need: 'expenses' },
-  { label: 'Compras', color: '#a2845e', to: '/compras', icon: ShoppingCart, need: 'expenses' },
-  { label: 'Pedidos', color: '#0a84ff', to: '/pedidos', icon: Inbox },
-  ...(import.meta.env.VITE_SYNC !== 'off' ? [{ label: 'Asistente', color: '#1c1c1e', to: '/asistente', icon: Sparkles, need: 'balance' as Permission }] : []),
-]
+// Lo que sale en «Lo que más usas» mientras no haya uso guardado. Cotizador y Obras no: ya tienen su botón arriba.
+const FIRST_USED = ['/material-necesario', '/cotizaciones', '/plan', '/agenda', '/clientes', '/modo-taller', '/herramientas', '/inventario']
+const HAS_BUTTON = ['/cotizador', '/obras']
+
+/** De aquí se abre el formulario: su flecha regresa a Inicio. */
+const HERE = { from: '/' }
 
 export default function Home({ business }: { business: Business }) {
   const actor = useActor()
   const can = useCan()
   const isOwner = actor.role === 'owner'
-  const [today, setToday] = useState(() => dayKey(Date.now(), business.timezone))
-  // Si la app se queda abierta pasada la medianoche, «hoy» cambia solo.
-  useEffect(() => {
-    const tick = () => setToday(dayKey(Date.now(), business.timezone))
-    const id = setInterval(tick, 60_000)
-    document.addEventListener('visibilitychange', tick)
-    return () => {
-      clearInterval(id)
-      document.removeEventListener('visibilitychange', tick)
-    }
-  }, [business.timezone])
+  const sync = useSyncStatus()
+  // La sesión de la nube caducó con el negocio conectado: nada sube hasta volver a entrar.
+  const cloudOut = !!sync.link && sync.phase === 'signed-out'
+  const cloudOutText = `Se cerró tu sesión de la nube.${sync.pending > 0 ? ` ${sync.pending === 1 ? 'Hay 1 cambio' : `Hay ${sync.pending} cambios`} sin subir.` : ' Tus cambios no se están subiendo.'}`
+  const today = useToday(business.timezone)
   const day = useLiveQuery(() => balanceForRange(business.id, periodRange('day', today, business.timezone)), [business.id, today, business.timezone])
   const yesterday = useLiveQuery(() => balanceForRange(business.id, periodRange('day', addDays(today, -1), business.timezone)), [business.id, today, business.timezone])
   const month = useLiveQuery(() => balanceForRange(business.id, periodRange('month', today, business.timezone)), [business.id, today, business.timezone])
@@ -75,63 +65,82 @@ export default function Home({ business }: { business: Business }) {
   const payable = useLiveQuery(() => debtSummary(business.id, 'payable', today), [business.id, today])
   // Las cotizaciones que nunca se concretaron se borran solas a los 30 días (con aviso 5 días antes).
   useEffect(() => { void purgeStaleQuotes(business.id, today, business.timezone).catch(() => undefined) }, [business.id, today, business.timezone])
-  const soonDeleted = useLiveQuery(async () => deletingSoon(await listQuotes(business.id), today, business.timezone).length, [business.id, today, business.timezone]) ?? 0
-  const followUps = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => followUpDue(q, today) !== undefined).length, [business.id, today]) ?? 0
-  const afterSale = useLiveQuery(async () => afterSaleDue(await listJobs(business.id), today).length, [business.id, today]) ?? 0
+  // Cotizaciones y obras se leen una sola vez para todo Inicio: cada lectura trae las fotos de las obras y antes se
+  // repetía en más de diez consultas.
+  const desk = useLiveQuery(async () => {
+    const quotes = await listQuotes(business.id)
+    const js = await listJobs(business.id, quotes)
+    const [inc, pending, customers, ap] = await Promise.all([
+      loadIncoming(business.id, today, { quotes, jobs: js }), pendingJobs(business.id, today, quotes),
+      listContacts(business.id, 'customer'), listAppointments(business.id, today, addDays(today, 6)),
+    ])
+    return { quotes, jobs: js, inc, sinObra: pending.length, customers, ap }
+  }, [business.id, today])
+  const tz = business.timezone
+  const soonDeleted = useMemo(() => (desk ? deletingSoon(desk.quotes, today, tz).length : 0), [desk, today, tz])
+  const followUps = useMemo(() => (desk ? desk.quotes.filter((q) => followUpDue(q, today, tz) !== undefined).length : 0), [desk, today, tz])
+  const afterSale = useMemo(() => (desk ? afterSaleDue(desk.jobs, today).length : 0), [desk, today])
+  const dueQuotes = useMemo(() => (desk ? desk.quotes.filter((q) => needsAttention(q, today)).length : 0), [desk, today])
+  const jobs = useMemo(() => (desk ? summarizeJobs(desk.jobs, today) : undefined), [desk, today])
+  const owed = desk?.inc.totalCents
+  // El cliente eligió una opción en su enlace: el precio no se cambia solo, se avisa para que el dueño lo ponga.
+  const picked = useMemo(() => (desk ? optionsToApply(desk.quotes) : []), [desk])
+  const noAdvance = useMemo(() => (desk ? awaitingAdvance(desk.quotes, today, tz).length : 0), [desk, today, tz])
+  const sinObra = desk?.sinObra ?? 0
   const goal = useLiveQuery(() => (business.monthGoalCents && can('balance') ? monthGoal(business.id, business.monthGoalCents, today, business.timezone) : Promise.resolve(undefined)), [business.id, business.monthGoalCents, today])
-  const dueQuotes = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => needsAttention(q, today)).length, [business.id, today]) ?? 0
   const openOrders = useLiveQuery(async () => (await listOrders(business.id)).filter((o) => o.status === 'pending').length, [business.id]) ?? 0
-  const jobs = useLiveQuery(() => jobSummary(business, today), [business, today])
-  const owed = useLiveQuery(async () => (await loadIncoming(business.id, today)).totalCents, [business.id, today])
-  const noAdvance = useLiveQuery(async () => awaitingAdvance(await listQuotes(business.id), today).length, [business.id, today]) ?? 0
-  const sinObra = useLiveQuery(async () => (await pendingJobs(business.id, today)).length, [business.id, today]) ?? 0
   const visits = useLiveQuery(async () => (await listAppointments(business.id, today, today)).filter((a) => !a.done), [business.id, today]) ?? []
   const fixed = useLiveQuery(async () => {
     const m = await fixedMonth(business, today, today)
     return { late: m.rows.filter((r) => r.state === 'vencido').length, pending: m.rows.filter((r) => r.state === 'pendiente').length, remainingCents: m.remainingCents }
   }, [business, today])
   // «Qué sigue hoy»: lo concreto (a quién cobrarle, qué entregar, a quién escribirle), cada cosa con su botón.
-  const next = useLiveQuery(async () => {
-    const [inc, js, qs, cs] = await Promise.all([loadIncoming(business.id, today), listJobs(business.id), listQuotes(business.id), listContacts(business.id, 'customer')])
-    const who = new Map(cs.map((c) => [c.id, c.name.split(/\s+/)[0]]))
+  const next = useMemo(() => {
+    if (!desk) return undefined
+    const who = new Map(desk.customers.map((c) => [c.id, c.name.split(/\s+/)[0]]))
     const name = (id?: string) => who.get(id ?? '') ?? 'cliente'
-    const collect = inc.groups.filter((g) => g.key === 'tarde' || g.key === 's0').flatMap((g) => g.items.map((i) => ({ i, late: g.key === 'tarde' }))).sort((a, b) => b.i.cents - a.i.cents)
-    const deliver = js.filter((j) => isLate(j.job, today) || dueThisWeek(j.job, today)).sort((a, b) => a.job.deliveryDate!.localeCompare(b.job.deliveryDate!))
-    const follow = qs.filter((q) => !q.job && followUpDue(q, today) !== undefined)
+    const collect = desk.inc.groups.filter((g) => g.key === 'tarde' || g.key === 's0').flatMap((g) => g.items.map((i) => ({ i, late: g.key === 'tarde' }))).sort((a, b) => b.i.cents - a.i.cents)
+    const deliver = desk.jobs.filter((j) => isLate(j.job, today) || dueThisWeek(j.job, today)).sort((a, b) => a.job.deliveryDate!.localeCompare(b.job.deliveryDate!))
+    const follow = desk.quotes.filter((q) => !q.job && followUpDue(q, today, tz) !== undefined)
     return {
       collect: collect.slice(0, 2).map(({ i, late }) => ({ to: i.kind === 'obra' ? `/obras?abrir=${i.id}` : i.kind === 'aceptada' ? `/cotizaciones/${i.id}` : i.contactId ? `/deudas/${i.contactId}` : '/deudas', text: `Cobrar ${formatMoney(i.cents, business.currency)} a ${name(i.contactId)}`, sub: `${i.title}${late ? ' · ya debió pagar' : ' · esta semana'}`, late })),
       deliver: deliver.slice(0, 2).map((j) => ({ to: `/obras?abrir=${j.id}`, text: `Entregar ${j.title.toLowerCase()} a ${name(j.contactId)}`, sub: isLate(j.job, today) ? `Atrasada · era el ${formatDay(j.job.deliveryDate!)}` : `${weekdayShort(j.job.deliveryDate!)} ${formatDay(j.job.deliveryDate!)}`, late: isLate(j.job, today) })),
       follow: follow.slice(0, 2).map((q) => ({ to: `/cotizaciones/${q.id}`, text: `Escribirle a ${name(q.contactId)}`, sub: `Cotización de ${q.title.toLowerCase()} sin respuesta`, late: false })),
       more: { collect: collect.length, deliver: deliver.length, follow: follow.length },
     }
-  }, [business.id, business.currency, today])
+  }, [desk, business.currency, today, tz])
   // La semana de un vistazo: qué se entrega, qué citas hay y qué se cobra cada día.
-  const weekDays = useLiveQuery(async () => {
-    const [js, ap, inc] = await Promise.all([listJobs(business.id), listAppointments(business.id, today, addDays(today, 6)), loadIncoming(business.id, today)])
-    const owedItems = inc.groups.flatMap((g) => g.items)
+  const weekDays = useMemo(() => {
+    if (!desk) return undefined
+    const owedItems = desk.inc.groups.flatMap((g) => g.items)
     return Array.from({ length: 7 }, (_, i) => {
       const d = addDays(today, i)
       return {
         d,
-        deliver: js.filter((j) => j.job.deliveryDate === d && !isDelivered(j.job)).map((j) => ({ to: `/obras?abrir=${j.id}`, text: `Entregar ${j.title.toLowerCase()}` })),
-        appts: ap.filter((a) => a.date === d && !a.done).map((a) => ({ to: '/agenda', text: `${KIND_LABEL[a.kind]}${a.time ? ` a las ${formatTime(a.time)}` : ''}${a.title ? ` · ${a.title}` : ''}` })),
+        deliver: desk.jobs.filter((j) => j.job.deliveryDate === d && !isDelivered(j.job)).map((j) => ({ to: `/obras?abrir=${j.id}`, text: `Entregar ${j.title.toLowerCase()}` })),
+        appts: desk.ap.filter((a) => a.date === d && !a.done).map((a) => ({ to: '/agenda', text: `${KIND_LABEL[a.kind]}${a.time ? ` a las ${formatTime(a.time)}` : ''}${a.title ? ` · ${a.title}` : ''}` })),
         collect: owedItems.filter((x) => x.date === d).map((x) => ({ to: x.kind === 'obra' ? `/obras?abrir=${x.id}` : x.contactId ? `/deudas/${x.contactId}` : '/deudas', text: `Cobrar ${formatMoney(x.cents, business.currency)} · ${x.title}` })),
       }
     })
-  }, [business.id, business.currency, today])
+  }, [desk, business.currency, today])
   const [pickDay, setPickDay] = useState<string>()
   // Obras que ya van perdiendo: gastaron más de lo cotizado (solo con gastos reales anotados).
-  const losing = useLiveQuery(async () => (can('balance') ? (await listJobs(business.id)).filter((j) => j.job.stage !== 'liquidado' && jobLosing(jobProfit(business, j))) : []), [business]) ?? []
+  const seesMoney = can('balance')
+  const engine = useJobEngine(!!desk?.jobs.length)
+  const losing = useMemo(() => (engine && desk && seesMoney ? desk.jobs.filter((j) => j.job.stage !== 'liquidado' && engine.jobLosing(engine.jobProfit(business, j))) : []), [engine, desk, seesMoney, business])
+  const seesStock = can('inventory')
+  const toBuy = useMemo(() => (engine && desk && seesStock ? engine.materialDue(business, desk.jobs, today) : []), [engine, desk, seesStock, business, today])
+  const undated = useMemo(() => (desk ? desk.jobs.filter((j) => !j.job.deliveryDate && !isDelivered(j.job)) : []), [desk])
+  const [used] = useState(readMenuUse)
+  const tiles = topMenu(used, { allowed: (it) => menuAllowed(it, isOwner, can), fill: FIRST_USED, skip: HAS_BUTTON })
   const backup = useLiveQuery(() => backupStatus(), [])
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
-  const crm = useLiveQuery(async () => {
-    const [contacts, quotes, js] = await Promise.all([listContacts(business.id, 'customer'), listQuotes(business.id), listJobs(business.id)])
-    return { dates: upcomingDates(contacts, quotes, today), stuck: stuckJobs(js, today) }
-  }, [business.id, today])
+  const short = (c: number) => formatMoneyShort(c, business.currency)
+  const crm = useMemo(() => (desk ? { dates: upcomingDates(desk.customers, desk.quotes, today), stuck: stuckJobs(desk.jobs, today, tz) } : undefined), [desk, today, tz])
   // Pendientes del día en orden de importancia: primero lo de hoy y lo que es dinero.
-  const TONE = new Map<LucideIcon, string>([[CalendarDays, '#ff3b30'], [Hammer, '#ff9500'], [HardDriveDownload, '#0a84ff'], [FileText, '#5856d6'], [CalendarClock, '#af52de'], [Inbox, '#30b0c7'], [TriangleAlert, '#ffb300'], [ChartLine, '#34c759'], [Wrench, '#8e8e93']])
-  const I = (C: LucideIcon) => <i className="al-ic" style={{ background: TONE.get(C) ?? '#8e8e93' }}><C aria-hidden strokeWidth={2.1} /></i>
+  const TONE = new Map<LucideIcon, string>([[CalendarDays, 'c-red'], [Hammer, 'c-orange'], [HardDriveDownload, 'c-blue'], [FileText, 'c-indigo'], [CalendarClock, 'c-purple'], [Inbox, 'c-teal'], [TriangleAlert, 'c-gold'], [ChartLine, 'c-green'], [Wrench, 'c-gray'], [ShoppingCart, 'c-brown']])
+  const I = (C: LucideIcon) => <i className={`al-ic ${TONE.get(C) ?? 'c-gray'}`}><C aria-hidden strokeWidth={2.1} /></i>
   const alerts: { pri: number; to: string; icon: ReactNode; text: string; act: string }[] = []
   if (crm?.dates.length) alerts.push({ pri: 3, to: `/clientes/${crm.dates[0].contactId}`, icon: I(CalendarClock), act: 'Ver', text: crm.dates.length === 1 ? `${crm.dates[0].text} (${crm.dates[0].day === today ? 'hoy' : formatDay(crm.dates[0].day)})` : `${crm.dates[0].text} y ${crm.dates.length - 1} fecha${crm.dates.length > 2 ? 's' : ''} más esta semana` })
   if (crm?.stuck.length) alerts.push({ pri: 2, to: `/obras?abrir=${crm.stuck[0].id}`, icon: I(Hammer), act: 'Ver', text: crm.stuck.length === 1 ? `«${crm.stuck[0].title}» lleva ${crm.stuck[0].days} días en la misma etapa` : `${crm.stuck.length} obras llevan más de 10 días en la misma etapa` })
@@ -139,13 +148,20 @@ export default function Home({ business }: { business: Business }) {
   const machineTasks = dueTasks(listMachines(business), today)
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
   if (losing.length) alerts.push({ pri: 1, to: `/obras?abrir=${losing[0].id}`, icon: I(TriangleAlert), act: 'Revisar', text: losing.length === 1 ? `«${losing[0].title}» ya gastó más de lo cotizado` : `${losing.length} obras ya gastaron más de lo cotizado` })
+  if (picked.length) alerts.push({ pri: 1, to: picked.length === 1 ? `/cotizaciones/${picked[0].quote.id}` : '/cotizaciones', icon: I(FileText), act: 'Abrir', text: picked.length === 1 ? `${docNumber(picked[0].quote)}: el cliente eligió ${picked[0].option.name}. Pon ese precio` : `${picked.length} clientes eligieron opción: pon ese precio en su cotización` })
   if (jobs && jobs.unpaid > 0) alerts.push({ pri: 2, to: '/obras', icon: I(Hammer), act: 'Cobrar', text: jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar` })
+  if (toBuy.length) {
+    const [b] = toBuy
+    const when = b.due < today ? `se debía entregar el ${formatDay(b.due)}` : b.due === today ? 'se entrega hoy' : `se entrega el ${weekdayLong(b.due)}`
+    alerts.push({ pri: 2, to: '/material-necesario', icon: I(ShoppingCart), act: 'Ver', text: toBuy.length === 1 ? `Compra material para «${b.title}»: ${b.missing === 1 ? 'falta 1 cosa' : `faltan ${b.missing} cosas`} y ${when}` : `Compra material para ${toBuy.length} obras que se entregan pronto; la primera, «${b.title}», ${when}` })
+  }
+  if (undated.length) alerts.push({ pri: 5, to: undated.length === 1 ? `/obras?abrir=${undated[0].id}` : '/obras', icon: I(CalendarDays), act: 'Poner', text: undated.length === 1 ? `«${undated[0].title}» no tiene fecha de entrega` : `${undated.length} obras sin fecha de entrega` })
   // Todas las cotizaciones salen de «Mis costos»: si llevan meses sin revisarse, se cotiza con precios viejos.
   const priceAge = pricesAgeDays(business)
   if (isOwner && business.quoter && (priceAge === undefined || priceAge >= PRICES_STALE_DAYS)) alerts.push({ pri: 3, to: '/cotizador?costos=1', icon: I(TriangleAlert), act: 'Revisar', text: priceAge === undefined ? 'Revisa que los precios de «Mis costos» sigan al día' : `Hace ${Math.round(priceAge / 30)} meses que no revisas los precios de «Mis costos»` })
   if (isOwner && backup?.due) alerts.push({ pri: 3, to: '/mas', icon: I(HardDriveDownload), act: 'Hacer copia', text: backup.ageDays === null ? 'Aún no has hecho una copia de seguridad' : `Hace ${backup.ageDays} días que no haces una copia de seguridad` })
-  if (noAdvance > 0) alerts.push({ pri: 3, to: '/deudas', icon: I(FileText), act: 'Ver', text: noAdvance === 1 ? '1 cotización aceptada hace 3 días o más sin anticipo' : `${noAdvance} cotizaciones aceptadas hace 3 días o más sin anticipo` })
-  if (sinObra > 0) alerts.push({ pri: 4, to: '/obras#sin-obra', icon: I(Hammer), act: 'Ver', text: sinObra === 1 ? '1 venta sin pasar a obra' : `${sinObra} ventas sin pasar a obra` })
+  if (noAdvance > 0) alerts.push({ pri: 3, to: '/deudas', icon: I(FileText), act: 'Ver', text: noAdvance === 1 ? '1 cotización aceptada hace 3 días o más sin anticipo recibido' : `${noAdvance} cotizaciones aceptadas hace 3 días o más sin anticipo recibido` })
+  if (sinObra > 0) alerts.push({ pri: 4, to: '/obras#sin-obra', icon: I(Hammer), act: 'Ver', text: sinObra === 1 ? '1 trabajo aceptado sin pasar a obra' : `${sinObra} trabajos aceptados sin pasar a obra` })
   if (jobs && jobs.late > 0) alerts.push({ pri: 4, to: '/obras', icon: I(Hammer), act: 'Ver', text: jobs.late === 1 ? '1 obra atrasada' : `${jobs.late} obras atrasadas` })
   if (followUps > 0) alerts.push({ pri: 5, to: '/cotizaciones', icon: I(FileText), act: 'Escribir', text: followUps === 1 ? '1 cotización por dar seguimiento' : `${followUps} cotizaciones por dar seguimiento` })
   if (can('expenses') && fixed && fixed.late + fixed.pending > 0) alerts.push({ pri: fixed.late > 0 ? 6 : 11, to: '/pagos', icon: I(CalendarClock), act: 'Ver', text: `${fixed.late > 0 ? (fixed.late === 1 ? '1 pago fijo vencido' : `${fixed.late} pagos fijos vencidos`) : fixed.pending === 1 ? '1 pago fijo pendiente este mes' : `${fixed.pending} pagos fijos pendientes este mes`}${can('balance') ? ` · faltan ${money(fixed.remainingCents)}` : ''}` })
@@ -161,10 +177,14 @@ export default function Home({ business }: { business: Business }) {
   alerts.sort((x, y) => x.pri - y.pri)
   // Lo concreto va primero; el aviso general de lo mismo solo se queda si hay más de lo que ya se enlistó.
   const steps = [
-    ...(can('balance') ? (next?.collect ?? []).map((s) => ({ ...s, icon: Banknote, color: '#34c759', act: 'Cobrar' })) : []),
-    ...(next?.deliver ?? []).map((s) => ({ ...s, icon: Hammer, color: '#ff9500', act: 'Abrir' })),
-    ...(next?.follow ?? []).map((s) => ({ ...s, icon: MessageCircle, color: '#0a84ff', act: 'Escribir' })),
+    ...(can('balance') ? (next?.collect ?? []).map((s) => ({ ...s, icon: Banknote, color: 'c-green', act: 'Cobrar' })) : []),
+    ...(next?.deliver ?? []).map((s) => ({ ...s, icon: Hammer, color: 'c-orange', act: 'Abrir' })),
+    ...(next?.follow ?? []).map((s) => ({ ...s, icon: MessageCircle, color: 'c-blue', act: 'Escribir' })),
   ]
+  const shopActs = <>
+    <Link to="/cotizador" className="act sale"><i><Zap aria-hidden strokeWidth={2.4} /></i>Cotizar</Link>
+    <Link to="/obras" className="act"><i><Hammer aria-hidden strokeWidth={2.4} /></i>Obras</Link>
+  </>
   const covered = (t: string) => !!next && ((/obras? atrasadas?|entregas? esta semana/.test(t) && next.more.deliver <= 2) || (/por dar seguimiento/.test(t) && next.more.follow <= 2))
   const rest = alerts.filter((x) => !covered(x.text))
   return (
@@ -172,17 +192,18 @@ export default function Home({ business }: { business: Business }) {
       {!can('balance') && (
         <section className="card today" aria-label="Registrar">
           <h2>{actor.id ? `Hola, ${actor.name}` : 'Hoy'}</h2>
-          <Link to="/venta/nueva" className="btn dark"><Plus aria-hidden strokeWidth={2.25} /> Registrar venta</Link>
-          {can('expenses') && <Link to="/gasto/nuevo" className="btn ghost"><Minus aria-hidden strokeWidth={2.25} /> Registrar gasto</Link>}
+          <Link to="/venta/nueva" state={HERE} className="btn dark"><Plus aria-hidden strokeWidth={2.25} /> {REGISTRAR_VENTA}</Link>
+          {can('expenses') && <Link to="/gasto/nuevo" state={HERE} className="btn ghost"><Minus aria-hidden strokeWidth={2.25} /> {REGISTRAR_GASTO}</Link>}
         </section>
       )}
+      {!can('balance') && <div className="acts">{shopActs}</div>}
       {can('balance') && (
       <>
       <section className="hero" aria-label="Tu negocio hoy">
         <h2>Tu negocio hoy</h2>
-        <div className="hero-main">
+        <div>
           <strong className="hero-big">{day ? <CountUp cents={day.incomeCents} format={money} /> : '…'}</strong>
-          <small>{day ? `Cobrado hoy · ${day.salesCount === 1 ? '1 venta anotada' : `${day.salesCount} ventas anotadas`}` : 'Cobrado hoy'}</small>
+          <small>{day ? `${COBRADO} hoy · ${day.salesCount === 1 ? '1 venta anotada' : `${day.salesCount} ventas anotadas`}` : `${COBRADO} hoy`}</small>
         </div>
         <div className="hero-row">
           {change ? (
@@ -195,17 +216,18 @@ export default function Home({ business }: { business: Business }) {
         <div className="hero-stats">
           <Link to="/balance" aria-label="Ver el balance completo">
             <strong className={day && day.profitCents < 0 ? 'neg' : 'pos'}>{day ? <CountUp cents={day.profitCents} format={money} /> : '…'}</strong>
-            <small>Balance del día</small>
+            <small>{GANANCIA} de hoy</small>
           </Link>
           <Link to="/balance">
             <strong>{day ? money(day.expenseCents) : '…'}</strong>
-            <small>{day ? `Gastos hoy · ${day.expenseCount === 1 ? '1 gasto' : `${day.expenseCount} gastos`}` : 'Gastos hoy'}</small>
+            <small>{day ? `${GASTADO} hoy · ${day.expenseCount === 1 ? '1 gasto' : `${day.expenseCount} gastos`}` : `${GASTADO} hoy`}</small>
           </Link>
         </div>
       </section>
       <div className="acts">
-        <Link to="/venta/nueva" className="act sale"><i><Plus aria-hidden strokeWidth={2.6} /></i>Registrar venta</Link>
-        <Link to="/gasto/nuevo" className="act"><i><Minus aria-hidden strokeWidth={2.6} /></i>Registrar gasto</Link>
+        {shopActs}
+        <Link to="/venta/nueva" state={HERE} className="act"><i><Plus aria-hidden strokeWidth={2.6} /></i>{REGISTRAR_VENTA}</Link>
+        <Link to="/gasto/nuevo" state={HERE} className="act"><i><Minus aria-hidden strokeWidth={2.6} /></i>{REGISTRAR_GASTO}</Link>
       </div>
       </>
       )}
@@ -228,11 +250,14 @@ export default function Home({ business }: { business: Business }) {
           </section>
         )
       })()}
+      {cloudOut && (isOwner
+        ? <Link to="/cuenta" className="notice bad go" role="status"><span className="grow">{cloudOutText}</span><strong>Volver a entrar</strong></Link>
+        : <p className="notice bad" role="status">{cloudOutText} Avísale al dueño.</p>)}
       {steps.length + rest.length > 0 && (
         <section className="todo" aria-label="Qué sigue hoy">
           <h3>Qué sigue hoy · {steps.length + rest.length}</h3>
           <div className="todo-list">
-            {steps.map((x) => <Link key={x.to + x.text} to={x.to} className={`alert step ${x.late ? 'late' : ''}`}><i className="al-ic" style={{ background: x.color }}><x.icon aria-hidden strokeWidth={2.1} /></i><b>{x.text}<small>{x.sub}</small></b><span className="go">{x.act}</span></Link>)}
+            {steps.map((x) => <Link key={x.to + x.text} to={x.to} className={`alert step ${x.late ? 'late' : ''}`}><i className={`al-ic ${x.color}`}><x.icon aria-hidden strokeWidth={2.1} /></i><b>{x.text}<small>{x.sub}</small></b><span className="go">{x.act}</span></Link>)}
             {rest.slice(0, Math.max(2, 5 - steps.length)).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}
           </div>
           {rest.length > Math.max(2, 5 - steps.length) && (
@@ -250,11 +275,11 @@ export default function Home({ business }: { business: Business }) {
             {months && months.filter((v) => v > 0).length > 1 && <div className="mini-bars" aria-hidden>{months.map((v, i) => <span key={i} className={i === months.length - 1 ? 'on' : ''} style={{ height: `${Math.max(8, (v / Math.max(...months, 1)) * 100)}%` }} />)}</div>}
           </div>
           <div className="month-grid">
-            <div><small className="muted">Cobraste</small><strong className="pos">{money(month.incomeCents)}</strong></div>
-            <div><small className="muted">Gastaste</small><strong className="neg">{money(month.expenseCents)}</strong></div>
-            <div><small className="muted">Te quedó</small><strong className={month.profitCents < 0 ? 'neg' : 'pos'}>{money(month.profitCents)}</strong></div>
+            <div><small className="muted">{COBRADO}</small><strong className="pos">{short(month.incomeCents)}</strong></div>
+            <div><small className="muted">{GASTADO}</small><strong className="neg">{short(month.expenseCents)}</strong></div>
+            <div><small className="muted">{GANANCIA}</small><strong className={month.profitCents < 0 ? 'neg' : 'pos'}>{short(month.profitCents)}</strong></div>
           </div>
-          {lastMonth && (lastMonth.incomeCents > 0 || lastMonth.expenseCents > 0) && <small className="muted">El mes pasado completo: vendiste {money(lastMonth.incomeCents)} y te quedó {money(lastMonth.profitCents)}.</small>}
+          {lastMonth && (lastMonth.incomeCents > 0 || lastMonth.expenseCents > 0) && <small className="muted">El mes pasado completo: cobrado {money(lastMonth.incomeCents)}, ganancia {money(lastMonth.profitCents)}.</small>}
         </Link>
       )}
       {goal && (
@@ -263,7 +288,7 @@ export default function Home({ business }: { business: Business }) {
           <div>
             <strong>Meta del mes</strong>
             <span className="goal-num">{formatMoney(goal.soldCents, business.currency)} <small className="muted">de {formatMoney(goal.goalCents, business.currency)}</small></span>
-            <small className="muted">{goal.soldCents >= goal.goalCents ? '¡Meta cumplida! 🎉' : `${goal.soldCents >= goal.expectedCents ? 'Vas adelantado' : 'Vas atrasado'} · te faltan ${formatMoney(goal.goalCents - goal.soldCents, business.currency)}${goal.daysLeft > 0 ? ` (${formatMoney(goal.perDayCents, business.currency)} por día)` : ''}`}</small>
+            <small className="muted">{goal.soldCents >= goal.goalCents ? <><PartyPopper className="i-inline" aria-hidden /> ¡Meta cumplida!</> : `${goal.soldCents >= goal.expectedCents ? 'Vas adelantado' : 'Vas atrasado'} · te faltan ${formatMoney(goal.goalCents - goal.soldCents, business.currency)}${goal.daysLeft > 0 ? ` (${formatMoney(goal.perDayCents, business.currency)} por día)` : ''}`}</small>
           </div>
         </Link>
       )}
@@ -285,25 +310,36 @@ export default function Home({ business }: { business: Business }) {
           </Link>
         </section>
       )}
-      <h2 className="discover">Descubre todo lo que puedes hacer</h2>
-      {isOwner && <Link to="/catalogo" className="banner">
-        <ShoppingBag className="banner-icon" aria-hidden strokeWidth={1.75} />
-        <span className="grow">
-          <strong>Catálogo</strong>
-          <small>Comparte tus productos y recibe pedidos</small>
-        </span>
-        <ChevronRight aria-hidden className="chev" />
-      </Link>}
-      <div className="tiles">
-        {MODULES.filter((m) => !m.need || can(m.need)).map((m) => (
-          <Link key={m.label} to={m.to} className="tile">
-            <i className="mod-ic" style={{ background: m.color }}><m.icon aria-hidden strokeWidth={2.1} /></i>
-            {m.label}
-          </Link>
-        ))}
-      </div>
+      {tiles.length > 0 && (
+        <section className="most-used" aria-label="Lo que más usas">
+          <div className="row-between"><h2>Lo que más usas</h2><Link to="/mas" className="link">Ver todo</Link></div>
+          <div className="tiles">
+            {tiles.map(({ it, color }) => (
+              <Link key={it.to} to={it.to} className="tile" onClick={() => bumpMenuUse(it.to)}>
+                <i className={`mod-ic ${color}`}><it.icon aria-hidden strokeWidth={2.1} /></i>
+                {it.label}
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
     </>
   )
+}
+
+type JobEngine = Pick<typeof import('../data/jobProfit'), 'jobProfit' | 'jobLosing'> & Pick<typeof import('../data/materialNeeds'), 'materialDue'>
+
+/** Lo que calcula ganancia y material usa todo el cotizador, que pesa: se carga cuando Inicio ya se ve y solo si hay obras. */
+function useJobEngine(need: boolean): JobEngine | undefined {
+  const [engine, setEngine] = useState<JobEngine>()
+  useEffect(() => {
+    if (!need) return
+    let on = true
+    // Sin internet y sin la copia guardada no se puede cargar: Inicio sigue igual, solo sin esos avisos.
+    void Promise.all([import('../data/jobProfit'), import('../data/materialNeeds')]).then(([p, m]) => { if (on) setEngine({ jobProfit: p.jobProfit, jobLosing: p.jobLosing, materialDue: m.materialDue }) }, () => undefined)
+    return () => { on = false }
+  }, [need])
+  return engine
 }
 
 /** Rayita de lo vendido en los últimos 7 días (hoy al final). */

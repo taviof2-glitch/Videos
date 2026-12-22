@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Link2, ListChecks } from 'lucide-react'
+import { CheckCircle2, Link2, ListChecks } from 'lucide-react'
 import { formatMoney, parseMoney } from '../data/money'
 import { chooseOption, defaultOptions, ensureShareToken, quoteLink, saveOptions } from '../data/quoteOptions'
-import { whatsappLink } from '../data/reminder'
 import type { Business, Contact, Quote } from '../data/types'
+import { explicar } from './forms'
+import ShareLink from './ShareLink'
 
 const toInput = (c: number) => (c / 100).toFixed(2)
 
@@ -16,23 +17,21 @@ export default function QuoteExtras({ business, quote, contact }: { business: Bu
   const money = (c: number) => formatMoney(c, business.currency)
   const open = quote.status === 'pending' || quote.status === 'accepted'
   const chosen = quote.chosenOption !== undefined ? quote.options?.[quote.chosenOption] : undefined
-  const run = (p: Promise<unknown>, ok: string) => { setErr(''); setMsg(''); void p.then(() => setMsg(ok), (e) => setErr(e instanceof Error ? e.message : 'No se pudo')) }
+  const run = (p: Promise<unknown>, ok: string) => { setErr(''); setMsg(''); void p.then(() => setMsg(ok), (e) => setErr(explicar(e, 'guardar las opciones'))) }
+  // El aviso dice el total que de verdad quedó guardado, no el que se esperaba.
+  const choose = (i: number) => { setErr(''); setMsg(''); void chooseOption(quote.id, i).then((next) => setMsg(`Listo: eligió ${quote.options?.[i]?.name ?? 'esa opción'}; la cotización quedó en ${money(next.totalCents)}.`), (e) => setErr(explicar(e, 'elegir la opción'))) }
 
-  async function share() {
-    const token = await ensureShareToken(quote)
-    const url = quoteLink(token)
+  const shareText = (url: string) => {
     const name = contact?.name.split(' ')[0] ?? ''
-    const text = `Hola${name ? ` ${name}` : ''}, aquí está su cotización de ${business.name}${quote.options?.length ? ' con las opciones' : ''}. Desde el enlace puede aceptarla y ver los datos para el anticipo: ${url}`
-    window.open(whatsappLink(text, contact?.phone ?? '', business.country), '_blank', 'noopener')
-    setMsg(`Enlace: ${url}`)
+    return `Hola${name ? ` ${name}` : ''}, aquí está su cotización de ${business.name}${quote.options?.length ? ' con las opciones' : ''}. Desde el enlace puede aceptarla y ver los datos para el anticipo: ${url}`
   }
 
   return (
     <>
       {chosen && (
         <section className="note-box">
-          ✅ {quote.acceptedOnline ? 'El cliente aceptó desde el enlace' : 'El cliente eligió'}: <strong>{chosen.name} · {money(chosen.priceCents)}</strong>.
-          {!quote.optionApplied && open && <> <button type="button" className="link" onClick={() => run(chooseOption(quote.id, quote.chosenOption!), 'Listo: la cotización ya tiene el precio de esa opción.')}>Poner ese precio en la cotización</button></>}
+          <CheckCircle2 className="i-inline" aria-hidden /> {quote.acceptedOnline ? 'El cliente aceptó desde el enlace' : 'El cliente eligió'}: <strong>{chosen.name} · {money(chosen.priceCents)}</strong>.
+          {!quote.optionApplied && open && <> <button type="button" className="link" onClick={() => choose(quote.chosenOption!)}>Poner ese precio en la cotización</button></>}
         </section>
       )}
       {open && (
@@ -44,7 +43,7 @@ export default function QuoteExtras({ business, quote, contact }: { business: Bu
               {quote.options.map((o, i) => (
                 <li key={i}>
                   <span><strong>{o.name}</strong> · {money(o.priceCents)}<small className="muted"> · {o.desc}</small></span>
-                  <button type="button" className={`btn small ${quote.chosenOption === i ? 'primary' : 'ghost'}`} onClick={() => run(chooseOption(quote.id, i), `Listo: eligió ${o.name}; la cotización quedó en ${money(o.priceCents)}.`)}>{quote.chosenOption === i ? 'Elegida' : 'Eligió esta'}</button>
+                  <button type="button" className={`btn small ${quote.chosenOption === i ? 'primary' : 'ghost'}`} onClick={() => choose(i)}>{quote.chosenOption === i ? 'Elegida' : 'Eligió esta'}</button>
                 </li>
               ))}
             </ul>
@@ -77,7 +76,7 @@ export default function QuoteExtras({ business, quote, contact }: { business: Bu
         <section className="card form">
           <h2><Link2 className="i-inline" aria-hidden /> Enlace para aceptar</h2>
           <p className="muted">El cliente ve la cotización{quote.options?.length ? ', escoge su opción' : ''} y toca «Acepto»; también ve tus datos de pago. Te llega un aviso y aquí queda «Aceptada». Solo se manda cuando tú lo compartes.</p>
-          <button type="button" className="btn sale" onClick={() => void share()}>Mandar enlace por WhatsApp</button>
+          <ShareLink rowId={quote.id} token={quote.shareToken} create={() => ensureShareToken(quote)} urlOf={quoteLink} text={shareText} phone={contact?.phone} country={business.country} />
           {!business.payInfo?.clabe && <small className="muted">Pon tu CLABE en «Datos del negocio» para que salga en el enlace y en la cotización.</small>}
         </section>
       )}

@@ -7,6 +7,7 @@ import { formatMoney } from '../data/money'
 import type { Business, Transaction, TransactionItem } from '../data/types'
 import { cancelInvoice, createInvoice, downloadInvoice, emailInvoice } from '../sync/factura'
 import { canShareFiles, downloadBlob, shareFile } from './share'
+import { explicar } from './forms'
 
 /** Factura electrónica de una venta (opcional: solo aparece si se activó en «Datos del negocio»). */
 export default function InvoicePanel({ business, sale, items, paidCents }: { business: Business; sale: Transaction; items: TransactionItem[]; paidCents: number }) {
@@ -22,7 +23,7 @@ export default function InvoicePanel({ business, sale, items, paidCents }: { bus
   const inv = sale.invoice
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setError(''); setMsg('')
-    try { await fn() } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo') } finally { setBusy(false) }
+    try { await fn() } catch (e) { setError(explicar(e, 'terminar con la factura')) } finally { setBusy(false) }
   }
   const name = inv ? `Factura ${inv.series}${inv.folio}`.trim() : ''
 

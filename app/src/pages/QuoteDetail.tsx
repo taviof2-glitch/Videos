@@ -4,29 +4,26 @@ import { LOST_REASONS, setLostReason } from '../data/crm'
 import RenderCard from '../ui/RenderCard'
 import ContractCard from '../ui/ContractCard'
 import { useLiveQuery } from 'dexie-react-hooks'
-import DateInput from '../ui/DateInput'
 import { useActor } from '../ui/actor'
-import { notifyNewJob, notifySale } from '../ui/jobNotify'
-import { AdvanceField } from '../ui/AdvanceField'
+import { notifyNewJob } from '../ui/jobNotify'
+import AcceptPanel from '../ui/AcceptPanel'
 import QuoteExtras from '../ui/QuoteExtras'
 import Quote3D from '../ui/Quote3D'
 import DeliveryHint from '../ui/DeliveryHint'
 import QuoteColor from '../ui/QuoteColor'
 import QuoteCheckCard from '../ui/QuoteCheckCard'
-import { halfOf, toInput } from '../ui/advance'
 import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { docNumber } from '../data/folio'
 import { getContact } from '../data/contacts'
 import { dayKey, formatDay } from '../data/dates'
-import { formatMoney, parseMoney } from '../data/money'
+import { formatMoney } from '../data/money'
 import { listProducts } from '../data/products'
-import { formatQuantity } from '../data/quantity'
+import { cantidad, formatQuantity } from '../data/quantity'
 import { buildQuoteDoc, quoteFileName, quoteImageName, quoteText } from '../data/quote-document'
-import { billedQuantity, convertQuote, deleteQuote, getQuote, getQuoteItems, isAreaItem, quoteLineDiscount, quoteLineGross, quoteLineNet, setQuoteStatus, autoDeletable, deleteOn, keepQuote } from '../data/quotes'
+import { billedQuantity, deleteQuote, getQuote, getQuoteItems, isAreaItem, quoteLineDiscount, quoteLineGross, quoteLineNet, setQuoteStatus, saleGone, reopenQuote, autoDeletable, deleteOn, keepQuote } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
-import type { Business, PaymentMethod } from '../data/types'
-import { METHODS } from '../ui/forms'
+import type { Business } from '../data/types'
 import QuoteBadge from '../ui/QuoteBadge'
 import ShareFiles, { WhatsAppImage } from '../ui/ShareFiles'
 import { CutListResults } from '../ui/CutListPanel'
@@ -36,9 +33,9 @@ import { STAGE_LABEL, startJob } from '../data/jobs'
 import Sketch from '../ui/Sketch'
 import DocPreview from '../ui/DocPreview'
 import { quoteDesignedPdf, quoteImage } from '../ui/documents'
-import { ChevronLeft, TriangleAlert } from 'lucide-react'
+import { ChevronLeft } from 'lucide-react'
 
-/** Detalle de una cotización: compartir, estado y convertir en venta. */
+/** Detalle de una cotización: compartir, estado y «Me la aceptaron» (cobro y obra de una vez). */
 export default function QuoteDetail({ business }: { business: Business }) {
   const { id = '' } = useParams()
   const refs = useRefs(business.id)
@@ -49,13 +46,13 @@ export default function QuoteDetail({ business }: { business: Business }) {
   const actor = useActor()
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
-  // Desde Obras («Se recibió el anticipo») llega con el panel de convertir ya abierto.
-  const [converting, setConverting] = useState(navState?.convertir === true)
+  // Con `convertir` llega con el panel del cobro ya abierto.
+  const [accepting, setAccepting] = useState(navState?.convertir === true)
   // undefined = cargando, null = no existe
   const data = useLiveQuery(async () => {
     const quote = await getQuote(id)
     if (!quote) return null
-    return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined }
+    return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined, orphan: await saleGone(quote) }
   }, [id])
   const products = useLiveQuery(() => listProducts(business.id), [business.id])
   const [english, setEnglish] = useState(false)
@@ -113,7 +110,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
           {items.map((i) => (
             <li key={i.id}>
               <span>
-                {isAreaItem(i) ? `${formatQuantity(billedQuantity(i))} m²` : `${formatQuantity(i.quantity)} ${i.unit}`} × {i.name}
+                {isAreaItem(i) ? `${formatQuantity(billedQuantity(i))} m²` : cantidad(i.quantity, i.unit)} × {i.name}
                 <small className="muted">
                   {isAreaItem(i) ? ` · ${formatQuantity(i.quantity)} pza de ${formatQuantity(i.width!)} × ${formatQuantity(i.height!)} m` : ''} · {money(i.unitPriceCents)} c/{isAreaItem(i) ? 'm²' : 'u'}
                   {quoteLineDiscount(i) ? ` · desc. ${i.discountType === 'percent' ? `${i.discountValue}% ` : ''}−${money(quoteLineDiscount(i))}` : ''}
@@ -137,7 +134,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       </section>
 
       <QuoteCheckCard business={business} quote={quote} items={items} contact={contact} today={today} />
-      <DeliveryHint business={business} quote={quote} today={today} />
+      <DeliveryHint business={business} quote={quote} />
       <QuoteCompare business={business} quote={quote} items={items} />
       <h2 className="step-h out"><b>1</b>Mándala al cliente</h2>
       <label className="check"><input type="checkbox" checked={english} onChange={(e) => setEnglish(e.target.checked)} /> Mandarla en inglés (para clientes de Estados Unidos)</label>
@@ -154,36 +151,30 @@ export default function QuoteDetail({ business }: { business: Business }) {
       <Link to={`/presentar/${quote.id}`} className="btn ghost">Enseñar al cliente (sin costos)</Link>
       {quote.house && open && <Link to={`/casa?id=${quote.id}`} className="btn ghost">Seguir editando la casa</Link>}
       <h2 className="step-h out"><b>2</b>¿Qué sigue?</h2>
-      {quote.status === 'converted' && quote.transactionId && <Link to={`/venta/${quote.transactionId}`} className="btn primary">Ver la venta</Link>}
+      {quote.status === 'converted' && quote.transactionId && !data.orphan && <Link to={`/venta/${quote.transactionId}`} state={{ from: `/cotizaciones/${quote.id}` }} className="btn primary">Ver la venta</Link>}
+      {data.orphan && (
+        <p className="notice warn">La venta de esta cotización se borró. <button type="button" className="link" onClick={() => void run(() => reopenQuote(quote.id))}>Dejarla como aceptada</button> para poder cobrarla o cambiarla.</p>
+      )}
 
       {open && (
         <>
-          {quote.status === 'pending' ? (
-            <div className="quick">
-              <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'accepted'))}>Marcar aceptada</button>
-              <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'rejected'))}>Rechazar</button>
-            </div>
-          ) : (
-            <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'pending'))}>Volver a pendiente</button>
-          )}
-          <Link to="/agenda" state={{ cita: { kind: 'medir', contactId: quote.contactId, title: quote.title || `Cotización ${docNumber(quote)}`, linkId: quote.id } }} className="btn ghost">Agendar visita para medir</Link>
-          {converting ? (
-            <ConvertPanel
-              business={business} total={quote.totalCents} today={today} defaults={{ advanceCents: advance, dueDate: quote.payBy, advanceNow: navState?.convertir === true }}
+          {accepting ? (
+            <AcceptPanel
+              business={business} quote={quote} today={today} stock={items.some((i) => !!i.productId)}
               lowStock={items.flatMap((i) => {
                 const p = products?.find((x) => x.id === i.productId)
                 return p && !p.madeToOrder && i.quantity > p.stock ? [`${p.name}: pides ${formatQuantity(i.quantity)} y hay ${formatQuantity(Math.max(p.stock, 0))}`] : []
               })}
-              onCancel={() => setConverting(false)}
-              onConfirm={(opts) => run(async () => {
-                const { sale } = await convertQuote(quote.id, opts)
-                void notifySale(business, sale.id, actor)
-                navigate(`/venta/${sale.id}/comprobante`, { replace: true, state: { nueva: true } })
-              })}
+              onCancel={() => setAccepting(false)}
+              onDone={(r) => navigate(`/obras?abrir=${quote.id}`, { state: { cobro: { id: quote.id, saleId: r.sale.id, paidCents: r.paidCents, restCents: r.restCents } } })}
             />
           ) : (
-            <button type="button" className="btn primary" onClick={() => setConverting(true)}>Convertir en venta</button>
+            <button type="button" className="btn primary" onClick={() => setAccepting(true)}>{quote.job ? 'Se recibió el anticipo' : 'Me la aceptaron'}</button>
           )}
+          <div className="quick">
+            <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'rejected'))}>Rechazar</button>
+            <Link to="/agenda" state={{ cita: { kind: 'medir', contactId: quote.contactId, title: quote.title || `Cotización ${docNumber(quote)}`, linkId: quote.id } }} className="btn ghost">Agendar visita para medir</Link>
+          </div>
         </>
       )}
       {quote.status === 'rejected' && (
@@ -198,12 +189,25 @@ export default function QuoteDetail({ business }: { business: Business }) {
       {autoDeletable(quote) && (
         <p className="note-box">Si no se concreta, esta cotización se borra sola el <strong>{formatDay(deleteOn(quote, business.timezone))}</strong>. <button type="button" className="link" onClick={() => void run(() => keepQuote(quote.id, today, business.timezone))}>Conservar 30 días más</button></p>
       )}
-      {quote.job ? (
-        <Link to="/obras" className="alert">Obra en el taller: {STAGE_LABEL[quote.job.stage]}{quote.job.deliveryDate ? ` · entrega ${formatDay(quote.job.deliveryDate)}` : ''}<span>Ver</span></Link>
-      ) : quote.status !== 'rejected' ? (
-        <button type="button" className="btn ghost" onClick={() => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate('/obras') })}>Pasar a obra (seguimiento en el taller)</button>
+      {quote.job && (
+        <Link to={`/obras?abrir=${quote.id}`} className="alert">Obra en el taller: {STAGE_LABEL[quote.job.stage]}{quote.job.deliveryDate ? ` · entrega ${formatDay(quote.job.deliveryDate)}` : ''}<span>Ver</span></Link>
+      )}
+      {open ? (
+        <details className="more-fold">
+          <summary>Más opciones</summary>
+          <div className="more-fold-body">
+            {quote.status === 'pending'
+              ? <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'accepted'))}>Aceptada, todavía sin anticipo</button>
+              : <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'pending'))}>Volver a pendiente</button>}
+            {!quote.job && <button type="button" className="btn ghost" onClick={() => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate(`/obras?abrir=${quote.id}`) })}>Solo pasar a obra (sin cobrar todavía)</button>}
+            <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">Editar la cotización</Link>
+          </div>
+        </details>
+      ) : quote.status === 'rejected' ? (
+        <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">Editar la cotización</Link>
+      ) : !quote.job && !data.orphan ? (
+        <button type="button" className="btn ghost" onClick={() => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate(`/obras?abrir=${quote.id}`) })}>Pasar a obra (seguimiento en el taller)</button>
       ) : null}
-      {quote.status !== 'converted' && <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">Editar la cotización</Link>}
 
       <details className="more-fold">
         <summary>Más: color, imagen con IA, contrato, opciones y 3D</summary>
@@ -247,68 +251,3 @@ export default function QuoteDetail({ business }: { business: Business }) {
 }
 
 const heading = (d: { numberLabel: string; title: string }) => `Cotización ${d.numberLabel}${d.title ? ` · ${d.title}` : ''}`
-
-type Opts = { credit: boolean; dueDate?: string; method: PaymentMethod; advanceCents?: number }
-
-function ConvertPanel(props: {
-  business: Business
-  total: number
-  today: string
-  /** Lo que la cotización ya pedía: anticipo y fecha estimada de pago. */
-  defaults: { advanceCents: number; dueDate?: string; advanceNow?: boolean }
-  lowStock: string[]
-  onCancel: () => void
-  onConfirm: (o: Opts) => Promise<void>
-}) {
-  const [credit, setCredit] = useState(props.defaults.advanceCents > 0 || !!props.defaults.dueDate || !!props.defaults.advanceNow)
-  const [method, setMethod] = useState<PaymentMethod>('cash')
-  const [due, setDue] = useState(props.defaults.dueDate ?? '')
-  // Por defecto, el anticipo que pedía la cotización; si no pedía, el 50 %.
-  const [advance, setAdvance] = useState(toInput(props.defaults.advanceCents || halfOf(props.total)))
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const money = (c: number) => formatMoney(c, props.business.currency)
-
-  async function confirm(e: React.FormEvent) {
-    e.preventDefault()
-    setError('')
-    const advanceCents = credit && advance.trim() ? parseMoney(advance) : undefined
-    if (advanceCents === null) return setError('El anticipo no es válido')
-    if (advanceCents !== undefined && advanceCents > props.total) return setError(`El anticipo no puede superar el total (${money(props.total)})`)
-    setBusy(true)
-    await props.onConfirm({ credit, dueDate: credit ? due || undefined : undefined, method, advanceCents: advanceCents || undefined })
-    setBusy(false)
-  }
-
-  return (
-    <form onSubmit={confirm} className="card form" aria-label="Convertir en venta">
-      <h2>Convertir en venta · {money(props.total)}</h2>
-      <div className="tabs" role="tablist" aria-label="Forma de pago">
-        <button type="button" role="tab" aria-selected={!credit} className={`tab-btn ${!credit ? 'on' : ''}`} onClick={() => setCredit(false)}>Contado</button>
-        <button type="button" role="tab" aria-selected={credit} className={`tab-btn ${credit ? 'on' : ''}`} onClick={() => setCredit(true)}>Fiado</button>
-      </div>
-      {credit ? (
-        <>
-          <AdvanceField label="Anticipo recibido ahora" totalCents={props.total} value={advance} onChange={setAdvance} currency={props.business.currency} allowNone />
-          <label>
-            Fecha límite para el resto (opcional)
-            <DateInput value={due} onChange={(e) => setDue(e.target.value)} />
-          </label>
-        </>
-      ) : null}
-      <label>
-        {credit ? 'Método del anticipo' : 'Método de pago'}
-        <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)}>
-          {METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>
-      </label>
-      {props.lowStock.map((w) => <p key={w} className="warn"><TriangleAlert className="i-inline" aria-hidden /> {w}. Puedes convertir igual: el stock quedará en negativo.</p>)}
-      <p className="muted">Se crea una venta con estos mismos artículos y precios, y se descuenta el inventario.</p>
-      {error && <p className="error" role="alert">{error}</p>}
-      <div className="quick">
-        <button type="button" className="btn ghost" onClick={props.onCancel}>Cancelar</button>
-        <button type="submit" className="btn sale" disabled={busy}>{busy ? 'Convirtiendo…' : 'Convertir'}</button>
-      </div>
-    </form>
-  )
-}

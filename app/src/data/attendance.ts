@@ -2,8 +2,10 @@
 // Cada persona y cada turno es su propia fila (tabla `doc`), así dos teléfonos no se pisan.
 import { ensureCategory } from './categories'
 import { addDays, formatDay } from './dates'
+import { db } from './db'
 import { listDocs, removeDoc, saveDoc } from './docs'
-import { createExpense } from './transactions'
+import { actorId } from './team'
+import { createExpense, voidLinkedTransaction } from './transactions'
 import type { PaymentMethod, Transaction } from './types'
 
 /** Lo que se paga la hora si no se pone otra cosa: $50. */
@@ -11,7 +13,7 @@ export const DEFAULT_RATE_CENTS = 5000
 
 export interface Worker { id: string; name: string; rateCents: number; phone?: string; active: boolean }
 /** Un turno: día (AAAA-MM-DD), hora de entrada y de salida ('HH:MM'); sin salida = sigue trabajando. */
-export interface Shift { id: string; workerId: string; day: string; in: string; out?: string; breakMin?: number; note?: string; paidAt?: string }
+export interface Shift { id: string; workerId: string; day: string; in: string; out?: string; breakMin?: number; note?: string; paidAt?: string; /** El gasto de «Nómina» que lo pagó (para poder deshacer el pago). */ payExpenseId?: string }
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
@@ -84,11 +86,18 @@ export async function clockIn(businessId: string, workerId: string, day: string,
   return s
 }
 
-/** Marca la salida del turno abierto. */
-export async function clockOut(businessId: string, shiftId: string, time: string): Promise<Shift> {
+/** Un turno de más de esto casi seguro trae mal la hora de salida (se pide confirmar). */
+export const LONG_SHIFT_MIN = 14 * 60
+
+/**
+ * Marca la salida del turno abierto con la hora de ahorita. `today` es el día de hoy en el negocio: si la entrada es
+ * de otro día, la salida se olvidó y no se sella (saldrían casi 24 horas pagadas); se pide la hora a mano.
+ */
+export async function clockOut(businessId: string, shiftId: string, time: string, today: string): Promise<Shift> {
   const s = (await listShifts(businessId)).find((x) => x.id === shiftId)
   if (!s) throw new Error('No se encontró la entrada')
   if (s.out) throw new Error('Ese turno ya tiene salida')
+  if (s.day !== today) throw new Error('Ese turno se quedó abierto desde otro día. Pon a qué hora salió.')
   // Si marcó entrada y salida en el mismo minuto, se guarda un minuto después para no perder el turno.
   const out = time === s.in ? `${s.in.slice(0, 3)}${String((Number(s.in.slice(3)) + 1) % 60).padStart(2, '0')}` : time
   const next = { ...s, out }
@@ -128,16 +137,37 @@ export function weekRows(workers: Worker[], shifts: Shift[], monday: string): We
 /** Paga lo que se le debe de la semana: anota el gasto en «Nómina» y marca esos turnos como pagados. */
 export async function payWorkerWeek(businessId: string, row: Pick<WeekRow, 'worker' | 'shifts' | 'dueMinutes'>, monday: string, cents: number, method: PaymentMethod = 'cash'): Promise<Transaction> {
   if (!Number.isInteger(cents) || cents <= 0) throw new Error('No hay nada que pagar')
-  const due = row.shifts.filter((s) => !s.paidAt && s.out)
-  if (!due.length) throw new Error('No hay turnos por pagar')
-  const category = await ensureCategory(businessId, 'expense', 'Nómina')
-  const expense = await createExpense(businessId, {
-    amountCents: cents, categoryId: category.id, paymentMethod: method,
-    concept: `Pago de ${row.worker.name} · semana del ${formatDay(monday)} (${hoursOf(row.dueMinutes)} h)`.slice(0, 140),
+  const ids = new Set(row.shifts.filter((s) => !s.paidAt && s.out).map((s) => s.id))
+  const createdBy = await actorId(businessId)
+  // Todo o nada, y los turnos se vuelven a leer aquí dentro: un segundo toque ya los encuentra pagados.
+  return db.transaction('rw', [db.doc, db.category, db.txn], async () => {
+    const due = (await listShifts(businessId)).filter((s) => ids.has(s.id) && !s.paidAt && s.out)
+    if (!due.length) throw new Error('No hay turnos por pagar')
+    const category = await ensureCategory(businessId, 'expense', 'Nómina')
+    const expense = await createExpense(businessId, {
+      amountCents: cents, categoryId: category.id, paymentMethod: method, createdBy, payroll: { kind: 'shifts' },
+      concept: `Pago de ${row.worker.name} · semana del ${formatDay(monday)} (${hoursOf(row.dueMinutes)} h)`.slice(0, 140),
+    })
+    const paidAt = new Date().toISOString()
+    for (const s of due) await saveDoc(businessId, 'shift', { ...s, paidAt, payExpenseId: expense.id })
+    return expense
   })
-  const paidAt = new Date().toISOString()
-  for (const s of due) await saveDoc(businessId, 'shift', { ...s, paidAt })
-  return expense
+}
+
+/** Los pagos de la semana que se pueden deshacer: un gasto de «Nómina» por cada vez que se le pagó. */
+export function weekPayments(shifts: Shift[]): string[] {
+  return [...new Set(shifts.map((s) => s.payExpenseId).filter((x): x is string => !!x))]
+}
+
+/** Deshace un pago: borra su gasto de «Nómina» y esos turnos vuelven a quedar por pagar (y se pueden corregir). */
+export async function undoWorkerPay(businessId: string, expenseId: string): Promise<void> {
+  await db.transaction('rw', [db.doc, db.txn, db.txnItem, db.product, db.productVariant, db.stockMovement, db.payment, db.quote], async () => {
+    const paid = (await listShifts(businessId)).filter((s) => s.payExpenseId === expenseId)
+    if (!paid.length) throw new Error('Ese pago ya no existe')
+    const expense = await db.txn.get(expenseId)
+    if (expense && !expense.deletedAt) await voidLinkedTransaction(expenseId)
+    for (const s of paid) await saveDoc(businessId, 'shift', { ...s, paidAt: undefined, payExpenseId: undefined })
+  })
 }
 
 /** Resumen de la semana para mandárselo a la persona. */

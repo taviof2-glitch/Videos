@@ -17,9 +17,9 @@ describe('despiece', () => {
 
   it('closet: torres sueltas de 60 × 60 con su piso, techo, entrepaños y fondo', () => {
     // Con maletero (40 cm) las torres llegan hasta su piso: 240 − 40 − 1.6
-    expect(find('closet', 'Costado de torre')).toMatchObject({ qty: 4, largo: 198.4, ancho: 60 })
+    expect(find('closet', 'Lateral de torre')).toMatchObject({ qty: 4, largo: 198.4, ancho: 60 })
     expect(find('closet', 'Techo de torre')).toMatchObject({ qty: 2, largo: 60, ancho: 56.8 })
-    expect(find('closet', 'Entrepaño')).toMatchObject({ qty: 6, largo: 58, ancho: 56.6 })
+    expect(find('closet', 'Repisa')).toMatchObject({ qty: 6, largo: 58, ancho: 56.6 })
     // El fondo va por torre: cabe en una hoja.
     expect(find('closet', 'Fondo de torre')).toMatchObject({ qty: 2, largo: 198, ancho: 59.6, material: 'fondo' })
     expect(find('closet', 'División vertical')).toBeUndefined()
@@ -140,9 +140,9 @@ describe('cocina por módulos de 1 m como máximo', () => {
   it('cada módulo es un mueble completo: costados, piso, amarres, zoclo, puertas y fondo', () => {
     const p = cutList(bajo(250))
     const get = (name: string) => p.find((x) => x.name === name)
-    expect(get('Costado')).toMatchObject({ qty: 6, largo: 80, ancho: 58 }) // 3 módulos × 2
-    expect(get('Piso (módulo de 100)')).toMatchObject({ qty: 2, largo: 96.8 })
-    expect(get('Piso (módulo de 50)')).toMatchObject({ qty: 1, largo: 58, ancho: 46.8 })
+    expect(get('Lateral')).toMatchObject({ qty: 6, largo: 80, ancho: 58 }) // 3 módulos × 2
+    expect(get('Base (módulo de 100)')).toMatchObject({ qty: 2, largo: 96.8 })
+    expect(get('Base (módulo de 50)')).toMatchObject({ qty: 1, largo: 58, ancho: 46.8 })
     // 2 + 2 puertas en los módulos de 1 m y una sola en el angosto; como miden lo mismo, van en una línea
     expect(get('Puerta')).toMatchObject({ qty: 5, largo: 79.7, ancho: 49.7 })
     expect(get('Zoclo (módulo de 100)')).toMatchObject({ qty: 2, largo: 100 })
@@ -151,7 +151,7 @@ describe('cocina por módulos de 1 m como máximo', () => {
 
   it('con módulos iguales no hace falta decir de cuál es cada pieza', () => {
     const names = cutList(bajo(200)).map((x) => x.name)
-    expect(names).toContain('Piso')
+    expect(names).toContain('Base')
     expect(names.some((n) => n.includes('módulo'))).toBe(false)
     expect(cutList(bajo(200)).find((x) => x.name === 'Puerta')).toMatchObject({ qty: 4 })
   })
@@ -166,15 +166,15 @@ describe('cocina: cajones solo en algunos módulos', () => {
     expect(drawerModules(s)).toBe(1)
     expect(get(s, 'Frente de cajón')).toMatchObject({ qty: 3, largo: 98.1, ancho: 26.4 }) // 80 / 3 − 0.3 de alto
     expect(get(s, 'Puerta')).toMatchObject({ qty: 4 }) // 2 módulos × 2 puertas
-    expect(get(s, 'Entrepaño')).toMatchObject({ qty: 2 })
-    expect(get(s, 'Costado')).toMatchObject({ qty: 6 })
+    expect(get(s, 'Repisa')).toMatchObject({ qty: 2 })
+    expect(get(s, 'Lateral')).toMatchObject({ qty: 6 })
   })
 
   it('2 cajones en 2 módulos: esos módulos llevan solo cajones, a todo el alto', () => {
     const s = cocina({ cajones: 2, modCajones: 2 })
     expect(get(s, 'Frente de cajón')).toMatchObject({ qty: 4, ancho: 39.7 }) // 80 / 2 − 0.3
     expect(get(s, 'Puerta')).toMatchObject({ qty: 2, largo: 79.7 }) // solo el módulo de puertas
-    expect(get(s, 'Entrepaño')).toMatchObject({ qty: 1 })
+    expect(get(s, 'Repisa')).toMatchObject({ qty: 1 })
   })
 
   it('todos los módulos de cajones: no hay puertas', () => {
@@ -207,8 +207,8 @@ describe('closet: torres de 60 cm con espacio libre, puertas corredizas y tubos'
   it('cajones y entrepaños son por torre', () => {
     const s = closet({ divisiones: 2, cajones: 2, entrepanos: 3 }) // 3 torres
     expect(get(s, 'Frente de cajón')).toMatchObject({ qty: 6, largo: 56.5 })
-    expect(get(s, 'Entrepaño')).toMatchObject({ qty: 9 })
-    expect(get(s, 'Costado de torre')).toMatchObject({ qty: 6 })
+    expect(get(s, 'Repisa')).toMatchObject({ qty: 9 })
+    expect(get(s, 'Lateral de torre')).toMatchObject({ qty: 6 })
   })
 
   it('los tubos van al ancho del espacio libre y no entran en las hojas', () => {
@@ -228,23 +228,23 @@ describe('closet: torres de 60 cm con espacio libre, puertas corredizas y tubos'
   })
 
   it('maletero: un piso corrido arriba; sin él las torres van de piso a techo', () => {
-    expect(get(closet(), 'Piso de maletero')).toMatchObject({ qty: 1, largo: 240, ancho: 60 })
+    expect(get(closet(), 'Maletero')).toMatchObject({ qty: 1, largo: 240, ancho: 60 })
     // Un closet más largo que la hoja lleva el piso del maletero en tramos iguales.
-    expect(get(closet({ largo: 300 }), 'Piso de maletero')).toMatchObject({ qty: 2, largo: 150, ancho: 60 })
+    expect(get(closet({ largo: 300 }), 'Maletero')).toMatchObject({ qty: 2, largo: 150, ancho: 60 })
     const sin = closet({ maletero: false })
-    expect(get(sin, 'Piso de maletero')).toBeUndefined()
-    expect(get(sin, 'Costado de torre')).toMatchObject({ largo: 240 })
+    expect(get(sin, 'Maletero')).toBeUndefined()
+    expect(get(sin, 'Lateral de torre')).toMatchObject({ largo: 240 })
     expect(get(sin, 'Fondo de torre')).toMatchObject({ largo: 239.6 })
     // Un closet guardado antes, sin el dato, lleva maletero.
     const { maletero: _m, ...viejo } = closet()
-    expect(get(viejo, 'Piso de maletero')).toBeTruthy()
+    expect(get(viejo, 'Maletero')).toBeTruthy()
   })
 
   it('empotrado no lleva costados exteriores; se pueden pedir 1 o 2, de piso a techo', () => {
-    expect(get(closet(), 'Costado exterior')).toBeUndefined()
-    expect(get(closet({ costados: 1 }), 'Costado exterior')).toMatchObject({ qty: 1, largo: 240, ancho: 60 })
-    expect(get(closet({ costados: 2 }), 'Costado exterior')).toMatchObject({ qty: 2 })
-    expect(get(closet({ costados: 5 }), 'Costado exterior')).toMatchObject({ qty: 2 })
+    expect(get(closet(), 'Lateral exterior')).toBeUndefined()
+    expect(get(closet({ costados: 1 }), 'Lateral exterior')).toMatchObject({ qty: 1, largo: 240, ancho: 60 })
+    expect(get(closet({ costados: 2 }), 'Lateral exterior')).toMatchObject({ qty: 2 })
+    expect(get(closet({ costados: 5 }), 'Lateral exterior')).toMatchObject({ qty: 2 })
   })
 
   it('todo el closet cabe en hojas: ninguna pieza queda fuera', () => {

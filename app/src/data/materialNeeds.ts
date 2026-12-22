@@ -3,17 +3,20 @@
 // los muebles de Bases. El material se reparte a las obras en orden de fecha de entrega (la más cercana primero).
 import { calcBase, type BaseState } from './bases'
 import { listContacts } from './contacts'
-import { listJobs, shoppingList, type JobItem, type ShoppingItem } from './jobs'
+import { addDays } from './dates'
+import { listJobs, type JobItem } from './jobs'
+import { shoppingList, type ShoppingItem } from './jobProfit'
 import { bestPrice, listMaterials } from './materials'
-import { matchMaterial } from './materialUse'
+import { findMaterial, withColor, withColorName } from './materialUse'
+import { sameUnit } from './quantity'
 import { listQuotes } from './quotes'
 import { tarimaItems } from './tarima'
 import { anuncioItems } from './anuncio'
 import { jobOf, quoterSettings, RECEPTION_KEY, receptionState, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import { tapiz, type TapizSpec } from './tapiz'
-import type { Business, Quote, WorkMaterial } from './types'
+import type { Business, Contact, Quote, WorkMaterial } from './types'
 
-const WHOLE = ['hojas', 'piezas', 'pares', 'cajas']
+export const WHOLE = ['hojas', 'piezas', 'pares', 'cajas']
 const r1 = (x: number) => Math.round(x * 10) / 10
 export const PRE_CUT = ['anticipo', 'material', 'corte']
 
@@ -54,7 +57,7 @@ export function tapizItems(spec: TapizSpec, cfg: QuoterConfig, n = 1): ShoppingI
   return out
 }
 
-export type NeedItem = ShoppingItem & { /** Calculado por metro (sin medidas), aproximado. */ est?: boolean; /** Material del taller elegido a mano. */ materialId?: string }
+export type NeedItem = ShoppingItem & { /** Calculado por metro (sin medidas), aproximado. */ est?: boolean; /** Material del taller elegido a mano. */ materialId?: string; /** Color de la cotización, para los tableros que no dicen el suyo. */ color?: string }
 
 /**
  * Todo lo que lleva una cotización: su despiece del Cotizador, los muebles de Bases (sueltos o en partidas) y, si se
@@ -86,43 +89,65 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
       add('Jaladeras', t.j, 'piezas')
     }
   }
-  return items
+  return withColor(items, q.color)
 }
 
 /** Lo que lleva una obra: lo de su cotización más lo que se le agregó a mano. */
 export function jobItems(j: JobItem, business: Business): NeedItem[] {
-  if (j.job.materialList) return j.job.materialList.filter((m) => m.qty > 0 && m.name.trim())
+  if (j.job.materialList) return withColor(j.job.materialList.filter((m) => m.qty > 0 && m.name.trim()), j.quote?.color)
   return autoItems(j, business)
 }
 
 /** El cálculo automático (cotización + lo agregado a mano), sin la lista editada. */
 export function autoItems(j: JobItem, business: Business): NeedItem[] {
-  return [...(j.quote ? quoteItems(j.quote, business) : []), ...(j.job.extraMaterial ?? []).filter((m) => m.qty > 0 && m.name.trim())]
+  return [...(j.quote ? quoteItems(j.quote, business) : []), ...withColor((j.job.extraMaterial ?? []).filter((m) => m.qty > 0 && m.name.trim()), j.quote?.color)]
 }
 
-/** El material del taller de un renglón: el elegido a mano o el que más se parece por nombre. */
-export const itemMaterialId = (it: NeedItem, materials: WorkMaterial[]) => (it.materialId && materials.some((m) => m.id === it.materialId) ? it.materialId : matchMaterial(it.name, materials))
+/**
+ * Un renglón contra el taller: su material (el elegido a mano o el que corresponde por nombre y color), `clash` (la unidad
+ * del taller) si se cuentan distinto y no se puede comparar, o `choose` si hay ese tablero en varios colores (cuáles).
+ */
+export function resolveItem(it: NeedItem, materials: WorkMaterial[]): { material?: WorkMaterial; clash?: string; choose?: WorkMaterial[] } {
+  const chosen = materials.find((x) => x.id === it.materialId)
+  const f = chosen ? { id: chosen.id, among: [] as string[] } : findMaterial(it.name, materials, it.color)
+  if (f.among.length) return { choose: materials.filter((x) => f.among.includes(x.id)) }
+  const m = materials.find((x) => x.id === f.id)
+  if (!m) return {}
+  return sameUnit(it.unit, m.unit) ? { material: m } : { clash: m.unit }
+}
 
-export type NeedJob = { id: string; label: string; due?: string; kind: 'obra' | 'aceptada'; items: (NeedItem & { key: string; missing: number })[]; ready: boolean }
-export type NeedLine = { key: string; name: string; unit: string; need: number; have: number; short: number; materialId: string; supplier: string; priceCents: number; jobs: string[] }
+/** Aviso corto cuando la obra y el taller cuentan el material en unidades distintas. */
+export const clashNote = (unit: string, shopUnit: string) => `La obra lo pide en ${unit} y el taller lo cuenta en ${shopUnit}. Revisa.`
+
+export type NeedJob = { id: string; label: string; due?: string; kind: 'obra' | 'aceptada'; items: (NeedItem & { key: string; missing: number; clash?: string; /** Falta elegir el color. */ choose?: boolean })[]; ready: boolean }
+export type NeedLine = {
+  key: string; name: string; unit: string; need: number; have: number; short: number; materialId: string; supplier: string; priceCents: number; jobs: string[]
+  /** El taller lo cuenta en esta otra unidad: no se compara ni entra al pedido. */
+  clash?: string
+  /** Hay de varios colores y falta elegir cuál (en esta obra o cotización): no se compara ni entra al pedido. */
+  choose?: { id: string; kind: NeedJob['kind'] }
+}
 export type Needs = { lines: NeedLine[]; jobs: NeedJob[]; buyCents: number; unknown: NeedLine[] }
 
 export async function materialNeeds(business: Business, includeAccepted = false): Promise<Needs> {
+  const [jobs, customers, quotes] = await Promise.all([listJobs(business.id), listContacts(business.id, 'customer'), includeAccepted ? listQuotes(business.id) : []])
+  return needsOf(business, jobs, customers, quotes)
+}
+
+/** Lo mismo con las obras y los clientes ya leídos. `quotes`: las cotizaciones cuyas aceptadas también cuentan. */
+export function needsOf(business: Business, jobs: JobItem[], customers: Contact[], quotes: Quote[] = []): Needs {
   const materials = listMaterials(business)
-  const names = new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c.name]))
+  const names = new Map(customers.map((c) => [c.id, c.name]))
   const sources: { id: string; label: string; due?: string; kind: NeedJob['kind']; items: NeedItem[] }[] = []
-  const jobs: JobItem[] = await listJobs(business.id)
   // Todas las obras por cortar, aunque no tengan material calculado (así se ve cuáles faltan por llenar).
   for (const j of jobs) {
     if (!PRE_CUT.includes(j.job.stage) || j.job.materialUse) continue
     sources.push({ id: j.id, label: [names.get(j.contactId ?? ''), j.title].filter(Boolean).join(' · '), due: j.job.deliveryDate, kind: 'obra', items: jobItems(j, business) })
   }
-  if (includeAccepted) {
-    for (const q of await listQuotes(business.id)) {
-      if (q.job || q.status !== 'accepted') continue
-      const items = quoteItems(q, business)
-      if (items.length) sources.push({ id: q.id, label: `${[names.get(q.contactId), q.title].filter(Boolean).join(' · ')} (aceptada)`, kind: 'aceptada', items })
-    }
+  for (const q of quotes) {
+    if (q.job || q.status !== 'accepted') continue
+    const items = quoteItems(q, business)
+    if (items.length) sources.push({ id: q.id, label: `${[names.get(q.contactId), q.title].filter(Boolean).join(' · ')} (aceptada)`, kind: 'aceptada', items })
   }
   sources.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'obra' ? -1 : 1) || (a.due ?? '9999').localeCompare(b.due ?? '9999'))
 
@@ -131,10 +156,12 @@ export async function materialNeeds(business: Business, includeAccepted = false)
   const out: NeedJob[] = []
   for (const s of sources) {
     const items = s.items.map((it) => {
-      const materialId = itemMaterialId(it, materials)
-      const key = materialId || it.name
-      const m = materials.find((x) => x.id === materialId)
-      const cur = lines.get(key) ?? { key, name: m?.name ?? it.name, unit: m?.unit ?? it.unit, need: 0, have: m?.stock ?? 0, short: 0, materialId, supplier: '', priceCents: 0, jobs: [] }
+      const { material: m, clash, choose } = resolveItem(it, materials)
+      const name = m?.name ?? withColorName(it)
+      const materialId = m?.id ?? ''
+      // Con otra unidad va en su propio renglón, con su nombre y su unidad, sin tocar las existencias.
+      const key = materialId || (clash || choose ? `${name}·${it.unit}${choose ? '·color' : ''}` : name)
+      const cur = lines.get(key) ?? { key, name, unit: m?.unit ?? it.unit, need: 0, have: m?.stock ?? 0, short: 0, materialId, supplier: '', priceCents: 0, jobs: [], ...(clash && { clash }), ...(choose && { choose: { id: s.id, kind: s.kind } }) }
       cur.need = r1(cur.need + it.qty)
       if (!cur.jobs.includes(s.label)) cur.jobs.push(s.label)
       lines.set(key, cur)
@@ -142,16 +169,40 @@ export async function materialNeeds(business: Business, includeAccepted = false)
       const avail = materialId ? left.get(materialId) ?? 0 : 0
       const take = Math.min(avail, it.qty)
       if (materialId) left.set(materialId, r1(avail - take))
-      return { ...it, name: m?.name ?? it.name, unit: m?.unit ?? it.unit, key, missing: r1(it.qty - take) }
+      // Falta elegir el color: solo se dice que falta si ni juntando todos los colores alcanza.
+      const missing = clash ? 0 : choose ? r1(Math.max(0, it.qty - choose.reduce((a, x) => a + x.stock, 0))) : r1(it.qty - take)
+      return { ...it, name, key, missing, ...(clash && { clash }), ...(choose && { choose: true }) }
     })
-    out.push({ id: s.id, label: s.label, due: s.due, kind: s.kind, items, ready: items.length > 0 && items.every((i) => i.missing <= 0) })
+    out.push({ id: s.id, label: s.label, due: s.due, kind: s.kind, items, ready: items.length > 0 && items.every((i) => i.missing <= 0 && !i.clash && !i.choose) })
   }
   const all = [...lines.values()].map((l) => {
     const m = materials.find((x) => x.id === l.materialId)
-    const raw = Math.max(0, r1(l.need - l.have))
+    const raw = l.clash || l.choose ? 0 : Math.max(0, r1(l.need - l.have))
     const best = m ? bestPrice(m) : undefined
     return { ...l, short: WHOLE.includes(l.unit) ? Math.ceil(raw) : raw, supplier: best?.supplier ?? '', priceCents: best?.priceCents ?? 0 }
   })
   all.sort((a, b) => (b.short > 0 ? 1 : 0) - (a.short > 0 ? 1 : 0) || a.name.localeCompare(b.name, 'es'))
-  return { lines: all, jobs: out, buyCents: all.reduce((s, l) => s + Math.round(l.short * l.priceCents), 0), unknown: all.filter((l) => !l.materialId) }
+  return { lines: all, jobs: out, buyCents: all.reduce((s, l) => s + Math.round(l.short * l.priceCents), 0), unknown: all.filter((l) => !l.materialId && !l.clash && !l.choose) }
+}
+
+/** Una obra por entregar pronto a la que todavía le falta comprar material. */
+export type MaterialDue = { id: string; title: string; due: string; missing: number }
+
+/** Días antes de la entrega en que ya urge tener el material. */
+export const MATERIAL_DUE_DAYS = 7
+
+/**
+ * Obras que se entregan en 7 días o menos (o ya se atrasaron) y siguen sin material, la más próxima primero. Solo las
+ * que están «Por empezar»: en «Material comprado» el dueño ya dijo que lo tiene, aunque no esté dado de alta en el taller.
+ */
+export function materialDue(business: Business, jobs: JobItem[], today: string): MaterialDue[] {
+  const limit = addDays(today, MATERIAL_DUE_DAYS)
+  const soon = new Map(jobs.filter((j) => j.job.stage === 'anticipo' && !!j.job.deliveryDate && j.job.deliveryDate <= limit).map((j) => [j.id, j]))
+  if (!soon.size) return []
+  // El reparto se hace con todas las obras por cortar, para no contar dos veces la misma hoja del taller.
+  return needsOf(business, jobs, []).jobs.flatMap((n) => {
+    const j = soon.get(n.id)
+    const missing = n.items.filter((i) => i.missing > 0).length
+    return j && missing > 0 ? [{ id: j.id, title: j.title, due: j.job.deliveryDate!, missing }] : []
+  })
 }

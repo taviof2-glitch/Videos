@@ -23,10 +23,10 @@ export async function askAssistant(messages: ChatMessage[], context: string): Pr
     })
     const body = (await res.json().catch(() => null)) as { text?: string; message?: string; action?: import('../data/assistant').SaleAction | import('../data/actions').AppAction } | null
     if (body?.text) return { text: body.text, ...(body.action && typeof body.action === 'object' && typeof body.action.type === 'string' && { action: body.action }) }
-    throw new AssistantError(body?.message ?? 'El asistente no pudo contestar. Intenta de nuevo.')
+    throw new AssistantError(body?.message ?? 'El asistente no pudo contestar. Vuelve a intentar.')
   } catch (e) {
     if (e instanceof AssistantError) throw e
-    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
+    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Vuelve a intentar.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
   } finally {
     clearTimeout(timer)
   }
@@ -46,10 +46,10 @@ export async function analyzeFurniture(input: { image?: string; images?: string[
     const res = await fetch('/api/furniture', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(input), signal: ctrl.signal })
     const body = (await res.json().catch(() => null)) as (FurnitureGuess & { message?: string }) | null
     if (body?.key) return body
-    throw new AssistantError(body?.message ?? 'El asistente no pudo analizar la foto. Intenta de nuevo.')
+    throw new AssistantError(body?.message ?? 'El asistente no pudo analizar la foto. Vuelve a intentar.')
   } catch (e) {
     if (e instanceof AssistantError) throw e
-    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
+    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Vuelve a intentar.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
   } finally {
     clearTimeout(timer)
   }
@@ -69,10 +69,10 @@ export async function readTicket(input: { image: string; mediaType?: string; mat
     const res = await fetch('/api/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(input), signal: ctrl.signal })
     const body = (await res.json().catch(() => null)) as (TicketRead & { message?: string }) | null
     if (body && Array.isArray(body.lines)) return body
-    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el ticket. Intenta de nuevo.')
+    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el ticket. Vuelve a intentar.')
   } catch (e) {
     if (e instanceof AssistantError) throw e
-    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
+    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Vuelve a intentar.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
   } finally {
     clearTimeout(timer)
   }
@@ -91,10 +91,10 @@ export async function readTransfer(input: { image: string; mediaType?: string })
     const res = await fetch('/api/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...input, kind: 'pago' }), signal: ctrl.signal })
     const body = (await res.json().catch(() => null)) as { pay?: TransferRead; message?: string } | null
     if (body?.pay && typeof body.pay.amountCents === 'number') return body.pay
-    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el comprobante. Intenta de nuevo.')
+    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el comprobante. Vuelve a intentar.')
   } catch (e) {
     if (e instanceof AssistantError) throw e
-    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
+    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Vuelve a intentar.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
   } finally {
     clearTimeout(timer)
   }
@@ -113,10 +113,10 @@ export async function readHousePlan(input: { image: string; mediaType?: string; 
     const res = await fetch('/api/plan', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(input), signal: ctrl.signal })
     const body = (await res.json().catch(() => null)) as (PlanRead & { message?: string }) | null
     if (body && Array.isArray(body.lines)) return body
-    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el plano. Intenta de nuevo.')
+    throw new AssistantError(body?.message ?? 'El asistente no pudo leer el plano. Vuelve a intentar.')
   } catch (e) {
     if (e instanceof AssistantError) throw e
-    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Intenta de nuevo.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
+    throw new AssistantError(ctrl.signal.aborted ? 'El asistente tardó demasiado. Vuelve a intentar.' : 'No se pudo conectar con el asistente. Revisa tu internet.')
   } finally {
     clearTimeout(timer)
   }

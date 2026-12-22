@@ -73,7 +73,7 @@ export async function POST(request: Request): Promise<Response> {
   const kind = body.kind === 'lista' || body.kind === 'pago' ? body.kind : 'ticket'
   const pdf = kind === 'lista' && body.mediaType === 'application/pdf'
   const mediaType = body.mediaType === 'image/png' ? 'image/png' : 'image/jpeg'
-  const materials = (Array.isArray(body.materials) ? body.materials : []).filter((m) => m && typeof m.id === 'string' && typeof m.name === 'string').slice(0, MAX_MATERIALS)
+  const materials = (Array.isArray(body.materials) ? body.materials : []).filter((m) => m && typeof m.id === 'string' && typeof m.name === 'string' && typeof m.unit === 'string').slice(0, MAX_MATERIALS)
   if (!image) return json({ error: 'peticion', message: 'Manda la foto del ticket.' }, 400)
   if (image.length > MAX_IMAGE) return json({ error: 'largo', message: pdf ? 'El PDF pesa demasiado. Manda una foto de la hoja que te interesa.' : 'La foto pesa demasiado. Toma otra o recórtala.' }, 413)
 

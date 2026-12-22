@@ -83,8 +83,10 @@ export type OrderMessageLine = { quantity: number; name: string; totalCents: num
 /** El mensaje que se manda por WhatsApp: legible para el negocio, con el código al final para que Conta lo lea. */
 export function buildOrderMessage(o: { businessName: string; lines: OrderMessageLine[]; totalCents: number; customer: string; notes: string; code: string; money: (cents: number) => string }): string {
   const out = [`Hola, quiero hacer un pedido en ${o.businessName}:`, '']
-  for (const l of o.lines) out.push(`${l.quantity} × ${l.name} — ${o.money(l.totalCents)}`)
-  out.push('', `Total: ${o.money(o.totalCents)}`)
+  // Un producto sin precio en el catálogo va «a consultar», nunca en «$0.00».
+  for (const l of o.lines) out.push(`${l.quantity} × ${l.name} — ${l.totalCents ? o.money(l.totalCents) : 'precio a consultar'}`)
+  const ask = o.lines.some((l) => !l.totalCents)
+  out.push('', `Total: ${!ask ? o.money(o.totalCents) : o.totalCents ? `${o.money(o.totalCents)} más lo que está por consultar` : 'por consultar'}`)
   if (o.customer.trim()) out.push(`Nombre: ${o.customer.trim()}`)
   if (o.notes.trim()) out.push(`Notas: ${o.notes.trim()}`)
   out.push('', `Código del pedido (no lo borres): ${o.code}`)

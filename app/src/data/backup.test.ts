@@ -76,6 +76,29 @@ describe('copia de seguridad', () => {
     expect(backupFileName('2026-03-05T10:00:00.000Z')).toBe('copia-houselite-2026-03-05.json')
   })
 
+  it('una copia vieja, de antes de la agenda, los empleados y los guardados, se restaura con esas tablas vacías', async () => {
+    const { business } = await seed()
+    await db.appointment.add({ id: crypto.randomUUID(), businessId: business.id, kind: 'medir', date: '2026-12-24', title: 'Sobra', address: '', note: '', createdAt: '', updatedAt: '' })
+    const file = await exportBackup()
+    const { doc: _d, appointment: _a, employee: _e, order: _o, orderItem: _oi, productVariant: _v, ...old } = file.tables
+    const summary = await importBackup(JSON.stringify({ ...file, version: 1, tables: old }))
+    expect(summary).toMatchObject({ products: 1, contacts: 2 })
+    expect(await db.appointment.count()).toBe(0)
+    expect(await db.doc.count()).toBe(0)
+    expect((await getCurrentBusiness())?.id).toBe(business.id)
+  })
+
+  it('un respaldo de la nube (sin negocio abierto anotado) deja abierto el negocio más antiguo, no la bienvenida', async () => {
+    const { business } = await seed()
+    const file = await exportBackup()
+    const nuevo = { ...file.tables.business[0], id: crypto.randomUUID(), name: 'Otro', createdAt: '2099-01-01T00:00:00.000Z' }
+    await importBackup(JSON.stringify({ ...file, tables: { ...file.tables, business: [nuevo, ...file.tables.business], meta: [] } }))
+    expect((await getCurrentBusiness())?.id).toBe(business.id)
+    // Y si el que estaba anotado ya no viene en la copia, igual.
+    await importBackup(JSON.stringify({ ...file, tables: { ...file.tables, meta: [{ key: 'currentBusinessId', value: 'no-existe' }] } }))
+    expect((await getCurrentBusiness())?.id).toBe(business.id)
+  })
+
   it('cubre todas las tablas de la base (si falla, añade la nueva a BACKUP_TABLES)', () => {
     expect(db.tables.map((t) => t.name).filter((n) => !(DEVICE_TABLES as readonly string[]).includes(n)).sort()).toEqual([...BACKUP_TABLES].sort())
   })
@@ -104,8 +127,10 @@ describe('archivos inválidos: no cambian nada', () => {
   it('rechaza copias incompletas o con filas dañadas', async () => {
     const file = await good()
     const before = await snapshot()
-    const { txn: _omit, ...withoutTxn } = file.tables
-    await expect(importBackup(JSON.stringify({ ...file, tables: withoutTxn }))).rejects.toThrow(/falta la tabla "txn"/)
+    const { business: _omit, ...withoutBusiness } = file.tables
+    await expect(importBackup(JSON.stringify({ ...file, tables: withoutBusiness }))).rejects.toThrow(/falta la tabla "business"/)
+    await expect(importBackup(JSON.stringify({ ...file, tables: { ...file.tables, business: [] } }))).rejects.toThrow(/ningún negocio/)
+    await expect(importBackup(JSON.stringify({ ...file, tables: { ...file.tables, txn: 'x' } }))).rejects.toThrow(/falta la tabla "txn"/)
     await expect(importBackup(JSON.stringify({ ...file, tables: { ...file.tables, contact: [{ name: 'sin id' }] } }))).rejects.toThrow(/fila de "contact"/)
     await expect(importBackup(JSON.stringify({ ...file, tables: { ...file.tables, meta: [{ id: 'x' }] } }))).rejects.toThrow(/fila de "meta"/)
     await expect(importBackup(JSON.stringify({ ...file, tables: { ...file.tables, product: [{ ...file.tables.product[0], photos: [{ type: 'image/png', data: '%%%no-es-base64%%%' }] }] } }))).rejects.toThrow(/foto/)

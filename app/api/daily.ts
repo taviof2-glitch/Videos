@@ -6,6 +6,9 @@ import { SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
 
 type Req = { method?: string; headers: Record<string, string | string[] | undefined> }
 type Res = { status: (n: number) => Res; json: (b: unknown) => void }
+// Leer los datos de todos los negocios y hacer el respaldo puede pasar de los 10 s que da Vercel por omisión.
+export const config = { maxDuration: 60 }
+
 type Biz = { businessId: string; subs: { endpoint: string; p256dh: string; auth: string }[] | null; rows: DigestRow[] }
 
 export default async function handler(req: Req, res: Res) {
@@ -20,17 +23,24 @@ export default async function handler(req: Req, res: Res) {
   if (!r.ok) return res.status(502).json({ message: 'No se pudieron leer los datos' })
   const list = (await r.json()) as Biz[]
   // Respaldo semanal en la nube (el servidor hace uno cada 6 días como mínimo y guarda los últimos 8).
-  const backups = await fetch(`${SUPABASE_URL}/rest/v1/rpc/make_weekly_backups`, { method: 'POST', headers, body: JSON.stringify({ p_key: process.env.DIGEST_KEY }) }).then((x) => (x.ok ? x.json() : -1), () => -1)
+  const backups: number = await fetch(`${SUPABASE_URL}/rest/v1/rpc/make_weekly_backups`, { method: 'POST', headers, body: JSON.stringify({ p_key: process.env.DIGEST_KEY }) }).then((x) => (x.ok ? (x.json() as Promise<number>) : -1), () => -1)
+  // Si el respaldo falla nadie se enteraba: se avisa al teléfono junto con el resumen del día.
+  const backupFailed = JSON.stringify({ title: '⚠️ No se pudo hacer el respaldo en la nube', body: 'Baja una copia en Más → Copia de seguridad y avísale a quien te ayuda con la app.', url: '/mas', tag: 'respaldo-fallo' })
 
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:avisos@houselite.app', pub, priv)
   let sent = 0
   for (const b of list) {
-    const d = buildDigest(b.rows ?? [])
-    const payloads = [JSON.stringify({ title: d.title, body: d.body, url: '/agenda', tag: 'resumen-del-dia' })]
-    const tz = ((b.rows ?? []).find((r) => r.tbl === 'business')?.data as { timezone?: string } | undefined)?.timezone || 'America/Mexico_City'
-    if (isSunday(tz)) {
-      const w = buildWeekly(b.rows ?? [])
-      payloads.push(JSON.stringify({ title: w.title, body: w.body, url: '/estadisticas', tag: `semana-${todayIn(tz)}` }))
+    const payloads: string[] = backups === -1 ? [backupFailed] : []
+    try {
+      const d = buildDigest(b.rows ?? [])
+      payloads.push(JSON.stringify({ title: d.title, body: d.body, url: '/agenda', tag: 'resumen-del-dia' }))
+      const tz = ((b.rows ?? []).find((r) => r.tbl === 'business')?.data as { timezone?: string } | undefined)?.timezone || 'America/Mexico_City'
+      if (isSunday(tz)) {
+        const w = buildWeekly(b.rows ?? [])
+        payloads.push(JSON.stringify({ title: w.title, body: w.body, url: '/estadisticas', tag: `semana-${todayIn(tz)}` }))
+      }
+    } catch {
+      // Un negocio con datos raros (p. ej. una moneda que no existe) no deja sin resumen a los demás.
     }
     await Promise.all((b.subs ?? []).flatMap((s) => payloads.map(async (payload) => {
       try {

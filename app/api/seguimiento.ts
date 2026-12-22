@@ -1,7 +1,7 @@
 // Página pública de seguimiento de una obra (/s/<código>): el cliente ve en qué etapa va su mueble,
 // la fecha de entrega, fotos del avance y cuánto le falta pagar. Solo existe si el negocio compartió el enlace.
 import webpush from 'web-push'
-import { SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
+import { pageCsp, safeCurrency, safeImg, SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
 
 type Req = { query?: Record<string, string | string[] | undefined>; url?: string; method?: string; body?: unknown }
 type Extra = { warrantyMonths?: number; changes?: { id: string; text: string; cents: number; status: string }[] }
@@ -59,6 +59,7 @@ export default async function handler(req: Req, res: Res) {
   const token = (Array.isArray(raw) ? raw[0] : raw) ?? ''
   res.setHeader('Content-Type', 'text/html; charset=utf-8')
   res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Content-Security-Policy', pageCsp())
   const notFound = () => res.status(404).send(page('Seguimiento', '<section class="card"><h1>Enlace no válido</h1><p class="muted">Este enlace de seguimiento ya no existe. Pide uno nuevo a quien te lo mandó.</p></section>'))
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return notFound()
 
@@ -78,14 +79,16 @@ export default async function handler(req: Req, res: Res) {
   const s = r && r.ok ? ((await r.json()) as Status | null) : null
   if (!s) return notFound()
 
-  const money = (c: number) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: s.business.currency || 'MXN' }).format(c / 100)
+  const fmt = new Intl.NumberFormat('es-MX', { style: 'currency', currency: safeCurrency(s.business.currency) })
+  const money = (c: number) => fmt.format(c / 100)
   const at = Math.max(0, STAGES.indexOf(s.stage))
   const left = Math.max(0, s.totalCents - s.paidCents)
   const name = s.business.name || 'Tu carpintería'
-  const logo = s.business.logo && /^data:image\/(png|jpeg|webp);base64,/.test(s.business.logo) ? `<img src="${s.business.logo}" alt="">` : ''
+  const logoSrc = safeImg(s.business.logo)
+  const logo = logoSrc ? `<img src="${esc(logoSrc)}" alt="">` : ''
   const phone = (s.business.phone ?? '').replace(/\D/g, '')
   const wa = phone ? `https://wa.me/${phone.length === 10 && (s.business.country ?? 'MX') === 'MX' ? `52${phone}` : phone}?text=${encodeURIComponent(`Hola, pregunto por mi pedido: ${s.title}`)}` : ''
-  const photos = (s.photos ?? []).filter((p) => /^data:image\/jpeg;base64,/.test(p)).slice(0, 4)
+  const photos = (Array.isArray(s.photos) ? s.photos : []).map(safeImg).filter(Boolean).slice(0, 4)
 
   const waText = (t: string) => (wa ? `${wa.split('?text=')[0]}?text=${encodeURIComponent(t)}` : '')
   const delivered = !!s.deliveredAt
@@ -107,7 +110,7 @@ ${wa ? `<a class="btn" href="${waText(`Hola, necesito servicio para mi mueble: $
 <div>Ahora: <strong>${esc(LABEL[s.stage] ?? s.stage)}</strong></div>
 ${s.deliveredAt ? `<div class="muted">Entregado el ${esc(day(s.deliveredAt))}.</div>` : s.deliveryDate ? `<div class="muted">Entrega estimada: <strong>${esc(day(s.deliveryDate))}</strong></div>` : ''}</section>
 <section class="card"><h2>Avance</h2><ol class="steps">${STAGES.slice(0, 6).map((k, i) => `<li class="${i < at || s.stage === 'liquidado' ? 'done' : i === at ? 'now' : ''}"><span class="dot">${i < at || s.stage === 'liquidado' ? '✓' : ''}</span>${esc(LABEL[k])}</li>`).join('')}</ol></section>
-${photos.length ? `<section class="card"><h2>Fotos del avance</h2><div class="photos">${photos.map((p) => `<img src="${p}" alt="Foto del avance" loading="lazy">`).join('')}</div></section>` : ''}
+${photos.length ? `<section class="card"><h2>Fotos del avance</h2><div class="photos">${photos.map((p) => `<img src="${esc(p)}" alt="Foto del avance" loading="lazy">`).join('')}</div></section>` : ''}
 ${s.totalCents > 0 ? `<section class="card"><h2>Pagos</h2><div class="row"><span>Total</span><strong>${money(s.totalCents)}</strong></div><div class="row"><span>Pagado</span><span>${money(s.paidCents)}</span></div><div class="row"><span>${left > 0 ? 'Falta' : 'Saldo'}</span><strong>${left > 0 ? money(left) : 'Liquidado ✓'}</strong></div></section>` : ''}
 ${changesHtml}${careHtml}
 ${wa && !delivered ? `<a class="btn" href="${wa}">Escribir por WhatsApp</a>` : ''}

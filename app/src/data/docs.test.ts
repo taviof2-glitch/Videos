@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { db } from './db'
-import { listDocs, migrateDocs, removeDoc, saveDoc } from './docs'
+import { droppedNote, listDocs, migrateDocs, removeDoc, saveDoc } from './docs'
 import { newRoom } from './room'
 
 beforeEach(async () => { await Promise.all(db.tables.map((t) => t.clear())) })
@@ -35,5 +35,20 @@ describe('planos y diseños en su propia fila', () => {
     expect(rooms.map((r) => r.name)).toEqual(['Baño', 'Sala'])
     expect(await listDocs(b.id, 'design')).toHaveLength(1)
     expect((await db.business.get(b.id))?.rooms).toBeUndefined()
+  })
+
+  it('caben cientos de guardados y, si se pasa del tope, dice cuál quitó', async () => {
+    const b = await createBusiness({ name: 'House Lite' })
+    // 61 planos: antes el tope era 60 y el más viejo se iba sin avisar.
+    for (let i = 0; i < 61; i++) expect(await saveDoc(b.id, 'room', { ...newRoom(`Cuarto ${i}`), id: `r${i}` })).toEqual([])
+    expect(await listDocs(b.id, 'room')).toHaveLength(61)
+    // Con el tope lleno (500), guardar uno más quita el más viejo y regresa su nombre.
+    const stamp = (i: number) => new Date(Date.UTC(2020, 0, 1, 0, 0, i)).toISOString()
+    await db.doc.bulkPut(Array.from({ length: 500 }, (_, i) => ({ id: `d${i}`, businessId: b.id, kind: 'design' as const, data: { id: `d${i}`, name: `Diseño ${i}` }, createdAt: stamp(i), updatedAt: stamp(i) })))
+    const gone = await saveDoc(b.id, 'design', { id: 'nuevo', name: 'Clóset nuevo' })
+    expect(gone).toEqual(['Diseño 0'])
+    expect(await listDocs(b.id, 'design')).toHaveLength(500)
+    expect(droppedNote(gone)).toBe(' Se quitó el más viejo: «Diseño 0».')
+    expect(droppedNote([])).toBe('')
   })
 })

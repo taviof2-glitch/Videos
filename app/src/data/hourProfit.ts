@@ -1,7 +1,9 @@
 // Ganancia por hora por tipo de mueble: lo que deja cada hora de trabajo (cobrado sin IVA menos material y gastos de la obra).
 import { jobHours } from './capacity'
 import { categoryLabel, categoryOf } from './galleryCats'
-import { jobProfit, type JobItem } from './jobs'
+import { type JobItem } from './jobs'
+import { jobProfit } from './jobProfit'
+import { dayKey } from './dates'
 import type { Business } from './types'
 
 export type HourProfitRow = { key: string; label: string; jobs: number; hours: number; profitCents: number; perHourCents: number; estimated: boolean }
@@ -10,7 +12,7 @@ export type HourProfitRow = { key: string; label: string; jobs: number; hours: n
 export function hourProfitByType(business: Business, jobs: JobItem[], since?: string): HourProfitRow[] {
   const acc = new Map<string, { jobs: number; hours: number; profit: number; estimated: boolean }>()
   for (const j of jobs) {
-    if (since && j.job.startedAt.slice(0, 10) < since) continue
+    if (since && dayKey(j.job.startedAt, business.timezone) < since) continue
     const p = jobProfit(business, j)
     const hours = p.hours > 0 ? p.hours : jobHours(business, j)
     if (!(hours > 0)) continue

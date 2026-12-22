@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildBase, calcBase, defaultOpts, templateOf, type BaseState } from './bases'
-import { DEFAULT_KITCHEN, fill, kitchenWarnings, planKitchen, STD, type KitchenState } from './kitchen'
+import { applianceSpots, DEFAULT_KITCHEN, fill, kitchenWarnings, planKitchen, STD, type KitchenState, type KModule } from './kitchen'
 import { DEFAULT_CONFIG as BASE_CONFIG } from './quoter'
 
 // Medidas calculadas con tablero de 16 mm (lo de fábrica ahora es 15).
@@ -35,6 +35,33 @@ describe('asistente de cocinas', () => {
   it('avisa si el triángulo de trabajo queda fuera de 1.2 a 2.7 m', () => {
     const w = kitchenWarnings(k({ forma: 'lineal', paredes: { A: 6000, B: 0, C: 0 }, fregadero: { pared: 'A', pos: 0, ancho: 900 }, estufa: { pared: 'A', pos: 4500, ancho: 600 }, refri: { pared: 'A', pos: 1000, ancho: 750 } }))
     expect(w.some((x) => x.includes('fregadero–estufa'))).toBe(true)
+  })
+  it('con los módulos movidos a mano, el triángulo se mide donde quedaron de verdad', () => {
+    // Lo que se pidió al principio deja todo cerca; a mano la estufa se fue a la otra punta de la pared.
+    const base = k({ forma: 'lineal', paredes: { A: 6000, B: 0, C: 0 }, fregadero: { pared: 'A', pos: 0, ancho: 900 }, estufa: { pared: 'A', pos: 1500, ancho: 600 }, refri: { pared: 'A', pos: 3000, ancho: 900 }, alacenas: false, torre: false })
+    expect(kitchenWarnings(base).some((x) => x.includes('fregadero–estufa'))).toBe(false)
+    const mod = (id: string, kind: KModule['kind'], ancho: number): KModule => ({ id, pared: 'A', kind, ancho })
+    const moved = { ...base, modules: [mod('a', 'fregadero', 900), mod('b', 'bajo', 1000), mod('c', 'bajo', 1000), mod('d', 'refri', 900), mod('e', 'bajo', 1000), mod('f', 'estufa', 600)] }
+    expect(applianceSpots(moved).estufa).toEqual({ pared: 'A', pos: 4800, ancho: 600 })
+    expect(kitchenWarnings(moved).some((x) => x.includes('fregadero–estufa') && x.includes('4.65'))).toBe(true)
+  })
+  it('las alacenas no cuentan para el lugar de los de abajo y la pared que sale del esquinero empieza después de él', () => {
+    const base = k({ forma: 'L', paredes: { A: 3000, B: 3000, C: 0 } })
+    const spots = applianceSpots({ ...base, modules: [{ id: 'u', pared: 'B', kind: 'alacena', ancho: 800 }, { id: 'x', pared: 'B', kind: 'bajo', ancho: 600 }, { id: 'y', pared: 'B', kind: 'estufa', ancho: 760 }] })
+    expect(spots.estufa).toEqual({ pared: 'B', pos: 900 + 600, ancho: 760 })
+  })
+  it('en U, el final de la pared A y el principio de la C son los que tocan el fondo', () => {
+    // Fregadero al fondo; la estufa, al final de A, le queda cerca. Al principio de A (la punta abierta) quedaría lejos.
+    const u = (pos: number) => k({ forma: 'U', paredes: { A: 4000, B: 3000, C: 4000 }, fregadero: { pared: 'B', pos: 1050, ancho: 900 }, estufa: { pared: 'A', pos, ancho: 600 }, refri: { pared: 'C', pos: 900, ancho: 800 } })
+    const side = (pos: number) => kitchenWarnings(u(pos)).find((x) => x.includes('fregadero–estufa'))
+    expect(side(2500)).toBeUndefined() // 1.5 m al centro del fondo y 1.2 m sobre A: 1.92 m
+    expect(side(0)).toContain('3.99 m')
+  })
+  it('si se quitó un aparato de la lista, sus lados del triángulo ya no salen', () => {
+    const base = k({ forma: 'lineal', paredes: { A: 6000, B: 0, C: 0 }, fregadero: { pared: 'A', pos: 0, ancho: 900 }, estufa: { pared: 'A', pos: 4500, ancho: 600 }, refri: { pared: 'A', pos: 1000, ancho: 750 } })
+    expect(kitchenWarnings(base).some((x) => x.includes('estufa'))).toBe(true)
+    const w = kitchenWarnings({ ...base, modules: [{ id: 'a', pared: 'A', kind: 'fregadero', ancho: 900 }, { id: 'b', pared: 'A', kind: 'bajo', ancho: 600 }, { id: 'c', pared: 'A', kind: 'refri', ancho: 900 }] })
+    expect(w.some((x) => x.includes('estufa'))).toBe(false)
   })
   it('la cocina completa junta el despiece y el precio de todos los módulos', () => {
     const s: BaseState = { key: 'cocina', values: {}, opts: { ...defaultOpts(DEFAULT_CONFIG, templateOf('cocina')), cubierta: true }, kitchen: DEFAULT_KITCHEN }

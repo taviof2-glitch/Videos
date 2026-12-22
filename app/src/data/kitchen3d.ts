@@ -1,27 +1,26 @@
 // Cocina en 3D: acomoda los módulos de la cocina (los de Bases → Cocina completa) en sus paredes y saca las cajas
 // para verlos en 3D: bajos con zoclo y cubierta, alacenas, torre, refri, estufa y tarja. Medidas en mm.
 import type { Box } from './design'
-import { KIND_NAME, modDoors, modDrawers, modHeight, modulesOf, planKitchen, walls, type KitchenState, type KKind, type KModule, type Pared, type Preset } from './kitchen'
+import { isUpper, KIND_NAME, modDoors, modDrawers, modHeight, modulesOf, planKitchen, rowStart, SOBRE_REFRI_ALTO, UPPER, wallLen, walls, type KitchenState, type KKind, type KModule, type Pared, type Preset } from './kitchen'
 
 const ZOCLO = 100, CAJA = 780, CUB = 30, FONDO = 550, CUB_FONDO = 600
 const ALA_Y = ZOCLO + CAJA + CUB + 540, ALA_H = 700, ALA_D = 300
 const TORRE_D = 600, REFRI_H = 1750, REFRI_D = 650, PASILLO = 1200
 export const COUNTER_KINDS: KKind[] = ['bajo', 'cajonera', 'fregadero', 'estufa', 'esquinero', 'ajuste']
-export const UPPER: KKind[] = ['alacena']
-export const isUpper = (m: KModule) => UPPER.includes(m.kind)
+export { isUpper, UPPER }
 
 /** Cómo corre cada pared en el plano: origen, dirección y hacia dónde queda el frente de los muebles. */
 type Frame = { ox: number; oz: number; dx: number; dz: number; nx: number; nz: number; start: number }
 export function frames(k: KitchenState): Partial<Record<Pared, Frame>> {
-  const { A, B } = k.paredes
+  const A = wallLen(k, 'A'), B = wallLen(k, 'B')
   switch (k.forma) {
     case 'lineal': return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 } }
     case 'paralela': return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 }, B: { ox: 0, oz: PASILLO + 2 * FONDO, dx: 1, dz: 0, nx: 0, nz: -1, start: 0 } }
-    case 'L': return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 }, B: { ox: A, oz: 0, dx: 0, dz: 1, nx: -1, nz: 0, start: 900 } }
+    case 'L': return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 }, B: { ox: A, oz: 0, dx: 0, dz: 1, nx: -1, nz: 0, start: rowStart(k, 'B') } }
     case 'U': return {
       A: { ox: 0, oz: A, dx: 0, dz: -1, nx: 1, nz: 0, start: 0 },
       B: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 },
-      C: { ox: B, oz: 0, dx: 0, dz: 1, nx: -1, nz: 0, start: 900 },
+      C: { ox: B, oz: 0, dx: 0, dz: 1, nx: -1, nz: 0, start: rowStart(k, 'C') },
     }
     default: return { A: { ox: 0, oz: 0, dx: 1, dz: 0, nx: 0, nz: 1, start: 0 } }
   }
@@ -52,7 +51,7 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
   for (const pared of walls(k)) {
     const f = fr[pared]
     if (!f) continue
-    const len = k.paredes[pared] || 0
+    const len = wallLen(k, pared)
     // Pared de atrás, para dar contexto.
     boxes.push(boxAt(f, 0, len, 0, 2400, -40, 40, { name: 'Pared', role: 'pared', face: face(f) }))
     const fc = face(f)
@@ -172,7 +171,7 @@ export function moveModule(list: KModule[], id: string, dir: -1 | 1): KModule[] 
 export function wallFit(k: KitchenState, pared: Pared): { used: number; len: number; diff: number } {
   const start = frames(k)[pared]?.start ?? 0
   const used = start + frozen(k).filter((m) => m.pared === pared && !isUpper(m)).reduce((s, m) => s + m.ancho, 0)
-  const len = k.paredes[pared] || 0
+  const len = wallLen(k, pared)
   return { used, len, diff: len - used }
 }
 
@@ -193,7 +192,7 @@ export function rebalanceRow(k: KitchenState, list: KModule[], pared: Pared, upp
   if (!flex.length && upper) return list
   // En U, el final de A lo ocupa el esquinero de B.
   const endBlock = k.forma === 'U' && pared === 'A' ? 900 : 0
-  const target = upper ? row.reduce((s, m) => s + m.ancho, 0) : (k.paredes[pared] || 0) - (frames(k)[pared]?.start ?? 0) - endBlock
+  const target = upper ? row.reduce((s, m) => s + m.ancho, 0) : wallLen(k, pared) - (frames(k)[pared]?.start ?? 0) - endBlock
   const fixed = row.filter((m) => !flex.includes(m) && m.kind !== 'ajuste').reduce((s, m) => s + m.ancho, 0)
   const free = target - fixed
   if (!flex.length) {
@@ -265,4 +264,63 @@ export function dragModule(list: KModule[], id: string, delta: number): { list: 
     used += rest > 0 ? nb.ancho : -nb.ancho
   }
   return { list: cur, used }
+}
+
+/** Los bajos que llevan alacena encima. */
+const UNDER: KKind[] = ['bajo', 'cajonera', 'fregadero']
+const TORRE = 600
+
+/**
+ * Con la lista ya acomodada a mano, prender o apagar «Alacenas», «Torre» o «Mueble arriba del refri» solo mete o saca
+ * esos módulos; lo demás se queda como estaba. `k` es la cocina de antes (con su lista) y `patch` lo que cambió.
+ */
+export function withExtras(k: KitchenState, list: KModule[], patch: Partial<Pick<KitchenState, 'alacenas' | 'torre' | 'sobreRefri'>>): KModule[] {
+  let out = list
+  const next = { ...k, ...patch }
+  if (patch.alacenas !== undefined && patch.alacenas !== k.alacenas) {
+    if (!patch.alacenas) out = out.filter((m) => m.kind !== 'alacena' || m.sobre === 'refri')
+    else {
+      // Solo en las paredes que todavía no tienen alacenas: las que ya puso a mano no se duplican.
+      const has = new Set(out.filter((m) => m.kind === 'alacena' && m.sobre !== 'refri').map((m) => m.pared))
+      out = [...out, ...out.filter((m) => UNDER.includes(m.kind) && !has.has(m.pared)).map((m) => newModule(m.pared, 'alacena', m.ancho))]
+    }
+  }
+  if (patch.sobreRefri !== undefined && !!patch.sobreRefri !== !!k.sobreRefri) {
+    if (!patch.sobreRefri) out = out.filter((m) => m.sobre !== 'refri')
+    else {
+      const has = new Set(out.filter((m) => m.sobre === 'refri').map((m) => m.pared))
+      out = [...out, ...out.filter((m) => m.kind === 'refri' && !has.has(m.pared)).map((m): KModule => ({ ...newModule(m.pared, 'alacena', m.ancho, { puertas: 2, alto: SOBRE_REFRI_ALTO }), fijo: true, sobre: 'refri' }))]
+    }
+  }
+  if (patch.torre !== undefined && patch.torre !== k.torre) {
+    if (!patch.torre) {
+      const from = new Set(out.filter((m) => m.kind === 'torre').map((m) => m.pared))
+      out = out.filter((m) => m.kind !== 'torre')
+      for (const pared of from) out = rebalanceRow(next, out, pared, false)
+    } else if (!out.some((m) => m.kind === 'torre')) {
+      // Al principio de la pared A, después del refri si ahí está; los demás de abajo se encogen para hacerle lugar.
+      const first = out.findIndex((m) => m.pared === 'A' && !isUpper(m))
+      const at = first < 0 ? out.length : out[first].kind === 'refri' ? first + 1 : first
+      out = rebalanceRow(next, [...out.slice(0, at), { ...newModule('A', 'torre', TORRE), fijo: true }, ...out.slice(at)], 'A', false)
+    }
+  }
+  return out
+}
+
+/**
+ * Cambió el largo de una pared con la lista ya acomodada a mano: se conserva la lista y solo se reparten los de abajo sin
+ * medida fija para que vuelva a cerrar. Las alacenas que medían lo mismo que su mueble de abajo lo siguen. `k` ya trae
+ * el largo nuevo.
+ */
+export function resizeWall(k: KitchenState, list: KModule[], pared: Pared): KModule[] {
+  const under = list.filter((m) => m.pared === pared && UNDER.includes(m.kind))
+  const next = rebalanceRow(k, list, pared, false)
+  const width = new Map(next.map((m) => [m.id, m.ancho]))
+  let i = 0
+  return next.map((m) => {
+    if (m.pared !== pared || !isUpper(m) || m.sobre === 'refri') return m
+    const below = under[i++]
+    const w = below && width.get(below.id)
+    return below && w && !m.fijo && m.ancho === below.ancho ? { ...m, ancho: w } : m
+  })
 }

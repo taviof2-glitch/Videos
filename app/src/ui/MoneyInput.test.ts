@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { liveMoney } from './MoneyInput'
+import { liveMoney, typedMoney } from './MoneyInput'
 import { parseMoney } from '../data/money'
 
 describe('liveMoney', () => {
@@ -23,5 +23,23 @@ describe('liveMoney', () => {
   })
   it('lo que muestra siempre se puede guardar', () => {
     for (const raw of ['1', '999', '1500', '12345.6', '1500.00', '1234567.89']) expect(parseMoney(liveMoney(raw))).toBe(parseMoney(raw))
+  })
+})
+
+describe('teclear en el campo de dinero', () => {
+  /** Teclea tecla por tecla al final del campo, como en el teléfono. */
+  const type = (keys: string, commaIsDecimal: boolean) => [...keys].reduce((shown, k) => typedMoney(shown + k, shown.length + 1, k, commaIsDecimal).text, '')
+  it('en México la coma tecleada es de miles: «1,500.5» son $1,500.50, no $1.50', () => {
+    expect(type('1,500.5', false)).toBe('1,500.5')
+    expect(parseMoney(type('1,500.5', false))).toBe(150050)
+    expect(type('12,5', false)).toBe('125')
+  })
+  it('donde la región usa coma decimal, la coma vale como punto', () => {
+    expect(type('12,5', true)).toBe('12.5')
+    expect(type('1500,25', true)).toBe('1,500.25')
+  })
+  it('deja el cursor después de lo tecleado', () => {
+    expect(typedMoney('1500', 4, '0', false)).toEqual({ text: '1,500', caret: 4 })
+    expect(typedMoney('12,', 3, ',', true)).toEqual({ text: '12.', caret: 3 })
   })
 })

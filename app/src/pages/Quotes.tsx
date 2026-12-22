@@ -22,6 +22,7 @@ const TABS = [
 ] as const
 type Tab = (typeof TABS)[number]['value']
 
+const PAGE = 40
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
 /** S26: lista de cotizaciones con pestañas, búsqueda por cliente y aviso de las que están por vencer. */
@@ -36,6 +37,10 @@ export default function Quotes({ business }: { business: Business }) {
   const quotes = useLiveQuery(() => listQuotes(business.id), [business.id])
   const customers = useLiveQuery(() => listContacts(business.id, 'customer'), [business.id])
   const money = (c: number) => formatMoney(c, business.currency)
+  // El tope vuelve al principio cuando cambia la pestaña o la búsqueda.
+  const listKey = `${tab}|${search}`
+  const [page, setPage] = useState({ key: listKey, limit: PAGE })
+  const limit = page.key === listKey ? page.limit : PAGE
 
   const view = useMemo(() => {
     if (!quotes) return undefined
@@ -79,7 +84,7 @@ export default function Quotes({ business }: { business: Business }) {
           {view.soon.length > 0 && (
             <section className="card form">
               <h2>Se borran pronto</h2>
-              <p className="muted">Estas cotizaciones nunca se concretaron y se borran solas al cumplir 30 días. Si quieres conservar alguna, dale «Conservar 30 días más»; si no haces nada, se borran.</p>
+              <p className="muted">Estas cotizaciones nunca se concretaron y se borran solas a los 30 días de no moverles nada. Si quieres conservar alguna, dale «Conservar 30 días más»; si no haces nada, se borran.</p>
               <ul className="fixed-paid">
                 {view.soon.map((x) => (
                   <li key={x.id} className="row-between">
@@ -102,12 +107,13 @@ export default function Quotes({ business }: { business: Business }) {
           <input type="search" placeholder="Buscar por cliente o título" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Buscar cotización" />
           {swipeErr && <p className="error" role="alert">{swipeErr}</p>}
           {view.shown.length === 0 ? (
-            <section className="card"><p className="muted">No hay cotizaciones en esta lista.</p></section>
+            <section className="card"><p className="empty-line">No hay cotizaciones en esta lista.</p></section>
           ) : (
+            <>
             <section className="card list">
-              {view.shown.map((x) => (
+              {view.shown.slice(0, limit).map((x) => (
                 <SwipeRow key={x.id} actions={<>
-                  {!x.job && quoteState(x, today) !== 'converted' && <button type="button" className="swipe-act pay" onClick={() => void startJob(x.id).then(() => navigate(`/obras?abrir=${x.id}`), (e) => setSwipeErr(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>}
+                  {!x.job && x.status !== 'converted' && x.status !== 'rejected' && <button type="button" className="swipe-act pay" onClick={() => void startJob(x.id).then(() => navigate(`/obras?abrir=${x.id}`), (e) => setSwipeErr(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>}
                   <a className="swipe-act msg" href={whatsappLink(`Hola ${(view.names.get(x.contactId) ?? '').split(/\s+/)[0]}, te escribo de ${business.name} por la cotización ${docNumber(x)}${x.title ? ` (${x.title})` : ''} de ${money(x.totalCents)}. ¿Qué te pareció? Cualquier duda aquí estoy.`, (customers ?? []).find((c) => c.id === x.contactId)?.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>
                 </>}>
                 <Link to={`/cotizaciones/${x.id}`} className="quote-row">
@@ -129,6 +135,8 @@ export default function Quotes({ business }: { business: Business }) {
                 </SwipeRow>
               ))}
             </section>
+            {view.shown.length > limit && <button type="button" className="btn ghost" onClick={() => setPage({ key: listKey, limit: limit + PAGE })}>Ver más ({view.shown.length - limit})</button>}
+            </>
           )}
         </>
       )}

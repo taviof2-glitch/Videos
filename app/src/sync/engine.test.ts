@@ -1,0 +1,250 @@
+// El motor contra un servidor de mentiras en memoria (las reglas del servidor real se prueban en engine.pg.test.ts).
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createAppointment } from '../data/agenda'
+import { createBusiness } from '../data/business'
+import { createContact, updateContact } from '../data/contacts'
+import { db } from '../data/db'
+import { listDocs, relinkRooms, removeDoc, restoreDoc, saveDoc } from '../data/docs'
+import type { HousePlan } from '../data/houseplan'
+import { CLASH_KEY } from './clash'
+import { type Change, type PullRow, pull, type SyncTransport, syncData, UPLOAD_ORDER, uploadAll, uploadPending } from './engine'
+import { LEDGER_TABLES, ROW_TABLES } from './tables'
+
+/** Guarda lo último que llega de cada fila y lo devuelve en orden, como el servidor. */
+function fakeServer() {
+  const rows = new Map<string, PullRow>()
+  const calls: string[] = []
+  let rev = 0
+  const put = (tbl: string, data: Record<string, unknown>) => rows.set(`${tbl}:${String(data.id)}`, { tbl, id: String(data.id), parent_id: null, data, deleted_at: null, rev: ++rev })
+  const transport: SyncTransport = {
+    push: async (_b, changes: Change[]) => {
+      calls.push('push')
+      for (const c of changes) if ('row' in c) put(c.tbl, c.row)
+      return []
+    },
+    pull: async (_b, after) => {
+      calls.push('pull')
+      return [...rows.values()].filter((r) => Number(r.rev) > after).sort((a, b) => Number(a.rev) - Number(b.rev))
+    },
+  }
+  return { transport, rows, calls, put }
+}
+
+let B: string
+beforeEach(async () => {
+  await Promise.all(db.tables.map((t) => t.clear()))
+  B = (await createBusiness({ name: 'Taller' })).id
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('subida inicial', () => {
+  it('recorre todas las tablas que se sincronizan (si falla, agrega la tabla nueva a UPLOAD_ORDER)', () => {
+    expect([...UPLOAD_ORDER].sort()).toEqual([...ROW_TABLES, ...LEDGER_TABLES].sort())
+    expect(UPLOAD_ORDER[0]).toBe('business')
+  })
+
+  it('sube la agenda y los guardados, y deja en la cola lo de otro negocio del aparato', async () => {
+    const cita = await createAppointment(B, { kind: 'medir', date: '2026-12-24', title: 'Medir cocina', address: '', note: '' })
+    const plano = crypto.randomUUID()
+    await saveDoc(B, 'room', { id: plano, name: 'Sala' })
+    const otro = (await createBusiness({ name: 'Mueblería' })).id
+    const ajeno = await createContact(otro, 'customer', { name: 'Beto' })
+    const s = fakeServer()
+    await uploadAll(db, s.transport, B)
+    expect(s.rows.has(`appointment:${cita.id}`)).toBe(true)
+    expect(s.rows.has(`doc:${plano}`)).toBe(true)
+    expect(s.rows.has(`contact:${ajeno.id}`)).toBe(false)
+    expect((await db.outbox.toArray()).map((e) => e.rowId)).toContain(ajeno.id)
+    expect((await db.outbox.toArray()).map((e) => e.rowId)).not.toContain(cita.id)
+    expect(await uploadPending(db, B)).toBe(false)
+  })
+
+  it('un avance guardado por la versión anterior (por posición) se descarta y se sube todo', async () => {
+    const cita = await createAppointment(B, { kind: 'medir', date: '2026-12-24', title: 'Medir', address: '', note: '' })
+    await db.syncState.put({ key: `upload:${B}`, value: { table: 9, lastId: '', done: 5, outboxSeq: 0 } })
+    expect(await uploadPending(db, B)).toBe(true)
+    const s = fakeServer()
+    await uploadAll(db, s.transport, B)
+    expect(s.rows.has(`business:${B}`)).toBe(true)
+    expect(s.rows.has(`appointment:${cita.id}`)).toBe(true)
+  })
+})
+
+describe('una subida inicial que se corta en el primer envío', () => {
+  it('deja la marca para que el reintento suba todo, aunque no esté en la cola', async () => {
+    const c = await createContact(B, 'customer', { name: 'Ana' })
+    await db.outbox.clear() // datos anteriores a la cola
+    const s = fakeServer()
+    const cut = { ...s.transport, push: async () => { throw new TypeError('Failed to fetch') } }
+    await expect(uploadAll(db, cut, B)).rejects.toThrow('Failed to fetch')
+    expect(await uploadPending(db, B)).toBe(true)
+    await uploadAll(db, s.transport, B)
+    expect(s.rows.has(`business:${B}`)).toBe(true)
+    expect(s.rows.has(`contact:${c.id}`)).toBe(true)
+  })
+})
+
+describe('una vuelta de datos', () => {
+  it('baja, sube y vuelve a bajar hasta la página vacía; sin nada que subir solo baja una vez', async () => {
+    const s = fakeServer()
+    await syncData(db, s.transport, B)
+    expect(s.calls).toEqual(['pull', 'push', 'pull', 'pull'])
+    s.calls.length = 0
+    await syncData(db, s.transport, B)
+    expect(s.calls).toEqual(['pull'])
+  })
+
+  it('avisa cuando otro teléfono cambió lo mismo que aquí estaba sin subir', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
+    const s = fakeServer()
+    const c = await createContact(B, 'customer', { name: 'Ana' })
+    await syncData(db, s.transport, B)
+    s.put('contact', { ...(await db.contact.get(c.id)), name: 'Ana López', updatedAt: '2026-12-20T10:00:00.000Z' })
+    await updateContact(c.id, { name: 'Ana Pérez' })
+    await syncData(db, s.transport, B)
+    expect((await db.contact.get(c.id))?.name).toBe('Ana Pérez') // gana este teléfono
+    expect(JSON.parse(store.get(CLASH_KEY) ?? '[]')).toMatchObject([{ id: c.id, what: 'un contacto', name: 'Ana Pérez' }])
+  })
+
+  it('reparación de una vez: la agenda y los guardados que la versión anterior no subió se vuelven a encolar', async () => {
+    const cita = await createAppointment(B, { kind: 'instalar', date: '2026-12-24', title: 'Instalar', address: '', note: '' })
+    await db.outbox.clear() // así los dejaba la subida inicial anterior
+    const s = fakeServer()
+    await syncData(db, s.transport, B)
+    expect(s.rows.has(`appointment:${cita.id}`)).toBe(true)
+    s.calls.length = 0
+    await syncData(db, s.transport, B)
+    expect(s.calls).toEqual(['pull'])
+  })
+})
+
+describe('recuperar un guardado con la cuenta conectada', () => {
+  /** Como el servidor real (migración 0020): una fila borrada ya no cambia; se vuelve a mandar borrada. */
+  function serverWhereDeleteWins() {
+    const s = fakeServer()
+    s.transport.push = async (_b, changes) => {
+      for (const c of changes) if ('row' in c) s.put(c.tbl, (s.rows.get(`${c.tbl}:${String(c.row.id)}`)?.data?.deletedAt ? s.rows.get(`${c.tbl}:${String(c.row.id)}`)!.data : c.row) as Record<string, unknown>)
+      return []
+    }
+    return s
+  }
+  type Named = { id: string; name: string }
+
+  it.each(['design', 'room', 'housePlan', 'cutProject'] as const)('«Deshacer» después de que el borrado ya subió: el guardado se queda (%s)', async (kind) => {
+    const s = serverWhereDeleteWins()
+    const id = crypto.randomUUID()
+    await saveDoc(B, kind, { id, name: 'Clóset', rooms: [] })
+    await syncData(db, s.transport, B)
+    await removeDoc(id)
+    await syncData(db, s.transport, B)
+    await restoreDoc(B, id)
+    await restoreDoc(B, id) // dos toques no hacen dos copias
+    await syncData(db, s.transport, B)
+    await syncData(db, s.transport, B)
+    const back = await listDocs<Named>(B, kind)
+    expect(back.map((x) => x.name)).toEqual(['Clóset'])
+    expect((await db.doc.get(back[0].id))?.deletedAt).toBeUndefined() // el id de adentro es el de su fila
+  })
+
+  it('seguir guardando el que estaba abierto y se borró no pierde el trabajo ni lo duplica', async () => {
+    const s = serverWhereDeleteWins()
+    const id = crypto.randomUUID()
+    await saveDoc(B, 'room', { id, name: 'Sala' })
+    await syncData(db, s.transport, B)
+    await removeDoc(id)
+    await syncData(db, s.transport, B)
+    for (const name of ['Sala 2', 'Sala 3']) {
+      await saveDoc(B, 'room', { id, name })
+      await syncData(db, s.transport, B)
+    }
+    expect((await listDocs<Named>(B, 'room')).map((x) => x.name)).toEqual(['Sala 3'])
+  })
+
+  it('el cuarto recuperado regresa a su casa guardada y a la que está abierta sin guardar', async () => {
+    const s = serverWhereDeleteWins()
+    const id = crypto.randomUUID(), casa = crypto.randomUUID()
+    const plan: HousePlan = { id: casa, name: 'Casa', rooms: [{ roomId: id, ox: 5, oz: 0 }] }
+    await saveDoc(B, 'room', { id, name: 'Sala' })
+    await saveDoc(B, 'housePlan', plan)
+    for (let vuelta = 0; vuelta < 2; vuelta++) { // borrar y recuperar dos veces seguidas
+      await removeDoc((await listDocs<Named>(B, 'room'))[0].id)
+      await syncData(db, s.transport, B)
+      const gone = (await db.doc.where({ businessId: B, kind: 'room' }).toArray()).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).at(-1)!
+      await restoreDoc(B, gone.id)
+      await syncData(db, s.transport, B)
+    }
+    const [room] = await listDocs<Named>(B, 'room')
+    expect((await listDocs<HousePlan>(B, 'housePlan'))[0].rooms).toEqual([{ roomId: room.id, ox: 5, oz: 0 }])
+    expect((await relinkRooms(B, plan)).rooms[0].roomId).toBe(room.id)
+  })
+})
+
+describe('subir por peso', () => {
+  // Una nota tan pesada como una obra con fotos.
+  const heavy = 'x'.repeat(500_000)
+
+  it('las filas pesadas viajan en varios envíos y la cola queda vacía', async () => {
+    for (const name of ['Ana', 'Beto', 'Caro']) await createContact(B, 'customer', { name, notes: heavy })
+    const sizes: number[] = []
+    const s = fakeServer()
+    const send = s.transport.push
+    s.transport.push = async (b, changes) => {
+      sizes.push(JSON.stringify(changes).length)
+      return send(b, changes)
+    }
+    await syncData(db, s.transport, B)
+    expect(sizes.length).toBeGreaterThanOrEqual(3)
+    expect(Math.max(...sizes)).toBeLessThan(800_000)
+    expect([...s.rows.values()].filter((r) => r.tbl === 'contact')).toHaveLength(3)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  it('si el servidor rechaza una fila, las demás suben, esa se queda en la cola y el error se avisa', async () => {
+    const ok = await createContact(B, 'customer', { name: 'Ana' })
+    const bad = await createContact(B, 'customer', { name: 'Mala' })
+    const ok2 = await createContact(B, 'customer', { name: 'Caro' })
+    const s = fakeServer()
+    const send = s.transport.push
+    s.transport.push = async (b, changes) => {
+      if (changes.some((c) => 'row' in c && c.row.id === bad.id)) throw new Error('fila no válida')
+      return send(b, changes)
+    }
+    await expect(syncData(db, s.transport, B)).rejects.toThrow('fila no válida')
+    expect(s.rows.has(`contact:${ok.id}`)).toBe(true)
+    expect(s.rows.has(`contact:${ok2.id}`)).toBe(true)
+    expect((await db.outbox.toArray()).map((e) => e.rowId)).toEqual([bad.id])
+  })
+
+  it('una falla de red no parte el envío: se corta y todo sigue en la cola', async () => {
+    await createContact(B, 'customer', { name: 'Ana' })
+    const s = fakeServer()
+    let tries = 0
+    s.transport.push = async () => {
+      tries++
+      throw new TypeError('Failed to fetch')
+    }
+    const before = await db.outbox.count()
+    await expect(syncData(db, s.transport, B)).rejects.toThrow('Failed to fetch')
+    expect(tries).toBe(1)
+    expect(await db.outbox.count()).toBe(before)
+  })
+
+  it('una página ligera y corta tampoco: la siguiente fila puede ser la pesada', async () => {
+    const s = fakeServer()
+    for (const name of ['Ligera', 'Pesada']) s.put('contact', { id: crypto.randomUUID(), businessId: B, type: 'customer', name, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' })
+    s.transport.pull = async (_b, after) => [...s.rows.values()].filter((r) => Number(r.rev) > after).sort((a, b) => Number(a.rev) - Number(b.rev)).slice(0, 1)
+    await pull(db, s.transport, B)
+    expect(await db.contact.where('businessId').equals(B).count()).toBe(2)
+  })
+
+  it('una página de bajada pesada con pocas filas no da por terminada la bajada', async () => {
+    const s = fakeServer()
+    for (let i = 0; i < 3; i++) s.put('contact', { id: crypto.randomUUID(), businessId: B, type: 'customer', name: `C${i}`, notes: heavy, createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z' })
+    // Como el servidor real: corta la página al pasar de cierto peso.
+    s.transport.pull = async (_b, after) => [...s.rows.values()].filter((r) => Number(r.rev) > after).sort((a, b) => Number(a.rev) - Number(b.rev)).slice(0, 1)
+    await db.outbox.clear()
+    await syncData(db, s.transport, B)
+    expect(await db.contact.where('businessId').equals(B).count()).toBe(3)
+  })
+})

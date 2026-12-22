@@ -5,7 +5,7 @@ import type { Sketch } from '../data/sketch'
 import defaultLogo from '../assets/houselite-logo.webp'
 import { formatMoney } from '../data/money'
 import { buildImagePdf, type PdfImage } from '../data/pdf'
-import { formatQuantity } from '../data/quantity'
+import { cantidad, formatQuantity } from '../data/quantity'
 import { quoteWords, type QuoteDoc } from '../data/quote-document'
 import type { Receipt } from '../data/receipt'
 import { loadImage } from './logo'
@@ -165,7 +165,7 @@ function quoteRows(ctx: Ctx, d: QuoteDoc): QuoteRow[] {
     return {
       lines,
       sub,
-      qty: `${formatQuantity(l.quantity)} ${l.unit}`,
+      qty: cantidad(l.quantity, l.unit),
       price: money(l.unitPriceCents),
       total: money(l.grossCents - l.discountCents),
       h: 18 + lines.length * 14 + sub.length * 12,
@@ -243,36 +243,65 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
   const terms = [`${W.validity} ${d.validLabel}`]
   if (d.advanceCents > 0) terms.push(`${W.advance}: ${money(d.advanceCents)}`)
   if (d.payByLabel) terms.push(`${W.payBy}: ${d.payByLabel}`)
-  const notes = d.notes ? wrap(measure, d.notes, 260, 9.5) : []
   const totalsH = totals.length * 20 + 64 + after.length * 20
-  const leftH = 30 + terms.length * 15 + 12 + (notes.length ? 26 + notes.length * 13 : 0)
-  // Opciones para el cliente (básica, media, premium): tarjetas a lo ancho, debajo de totales y condiciones.
+  const boxH = 30 + terms.length * 15 + 4
+  // Con anticipo y datos de pago: recuadro «Para apartar tu fecha» debajo de las condiciones (el primer renglón de `pay` es su título en el texto).
+  const payRows = d.advanceCents > 0 ? d.pay.slice(1).flatMap((t) => { const bold = t.startsWith('CLABE'); return wrap(measure, t, 242, 9.5, bold ? 700 : 400).map((line) => ({ line, bold })) }) : []
+  const PAY_GAP = 10
+  const payH = payRows.length ? 30 + payRows.length * 15 + 4 : 0
+  const leftH = boxH + (payH ? PAY_GAP + payH : 0)
+  const blockH = Math.max(totalsH, leftH)
+  // Opciones para el cliente (básica, media, premium): tarjetas a lo ancho, debajo de totales, condiciones y notas.
   const OG = 10
   const optW = d.options.length ? (PAGE.w - 2 * M - OG * (d.options.length - 1)) / d.options.length : 0
   const opts = d.options.map((o) => ({ ...o, lines: o.desc ? wrap(measure, o.desc, optW - 24, 9).slice(0, 6) : [] }))
   const optCardH = opts.length ? 62 + Math.max(...opts.map((o) => o.lines.length)) * 12 + 12 : 0
-  const optH = opts.length ? 30 + 18 + optCardH : 0
-  const closingH = Math.max(totalsH, leftH) + 24 + optH
+  // El nombre del cliente se parte en dos renglones si es largo (la columna «DE» empieza en x = 340).
+  const customer = wrap(measure, d.customer || W.customer, 270, 15, 700).slice(0, 2)
+  const headH = 150 + 112 + (customer.length - 1) * 18
 
-  // Reparte las filas en páginas.
-  type Page = { rows: QuoteRow[]; closing: boolean }
+  // Reparte todo en páginas: filas, luego totales y condiciones, luego las notas (renglón por renglón) y las opciones.
+  // Cada bloque lleva la altura donde empieza; nada pasa de `limit`, que es donde empieza el pie.
+  type Page = { rows: QuoteRow[]; totalsAt?: number; notes?: { y: number; lines: string[]; wide: boolean; cont: boolean }; optsAt?: number }
+  const NEXT_TOP = 58 + 24
+  const NOTE_LH = 13
   const plan: Page[] = []
-  let current: Page = { rows: [], closing: false }
-  let y = 150 + 112 + 26 // cabecera + bloque de datos + encabezado de tabla
+  let current: Page = { rows: [] }
+  let y = headH + 26 // cabecera + bloque de datos + encabezado de tabla
   const limit = PAGE.h - FOOT_GAP - 30
+  const turn = () => { plan.push(current); current = { rows: [] }; y = NEXT_TOP }
   for (const r of rows) {
-    if (y + r.h > limit && current.rows.length) {
-      plan.push(current)
-      current = { rows: [], closing: false }
-      y = 58 + 24 + 26
-    }
+    if (y + r.h > limit && current.rows.length) { turn(); y += 26 }
     current.rows.push(r)
     y += r.h
   }
-  if (y + 18 + closingH > limit) {
-    plan.push(current)
-    current = { rows: [], closing: true }
-  } else current.closing = true
+  if (y + 18 + blockH > limit) turn()
+  else y += 18
+  current.totalsAt = y
+  const narrow = d.notes ? wrap(measure, d.notes, 260, 9.5) : []
+  if (narrow.length && y + leftH + 22 + 16 + (narrow.length - 1) * NOTE_LH <= limit) {
+    // Notas cortas: caben junto a los totales, debajo de las condiciones.
+    current.notes = { y: y + leftH + 22, lines: narrow, wide: false, cont: false }
+    y = Math.max(y + blockH, y + leftH + 22 + 16 + (narrow.length - 1) * NOTE_LH)
+  } else {
+    y += blockH
+    // Notas largas: a todo lo ancho debajo de los totales, y siguen en las páginas que hagan falta.
+    let left = narrow.length ? wrap(measure, d.notes, PAGE.w - 2 * M, 9.5) : []
+    let cont = false
+    while (left.length) {
+      const fits = Math.floor((limit - (y + 22 + 16)) / NOTE_LH) + 1
+      if (fits < Math.min(3, left.length)) { turn(); continue }
+      current.notes = { y: y + 22, lines: left.slice(0, fits), wide: true, cont }
+      y += 22 + 16 + (Math.min(fits, left.length) - 1) * NOTE_LH
+      left = left.slice(fits)
+      cont = true
+      if (left.length) turn()
+    }
+  }
+  if (opts.length) {
+    if (y + 30 + 12 + optCardH > limit) { turn(); y -= 12 }
+    current.optsAt = y + 30
+  }
   plan.push(current)
 
   const total = plan.length + (d.sketches?.length ? 1 : 0) + (shots.length ? 1 : 0)
@@ -285,12 +314,13 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
       y += 30
       text(ctx, W.to, M, y, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
       text(ctx, W.from, 340, y, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
-      text(ctx, d.customer || W.customer, M, y + 20, { size: 15, weight: 700 })
-      if (d.title) wrap(ctx, d.title, 270, 10.5).slice(0, 2).forEach((t, k) => text(ctx, t, M, y + 38 + k * 14, { size: 10.5, color: C.sage, weight: 600 }))
+      customer.forEach((t, k) => text(ctx, t, M, y + 20 + k * 18, { size: 15, weight: 700 }))
+      const titleY = y + 38 + (customer.length - 1) * 18
+      if (d.title) wrap(ctx, d.title, 270, 10.5, 600).slice(0, 2).forEach((t, k) => text(ctx, t, M, titleY + k * 14, { size: 10.5, color: C.sage, weight: 600 }))
       text(ctx, d.businessName, 340, y + 20, { size: 12, weight: 700 })
       const from = [d.businessPhone && `${W.tel} ${d.businessPhone}`, ...(d.businessAddress ? wrap(ctx, d.businessAddress, 232, 10) : [])].filter(Boolean) as string[]
       from.slice(0, 3).forEach((t, k) => text(ctx, t, 340, y + 37 + k * 14, { size: 10, color: C.muted }))
-      y = 150 + 112
+      y = headH
     } else y += 24
     if (pg.rows.length) {
       y = tableHead(ctx, y, W)
@@ -306,8 +336,8 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
         hline(ctx, M, PAGE.w - M, y - 1)
       }
     }
-    if (pg.closing) {
-      y += 18
+    if (pg.totalsAt !== undefined) {
+      y = pg.totalsAt
       // Totales a la derecha
       const X1 = 330
       const X2 = PAGE.w - M
@@ -329,34 +359,39 @@ export async function renderQuotePages(d: QuoteDoc, logoSrc?: string, fit = fals
         text(ctx, a.value, X2 - 12, ty + 13, { size: 10.5, weight: 700, color: a.strong ? C.sage : C.ink, align: 'right' })
         ty += 20
       }
-      // Condiciones y notas a la izquierda
-      const boxH = 30 + terms.length * 15 + 4
+      // Condiciones a la izquierda
       roundRect(ctx, M, y, 270, boxH, 9, C.goldSoft)
       text(ctx, W.terms, M + 14, y + 20, { size: 8.5, weight: 700, color: C.goldInk, track: 1.5 })
       terms.forEach((t, k) => text(ctx, t, M + 14, y + 38 + k * 15, { size: 9.5, color: C.goldInk, weight: k === 0 ? 600 : 400 }))
-      if (notes.length) {
-        const ny = y + boxH + 22
-        text(ctx, W.notes, M, ny, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
-        notes.forEach((t, k) => text(ctx, t, M, ny + 16 + k * 13, { size: 9.5, color: C.ink }))
-        end = Math.max(end, ny + 16 + notes.length * 13)
+      if (payH) {
+        const py = y + boxH + PAY_GAP
+        roundRect(ctx, M, py, 270, payH, 9, C.goldSoft)
+        text(ctx, W.payHead, M + 14, py + 20, { size: 8.5, weight: 700, color: C.goldInk, track: 1.5 })
+        payRows.forEach((p, k) => text(ctx, p.line, M + 14, py + 38 + k * 15, { size: 9.5, color: C.goldInk, weight: p.bold ? 700 : 400 }))
       }
-      end = Math.max(end, ty, y + boxH)
-      if (opts.length) {
-        const oy = end + 30
-        text(ctx, W.optionsHead, M, oy, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
-        if (d.chosenOption === undefined) text(ctx, W.optionsNote, PAGE.w - M, oy, { size: 8.5, color: C.muted, align: 'right' })
-        opts.forEach((o, k) => {
-          const x = M + k * (optW + OG)
-          const cy = oy + 12
-          const on = d.chosenOption === k
-          roundRect(ctx, x, cy, optW, optCardH, 10, on ? C.night : C.goldSoft)
-          text(ctx, wrap(ctx, o.name, optW - (on ? 84 : 24), 11, 700)[0] ?? '', x + 12, cy + 22, { size: 11, weight: 700, color: on ? C.gold : C.goldInk })
-          if (on) text(ctx, `✓ ${W.chosen}`, x + optW - 12, cy + 21, { size: 7.5, weight: 700, color: C.gold, align: 'right', track: 1 })
-          text(ctx, money(o.priceCents), x + 12, cy + 46, { size: 17, weight: 800, color: on ? '#ffffff' : C.ink })
-          o.lines.forEach((t, j) => text(ctx, t, x + 12, cy + 66 + j * 12, { size: 9, color: on ? C.onNight : C.goldInk }))
-        })
-        end = oy + 12 + optCardH
-      }
+      end = Math.max(end, ty, y + leftH)
+    }
+    if (pg.notes) {
+      const ny = pg.notes.y
+      text(ctx, pg.notes.cont ? `${W.notes} ${W.cont.toUpperCase()}` : W.notes, M, ny, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
+      pg.notes.lines.forEach((t, k) => text(ctx, t, M, ny + 16 + k * NOTE_LH, { size: 9.5, color: C.ink }))
+      end = Math.max(end, ny + 16 + (pg.notes.lines.length - 1) * NOTE_LH + 4)
+    }
+    if (pg.optsAt !== undefined) {
+      const oy = pg.optsAt
+      text(ctx, W.optionsHead, M, oy, { size: 8.5, weight: 700, color: C.muted, track: 1.5 })
+      if (d.chosenOption === undefined) text(ctx, W.optionsNote, PAGE.w - M, oy, { size: 8.5, color: C.muted, align: 'right' })
+      opts.forEach((o, k) => {
+        const x = M + k * (optW + OG)
+        const cy = oy + 12
+        const on = d.chosenOption === k
+        roundRect(ctx, x, cy, optW, optCardH, 10, on ? C.night : C.goldSoft)
+        text(ctx, wrap(ctx, o.name, optW - (on ? 84 : 24), 11, 700)[0] ?? '', x + 12, cy + 22, { size: 11, weight: 700, color: on ? C.gold : C.goldInk })
+        if (on) text(ctx, `✓ ${W.chosen}`, x + optW - 12, cy + 21, { size: 7.5, weight: 700, color: C.gold, align: 'right', track: 1 })
+        text(ctx, money(o.priceCents), x + 12, cy + 46, { size: 17, weight: 800, color: on ? '#ffffff' : C.ink })
+        o.lines.forEach((t, j) => text(ctx, t, x + 12, cy + 66 + j * 12, { size: 9, color: on ? C.onNight : C.goldInk }))
+      })
+      end = Math.max(end, oy + 12 + optCardH)
     }
     end = Math.max(end, y)
     footer(ctx, d, i, total, h)
@@ -601,7 +636,7 @@ export async function renderReceipt(r: Receipt, logoSrc?: string): Promise<HTMLC
     ? [
         ...(r.credit.paidCents > 0 ? [['Anticipo', money(r.credit.paidCents)]] : []),
         ['Saldo pendiente', money(r.credit.remainingCents)],
-        ...(r.credit.dueLabel ? [['Fecha de liquidación', r.credit.dueLabel]] : []),
+        ...(r.credit.dueLabel && !r.restNote ? [['Fecha de liquidación', r.credit.dueLabel]] : []),
       ]
     : []
   // Se dibuja en una hoja alta y al final se recorta a lo que ocupó.
@@ -613,7 +648,7 @@ export async function renderReceipt(r: Receipt, logoSrc?: string): Promise<HTMLC
   drawLogo(ctx, logo, RW / 2, 12, 230, 126, 'center')
 
   let y = 150 + 34
-  text(ctx, 'COMPROBANTE DE VENTA', RW / 2, y, { size: 9.5, weight: 700, color: C.sage, align: 'center', track: 2.5 })
+  text(ctx, r.title.toUpperCase(), RW / 2, y, { size: 9.5, weight: 700, color: C.sage, align: 'center', track: 2.5 })
   text(ctx, r.businessName, RW / 2, y + 22, { size: 13, weight: 700, align: 'center' })
   const meta = [`Folio ${r.folio}`, r.dateLabel].join(' · ')
   text(ctx, meta, RW / 2, y + 40, { size: 9.5, color: C.muted, align: 'center' })
@@ -649,7 +684,11 @@ export async function renderReceipt(r: Receipt, logoSrc?: string): Promise<HTMLC
   }
   y += 8
   hline(ctx, P, RW - P, y, C.gold)
-  text(ctx, '¡Gracias por tu compra!', RW / 2, y + 26, { size: 11, weight: 700, align: 'center' })
+  for (const t of [r.restNote, r.deliveryLabel, r.warranty].flatMap((s) => (s ? wrap(ctx, s, RW - 2 * P, 10, 600) : []))) {
+    text(ctx, t, RW / 2, y + 22, { size: 10, weight: 600, align: 'center' })
+    y += 18
+  }
+  text(ctx, r.thanks, RW / 2, y + 26, { size: 11, weight: 700, align: 'center' })
   const H = Math.ceil(y + 48)
   const out = newCanvas(RW, H)
   out.ctx.drawImage(canvas, 0, 0, canvas.width, H * SCALE, 0, 0, RW, H)

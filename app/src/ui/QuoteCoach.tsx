@@ -57,7 +57,7 @@ export default function QuoteCoach({ business, quotes, jobs }: { business: Busin
           <input inputMode="decimal" value={pct} onChange={(e) => { setPct(e.target.value); setMsg(undefined) }} aria-label="Porcentaje para subir precios" />
         </label>
         <p className="muted">Tu precio por m² quedaría en <strong>{pesos(Math.ceil((cfg.m2Precio * (1 + n / 100)) / 10) * 10)}</strong> (hoy {pesos(cfg.m2Precio)}).</p>
-        <button type="button" className="btn" disabled={!n} onClick={raise}>{n < 0 ? 'Bajar' : 'Subir'} {Math.abs(n)} %</button>
+        <button type="button" className="btn primary" disabled={!n} onClick={raise}>{n < 0 ? 'Bajar' : 'Subir'} {Math.abs(n)} %</button>
         {msg && <p className="note-box" role="status">{msg}</p>}
       </section>
     </>

@@ -1,13 +1,13 @@
 // Cuánto dinero viene: lo que te deben los clientes y en qué semana debería entrar. Junta los saldos de las obras (se
 // cobran el día de la entrega o el día que pongas), los fiados (su fecha límite) y las cotizaciones aceptadas que aún no
 // dan anticipo. Solo lee y acomoda; nunca le manda nada al cliente.
-import { addDays, formatDay, isValidDayKey } from './dates'
+import { addDays, dayKey, formatDay, isValidDayKey } from './dates'
 import { db } from './db'
 import { addPayment } from './debts'
 import { formatMoney } from './money'
-import { balanceReminder, isDelivered, listJobs, pendingJobs, salesForJobs, updateJob } from './jobs'
+import { balanceReminder, isDelivered, jobOwes, listJobs, pendingJobs, salesForJobs, updateJob, type JobItem } from './jobs'
 import { convertQuote } from './quotes'
-import { reminderMessage } from './reminder'
+import { reminderMessage, softTitle } from './reminder'
 import { settleJob } from './settle'
 import type { PaymentMethod, Quote } from './types'
 
@@ -48,11 +48,12 @@ export function groupIncoming(items: IncomingItem[], today: string, weeks = 4): 
   }
 }
 
-export async function incomingItems(businessId: string, today: string): Promise<IncomingItem[]> {
-  const [jobs, fiados, pending] = await Promise.all([listJobs(businessId), salesForJobs(businessId, false, today), pendingJobs(businessId, today)])
+/** `known`: cotizaciones y obras ya leídas por quien llama (Inicio las lee una sola vez para todo). */
+export async function incomingItems(businessId: string, today: string, known?: { quotes: Quote[]; jobs: JobItem[] }): Promise<IncomingItem[]> {
+  const [jobs, fiados, pending] = await Promise.all([known?.jobs ?? listJobs(businessId), salesForJobs(businessId, false, today, known?.quotes), pendingJobs(businessId, today, known?.quotes)])
   const out: IncomingItem[] = []
   for (const j of jobs) {
-    if (j.job.paid || j.job.stage === 'liquidado' || j.balanceCents <= 0) continue
+    if (!jobOwes(j)) continue
     const date = j.job.payDate || j.job.deliveryDate || ''
     out.push({ id: j.id, kind: 'obra', title: j.title, contactId: j.contactId, cents: j.balanceCents, date, why: j.job.payDate ? 'acordado' : date ? 'entrega' : '', ...(j.sale?.status === 'credit' && { saleId: j.sale.id }), delivered: isDelivered(j.job) })
   }
@@ -68,8 +69,8 @@ export async function incomingItems(businessId: string, today: string): Promise<
   return out
 }
 
-export async function loadIncoming(businessId: string, today: string): Promise<Incoming> {
-  return groupIncoming(await incomingItems(businessId, today), today)
+export async function loadIncoming(businessId: string, today: string, known?: { quotes: Quote[]; jobs: JobItem[] }): Promise<Incoming> {
+  return groupIncoming(await incomingItems(businessId, today, known), today)
 }
 
 /** Pone (o quita, con '') el día en que se espera cobrar. En un fiado es su fecha límite. */
@@ -114,17 +115,27 @@ export async function recordIncomingPayment(businessId: string, item: Pick<Incom
 }
 
 /** Mensaje amable para cobrar (se manda solo si el dueño toca el botón). */
-export function collectMessage(item: Pick<IncomingItem, 'kind' | 'title' | 'cents' | 'date' | 'delivered'>, o: { customer: string; businessName: string; currency: string; today: string }): string {
+export function collectMessage(item: Pick<IncomingItem, 'kind' | 'title' | 'cents' | 'date' | 'why' | 'delivered'>, o: { customer: string; businessName: string; currency: string; today: string }): string {
   const first = o.customer.trim().split(/\s+/)[0]
   const money = formatMoney(item.cents, o.currency)
   if (item.kind === 'fiado') return reminderMessage({ name: o.customer, businessName: o.businessName, balanceCents: item.cents, currency: o.currency, dueDate: item.date || undefined, overdue: !!item.date && item.date < o.today })
   if (item.kind === 'obra' && item.delivered) return balanceReminder({ customer: o.customer, businessName: o.businessName, title: item.title, balanceCents: item.cents, currency: o.currency })
-  if (item.kind === 'obra') return `Hola${first ? ` ${first}` : ''}, te saluda ${o.businessName}. Vamos avanzando con tu ${item.title.toLowerCase()}${item.date ? `; la entrega está para el ${formatDay(item.date)}` : ''}. Te recuerdo que queda un saldo de ${money} para ese día. Cualquier duda, aquí estoy.`
-  return `Hola${first ? ` ${first}` : ''}, te saluda ${o.businessName}. Gracias por aceptar la cotización de tu ${item.title.toLowerCase()}. Para apartar tu lugar en el taller y comprar el material, ¿cuándo te queda bien dar el anticipo? Por pagar quedan ${money}.`
+  const hello = `Hola${first ? ` ${first}` : ''}, te saluda ${o.businessName}.`
+  if (item.kind === 'obra') {
+    const going = `${hello} Vamos avanzando con tu ${softTitle(item.title)}`
+    // La fecha puede ser la entrega o el día de pago que se acordó: no son lo mismo y el mensaje no debe confundirlos.
+    if (item.date && item.why === 'entrega') return `${going}; la entrega está para el ${formatDay(item.date)}. Te recuerdo que ese día queda un saldo de ${money}. Cualquier duda, aquí estoy.`
+    if (item.date) return `${going}. Quedamos en que el ${formatDay(item.date)} se cubre el saldo de ${money}. Cualquier duda, aquí estoy.`
+    return `${going}. Te recuerdo que queda un saldo de ${money}. ¿Cuándo te queda bien cubrirlo?`
+  }
+  return `${hello} Gracias por aceptar la cotización de tu ${softTitle(item.title)}. Para apartar tu lugar en el taller y comprar el material, ¿cuándo te queda bien dar el anticipo? Por pagar quedan ${money}.`
 }
 
-/** Cotizaciones aceptadas hace `days` días o más que no han dado anticipo (ni son venta). Solo para avisarte a ti. */
-export function awaitingAdvance(quotes: Quote[], today: string, days = 3): Quote[] {
+/**
+ * Cotizaciones aceptadas hace `days` días o más que siguen sin venta, o sea, sin anticipo recibido. Solo para avisarte a ti.
+ * `advanceCents` es el anticipo que se pide, no lo recibido: cuando el cliente paga, la cotización ya tiene `transactionId`.
+ */
+export function awaitingAdvance(quotes: Quote[], today: string, timeZone: string, days = 3): Quote[] {
   const limit = addDays(today, -days)
-  return quotes.filter((q) => !q.deletedAt && q.status === 'accepted' && !q.transactionId && !(q.advanceCents && q.advanceCents > 0) && (q.acceptedAt ?? q.updatedAt ?? q.createdAt).slice(0, 10) <= limit)
+  return quotes.filter((q) => !q.deletedAt && q.status === 'accepted' && !q.transactionId && !q.job?.paid && dayKey(q.acceptedAt ?? q.updatedAt ?? q.createdAt, timeZone) <= limit)
 }

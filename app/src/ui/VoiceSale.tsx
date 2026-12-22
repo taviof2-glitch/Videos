@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useBack } from './from'
 import { Mic, Sparkles, Square } from 'lucide-react'
 import { businessContext, executeSale, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
 import { dayKey } from '../data/dates'
@@ -15,6 +16,7 @@ const HINT = 'Ej. «Vendí un closet de 2 metros a Juan Pérez en 8,500, fiado, 
 /** Dictar la venta (o escribirla) y que el asistente la prepare; se revisa y solo se guarda al confirmar. */
 export default function VoiceSale({ business }: { business: Business }) {
   const navigate = useNavigate()
+  const back = useBack('/balance')
   const actor = useActor()
   const [text, setText] = useState('')
   const [chat, setChat] = useState<ChatMessage[]>([])
@@ -57,7 +59,7 @@ export default function VoiceSale({ business }: { business: Business }) {
   const reset = () => { setChat([]); setReply(''); setPending(undefined); setText(''); setError('') }
 
   return (
-    <section className="card form voice-sale" aria-label="Dictar la venta">
+    <section className="card form" aria-label="Dictar la venta">
       <h2><Sparkles className="i-inline" aria-hidden /> Dictar la venta</h2>
       {!pending && (
         <>
@@ -79,7 +81,7 @@ export default function VoiceSale({ business }: { business: Business }) {
           onConfirm={async () => {
             const sale = await executeSale(business, pending.action)
             void notifySale(business, sale.id, actor)
-            navigate(`/venta/${sale.id}/comprobante`, { replace: true, state: { nueva: true } })
+            navigate(`/venta/${sale.id}/comprobante`, { replace: true, state: { nueva: true, ...back.state } })
           }} />
       )}
       {(error || voice.error) && <p className="error" role="alert">{error || voice.error}</p>}

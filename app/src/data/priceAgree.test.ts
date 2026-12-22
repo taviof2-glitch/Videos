@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SPECS } from './cutlist'
-import { calcQuote, DEFAULT_FORM, MEASURED_KIND, quoterSettings } from './quoter'
+import { calcBase, defaultOpts, defaultValues, templateOf, type BaseState } from './bases'
+import { moduleLine, projectTotals } from './library'
+import { baseStd, calcQuote, DEFAULT_FORM, MEASURED_KIND, priceFromCost, quoterSettings } from './quoter'
 import { learnedFor, learnPrices } from './priceLearning'
 import type { Quote, QuoterSnapshot } from './types'
 
@@ -74,5 +76,27 @@ describe('escritorio en L', () => {
     expect(names).toEqual(expect.arrayContaining(['Cubierta del retorno', 'Costado del retorno', 'Faldón del retorno']))
     const ret = cutList({ kind: 'escritorio', ...recto, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, retorno: 120 }).find((p) => p.name === 'Cubierta del retorno')!
     expect([ret.largo, ret.ancho]).toEqual([60, 60])
+  })
+})
+
+describe('un módulo vale lo mismo en Biblioteca, Bases y Cotizar', () => {
+  const { cfg, types, mats, over } = quoterSettings({})
+  const st = (key: string): BaseState => { const t = templateOf(key); return { key, values: defaultValues(t), opts: defaultOpts(cfg, t) } }
+  const enBases = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return priceFromCost(cfg, r.material, r.hours, km, s.opts.suave, baseStd(r)).priceCents }
+  const enCotizar = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return calcQuote(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s }, mats, over).priceCents }
+
+  it.each(['coc_bajo', 'coc_caj', 'alacena', 'ropero'])('%s: mismo precio sin flete y con flete', (key) => {
+    const s = st(key)
+    expect(moduleLine(s, cfg, types, mats, over).priceCents).toBe(enBases(s, 0))
+    expect(enCotizar(s, 0)).toBe(enBases(s, 0))
+    expect(enCotizar(s, 5)).toBe(enBases(s, 5))
+  })
+  it('el proyecto cobra el flete una sola vez y da lo mismo que al cotizarlo', () => {
+    const a = st('coc_bajo'), b = st('coc_caj')
+    const t = projectTotals([{ id: '1', state: a }, { id: '2', state: b }], cfg, types, mats, over, 5)
+    expect(t.fleteCents).toBeGreaterThan(0)
+    expect(t.totalCents).toBe(t.priceCents + t.fleteCents)
+    // Al cotizar: el primero es el mueble principal, con los km del formulario; los demás van como productos.
+    expect(t.totalCents).toBe(enCotizar(a, 5) + t.lines[1].priceCents)
   })
 })

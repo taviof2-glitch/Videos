@@ -1,5 +1,6 @@
 import { db } from './db'
 import { formatMoney } from './money'
+import { cantidad } from './quantity'
 import type { Business, Contact, Quote, QuoteContract, QuoteItem } from './types'
 
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
@@ -21,7 +22,7 @@ export function contractDoc(business: Pick<Business, 'name' | 'address' | 'phone
   const money = (n: number) => formatMoney(n, business.currency)
   const client = contact?.name?.trim() || 'EL CLIENTE'
   const rest = Math.max(0, quote.totalCents - quote.advanceCents)
-  const work = items.length ? items.map((i) => `${i.quantity} ${i.unit || 'pza'} · ${i.name}`).join('; ') : quote.title
+  const work = items.length ? items.map((i) => `${cantidad(i.quantity, i.unit || 'pieza')} · ${i.name}`).join('; ') : quote.title
   const clauses: ContractDoc['clauses'] = [
     { title: 'Trabajo', text: `El taller fabricará${quote.title ? ` «${quote.title}»` : ''} según la cotización ${folio}, que forma parte de este contrato: ${work}.${quote.color ? ` Color o acabado: ${quote.color}.` : ''}${contact?.address ? ` Se entrega e instala en: ${contact.address}.` : ''}` },
     { title: 'Precio', text: `El precio total es de ${money(quote.totalCents)}${quote.taxCents > 0 ? ' (IVA incluido)' : ''}.` },

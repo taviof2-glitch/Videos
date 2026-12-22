@@ -10,4 +10,10 @@ describe('galería', () => {
     expect(categoryOf('Repisa')).toBe('otro')
     expect(socialText({ title: 'Closet', category: 'closet', business: 'House Lite', phone: '378 123 4567' })).toContain('#closet')
   })
+  it('el texto para redes no promete melamina ni herrajes en puertas y otros trabajos', () => {
+    const de = (category: string) => socialText({ title: 'Trabajo', category, business: 'House Lite' })
+    expect(de('cocina')).toContain('herrajes de cierre suave')
+    expect(de('puerta')).toContain('con su marco')
+    for (const c of ['puerta', 'otro']) expect(de(c)).not.toMatch(/melamina|herrajes/)
+  })
 })

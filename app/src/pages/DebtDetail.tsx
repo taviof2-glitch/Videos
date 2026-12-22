@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useHere } from '../ui/from'
 import { getContact } from '../data/contacts'
 import { dayKey, formatDay } from '../data/dates'
 import { contactDebts, editPayment, groupPayments, isOverdue, sumRemaining, voidPayment } from '../data/debts'
@@ -14,10 +15,11 @@ import { ChevronLeft, TriangleAlert } from 'lucide-react'
 
 /** S09: saldo de un cliente o proveedor, sus fiados y abonos, con registrar abono y recordatorio. */
 export default function DebtDetail({ business }: { business: Business }) {
+  const here = useHere()
   const { contactId = '' } = useParams()
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const [confirmBatch, setConfirmBatch] = useState<string>()
-  const [editing, setEditing] = useState<{ batchId: string; date: string; method: PaymentMethod }>()
+  const [editing, setEditing] = useState<{ batchId: string; date: string; method: PaymentMethod; /** Tope del calendario: la hora en que se abrió el editor. */ max: string }>()
   const [error, setError] = useState('')
   // undefined = cargando, null = no existe
   const contact = useLiveQuery(async () => (await getContact(contactId)) ?? null, [contactId])
@@ -37,12 +39,13 @@ export default function DebtDetail({ business }: { business: Business }) {
   const money = (c: number) => formatMoney(c, business.currency)
   const balance = sumRemaining(items)
   const open = items.filter((i) => i.remainingCents > 0)
-  const overdue = open.some((i) => isOverdue(i, today))
+  const overdueCents = sumRemaining(open.filter((i) => isOverdue(i, today)))
+  const overdue = overdueCents > 0
   const nextDue = open.map((i) => i.txn.dueDate).filter((d): d is string => !!d).sort()[0]
   const batches = groupPayments(items.flatMap((i) => i.payments))
   const reminder =
     receivable && balance > 0
-      ? whatsappLink(reminderMessage({ name: contact.name, businessName: business.name, balanceCents: balance, currency: business.currency, dueDate: nextDue, overdue }), contact.phone, business.country)
+      ? whatsappLink(reminderMessage({ name: contact.name, businessName: business.name, balanceCents: balance, currency: business.currency, dueDate: nextDue, overdue, overdueCents }), contact.phone, business.country)
       : undefined
   const hasPhone = !!whatsappNumber(contact.phone, business.country)
 
@@ -82,20 +85,18 @@ export default function DebtDetail({ business }: { business: Business }) {
       <section className="card">
         <h2>{receivable ? 'Fiados' : 'Compras a crédito'}</h2>
         {items.length === 0 ? (
-          <p className="muted">Todavía no tiene {receivable ? 'ventas fiadas' : 'gastos a crédito'}.</p>
+          <p className="empty-line">Todavía no tiene {receivable ? 'ventas fiadas' : 'gastos a crédito'}.</p>
         ) : (
           <ul className="moves">
             {[...items].reverse().map((i) => (
-              <li key={i.txn.id}>
-                <Link to={`/${receivable ? 'venta' : 'gasto'}/${i.txn.id}`} className="grow plain">
-                  <span>{movementTitle(i.txn)}</span>
-                  <small className="muted"> · {formatDay(dayKey(i.txn.date, business.timezone))}{i.txn.dueDate ? ` · límite ${formatDay(i.txn.dueDate)}` : ''}</small>
-                </Link>
+              <li key={i.txn.id} className="debt-row">
+                <Link to={`/${receivable ? 'venta' : 'gasto'}/${i.txn.id}`} state={here} className="plain debt-title">{movementTitle(i.txn)}</Link>
+                <small className="muted">{formatDay(dayKey(i.txn.date, business.timezone))}{i.txn.dueDate ? ` · límite ${formatDay(i.txn.dueDate)}` : ''}</small>
                 <span className="stock">
-                  <strong>{money(i.txn.amountCents)}</strong>
-                  {i.remainingCents === 0 ? <span className="badge ok">Pagada</span> : isOverdue(i, today) ? <span className="badge out">Vencida · {money(i.remainingCents)}</span> : <span className="badge low">Debe {money(i.remainingCents)}</span>}
-                  {receivable && <Link to={`/venta/${i.txn.id}/comprobante`} className="small-link">Reenviar comprobante</Link>}
+                  <strong className="money">{money(i.txn.amountCents)}</strong>
+                  {i.remainingCents === 0 ? <span className="badge ok">Pagada</span> : isOverdue(i, today) ? <span className="badge out">Vencida · {receivable ? 'debe' : 'debes'} {money(i.remainingCents)}</span> : <span className="badge low">{receivable ? 'Debe' : 'Debes'} {money(i.remainingCents)}</span>}
                 </span>
+                {receivable && <Link to={`/venta/${i.txn.id}/comprobante`} state={here} className="small-link debt-receipt">Reenviar comprobante</Link>}
               </li>
             ))}
           </ul>
@@ -108,27 +109,30 @@ export default function DebtDetail({ business }: { business: Business }) {
           {error && <p className="error" role="alert">{error}</p>}
           <ul className="moves">
             {batches.map((b) => (
-              <li key={b.batchId}>
-                <span className="grow">
+              <li key={b.batchId} className="pay-row">
+                <span>
                   {formatDateTime(b.date)}
                   <small className="muted"> · {METHOD_LABEL[b.method]}</small>
                 </span>
-                <strong className="pos">{money(b.amountCents)}</strong>
-                {editing?.batchId === b.batchId ? null : <button type="button" className="chip" onClick={() => { setConfirmBatch(undefined); setEditing({ batchId: b.batchId, date: toLocalInput(b.date), method: b.method }) }}>Editar</button>}
+                <strong className="money">{money(b.amountCents)}</strong>
                 {confirmBatch === b.batchId ? (
-                  <span className="inline-actions">
-                    <button type="button" className="chip" onClick={() => setConfirmBatch(undefined)}>No</button>
-                    <button type="button" className="chip on" onClick={() => void undo(b.batchId)}>Sí, anular</button>
-                  </span>
-                ) : (
-                  <button type="button" className="chip" aria-label={`Anular abono de ${money(b.amountCents)}`} onClick={() => setConfirmBatch(b.batchId)}>Anular</button>
+                  <div className="pay-confirm">
+                    <span>¿Anular este {receivable ? 'abono' : 'pago'}?</span>
+                    <span className="inline-actions">
+                      <button type="button" className="chip" onClick={() => setConfirmBatch(undefined)}>No</button>
+                      <button type="button" className="chip del" onClick={() => void undo(b.batchId)}>Sí, anular</button>
+                    </span>
+                  </div>
+                ) : editing?.batchId === b.batchId ? null : (
+                  <div className="pay-actions">
+                    <button type="button" className="chip" aria-label={`Editar ${receivable ? 'abono' : 'pago'} de ${money(b.amountCents)}`} onClick={() => setEditing({ batchId: b.batchId, date: toLocalInput(b.date), method: b.method, max: toLocalInput(new Date().toISOString()) })}>Editar</button>
+                    <button type="button" className="chip" aria-label={`Anular ${receivable ? 'abono' : 'pago'} de ${money(b.amountCents)}`} onClick={() => { setEditing(undefined); setConfirmBatch(b.batchId) }}>Anular</button>
+                  </div>
                 )}
                 {editing?.batchId === b.batchId && (
                   <div className="form payment-edit">
-                    <div className="two">
-                      <label>Fecha y hora<DateInput time value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} /></label>
-                      <label>Forma de pago<select value={editing.method} onChange={(e) => setEditing({ ...editing, method: e.target.value as PaymentMethod })}>{METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
-                    </div>
+                    <label>Fecha y hora<DateInput time value={editing.date} max={editing.max} onChange={(e) => setEditing({ ...editing, date: e.target.value })} /></label>
+                    <label>Forma de pago<select value={editing.method} onChange={(e) => setEditing({ ...editing, method: e.target.value as PaymentMethod })}>{METHODS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
                     <div className="quick">
                       <button type="button" className="btn ghost small" onClick={() => setEditing(undefined)}>Cancelar</button>
                       <button type="button" className="btn primary small" onClick={() => {

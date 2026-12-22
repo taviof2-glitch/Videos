@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { dayKey, formatDay } from '../data/dates'
 import { debtSummary, type DebtKind } from '../data/debts'
+import { loadIncoming } from '../data/incoming'
 import { formatMoney } from '../data/money'
 import type { Business } from '../data/types'
 import { ReceiptText, TriangleAlert } from 'lucide-react'
@@ -13,7 +14,7 @@ import { reminderMessage, whatsappLink } from '../data/reminder'
 
 const KINDS: Record<DebtKind, { tab: string; total: string; empty: string; hint: string; cta: string; to: string }> = {
   receivable: {
-    tab: 'Por cobrar', total: 'De ventas fiadas te deben', empty: 'Nadie te debe por ahora',
+    tab: 'Por cobrar', total: 'Por cliente', empty: 'Nadie te debe por ahora',
     hint: 'Cuando vendas fiado, aquí verás quién te debe y cuánto.', cta: 'Registrar una venta fiada', to: '/venta/nueva',
   },
   payable: {
@@ -29,6 +30,9 @@ export default function Debts({ business }: { business: Business }) {
   const kind: DebtKind = params.get('t') === 'pagar' ? 'payable' : 'receivable'
   const text = KINDS[kind]
   const summary = useLiveQuery(() => debtSummary(business.id, kind, today), [business.id, kind, today])
+  // «Cuánto dinero viene» también cuenta obras y cotizaciones aceptadas: si hay algo ahí, no se dice «Nadie te debe».
+  const incoming = useLiveQuery(() => loadIncoming(business.id, today), [business.id, today])
+  const coming = kind === 'receivable' ? incoming?.totalCents : 0
   const money = (c: number) => formatMoney(c, business.currency)
 
   return (
@@ -44,9 +48,9 @@ export default function Debts({ business }: { business: Business }) {
 
       {kind === 'receivable' && <IncomingCard business={business} today={today} />}
 
-      {!summary ? (
+      {!summary || coming === undefined ? (
         <p className="loading">Cargando…</p>
-      ) : summary.debtors.length === 0 ? (
+      ) : summary.debtors.length === 0 ? coming > 0 ? null : (
         <section className="card empty-state">
           <ReceiptText aria-hidden strokeWidth={1.75} />
           <h2>{text.empty}</h2>
@@ -55,18 +59,26 @@ export default function Debts({ business }: { business: Business }) {
         </section>
       ) : (
         <>
-          <section className="card balance" aria-label="Total">
-            <div className="balance-total" style={{ margin: 0, padding: 0, border: 0 }}>
-              <span>{text.total}</span>
-              <strong className={kind === 'receivable' ? 'pos' : 'neg'}>{money(summary.totalCents)}</strong>
+          {kind === 'receivable' ? (
+            // La cifra grande de esta pestaña ya está arriba, en «Cuánto dinero viene»: aquí solo va el título de la lista.
+            <div className="debt-head">
+              <h2>{text.total}</h2>
+              {summary.overdueCents > 0 && <p className="neg"><TriangleAlert className="i-inline" aria-hidden /> {money(summary.overdueCents)} ya venció</p>}
             </div>
-            {summary.overdueCents > 0 && <p className="warn" style={{ marginTop: '.5rem' }}><TriangleAlert className="i-inline" aria-hidden /> {money(summary.overdueCents)} ya venció</p>}
-          </section>
+          ) : (
+            <section className="card balance" aria-label="Total">
+              <div className="balance-total">
+                <span>{text.total}</span>
+                <strong className="neg">{money(summary.totalCents)}</strong>
+              </div>
+              {summary.overdueCents > 0 && <p className="warn"><TriangleAlert className="i-inline" aria-hidden /> {money(summary.overdueCents)} ya venció</p>}
+            </section>
+          )}
           <section className="card list">
             {summary.debtors.map((d) => (
               <SwipeRow key={d.contact.id} width={kind === 'receivable' ? 152 : 76} actions={<>
                 <Link to={`/deudas/${d.contact.id}/abono`} className="swipe-act pay">{kind === 'receivable' ? 'Cobrar' : 'Pagar'}</Link>
-                {kind === 'receivable' && <a className="swipe-act msg" href={whatsappLink(reminderMessage({ name: d.contact.name, businessName: business.name, balanceCents: d.balanceCents, currency: business.currency, dueDate: d.nextDue, overdue: d.overdueCents > 0 }), d.contact.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>}
+                {kind === 'receivable' && <a className="swipe-act msg" href={whatsappLink(reminderMessage({ name: d.contact.name, businessName: business.name, balanceCents: d.balanceCents, currency: business.currency, dueDate: d.nextDue, overdue: d.overdueCents > 0, overdueCents: d.overdueCents }), d.contact.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>}
               </>}>
               <Link to={`/deudas/${d.contact.id}`} className="product-row">
                 <div className="avatar-sm" aria-hidden>{d.contact.name.slice(0, 1).toUpperCase()}</div>

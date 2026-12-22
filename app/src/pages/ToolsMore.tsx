@@ -8,6 +8,7 @@ import {
 } from '../data/shopCalc2'
 import type { Business } from '../data/types'
 import { Calc3, CALCS3 } from './ToolsCalc3'
+import { useDraft } from '../ui/useDraft'
 import { useTilt, useWakeLock } from '../ui/useTilt'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
@@ -28,7 +29,7 @@ function Stack() {
   return (<>
     <p className="muted">Alto total que van a tapar los cajones, de arriba a abajo.</p>
     <div className="two">{f.field('alto', 'Alto del hueco (mm)')}{f.field('n', 'Cajones')}{f.field('luz', 'Luz entre tapas (mm)')}{f.field('extra', 'El de abajo, mm de más')}</div>
-    {r ? <><Big small="Cada tapa mide de alto" after={r.bottom !== r.each ? `La de abajo: ${r.bottom} mm.` : undefined}>{r.each} mm</Big><ul className="notes"><li>Cada tapa empieza, midiendo desde arriba, en: <strong>{r.tops.join(', ')} mm</strong>.</li></ul></> : <Bad>No caben tantos cajones en ese alto.</Bad>}
+    {r ? <><Big small="Cada tapa mide de alto" after={r.bottom !== r.each ? `La de abajo: ${r.bottom} mm.` : undefined}>{r.each} mm</Big><ul className="notes-list"><li>Cada tapa empieza, midiendo desde arriba, en: <strong>{r.tops.join(', ')} mm</strong>.</li></ul></> : <Bad>No caben tantos cajones en ese alto.</Bad>}
   </>)
 }
 
@@ -61,13 +62,13 @@ function Shelf({ esp }: { esp: number }) {
     <label>Qué va a cargar<select value={load} onChange={(e) => setLoad(e.target.value as ShelfLoad)}>{(Object.keys(SHELF_LOAD) as ShelfLoad[]).map((k) => <option key={k} value={k}>{SHELF_LOAD[k].label}</option>)}</select></label>
     <label>Tablero<select value={board} onChange={(e) => setBoard(e.target.value as ShelfBoard)}>{(Object.keys(SHELF_BOARD) as ShelfBoard[]).map((k) => <option key={k} value={k}>{SHELF_BOARD[k].label}</option>)}</select></label>
     <p className={`note-box ${r.ok ? '' : 'bad'}`}><strong>{r.ok ? 'Sí aguanta.' : 'Se va a pandear.'}</strong> Con unos {r.kg} kg se cuelga cerca de {r.sag} mm al centro (lo aceptable son {r.limit} mm). Con esa carga, lo más largo que aguanta sin refuerzo son <strong>{r.maxLargo} mm</strong>.</p>
-    {!r.ok && <ul className="notes"><li>Pon una división al centro, o un refuerzo de 40 mm de canto por abajo al frente, o atorníllala también al fondo.</li></ul>}
+    {!r.ok && <ul className="notes-list"><li>Pon una división al centro, o un refuerzo de 40 mm de canto por abajo al frente, o atorníllala también al fondo.</li></ul>}
     <small className="muted">Es un cálculo aproximado para repisas apoyadas solo en los extremos; fija al fondo aguanta más.</small>
   </>)
 }
 
-function Edge() {
-  const [rows, setRows] = useState<Record<keyof EdgeRow, string>[]>([{ largo: '720', ancho: '560', cant: '2', largos: '1', cortos: '0' }])
+function Edge({ businessId }: { businessId: string }) {
+  const [rows, setRows, clear] = useDraft<Record<keyof EdgeRow, string>[]>(businessId, 'canto', [{ largo: '720', ancho: '560', cant: '2', largos: '1', cortos: '0' }])
   const set = (i: number, k: keyof EdgeRow, val: string) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: val } : r)))
   const r = edgeBanding(rows.map((x) => ({ largo: num(x.largo), ancho: num(x.ancho), cant: num(x.cant), largos: num(x.largos), cortos: num(x.cortos) })))
   return (<>
@@ -79,6 +80,7 @@ function Edge() {
       </div>
     ))}
     <button type="button" className="btn ghost small" onClick={() => setRows([...rows, { largo: '', ancho: '', cant: '1', largos: '1', cortos: '0' }])}><Plus size={16} aria-hidden /> Agregar pieza</button>
+    <button type="button" className="btn ghost small" onClick={clear}>Limpiar la lista</button>
     <Big small="Cubrecanto que necesitas" after={`Son ${r.net} m justos más 10 % de desperdicio.`}>{r.total} m</Big>
   </>)
 }
@@ -121,7 +123,9 @@ function Slats() {
   const r = slats({ muro: f.n('muro'), tablilla: f.n('tab'), separacion: f.n('sep') })
   return (<>
     <div className="two">{f.field('muro', 'Ancho a cubrir (mm)')}{f.field('tab', 'Ancho de la tablilla (mm)')}{f.field('sep', 'Separación que quieres (mm)')}</div>
-    {r ? <Big small="Van" after={<>Separación exacta para que cierre parejo: <strong>{r.gap} mm</strong>. Hazte un separador de esa medida.</>}>{r.n} tablillas</Big> : <Bad>Revisa las medidas.</Bad>}
+    {!r ? <Bad>Revisa las medidas: el ancho a cubrir debe ser mayor que la tablilla.</Bad>
+      : r.n === 1 ? <Big small="En ese ancho" after="No alcanza para dos tablillas con separación.">Cabe una sola tablilla</Big>
+      : <Big small="Van" after={<>Separación exacta para que cierre parejo: <strong>{r.gap} mm</strong>. Hazte un separador de esa medida.</>}>{r.n} tablillas</Big>}
   </>)
 }
 
@@ -133,7 +137,7 @@ function Led() {
     <div className="two">{f.field('m', 'Metros de tira')}{f.field('w', 'Watts por metro')}</div>
     <label>Voltaje<select value={volts} onChange={(e) => setVolts(+e.target.value as 12 | 24)}><option value={12}>12 V</option><option value={24}>24 V</option></select></label>
     <Big small="Fuente que necesitas" after={`La tira consume ${r.watts} W; la fuente da ${r.amps} A y queda con 20 % de sobra.`}>{r.fuente} W</Big>
-    {r.tramos > 1 && <ul className="notes"><li>Aliméntala en {r.tramos} tramos de máximo {r.maxTramo} m cada uno (en paralelo desde la fuente) para que no baje la luz al final.</li></ul>}
+    {r.tramos > 1 && <ul className="notes-list"><li>Aliméntala en {r.tramos} tramos de máximo {r.maxTramo} m cada uno (en paralelo desde la fuente) para que no baje la luz al final.</li></ul>}
     <small className="muted">Los watts por metro vienen en el empaque de la tira (lo común: 4.8, 9.6 o 14.4).</small>
   </>)
 }
@@ -189,7 +193,8 @@ const CALCS: [string, string][] = [
 
 /** Más cálculos de taller: se escoge uno de la lista. */
 export function MoreCalcs({ business }: { business: Business }) {
-  const [k, setK] = useState('pie')
+  // Se acuerda del último cálculo que abriste.
+  const [k, setK] = useDraft(business.id, 'calculo', 'pie')
   const { cfg } = quoterSettings(business)
   return (
     <section className="card form">
@@ -201,7 +206,7 @@ export function MoreCalcs({ business }: { business: Business }) {
       {k === 'lambrin' && <Slats />}
       {k === 'repisa' && <Shelf esp={cfg.esp} />}
       {k === 'hoja' && <PerSheet business={business} />}
-      {k === 'canto' && <Edge />}
+      {k === 'canto' && <Edge businessId={business.id} />}
       {k === 'angulo' && <Angle />}
       {k === 'closet' && <Closet />}
       {k === 'led' && <Led />}

@@ -21,7 +21,12 @@ export default async function handler(req: Req, res: Res) {
   const auth = String(req.headers.authorization ?? '')
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : ''
   if (!token) return res.status(401).json({ message: 'sin_permiso' })
-  const b = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as Record<string, unknown> | undefined
+  let b: Record<string, unknown> | undefined
+  try {
+    b = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as Record<string, unknown> | undefined
+  } catch {
+    return res.status(400).json({ message: 'Petición no válida' })
+  }
   const businessId = clip(b?.businessId, 64)
   if (!/^[0-9a-f-]{36}$/i.test(businessId)) return res.status(400).json({ message: 'Negocio no válido' })
   const payload = JSON.stringify({ title: clip(b?.title, 120), body: clip(b?.body, 300), url: clip(b?.url, 200).startsWith('/') ? clip(b?.url, 200) : '/', tag: clip(b?.tag, 80) })

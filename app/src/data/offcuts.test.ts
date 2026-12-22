@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { db } from './db'
-import { groupOffcuts, listOffcuts, planWithOffcuts, saveOffcuts, applyOffcutPlan, usableRests } from './offcuts'
+import { groupOffcuts, offcutColors, listOffcuts, planWithOffcuts, saveOffcuts, applyOffcutPlan, usableRests } from './offcuts'
 import type { Offcut } from './types'
 
 let biz: string
@@ -37,5 +37,20 @@ describe('retacera', () => {
     expect(left).toHaveLength(1)
     expect(left[0]).toMatchObject({ l: 600, a: 596, from: 'Buró' })
     expect(groupOffcuts(after).map((g) => g.key)).toEqual(['Fondo 3 mm · Blanco', 'Tablero 16 mm · Blanco'])
+  })
+
+  it('el color agrupa sin importar mayúsculas y el vacío es «Sin color»', () => {
+    const groups = groupOffcuts([o('a', 600, 300, 'Blanco'), o('b', 500, 300, 'blanco '), o('c', 400, 300, ''), o('d', 400, 200, 'Sin color'), o('e', 400, 200, 'sin color')])
+    expect(groups.map((g) => [g.key, g.items.length])).toEqual([['Tablero 16 mm · Blanco', 2], ['Tablero 16 mm · Sin color', 3]])
+  })
+})
+
+describe('el color de los retazos, sin importar el género', () => {
+  it('«Blanca» y «Blanco» son el mismo grupo y salen juntos en un proyecto', () => {
+    const o = (id: string, color: string) => ({ id, l: 800, a: 500, esp: 15, color, kind: 'tablero' as const, at: '2026-12-01' })
+    const stock = [o('1', 'Blanco'), o('2', 'Blanca'), o('3', 'Nogal')]
+    expect(groupOffcuts(stock).map((g) => g.items.length)).toEqual([2, 1])
+    expect(offcutColors(stock, 'tablero', 15)).toEqual(['Blanco', 'Nogal'])
+    expect(planWithOffcuts([{ n: 'A', l: 700, a: 400, q: 2 }], stock, { kind: 'tablero', esp: 15, color: 'Blanco' }).fits).toBe(true)
   })
 })

@@ -11,8 +11,8 @@ import type { Business, Contact, Quote } from '../data/types'
 export default function FollowUps({ business, quotes, contacts, today }: { business: Business; quotes: Quote[]; contacts: Contact[]; today: string }) {
   const [hidden, setHidden] = useState<string[]>([])
   const byId = new Map(contacts.map((c) => [c.id, c]))
-  const due = quotes.flatMap((q) => { const s = followUpDue(q, today); return s === undefined || hidden.includes(q.id) ? [] : [{ q, s }] })
-  const m = monthQuotes(quotes, today.slice(0, 7), today)
+  const due = quotes.flatMap((q) => { const s = followUpDue(q, today, business.timezone); return s === undefined || hidden.includes(q.id) ? [] : [{ q, s }] })
+  const m = monthQuotes(quotes, today.slice(0, 7), today, business.timezone)
   const money = (c: number) => formatMoney(c, business.currency)
   const done = (id: string) => { setHidden((h) => [...h, id]); void markFollowUp(id, today) }
 

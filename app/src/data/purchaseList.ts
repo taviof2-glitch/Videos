@@ -1,14 +1,15 @@
-// Pedido de material: junta lo que piden las obras por arrancar (según su despiece), le resta lo que hay en el taller,
-// suma lo que está por debajo del mínimo y lo reparte por el proveedor que lo da más barato.
-import { listContacts } from './contacts'
+// Pedido de material: parte de «Qué comprar» (lo que piden las obras por cortar contra lo que hay en el taller), le suma
+// la reserva del mínimo y lo que está bajo el mínimo, y lo reparte por el proveedor que lo da más barato.
 import { db } from './db'
-import { listJobs, shoppingList } from './jobs'
-import { bestPrice, isLow, listMaterials } from './materials'
-import { matchMaterial } from './materialUse'
-import { quoterSettings, type Mat } from './quoter'
+import { isLow, bestPrice, listMaterials } from './materials'
+import { materialNeeds, WHOLE, type Needs } from './materialNeeds'
+import { pedido } from './quantity'
+import { colorStem, listOffcuts } from './offcuts'
+import { type Mat } from './quoter'
 import type { Business } from './types'
 
 export type BuyLine = {
+  key: string
   name: string
   unit: string
   /** Lo que piden las obras (0 si solo es por existencia mínima). */
@@ -22,54 +23,54 @@ export type BuyLine = {
   jobs: string[]
 }
 
-const PENDING_STAGES = ['anticipo', 'material']
-const WHOLE = ['hojas', 'piezas', 'pares', 'cajas']
-
-export async function purchaseList(business: Business): Promise<BuyLine[]> {
-  const { cfg } = quoterSettings(business)
+/** Lo que hay que comprar, a partir de las mismas cuentas de «Qué comprar»: así la pantalla y el pedido dicen lo mismo. */
+export function buyLines(needs: Needs, business: Pick<Business, 'materials'>): BuyLine[] {
   const materials = listMaterials(business)
-  const names = new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c.name]))
-  const lines = new Map<string, BuyLine>()
-  for (const j of await listJobs(business.id)) {
-    if (!PENDING_STAGES.includes(j.job.stage) || j.job.materialUse || !j.quote?.quoter?.cut) continue
-    const label = [names.get(j.contactId ?? ''), j.title].filter(Boolean).join(' · ')
-    for (const it of shoppingList(j.quote, cfg)) {
-      const materialId = matchMaterial(it.name, materials)
-      const key = materialId || it.name
-      const cur = lines.get(key)
-      if (cur) {
-        cur.need = Math.round((cur.need + it.qty) * 10) / 10
-        if (!cur.jobs.includes(label)) cur.jobs.push(label)
-      } else lines.set(key, { name: materialId ? materials.find((m) => m.id === materialId)!.name : it.name, unit: it.unit, need: it.qty, have: 0, buy: 0, materialId, supplier: '', priceCents: 0, jobs: [label] })
-    }
-  }
-  // Lo que está por debajo del mínimo, aunque ninguna obra lo pida.
-  for (const m of materials.filter(isLow)) if (!lines.has(m.id)) lines.set(m.id, { name: m.name, unit: m.unit, need: 0, have: 0, buy: 0, materialId: m.id, supplier: '', priceCents: 0, jobs: [] })
   const out: BuyLine[] = []
-  for (const l of lines.values()) {
-    const m = materials.find((x) => x.id === l.materialId)
-    const have = m?.stock ?? 0
-    const reserve = m?.min ?? 0
+  const add = (l: Omit<BuyLine, 'buy'>, reserve: number) => {
     // Lo que falta para las obras y para volver a tener el mínimo.
-    const raw = Math.max(0, Math.round((l.need + reserve - have) * 10) / 10)
+    const raw = Math.max(0, Math.round((l.need + reserve - l.have) * 10) / 10)
     const buy = WHOLE.includes(l.unit) ? Math.ceil(raw) : raw
-    if (buy <= 0) continue
-    const best = m ? bestPrice(m) : undefined
-    out.push({ ...l, have, buy, supplier: best?.supplier ?? '', priceCents: best?.priceCents ?? 0 })
+    if (buy > 0) out.push({ ...l, buy })
+  }
+  // Lo que el taller cuenta en otra unidad o no tiene color elegido no entra: no se puede saber cuánto falta.
+  for (const l of needs.lines) if (!l.clash && !l.choose) add({ key: l.key, name: l.name, unit: l.unit, need: l.need, have: l.have, materialId: l.materialId, supplier: l.supplier, priceCents: l.priceCents, jobs: l.jobs }, materials.find((m) => m.id === l.materialId)?.min ?? 0)
+  // Lo que está por debajo del mínimo, aunque ninguna obra lo pida.
+  for (const m of materials.filter(isLow)) {
+    if (needs.lines.some((l) => l.materialId === m.id)) continue
+    const best = bestPrice(m)
+    add({ key: m.id, name: m.name, unit: m.unit, need: 0, have: m.stock, materialId: m.id, supplier: best?.supplier ?? '', priceCents: best?.priceCents ?? 0, jobs: [] }, m.min ?? 0)
   }
   return out.sort((a, b) => a.supplier.localeCompare(b.supplier, 'es') || a.name.localeCompare(b.name, 'es'))
 }
+
+export const purchaseList = async (business: Business, includeAccepted = false): Promise<BuyLine[]> => buyLines(await materialNeeds(business, includeAccepted), business)
+
+export const buyTotalCents = (lines: BuyLine[]) => lines.reduce((s, l) => s + Math.round(l.buy * l.priceCents), 0)
 
 export function bySupplier(lines: BuyLine[]): { supplier: string; lines: BuyLine[]; totalCents: number }[] {
   const map = new Map<string, BuyLine[]>()
   for (const l of lines) map.set(l.supplier, [...(map.get(l.supplier) ?? []), l])
   return [...map]
-    .map(([supplier, ls]) => ({ supplier, lines: ls, totalCents: ls.reduce((s, l) => s + Math.round(l.buy * l.priceCents), 0) }))
+    .map(([supplier, ls]) => ({ supplier, lines: ls, totalCents: buyTotalCents(ls) }))
     .sort((a, b) => (a.supplier ? 0 : 1) - (b.supplier ? 0 : 1) || a.supplier.localeCompare(b.supplier, 'es'))
 }
 
-export function orderMessage(businessName: string, lines: BuyLine[]): string {
-  return [`Hola, buen día. Les escribo de ${businessName}. Quiero encargar:`, ...lines.map((l) => `• ${l.buy} ${l.unit} de ${l.name}`), '¿Me confirman precio y si lo tienen disponible? Gracias.'].join('\n')
+/** Cuántos retazos hay del mismo tablero (tipo, grosor si lo dice y color) que una hoja por comprar. Sin color no se adivina. */
+export function matchingOffcuts(name: string, business: Pick<Business, 'offcuts'>): number {
+  const n = norm(name)
+  if (!/\b(hoja|tablero|melamina|mdf|fondo)\b/.test(n)) return 0
+  const kind = n.includes('fondo') ? 'fondo' : 'tablero'
+  const esp = Number(/(\d+(?:\.\d+)?) ?mm/.exec(n)?.[1]) || undefined
+  const stem = colorStem(name)
+  return listOffcuts(business).filter((o) => {
+    const color = colorStem(o.color.trim())
+    return o.kind === kind && (!esp || o.esp === esp) && color.length > 2 && color !== colorStem('Sin color') && ` ${stem} `.includes(` ${color} `)
+  }).length
+}
+
+export function orderMessage(businessName: string, lines: Pick<BuyLine, 'buy' | 'unit' | 'name'>[]): string {
+  return [`Hola, buen día. Les escribo de ${businessName}. Quiero encargar:`, ...lines.map((l) => `• ${pedido(l.buy, l.unit, l.name)}`), '¿Me confirman precio y si lo tienen disponible? Gracias.'].join('\n')
 }
 
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()

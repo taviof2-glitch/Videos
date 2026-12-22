@@ -18,7 +18,9 @@ export type PicnicSpec = {
   /** Todo en 2×4: precio de cada tabla ($); 0 o vacío = sale del pie tablar. */
   precioTabla?: number
 }
-export const DEFAULT_PICNIC: PicnicSpec = { personas: 6, precioPt: 35, desperdicio: 10, tornilleria: 250, barniz: 350, horas6: 10, tablaCubierta: 8, largoTabla: 220, precioTabla: 0 }
+/** Lo que es precio o costumbre del taller (se guarda con el negocio); las personas y el tipo de cubierta son de cada mesa. */
+export const PICNIC_PRICES = { precioPt: 35, desperdicio: 10, tornilleria: 250, barniz: 350, horas6: 10, largoTabla: 220, precioTabla: 0 }
+export const DEFAULT_PICNIC: PicnicSpec = { personas: 6, tablaCubierta: 8, ...PICNIC_PRICES }
 
 /** Cómo sale cada tabla comprada: los cortes y lo que sobra (cm). */
 export type Board = { cuts: number[]; sobra: number }

@@ -2,23 +2,20 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { Business } from '../data/types'
 import { accountError, type BusinessStatus } from '../sync/backend'
-import { businessStatus, connectBusiness, PHASE_TEXT, deviceIsEmpty, downloadBusiness, myBusinesses, resendConfirmation, signIn, signOut, signUp, syncNow, useSyncStatus } from '../sync/runner'
+import { accountProblem, businessStatus, connectBusiness, PHASE_TEXT, deviceIsEmpty, downloadBusiness, myBusinesses, resendConfirmation, signIn, signOut, syncNow, useSyncStatus } from '../sync/runner'
 import { formatDateTime } from '../ui/forms'
 import { ChevronLeft } from 'lucide-react'
-
-const MIN_PASSWORD = 8
 
 /** Cuenta y sincronización (/cuenta). También se abre sin negocio, desde la bienvenida, en un aparato nuevo. */
 export default function Account({ business }: { business: Business | null }) {
   const st = useSyncStatus()
-  const back = business ? '/mas' : '/bienvenida'
 
   return (
     <>
       <div className="row-between">
-        <Link to={back} className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
-        <h1>Cuenta y nube</h1>
-        <span />
+        {/* Con negocio abierto ya hay migaja «Más · Ajustes» arriba; la flecha solo hace falta al venir de la bienvenida. */}
+        {!business && <Link to="/bienvenida" className="back" aria-label="Volver"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>}
+        <h1 className="grow">Cuenta y nube</h1>
       </div>
       {!st.available ? (
         <section className="card">
@@ -37,13 +34,10 @@ export default function Account({ business }: { business: Business | null }) {
 }
 
 function SignInForm() {
-  const [mode, setMode] = useState<'in' | 'up'>('in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [password2, setPassword2] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [sentTo, setSentTo] = useState('')
   const [unconfirmed, setUnconfirmed] = useState(false)
   const [info, setInfo] = useState('')
 
@@ -53,17 +47,9 @@ function SignInForm() {
     setInfo('')
     setUnconfirmed(false)
     if (!email.trim()) return setError('Escribe tu correo.')
-    if (mode === 'up') {
-      if (password.length < MIN_PASSWORD) return setError(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`)
-      if (password !== password2) return setError('Las contraseñas no coinciden.')
-    }
     setBusy(true)
     try {
-      if (mode === 'in') await signIn(email, password)
-      else {
-        await signUp(email, password)
-        setSentTo(email.trim())
-      }
+      await signIn(email, password)
     } catch (err) {
       setError(accountError(err))
       if (/email not confirmed/i.test(err instanceof Error ? err.message : '')) setUnconfirmed(true)
@@ -71,62 +57,34 @@ function SignInForm() {
     setBusy(false)
   }
 
-  async function resend(to: string) {
+  async function resend() {
     setError('')
     try {
-      await resendConfirmation(to)
-      setInfo(`Te reenviamos el correo a ${to}.`)
+      await resendConfirmation(email)
+      setInfo(`Te reenviamos el correo a ${email.trim()}.`)
     } catch (err) {
       setError(accountError(err))
     }
   }
 
-  if (sentTo) {
-    return (
-      <section className="card form">
-        <h2>Revisa tu correo</h2>
-        <p>
-          Te enviamos un enlace a <strong>{sentTo}</strong>. Ábrelo para confirmar tu cuenta. Si después ves una página que no carga, no pasa nada: la cuenta ya quedó confirmada.
-        </p>
-        <p className="muted">Luego vuelve aquí y entra con tu correo y contraseña. Si no llega en unos minutos, revisa la carpeta de spam.</p>
-        {info && <p className="success-text" role="status">{info}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        <button type="button" className="btn primary" onClick={() => { setSentTo(''); setMode('in'); setPassword(''); setPassword2('') }}>Ya lo confirmé, entrar</button>
-        <button type="button" className="btn ghost" onClick={() => void resend(sentTo)}>Reenviar correo</button>
-      </section>
-    )
-  }
-
+  // No hay «Crear cuenta»: la cuenta del negocio ya existe y nadie más debe poder abrir una.
   return (
     <form className="card form" onSubmit={submit}>
-      <div className="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={mode === 'in'} className={`tab-btn ${mode === 'in' ? 'on' : ''}`} onClick={() => { setMode('in'); setError('') }}>Entrar</button>
-        <button type="button" role="tab" aria-selected={mode === 'up'} className={`tab-btn ${mode === 'up' ? 'on' : ''}`} onClick={() => { setMode('up'); setError('') }}>Crear cuenta</button>
-      </div>
-      <p className="muted">
-        {mode === 'in'
-          ? 'Con tu cuenta, los datos se guardan también en la nube y se comparten con el aparato del mostrador.'
-          : 'Crea la cuenta del negocio. Te pediremos confirmar el correo.'}
-      </p>
+      <h2>Entrar</h2>
+      <p className="muted">Con la cuenta del negocio, los datos se guardan también en la nube y se comparten entre tus teléfonos.</p>
       <label>
         Correo
         <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="tucorreo@ejemplo.com" />
       </label>
       <label>
         Contraseña
-        <input type="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} />
-        {mode === 'up' && <span className="hint">Al menos {MIN_PASSWORD} caracteres.</span>}
+        <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
       </label>
-      {mode === 'up' && (
-        <label>
-          Repite la contraseña
-          <input type="password" autoComplete="new-password" value={password2} onChange={(e) => setPassword2(e.target.value)} />
-        </label>
-      )}
-      {error && <p className="error" role="alert">{error}</p>}
-      {info && <p className="success-text" role="status">{info}</p>}
-      {unconfirmed && <button type="button" className="btn ghost" onClick={() => void resend(email)}>Reenviar correo de confirmación</button>}
-      <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Un momento…' : mode === 'in' ? 'Entrar' : 'Crear cuenta'}</button>
+      {error && <p className="notice bad" role="alert">{error}</p>}
+      {info && <p className="notice ok" role="status">{info}</p>}
+      {unconfirmed && <button type="button" className="btn ghost" onClick={() => void resend()}>Reenviar correo de confirmación</button>}
+      <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Un momento…' : 'Entrar'}</button>
+      <small className="hint">¿No tienes la cuenta? Pídele al dueño el correo y la contraseña del negocio.</small>
     </form>
   )
 }
@@ -150,7 +108,7 @@ function NotLinked({ business }: { business: Business | null }) {
         setOthers(mine.filter((b) => b.businessId !== business?.id))
         setEmpty(e)
       } catch (err) {
-        if (alive) setError(accountError(err))
+        if (alive) setError(accountProblem(err))
       }
     })()
     return () => {
@@ -165,7 +123,7 @@ function NotLinked({ business }: { business: Business | null }) {
     try {
       await connectBusiness(business.id, (done, total) => setProgress({ done, total }))
     } catch (err) {
-      setError(accountError(err))
+      setError(accountProblem(err))
     }
     setBusy(false)
   }
@@ -176,7 +134,7 @@ function NotLinked({ business }: { business: Business | null }) {
     try {
       await downloadBusiness(id)
     } catch (err) {
-      setError(accountError(err))
+      setError(accountProblem(err))
       setBusy(false)
     }
   }
@@ -203,7 +161,7 @@ function NotLinked({ business }: { business: Business | null }) {
             <p className="muted">Se sube lo que falte de este aparato y queda conectado.</p>
           </>
         )}
-        {business && state === 'forbidden' && <p className="error" role="alert">Este negocio pertenece a otra cuenta. Entra con la cuenta con la que lo subiste.</p>}
+        {business && state === 'forbidden' && <p className="notice bad" role="alert">Este negocio pertenece a otra cuenta. Entra con la cuenta con la que lo subiste.</p>}
         {business && (state === 'unclaimed' || state === 'member') && (
           <button type="button" className="btn primary" disabled={busy} onClick={() => void upload()}>
             {busy ? (progress ? `Subiendo ${progress.done} de ${progress.total}…` : 'Subiendo…') : state === 'unclaimed' ? 'Subir mis datos' : 'Conectar este aparato'}
@@ -213,14 +171,14 @@ function NotLinked({ business }: { business: Business | null }) {
         {!business && others?.length === 0 && (
           <p>Tu cuenta aún no tiene negocios. Vuelve a la bienvenida, crea tu negocio y súbelo desde <strong>Más → Cuenta y nube</strong>.</p>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && <p className="notice bad" role="alert">{error}</p>}
       </section>
 
       {others && others.length > 0 && (
         <section className="card form">
           <h2>Negocios de tu cuenta</h2>
           {empty ? (
-            <p className="muted">Descarga uno para usarlo en este aparato (por ejemplo, el del mostrador).</p>
+            <p className="muted">Descarga uno para usarlo en este teléfono.</p>
           ) : (
             <p className="muted">Este aparato ya tiene datos propios, así que no se pueden reemplazar desde aquí.</p>
           )}
@@ -254,7 +212,7 @@ function Linked({ business }: { business: Business | null }) {
         </p>
         <p className="muted">Última sincronización: {st.lastSyncAt ? formatDateTime(st.lastSyncAt) : 'nunca'}</p>
         {st.phase === 'offline' && <p className="muted">Puedes seguir vendiendo: los cambios se suben solos cuando vuelva el internet.</p>}
-        {st.phase === 'error' && st.error && <p className="error" role="alert">{st.error}</p>}
+        {st.phase === 'error' && st.error && <p className="notice bad" role="alert">{st.error}</p>}
         <button type="button" className="btn primary" disabled={st.phase === 'syncing'} onClick={() => void syncNow()}>Sincronizar ahora</button>
         {(st.lastProblem || st.photoProblem) && (
           <details className="diag">

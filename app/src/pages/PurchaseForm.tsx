@@ -17,6 +17,8 @@ import { ChevronLeft } from 'lucide-react'
 
 type Line = { key: string; productId: string; variantId?: string; name: string; qty: string; cost: string }
 const centsToInput = (c: number) => (c ? (c / 100).toFixed(2) : '')
+/** Lo que cabe en la lista del buscador antes de pedir que se escriba más. */
+const MAX_OPTIONS = 30
 
 /** S28: registrar la entrada de mercancía de un proveedor. */
 export default function PurchaseForm({ business }: { business: Business }) {
@@ -36,6 +38,8 @@ export default function PurchaseForm({ business }: { business: Business }) {
 
   const products = useLiveQuery(() => listProducts(business.id), [business.id])
   const matches = useLiveQuery(() => listProducts(business.id, { search }), [business.id, search]) ?? []
+  const options = productOptions(matches, search)
+  const canRead = import.meta.env.VITE_SYNC !== 'off'
   const money = (c: number) => formatMoney(c, business.currency)
   const optionOf = (l: Line) => productOptions(products ?? []).find((o) => o.key === optionKey(l.productId, l.variantId))
 
@@ -55,8 +59,7 @@ export default function PurchaseForm({ business }: { business: Business }) {
     const code = await findByCode(business.id, search)
     if (code && (!code.product.hasVariants || code.variant)) return addProduct(toOption(code.product, code.variant))
     if (code) return setSearch(code.product.name)
-    const found = productOptions(matches, search)
-    if (found.length === 1) addProduct(found[0])
+    if (options.length === 1) addProduct(options[0])
   }
 
   const parsed = lines.map((l) => ({ qty: parseQuantity(l.qty), cost: l.cost.trim() ? parseMoney(l.cost) : 0 }))
@@ -102,19 +105,25 @@ export default function PurchaseForm({ business }: { business: Business }) {
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => void onSearchEnter(e)} placeholder="Nombre o código de barras" autoFocus />
         </label>
         {search.trim() && (
-          <ul className="picker">
-            {matches.length === 0 && <li className="muted">Ningún producto coincide.</li>}
-            {productOptions(matches, search).slice(0, 8).map((o) => (
+          <ul className="picker scroll">
+            {options.length === 0 && <li className="muted">Ningún producto coincide.{!!products?.length && <> ¿Compraste material para el taller? <Link to="/material" className="link">Súmalo en Material del taller</Link></>}</li>}
+            {options.slice(0, MAX_OPTIONS).map((o) => (
               <li key={o.key}>
                 <button type="button" onClick={() => addProduct(o)}>
                   <span>{o.label}</span>
-                  <small className="muted">costo {money(o.costCents)} · {formatQuantity(o.stock)} disp.</small>
+                  <small className="muted">costo {money(o.costCents)} · {o.madeToOrder ? 'sobre pedido' : `${formatQuantity(o.stock)} disp.`}</small>
                 </button>
               </li>
             ))}
+            {options.length > MAX_OPTIONS && <li className="picker-more">Hay {options.length - MAX_OPTIONS} más: escribe más letras.</li>}
           </ul>
         )}
-        {products?.length === 0 && <p className="muted">Primero crea el producto en el inventario. <Link to="/inventario/nuevo">Crear producto</Link></p>}
+        {products?.length === 0 && (
+          <div className="notice">
+            <p>Aquí van los productos que vendes y todavía no tienes ninguno. <Link to="/inventario/nuevo" className="link">Crear producto</Link></p>
+            <p>¿Compraste material del taller? {canRead && <><Link to="/material?ticket=1" className="link">Lee el ticket</Link> o </>}<Link to="/gasto/nuevo" className="link">anótalo como gasto</Link>.</p>
+          </div>
+        )}
 
         {lines.length > 0 && (
           <ul className="cart">

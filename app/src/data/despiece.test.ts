@@ -11,7 +11,7 @@ test('una obra sin medidas trae un despiece propuesto por su nombre', () => {
   const d = shopData(undefined, business, job, 'Closet para recámara')
   expect(d.source).toBe('propuesto')
   expect(d.pieces.length).toBeGreaterThan(5)
-  expect(d.from).toMatch(/Closet/)
+  expect(d.from).toMatch(/Clóset/)
 })
 
 test('por metro lineal: sale del tipo de mueble con sus metros', () => {

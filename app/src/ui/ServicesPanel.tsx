@@ -1,9 +1,12 @@
 import { useState } from 'react'
 import { formatMoney } from '../data/money'
+import { readNumber } from '../data/number'
 import { priceFromCost, standardOf, type QuoterConfig } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import { calcService, isOn, materialText, serviceDefaults, serviceOf, serviceTitle, SERVICES, type Part, type ServConfig, type ServResult, type ServState } from '../data/services'
 import type { Business } from '../data/types'
+import PriceCard from './PriceCard'
+import { fieldWide } from '../data/bases'
 
 /** Servicios extra: drywall, resina, pintura, herrería… con su lista de material, horas y precio. También junta varias partidas en un solo total. */
 export default function ServicesPanel({ business, cfg, conf, km, state, onChange, parts, onAdd, onRemove, onClear, onPass, onPassParts, onGoCosts, showCosts }: {
@@ -35,6 +38,10 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
   const partsHrs = parts.reduce((a, p) => a + p.hours, 0)
   const partsPrice = parts.length ? priceFromCost(cfg, partsMat, partsHrs, km, true, standardOf(cfg, { parts })) : undefined
 
+  // Lo que quedó vacío o con letras: no se cotiza como 0 sin avisar.
+  const unread = (current?.fields ?? []).filter((fd) => !fd.choices && raw[fd.k] !== undefined && readNumber(raw[fd.k]) === null)
+  const firstError = unread.length ? `Revisa este número: ${unread[0].label}` : undefined
+
   function pick(key: string) {
     const s = serviceOf(key)
     setRaw({})
@@ -43,8 +50,7 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
   }
   function setValue(k: string, v: string) {
     setRaw({ ...raw, [k]: v })
-    const n = parseFloat(v.replace(',', '.'))
-    onChange({ ...st, values: { ...st.values, [k]: Number.isFinite(n) ? n : 0 } })
+    onChange({ ...st, values: { ...st.values, [k]: readNumber(v) ?? 0 } })
   }
   async function copy(text: string) {
     try {
@@ -67,27 +73,28 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
         </section>
       ) : (
         <>
-          <section className="card quoter-price" aria-live="polite">
+          <PriceCard short={<><strong className="quoter-big">{firstError ? 'Falta un dato' : money(price!.priceCents)}</strong><small className="muted">{firstError ?? `${Math.round(r!.hours * 10) / 10} h de trabajo`}</small></>}>
             <small className="muted">Precio sugerido · {current.name}</small>
-            <strong className="quoter-big">{money(price!.priceCents)}</strong>
-            <small className="muted">{r!.m2 ? `${money(Math.ceil(price!.priceCents / Math.max(0.01, r!.m2) / 100) * 100)} por m² (${Math.round(r!.m2 * 100) / 100} m²) · ` : ''}{showCosts ? `Material ${pesos(r!.material)} · ` : ''}{Math.round(r!.hours * 10) / 10} h de trabajo{r!.days ? ` · ~${r!.days} días de curado o secado` : ''}</small>
-          </section>
+            <strong className="quoter-big">{firstError ? 'Falta un dato' : money(price!.priceCents)}</strong>
+            <small className="muted">{firstError ? firstError : <>{r!.m2 ? `${money(Math.ceil(price!.priceCents / Math.max(0.01, r!.m2) / 100) * 100)} por m² (${Math.round(r!.m2 * 100) / 100} m²) · ` : ''}{showCosts ? `Material ${pesos(r!.material)} · ` : ''}{Math.round(r!.hours * 10) / 10} h de trabajo{r!.days ? ` · ~${r!.days} días de curado o secado` : ''}</>}</small>
+          </PriceCard>
           <div className="chips" role="tablist" aria-label="Servicio">
             {enabled.map((s) => <button key={s.key} type="button" role="tab" aria-selected={s.key === current.key} className={`chip ${s.key === current.key ? 'on' : ''}`} onClick={() => pick(s.key)}>{s.name}</button>)}
           </div>
           <section className="card form">
             <p className="muted">{current.desc}</p>
-            <div className="two">
+            <div className="two fields">
               {current.fields.map((fd) => (
-                <label key={fd.k}>
+                <label key={fd.k} className={fieldWide(fd) ? 'wide' : undefined}>
                   <span>{fd.label}{fd.unit && <small className="muted"> ({fd.unit})</small>}</span>
                   {fd.choices ? (
                     <select value={st.values[fd.k] ?? fd.def} onChange={(e) => setValue(fd.k, e.target.value)}>
                       {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
                   ) : (
-                    <input value={raw[fd.k] ?? String(st.values[fd.k] ?? fd.def)} onChange={(e) => setValue(fd.k, e.target.value)} inputMode="decimal" />
+                    <input value={raw[fd.k] ?? String(st.values[fd.k] ?? fd.def)} onChange={(e) => setValue(fd.k, e.target.value)} inputMode="decimal" aria-invalid={unread.includes(fd) || undefined} />
                   )}
+                  {unread.includes(fd) && <small className="hint error" role="alert">{raw[fd.k].trim() ? 'Solo números.' : 'Falta este número.'}</small>}
                 </label>
               ))}
             </div>
@@ -106,8 +113,8 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
             {r!.notes.length > 0 && <ul className="fixed-paid">{r!.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
           </section>
           <section className="card form">
-            <button type="button" className="btn primary" onClick={() => onPass(st, r!)}>Pasar al cotizador</button>
-            <button type="button" className="btn ghost" onClick={() => { onAdd({ id: crypto.randomUUID(), name: serviceTitle(st), material: r!.material, hours: r!.hours, serv: st }); setMsg({ ok: true, text: 'Agregado a la cotización (abajo).' }) }}>Agregar a la cotización</button>
+            <button type="button" className="btn primary" disabled={!!firstError} onClick={() => onPass(st, r!)}>Pasar al cotizador</button>
+            <button type="button" className="btn ghost" disabled={!!firstError} onClick={() => { onAdd({ id: crypto.randomUUID(), name: serviceTitle(st), material: r!.material, hours: r!.hours, serv: st }); setMsg({ ok: true, text: 'Agregado a la cotización (abajo).' }) }}>Agregar a la cotización</button>
             <div className="quick">
               <button type="button" className="btn ghost" onClick={() => void copy(materialText(st, r!))}>Copiar lista de material</button>
               <a className="btn sale" href={whatsappLink(materialText(st, r!), '', business.country)} target="_blank" rel="noopener noreferrer">Material por WhatsApp</a>

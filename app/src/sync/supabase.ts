@@ -5,29 +5,21 @@ import type { BusinessStatus, CatalogPage, Session, SyncBackend } from './backen
 import { SUPABASE_KEY, SUPABASE_URL } from './config'
 import { diag } from './diag'
 import type { Assigned, Change, PullRow } from './engine'
+import { fetchWithTimeout } from './net'
 
-export { SUPABASE_KEY, SUPABASE_URL }
-
-/** Tiempo máximo de una llamada al servidor: con mala señal (o al volver de segundo plano) una petición puede quedarse colgada para siempre. */
-const REQUEST_TIMEOUT_MS = 30_000
-
-export function fetchWithTimeout(input: RequestInfo | URL, init: RequestInit = {}, ms = REQUEST_TIMEOUT_MS): Promise<Response> {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(new Error('timeout: el servidor no respondió a tiempo')), ms)
-  const outer = init.signal
-  if (outer) {
-    if (outer.aborted) ctrl.abort(outer.reason)
-    else outer.addEventListener('abort', () => ctrl.abort(outer.reason), { once: true })
-  }
-  return fetch(input, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(timer))
-}
+export { fetchWithTimeout, SUPABASE_KEY, SUPABASE_URL }
 
 /**
  * Cada intento espera poco: en el celular una conexión «dormida» deja la petición colgada hasta un minuto.
  * Si el intento se cuelga se cancela y se vuelve a pedir (el navegador abre una conexión nueva). Subir y bajar es repetible sin riesgo.
  */
 const ATTEMPT_TIMEOUT_MS = 12_000
-export async function fetchRetrying(input: RequestInfo | URL, init: RequestInit = {}, ms = ATTEMPT_TIMEOUT_MS): Promise<Response> {
+/**
+ * Lo que se sube pesa: con la señal del taller (unos 30 KB por segundo) una obra con fotos no cabe en 12 s.
+ * Cada 30 KB del cuerpo dan un segundo más, hasta 80 s (por debajo del tope de la vuelta).
+ */
+export const attemptMs = (bodyChars: number) => Math.min(80_000, ATTEMPT_TIMEOUT_MS + Math.floor(bodyChars / 30_000) * 1000)
+export async function fetchRetrying(input: RequestInfo | URL, init: RequestInit = {}, ms = attemptMs(typeof init.body === 'string' ? init.body.length : 0)): Promise<Response> {
   try {
     return await fetchWithTimeout(input, init, ms)
   } catch (e) {
@@ -74,10 +66,22 @@ function capped<T>(what: string, p: PromiseLike<T>, ms = CALL_TIMEOUT_MS): Promi
   })
 }
 
-async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await capped(fn, client.rpc(fn, args))
-  if (error) throw new Error(error.message)
-  return data as T
+/** Al vencer el tope, o si la vuelta que la pidió se suelta (`outer`), la petición se corta: no debe llegar tarde al servidor. */
+async function rpc<T>(fn: string, args: Record<string, unknown>, ms = CALL_TIMEOUT_MS, outer?: AbortSignal): Promise<T> {
+  const ctrl = new AbortController()
+  const release = () => ctrl.abort(outer?.reason)
+  if (outer?.aborted) release()
+  outer?.addEventListener('abort', release, { once: true })
+  try {
+    const { data, error } = await capped(fn, client.rpc(fn, args).abortSignal(ctrl.signal), ms)
+    if (error) throw new Error(error.message)
+    return data as T
+  } catch (e) {
+    ctrl.abort(e)
+    throw e
+  } finally {
+    outer?.removeEventListener('abort', release)
+  }
 }
 
 export const supabaseBackend: SyncBackend = {
@@ -96,12 +100,6 @@ export const supabaseBackend: SyncBackend = {
     const { data, error } = await capped('signIn', client.auth.signInWithPassword({ email, password }))
     if (error) throw new Error(error.message)
     return toSession(data.user)!
-  },
-  async signUp(email, password) {
-    const { data, error } = await client.auth.signUp({ email, password })
-    if (error) throw new Error(error.message)
-    // Supabase no dice que el correo ya existe (para no revelarlo): devuelve un usuario sin identidades.
-    if (data.user && data.user.identities?.length === 0) throw new Error('User already registered')
   },
   async resendConfirmation(email) {
     const { error } = await client.auth.resend({ type: 'signup', email })
@@ -132,6 +130,9 @@ export const supabaseBackend: SyncBackend = {
       await client.storage.from(BUCKET).remove(paths)
     },
   },
-  push: (businessId: string, changes: Change[]) => rpc<Assigned[]>('sync_push', { p_business: businessId, p_changes: changes }),
-  pull: (businessId: string, after: number, limit: number) => rpc<PullRow[]>('sync_pull', { p_business: businessId, p_after: after, p_limit: limit }),
+  // Un envío pesado puede tardar más que el tope normal de una llamada: caben el intento y su reintento.
+  push: (businessId: string, changes: Change[], signal?: AbortSignal) =>
+    rpc<Assigned[]>('sync_push', { p_business: businessId, p_changes: changes }, Math.max(CALL_TIMEOUT_MS, 2 * attemptMs(JSON.stringify(changes).length) + 5_000), signal),
+  pull: (businessId: string, after: number, limit: number, signal?: AbortSignal) =>
+    rpc<PullRow[]>('sync_pull', { p_business: businessId, p_after: after, p_limit: limit }, CALL_TIMEOUT_MS, signal),
 }

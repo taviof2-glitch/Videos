@@ -77,6 +77,38 @@ export async function setOwnerPin(businessId: string, pin: string): Promise<Empl
   return owner
 }
 
+/**
+ * El dueño olvidó su PIN: pone uno nuevo y queda dentro. Quien llama ya comprobó que es el dueño
+ * (con la contraseña de la cuenta); aquí no se pide el PIN anterior.
+ */
+export async function resetOwnerPin(businessId: string, pin: string): Promise<void> {
+  const owner = await getOwner(businessId)
+  if (!owner) throw new Error('Este negocio no tiene PIN de dueño')
+  const fields = await pinFields(pin)
+  await db.transaction('rw', db.employee, db.meta, async () => {
+    await db.employee.update(owner.id, { ...fields, updatedAt: new Date().toISOString() })
+    await setActive(businessId, owner.id)
+  })
+  tries.delete(owner.id)
+}
+
+/**
+ * Apaga el control de usuarios: la app deja de pedir PIN, también en el otro teléfono cuando sincronice
+ * (la fila del dueño queda marcada como borrada). Pide el PIN del dueño y que ya no haya empleados que puedan entrar:
+ * sin PINs, cualquiera que abra la app ve todo.
+ */
+export async function disableTeam(businessId: string, pin: string): Promise<void> {
+  const owner = await getOwner(businessId)
+  if (!owner) return
+  if ((await hashPin(pin, owner.pinSalt)) !== owner.pinHash) throw new Error('PIN incorrecto')
+  if ((await listEmployees(businessId, false)).some((e) => e.role === 'employee')) throw new Error('Primero quita o desactiva a tus empleados: sin PINs cualquiera vería todo.')
+  const now = new Date().toISOString()
+  await db.transaction('rw', db.employee, db.meta, async () => {
+    await db.employee.update(owner.id, { deletedAt: now, active: false, updatedAt: now })
+    await db.meta.delete(activeKey(businessId))
+  })
+}
+
 export type EmployeeInput = { name: string; pin: string; permissions: Permission[] }
 
 export async function createEmployee(businessId: string, input: EmployeeInput): Promise<Employee> {

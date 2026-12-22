@@ -105,6 +105,22 @@ function label(text: string, size: number): THREE.Sprite {
   return sp
 }
 
+/**
+ * Vacía el grupo liberando la memoria de la tarjeta gráfica: geometrías, materiales y las texturas que se hacen en cada
+ * armado (letreros de medidas y la silueta). Las texturas de veta son compartidas entre armados y no se tocan.
+ */
+function empty(group: THREE.Group) {
+  group.traverse((o) => {
+    const x = o as THREE.Mesh
+    x.geometry?.dispose()
+    for (const mt of x.material ? (Array.isArray(x.material) ? x.material : [x.material]) : []) {
+      if ((o as THREE.Sprite).isSprite) (mt as THREE.SpriteMaterial).map?.dispose()
+      mt.dispose()
+    }
+  })
+  group.clear()
+}
+
 /** Desde dónde se toma cada vista para mandar. */
 export type Shot = 'tres' | 'frente' | 'lado'
 export type Api3D = { look: (v: Shot) => void }
@@ -117,7 +133,7 @@ type Props = { /** Frentes shaker: se les pone su marco. */ shaker?: boolean; bo
  */
 export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', shaker = false, knobs, dims, dress, onApi }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
+  const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; raf: number; /** Pide que se vuelva a dibujar (solo se dibuja cuando algo cambió). */ invalidate: () => void; /** La foto de color que se cargó para este armado. */ photo?: THREE.Texture; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
   const cb = useRef({ onGrab, onTap, W, D })
   cb.current = { onGrab, onTap, W, D }
@@ -150,6 +166,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       for (const o of hidden) o.visible = true
       renderer.setPixelRatio(pr)
       renderer.setSize(w, h, false)
+      invalidate()
     }
     onCanvas?.(dom)
     const scene = new THREE.Scene()
@@ -163,7 +180,9 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const sun = new THREE.DirectionalLight(0xfff1dd, 2.6)
     sun.position.set(2.2, 4, 3.2)
     sun.castShadow = true
-    sun.shadow.mapSize.set(2048, 2048)
+    // En el teléfono la sombra va a la mitad de tamaño: se ve igual en pantalla chica y pesa la cuarta parte.
+    const phone = window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 700
+    sun.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048)
     sun.shadow.bias = -0.0004
     sun.shadow.normalBias = 0.02
     sun.shadow.radius = 5
@@ -263,24 +282,40 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     dom.addEventListener('pointermove', move, true)
     dom.addEventListener('pointerup', up, true)
     dom.addEventListener('pointercancel', up, true)
+    // Se dibuja solo cuando hace falta: al cambiar algo, mientras la cámara sigue moviéndose (el giro se frena suave) o
+    // mientras una pared se está haciendo transparente. Quieto no gasta batería, y fuera de la pantalla tampoco.
+    let needs = true, onScreen = true, inTick = false
+    const awake = () => onScreen && !document.hidden
+    const invalidate = () => { needs = true; if (!s.raf && !inTick && awake()) s.raf = requestAnimationFrame(tick) }
     const tick = () => {
-      controls.update()
+      s.raf = 0
+      if (!awake()) return
+      inTick = true
+      const moved = controls.update()
+      inTick = false
       // Plano del cuarto: la pared que queda entre la cámara y el cuarto se hace transparente para ver adentro.
+      let fading = false
       for (const w of s.walls) {
         const front = (camera.position.x - w.x) * w.nx + (camera.position.z - w.z) * w.nz < 0
         const want = front ? 0.12 : 1
-        if (Math.abs(w.mat.opacity - want) > 0.01) { w.mat.opacity += (want - w.mat.opacity) * 0.25; w.mat.depthWrite = w.mat.opacity > 0.9 }
+        if (Math.abs(w.mat.opacity - want) > 0.01) { w.mat.opacity += (want - w.mat.opacity) * 0.25; w.mat.depthWrite = w.mat.opacity > 0.9; fading = true }
       }
-      renderer.render(scene, camera)
-      s.raf = requestAnimationFrame(tick)
+      if (needs || moved || fading) renderer.render(scene, camera)
+      needs = false
+      if (moved || fading) s.raf = requestAnimationFrame(tick)
     }
-    const s = { renderer, scene, camera, controls, group, raf: 0, floor, sun, walls: [] as { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] }
+    const s = { renderer, scene, camera, controls, group, raf: 0, invalidate, photo: undefined as THREE.Texture | undefined, floor, sun, walls: [] as { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] }
     st.current = s
-    tick()
+    controls.addEventListener('change', invalidate)
+    const io = new IntersectionObserver(([e]) => { onScreen = e.isIntersecting; if (onScreen) invalidate() })
+    io.observe(el)
+    const onShow = () => { if (!document.hidden) invalidate() }
+    document.addEventListener('visibilitychange', onShow)
+    invalidate()
     // El lienzo sigue el tamaño de su caja (que tiene proporción fija en el CSS).
-    const ro = new ResizeObserver(() => { const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix() })
+    const ro = new ResizeObserver(() => { const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); invalidate() })
     ro.observe(el)
-    return () => { dom.removeEventListener('pointerdown', down, true); dom.removeEventListener('pointermove', move, true); dom.removeEventListener('pointerup', up, true); dom.removeEventListener('pointercancel', up, true); cancelAnimationFrame(s.raf); ro.disconnect(); controls.dispose(); renderer.dispose(); el.removeChild(renderer.domElement); st.current = null }
+    return () => { dom.removeEventListener('pointerdown', down, true); dom.removeEventListener('pointermove', move, true); dom.removeEventListener('pointerup', up, true); dom.removeEventListener('pointercancel', up, true); cancelAnimationFrame(s.raf); ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', onShow); controls.removeEventListener('change', invalidate); controls.dispose(); empty(group); s.photo?.dispose(); renderer.dispose(); el.removeChild(renderer.domElement); st.current = null }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cocina: la cámara se pone del lado abierto (frente a las paredes con muebles), a la altura de quien entra.
@@ -325,7 +360,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     s.controls.maxDistance = dist * 3
     s.controls.update()
   }
-  useEffect(() => { onApi?.({ look: (v) => { frame.current(v); const s = st.current; if (s) s.renderer.render(s.scene, s.camera) } }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onApi?.({ look: (v) => { frame.current(v); const s = st.current; if (s) { s.renderer.render(s.scene, s.camera); s.invalidate() } } }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Encuadre cuando cambian las medidas.
   useEffect(() => {
@@ -348,20 +383,26 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       s.controls.enableZoom = false; s.controls.enablePan = false
       s.controls.maxPolarAngle = Math.PI * 0.85
       s.controls.update()
+      s.invalidate()
       return
     }
     s.camera.fov = 38; s.camera.updateProjectionMatrix()
     s.controls.enableZoom = true; s.controls.enablePan = true
     s.controls.maxPolarAngle = Math.PI * 0.52
     frame.current('tres')
+    s.invalidate()
   }, [W, H, D, view, dims, kdir, walk?.x, walk?.z, walk?.dx, walk?.dz]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Piezas del mueble.
   useEffect(() => {
     const s = st.current
     if (!s) return
-    s.group.clear()
+    empty(s.group)
+    s.photo?.dispose()
+    s.photo = undefined
     s.walls = []
+    // Si la foto del color termina de cargar cuando ya se armó otra cosa, no se usa.
+    let stale = false
     const base = new THREE.Color(color)
     const mat = new THREE.MeshStandardMaterial({ color: base, roughness: 0.72 })
     const front = new THREE.MeshStandardMaterial({ color: base.clone().offsetHSL(0, 0, 0.03), roughness: 0.55 })
@@ -371,10 +412,13 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     }
     if (texture) {
       new THREE.TextureLoader().load(texture, (t) => {
+        if (stale || st.current !== s) { t.dispose(); return }
+        s.photo = t
         t.colorSpace = THREE.SRGBColorSpace
         t.wrapS = t.wrapT = THREE.RepeatWrapping
         mat.map = t; front.map = t; mat.color.set(0xffffff); front.color.set(0xffffff)
         mat.needsUpdate = true; front.needsUpdate = true
+        s.invalidate()
       })
     }
     const back = new THREE.MeshStandardMaterial({ color: 0xcfc9bd, roughness: 0.9 })
@@ -601,6 +645,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       hl.raycast = () => {}
       s.group.add(hl)
     }
+    s.invalidate()
+    return () => { stale = true }
   }, [boxes, W, D, H, color, texture, open, counterColor, handle, shaker, dims, dress, view, knobs?.map((k) => `${k.id}${k.x},${k.y},${k.z}`).join(), wallColor, floorColor, highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Dar un paso hacia donde se está viendo (o hacia atrás). */
@@ -612,7 +658,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const p = s.camera.position.clone().add(dir)
     lim(p)
     const d = p.clone().sub(s.camera.position)
-    s.camera.position.add(d); s.controls.target.add(d); s.controls.update()
+    s.camera.position.add(d); s.controls.target.add(d); s.controls.update(); s.invalidate()
   }
   return (
     <div ref={host} className="design-3d">

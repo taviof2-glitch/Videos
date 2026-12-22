@@ -3,13 +3,13 @@ import ToCutsButton from '../ui/ToCuts'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Hammer, Mic, Printer, QrCode } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Mic, Printer, QrCode } from 'lucide-react'
 import { edgeText } from '../data/bases'
 import { getContact } from '../data/contacts'
-import { listJobs, type JobItem } from '../data/jobs'
+import { findJob, listJobs, type JobItem } from '../data/jobs'
 import { qrSvg } from '../data/qr'
 import type { Business } from '../data/types'
-import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, type CutSheet, type DrillPlan } from '../data/workshop'
+import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, voiceCommand, type CutSheet, type DrillPlan } from '../data/workshop'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
@@ -30,13 +30,14 @@ export default function Shop({ business }: { business: Business }) {
   const [msg, setMsg] = useState('')
   const [editing, setEditing] = useState(false)
   useWakeLock() // en el taller la pantalla se queda encendida
-  const item = useLiveQuery(async () => (await listJobs(business.id)).find((j) => j.id === id) ?? null, [business.id, id])
+  const item = useLiveQuery(async () => findJob(await listJobs(business.id), id) ?? null, [business.id, id])
   const customer = useLiveQuery(async () => (item?.contactId ? (await getContact(item.contactId))?.name ?? '' : ''), [item?.contactId]) ?? ''
   const data = useMemo(() => shopData(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
   const units = useMemo(() => shopUnits(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
   const plan = useMemo(() => cutPlan(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
 
   const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
+  const steps = useMemo(() => assemblySteps(data).length, [data])
 
   // Al escanear el QR de una pieza llega con ?p=<número>: esa pieza avanza un paso.
   const scanned = useRef('')
@@ -48,7 +49,7 @@ export default function Shop({ business }: { business: Business }) {
     if (!u) return
     const cur = stateOf(item.job, u.no)
     const nx = nextState(cur, u.mdf)
-    void setPieceState(item.id, item.job, u.no, nx).then(() => setMsg(`Pieza #${u.no} «${u.name}»: ${PIECE_STATES[nx].toLowerCase()}.`))
+    void setPieceState(item.id, u.no, nx).then(() => setMsg(`Pieza #${u.no} «${u.name}»: ${PIECE_STATES[nx].toLowerCase()}.`))
     setParams({}, { replace: true })
   }, [params, item, units, setParams])
 
@@ -61,7 +62,7 @@ export default function Shop({ business }: { business: Business }) {
     <>
       <section className="row-between">
         <Link to="/obras" className="back" aria-label="Volver a Obras"><ChevronLeft size={24} strokeWidth={2} aria-hidden /></Link>
-        <h1 className="grow"><Hammer className="i-inline" aria-hidden /> {item.title}</h1>
+        <h1 className="grow">{item.title}</h1>
       </section>
       {customer && <p className="muted">{customer} · {item.folio}</p>}
       <RefPhotoField id={item.id} r={refs.get(item.id)} readOnly />
@@ -77,6 +78,7 @@ export default function Shop({ business }: { business: Business }) {
               <div><small className="muted">Armadas</small><strong>{prog.built}</strong></div>
             </div>
             <div className="bar" aria-hidden><span style={{ width: `${prog.pct}%` }} /></div>
+            {steps > 0 && <small className="muted">Armado: {Math.min(steps, item.job.assemblyDone?.length ?? 0)} de {steps} pasos</small>}
           </section>
           <div className="tabs tabs-tight" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab-btn ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
           {msg && <p className="success" role="status">{msg}</p>}
@@ -106,11 +108,29 @@ function CutMode({ item, sheets, tooBig, code }: { item: JobItem; sheets: CutShe
   const atRef = useRef(at)
   atRef.current = at
 
-  const done = async () => {
-    const f = flat[atRef.current]
+  // Lo último que se marcó por voz: se puede deshacer durante unos segundos, por si el micrófono oyó otra cosa.
+  const [heard, setHeard] = useState<{ no: number; at: number }>()
+  useEffect(() => {
+    if (!heard) return
+    const id = setTimeout(() => setHeard(undefined), 5000)
+    return () => clearTimeout(id)
+  }, [heard])
+
+  const done = async (byVoice = false) => {
+    const i = atRef.current
+    const f = flat[i]
     if (!f) return
-    if (stateOf(jobRef.current.job, f.st.no) < 1) await setPieceState(jobRef.current.id, jobRef.current.job, f.st.no, 1)
+    if (stateOf(jobRef.current.job, f.st.no) < 1) {
+      await setPieceState(jobRef.current.id, f.st.no, 1)
+      if (byVoice) setHeard({ no: f.st.no, at: i })
+    }
     setAt((a) => Math.min(flat.length - 1, a + 1))
+  }
+  const undoHeard = async () => {
+    if (!heard) return
+    await setPieceState(item.id, heard.no, 0)
+    setAt(heard.at)
+    setHeard(undefined)
   }
   const doneRef = useRef(done)
   doneRef.current = done
@@ -125,24 +145,24 @@ function CutMode({ item, sheets, tooBig, code }: { item: JobItem; sheets: CutShe
     r.continuous = true
     let alive = true
     r.onresult = (e) => {
-      const last = e.results[e.results.length - 1]?.[0]?.transcript.toLowerCase() ?? ''
-      if (/listo|siguiente|ya|cortada/.test(last)) void doneRef.current()
-      else if (/atr[aá]s|anterior|regresa/.test(last)) setAt((a) => Math.max(0, a - 1))
+      const cmd = voiceCommand(e.results[e.results.length - 1]?.[0]?.transcript ?? '')
+      if (cmd === 'listo') void doneRef.current(true)
+      else if (cmd === 'atras') setAt((a) => Math.max(0, a - 1))
     }
     r.onend = () => { if (alive) try { r.start() } catch { /* ya estaba escuchando */ } }
     try { r.start() } catch { /* sin micrófono */ }
     return () => { alive = false; r.onend = null; try { r.stop() } catch { /* nada */ } }
   }, [voice])
 
-  if (!cur) return <p className="muted">No hay piezas que cortar.</p>
+  if (!cur) return <p className="empty-line">No hay piezas que cortar.</p>
   const sheet = sheets[cur.si]
   const st = cur.st
   const isDone = stateOf(item.job, st.no) >= 1
   const canVoice = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)
   const role = pieceRole(st.name)
   return (
-    <section className="card cut-mode">
-      {allDone && <p className="note-box">✓ Todas las piezas están cortadas.</p>}
+    <section className="card cut-step">
+      {allDone && <p className="note-box ok"><Check className="i-inline" aria-hidden /> Todas las piezas están cortadas.</p>}
       <div className="row-between"><strong>{sheet.offcut ? `Retazo ${Math.round(sheet.l) / 10} × ${Math.round(sheet.a) / 10} cm · ${sheet.kind}` : `${sheet.kind} · hoja ${sheet.index}`}</strong><small className="muted">Corte {at + 1} de {flat.length}</small></div>
       <SheetMap sheet={sheet} current={st.no} done={(no) => stateOf(item.job, no) >= 1} />
       <div className="cut-now">
@@ -152,6 +172,7 @@ function CutMode({ item, sheets, tooBig, code }: { item: JobItem; sheets: CutShe
         <small className="muted">Cantos: {st.edges}</small>
         <p className="cut-where"><strong>Dónde va:</strong> {role.where}.{role.how && <> {role.how}</>}</p>
       </div>
+      {heard && <p className="notice ok cut-undo" role="status"><span>Marcada #{heard.no}</span><button type="button" className="btn ghost small" onClick={() => void undoHeard()}>Deshacer</button></p>}
       <div className="cut-nav">
         <button type="button" className="btn ghost" disabled={at === 0} onClick={() => setAt(at - 1)} aria-label="Anterior"><ChevronLeft size={20} aria-hidden /></button>
         <button type="button" className="btn primary grow big-btn" onClick={() => void done()}>{isDone ? 'Siguiente' : <><Check size={20} aria-hidden /> Listo, cortada</>}</button>
@@ -171,7 +192,7 @@ function Pieces({ item, units, title, code }: { item: JobItem; units: ReturnType
   return (
     <section className="card">
       <div className="chips wrap" role="group" aria-label="Filtrar">
-        {[['Todas', -1], ...PIECE_STATES.map((l, i) => [l, i] as [string, number])].map(([l, v]) => <button key={l} type="button" className={`chip ${filter === v ? 'on' : ''}`} onClick={() => setFilter(v as number)}>{l}</button>)}
+        {[['Todas', -1], ...PIECE_STATES.map((l, i) => [l, i] as [string, number])].map(([l, v]) => <button key={l} type="button" className={`chip ${filter === v ? 'on' : ''}`} aria-pressed={filter === v} onClick={() => setFilter(v as number)}>{l}</button>)}
       </div>
       <ul className="moves">
         {shown.map((u) => {
@@ -179,7 +200,7 @@ function Pieces({ item, units, title, code }: { item: JobItem; units: ReturnType
           return (
             <li key={u.no}>
               <span><strong className="piece-code">{code(u.name, u.l, u.a)}</strong> <strong>#{u.no}</strong> {u.name}<br /><small className="muted">{u.l} × {u.a} mm · {u.edges}</small><br /><small className="muted">Va: {pieceRole(u.name).where}</small></span>
-              <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, item.job, u.no, s >= 3 ? 0 : nextState(s, u.mdf))}>{PIECE_STATES[s]}</button>
+              <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, u.no, s >= 3 ? 0 : nextState(s, u.mdf))}>{PIECE_STATES[s]}</button>
             </li>
           )
         })}
@@ -196,11 +217,11 @@ function DrillSvg({ p }: { p: DrillPlan }) {
   const w = 300, h = Math.max(36, p.a * k)
   return (
     <svg viewBox={`-6 -6 ${w + 12} ${h + 26}`} className="drill-svg" role="img" aria-label={`Perforaciones de ${p.name}`}>
-      <rect width={w} height={h} fill="#fff" stroke="#444" strokeWidth="1.5" />
+      <rect width={w} height={h} className="paper" strokeWidth="1.5" />
       {p.holes.map((o, i) => (
         <g key={i}>
-          <circle cx={o.x * k} cy={Math.min(h - 3, Math.max(3, o.y * k))} r={Math.max(2.5, (o.d * k) / 2)} fill="none" stroke="#c0392b" strokeWidth="1.5" />
-          {o.label && <text x={o.x * k} y={h + 14} textAnchor="middle" fontSize="10" fill="#333">{o.label}</text>}
+          <circle cx={o.x * k} cy={Math.min(h - 3, Math.max(3, o.y * k))} r={Math.max(2.5, (o.d * k) / 2)} className="hole" strokeWidth="1.5" />
+          {o.label && <text x={o.x * k} y={h + 14} textAnchor="middle" fontSize="10">{o.label}</text>}
         </g>
       ))}
     </svg>
@@ -215,7 +236,7 @@ function Drilling({ plans }: { plans: DrillPlan[] }) {
         <section key={i} className="card">
           <div className="row-between"><strong>{p.q} × {p.name}</strong><small className="muted">{p.l} × {p.a} mm</small></div>
           <DrillSvg p={p} />
-          <ul className="notes">{p.notes.map((n) => <li key={n}>{n}</li>)}</ul>
+          <ul className="notes-list">{p.notes.map((n) => <li key={n}>{n}</li>)}</ul>
         </section>
       ))}
       <small className="muted">Medidas estándar (cazoleta de 35 mm, línea a 37 mm). Si tu herraje pide otra cosa, sigue la ficha del herraje.</small>
@@ -224,16 +245,16 @@ function Drilling({ plans }: { plans: DrillPlan[] }) {
 }
 
 function Exploded() {
-  const box = (x: number, y: number, w: number, h: number, t: string) => (<g><rect x={x} y={y} width={w} height={h} fill="#fff" stroke="#444" strokeWidth="1.5" rx="2" /><text x={x + w / 2} y={y + h / 2} textAnchor="middle" dominantBaseline="central" fontSize="10" fill="#333">{t}</text></g>)
+  const box = (x: number, y: number, w: number, h: number, t: string) => (<g><rect x={x} y={y} width={w} height={h} className="paper" strokeWidth="1.5" rx="2" /><text x={x + w / 2} y={y + h / 2} textAnchor="middle" dominantBaseline="central" fontSize="10">{t}</text></g>)
   return (
     <svg viewBox="0 0 320 210" className="drill-svg" role="img" aria-label="Mueble desarmado">
       {box(100, 6, 120, 16, 'Techo o amarres')}
       {box(40, 34, 18, 120, '')}{box(262, 34, 18, 120, '')}
-      <text x="49" y="168" textAnchor="middle" fontSize="10" fill="#333">Lateral</text><text x="271" y="168" textAnchor="middle" fontSize="10" fill="#333">Lateral</text>
+      <text x="49" y="168" textAnchor="middle" fontSize="10">Lateral</text><text x="271" y="168" textAnchor="middle" fontSize="10">Lateral</text>
       {box(100, 34, 120, 14, 'Repisa')}{box(100, 62, 120, 60, 'Fondo (atrás)')}
       {box(100, 136, 120, 16, 'Base')}{box(100, 164, 120, 12, 'Zoclo')}
       {box(70, 186, 80, 18, 'Puertas')}{box(170, 186, 80, 18, 'Cajones')}
-      <path d="M66 94h26M254 94h-26M160 26v6M160 126v8M160 156v6" stroke="#c9a24a" strokeWidth="2" strokeDasharray="4 3" />
+      <path d="M66 94h26M254 94h-26M160 26v6M160 126v8M160 156v6" className="guide" strokeWidth="2" strokeDasharray="4 3" />
     </svg>
   )
 }
@@ -241,13 +262,13 @@ function Exploded() {
 function Assembly({ item, business }: { item: JobItem; business: Business }) {
   const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
   const steps = useMemo(() => assemblySteps(data), [data])
-  const [done, setDone] = useState<number[]>([])
+  const done = item.job.assemblyDone ?? []
   const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
   const notes = [...new Set(data.notes)].filter((n) => !/^Precio amarrado/.test(n))
   const rules = useMemo(() => shopStandards(quoterSettings(business).cfg), [business])
   return (
     <>
-    {notes.length > 0 && <section className="card"><h2>Notas de este mueble</h2><ul className="notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul></section>}
+    {notes.length > 0 && <section className="card"><h2>Notas de este mueble</h2><ul className="notes-list">{notes.map((n) => <li key={n}>{n}</li>)}</ul></section>}
     <section className="card">
       <h2>Qué pieza es cuál</h2>
       <div className="table-scroll">
@@ -263,7 +284,7 @@ function Assembly({ item, business }: { item: JobItem; business: Business }) {
       <ol className="assembly">
         {steps.map((s, i) => (
           <li key={i} className={done.includes(i) ? 'done' : ''}>
-            <label className="check"><input type="checkbox" checked={done.includes(i)} onChange={() => setDone(done.includes(i) ? done.filter((x) => x !== i) : [...done, i])} /><span><strong>{i + 1}. {s.title}</strong></span></label>
+            <label className="check"><input type="checkbox" checked={done.includes(i)} onChange={() => void toggleAssemblyStep(item.id, i)} /><span><strong>{i + 1}. {s.title}</strong></span></label>
             <p>{s.text}</p>
             {s.pieces.length > 0 && <small className="muted">Piezas: {s.pieces.join(', ')}.</small>}
             {s.hardware.length > 0 && <small className="muted"> Herraje: {s.hardware.join(', ')}.</small>}
@@ -273,7 +294,7 @@ function Assembly({ item, business }: { item: JobItem; business: Business }) {
     </section>
     <details className="card fold-card">
       <summary><h2>Reglas del taller <small className="muted">· el estándar con el que se mide todo</small></h2></summary>
-      {rules.map((g) => <div key={g.title}><h3>{g.title}</h3><ul className="notes">{g.rules.map((r) => <li key={r}>{r}</li>)}</ul></div>)}
+      {rules.map((g) => <div key={g.title}><h3>{g.title}</h3><ul className="notes-list">{g.rules.map((r) => <li key={r}>{r}</li>)}</ul></div>)}
     </details>
     </>
   )
@@ -313,10 +334,10 @@ function Material({ item, business, sheets, title }: { item: JobItem; business: 
         </div>
       ))}
       <h3>Canto</h3>
-      <ul className="notes"><li>Delgado: {m.canto.d} m</li><li>Grueso (2 mm): {m.canto.g} m</li></ul>
+      <ul className="notes-list"><li>Delgado: {m.canto.d} m</li><li>Grueso (2 mm): {m.canto.g} m</li></ul>
       <small className="muted">Ya lleva 10 % de más por lo que se desperdicia al enchapar.</small>
       <h3>Herrajes y tornillos</h3>
-      <ul className="notes">{[...m.herrajes, ...m.menudos].map((h) => <li key={h}>{h}</li>)}</ul>
+      <ul className="notes-list">{[...m.herrajes, ...m.menudos].map((h) => <li key={h}>{h}</li>)}</ul>
       <button type="button" className="btn ghost" onClick={print}><Printer size={18} aria-hidden /> Imprimir hoja de taller</button>
       <small className="muted">La hoja trae todas las piezas con su letra, dónde va cada una, el material y los pasos de armado.</small>
     </section>

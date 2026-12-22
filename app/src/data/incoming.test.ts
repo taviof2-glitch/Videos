@@ -77,17 +77,25 @@ describe('lo que te deben', () => {
 describe('mensaje para cobrar', () => {
   const o = { customer: 'Laura Gómez', businessName: 'House Lite', currency: 'MXN', today: T }
   it('cambia según sea fiado, obra entregada, obra en proceso o falta anticipo', () => {
-    expect(collectMessage({ kind: 'fiado', title: 'Closet', cents: 150000, date: '2026-11-30' }, o)).toMatch(/Hola Laura.*vencido/)
-    expect(collectMessage({ kind: 'obra', title: 'Closet', cents: 150000, date: '', delivered: true }, o)).toMatch(/ya quedó instalado tu closet/)
-    expect(collectMessage({ kind: 'obra', title: 'Closet', cents: 150000, date: '2026-12-10' }, o)).toMatch(/Vamos avanzando.*saldo/)
-    expect(collectMessage({ kind: 'aceptada', title: 'Closet', cents: 150000, date: '' }, o)).toMatch(/anticipo/)
+    expect(collectMessage({ kind: 'fiado', title: 'Closet', cents: 150000, date: '2026-11-30', why: 'limite' }, o)).toMatch(/Hola Laura.*vencido/)
+    expect(collectMessage({ kind: 'obra', title: 'Closet', cents: 150000, date: '', why: '', delivered: true }, o)).toMatch(/ya quedó instalado tu closet/)
+    expect(collectMessage({ kind: 'aceptada', title: 'Closet', cents: 150000, date: '', why: '' }, o)).toMatch(/anticipo/)
+  })
+  it('de una obra en proceso: no confunde la entrega con el día de pago ni dice «ese día» sin fecha', () => {
+    const obra = { kind: 'obra' as const, title: 'Cocina integral', cents: 1850000 }
+    expect(collectMessage({ ...obra, date: '2026-12-31', why: 'entrega' }, o)).toBe('Hola Laura, te saluda House Lite. Vamos avanzando con tu cocina integral; la entrega está para el 31 dic 2026. Te recuerdo que ese día queda un saldo de $18,500.00. Cualquier duda, aquí estoy.')
+    expect(collectMessage({ ...obra, date: '2026-12-31', why: 'acordado' }, o)).toBe('Hola Laura, te saluda House Lite. Vamos avanzando con tu cocina integral. Quedamos en que el 31 dic 2026 se cubre el saldo de $18,500.00. Cualquier duda, aquí estoy.')
+    expect(collectMessage({ ...obra, date: '', why: '' }, o)).toBe('Hola Laura, te saluda House Lite. Vamos avanzando con tu cocina integral. Te recuerdo que queda un saldo de $18,500.00. ¿Cuándo te queda bien cubrirlo?')
+    expect(collectMessage({ ...obra, title: 'Clóset Sra. Lupita', date: '', why: '' }, o)).toContain('tu clóset Sra. Lupita')
   })
 })
 
 describe('aviso de anticipo', () => {
-  it('avisa las aceptadas hace 3 días o más sin anticipo ni venta', () => {
+  it('avisa las aceptadas hace 3 días o más que siguen sin venta, pidan anticipo o no', () => {
     const q = (id: string, at: string, extra = {}) => ({ id, status: 'accepted', acceptedAt: at, createdAt: at, updatedAt: at, ...extra }) as never
-    const r = awaitingAdvance([q('vieja', '2026-11-29T10:00:00Z'), q('nueva', '2026-12-02T10:00:00Z'), q('con', '2026-11-20T10:00:00Z', { advanceCents: 100 }), q('venta', '2026-11-20T10:00:00Z', { transactionId: 't' })], T)
-    expect(r.map((x: { id: string }) => x.id)).toEqual(['vieja'])
+    const r = awaitingAdvance([q('vieja', '2026-11-29T10:00:00Z'), q('nueva', '2026-12-02T10:00:00Z'), q('con', '2026-11-20T10:00:00Z', { advanceCents: 100 }), q('venta', '2026-11-20T10:00:00Z', { transactionId: 't' }), q('pagada', '2026-11-20T10:00:00Z', { job: { paid: true } })], T, 'America/Mexico_City')
+    expect(r.map((x: { id: string }) => x.id)).toEqual(['vieja', 'con'])
+    // Aceptada el 29 a las 9 pm de México (día 30 en UTC): el día 2 ya son 3 días.
+    expect(awaitingAdvance([q('noche', '2026-11-30T03:00:00Z')], '2026-12-02', 'America/Mexico_City')).toHaveLength(1)
   })
 })

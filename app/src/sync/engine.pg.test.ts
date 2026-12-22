@@ -1,6 +1,6 @@
 // Dos dispositivos (dos bases Dexie) sincronizando contra el servidor real (Postgres con la migración).
 // Se salta sin SYNC_PG_URL. El dispositivo A usa las funciones de src/data/; B es otra base.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createBusiness } from '../data/business'
 import { docNumber } from '../data/folio'
 import { createContact, deleteContact, updateContact } from '../data/contacts'
@@ -10,9 +10,10 @@ import { createProduct, updateProduct } from '../data/products'
 import { createQuote } from '../data/quotes'
 import { createSale, updateSale } from '../data/transactions'
 import type { Product, Quote } from '../data/types'
-import { type PullRow, push, type SyncTransport, syncOnce, uploadAll } from './engine'
+import { type PullRow, push, type SyncTransport, syncOnce, UPLOAD_ORDER, uploadAll } from './engine'
 import type { PhotoStore } from './photos'
-import { linkKey } from './tables'
+import { LEDGER_TABLES, linkKey, ROW_TABLES } from './tables'
+import { CLASH_KEY } from './clash'
 import { createTestServer, PG_URL, type TestServer } from './pgTestServer'
 
 describe.skipIf(!PG_URL)('sincronización entre dos dispositivos', () => {
@@ -250,5 +251,165 @@ describe.skipIf(!PG_URL)('sincronización entre dos dispositivos', () => {
     expect(await db.outbox.count()).toBe(0)
     await syncB()
     expect((await b.contact.toArray()).map((c) => c.name)).toEqual(['Dora'])
+  })
+
+  it('subida inicial: también suben la agenda, los empleados y los guardados (planos, despieces), y nada de su cola se pierde', async () => {
+    expect([...UPLOAD_ORDER].sort()).toEqual([...ROW_TABLES, ...LEDGER_TABLES].sort())
+    const { createAppointment } = await import('../data/agenda')
+    const { saveDoc, removeDoc } = await import('../data/docs')
+    const { createEmployee, setOwnerPin } = await import('../data/team')
+    await setOwnerPin(B, '9999')
+    await createAppointment(B, { kind: 'medir', date: '2026-12-24', title: 'Medir cocina', address: '', note: '' })
+    await saveDoc(B, 'room', { id: crypto.randomUUID(), name: 'Sala' })
+    const gone = crypto.randomUUID()
+    await saveDoc(B, 'cutProject', { id: gone, name: 'Clóset' })
+    await removeDoc(gone)
+    await createEmployee(B, { name: 'Rosa', pin: '1234', permissions: [] })
+    await uploadAll(db, transport, B)
+    expect(await db.outbox.count()).toBe(0)
+    await syncB()
+    expect((await b.appointment.toArray()).map((a) => a.title)).toEqual(['Medir cocina'])
+    expect((await b.employee.toArray()).map((e) => e.name).sort()).toEqual(['Dueño', 'Rosa'])
+    expect((await b.doc.toArray()).map((d) => [d.kind, !!d.deletedAt]).sort()).toEqual([['cutProject', true], ['room', false]])
+  })
+
+  it('reparación: en un aparato conectado con la versión anterior, la agenda y los guardados que no subieron se suben una sola vez', async () => {
+    const { createAppointment } = await import('../data/agenda')
+    const { saveDoc } = await import('../data/docs')
+    await createAppointment(B, { kind: 'instalar', date: '2026-12-24', title: 'Instalar clóset', address: '', note: '' })
+    await saveDoc(B, 'design', { id: crypto.randomUUID(), name: 'Cocina 3D' })
+    // Así quedaba con la versión anterior: el negocio conectado, la cola vacía y esas filas sin subir.
+    await push(db, { ...transport, push: async (biz, ch) => transport.push(biz, ch.filter((c) => c.tbl === 'business')) }, B)
+    expect(await db.outbox.count()).toBe(0)
+    await syncA()
+    await syncB()
+    expect((await b.appointment.toArray()).map((a) => a.title)).toEqual(['Instalar clóset'])
+    expect(await b.doc.count()).toBe(1)
+    // La segunda vuelta ya no vuelve a encolar nada.
+    let sentAgain = 0
+    await syncOnce(db, { ...transport, push: async (biz, ch) => ((sentAgain += ch.length), transport.push(biz, ch)) }, B)
+    expect(sentAgain).toBe(0)
+  })
+
+  it('lo que el cliente aceptó en su enlace no se pierde si el teléfono sube una copia que aún no lo había visto', async () => {
+    const { updateQuote, getQuoteItems } = await import('../data/quotes')
+    const c = await createContact(B, 'customer', { name: 'Cliente' })
+    const q = await createQuote(B, { contactId: c.id, title: 'Cocina', validUntil: '2099-12-31', items: [{ name: 'Cocina', quantity: 1, unitPriceCents: 500000 }] })
+    await db.quote.update(q.id, { shareToken: 'tok_aceptar_1234567890', options: [{ name: 'Básica', priceCents: 500000, desc: '' }, { name: 'Media', priceCents: 650000, desc: '' }] })
+    await syncA()
+    expect(await s.rpc(null, 'public_accept_quote', ['tok_aceptar_1234567890', 1])).toMatchObject({ ok: true })
+    // Sin haber bajado la aceptación, el teléfono edita la misma cotización.
+    const items = (await getQuoteItems(q.id)).map((i) => ({ name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents }))
+    await updateQuote(q.id, { contactId: c.id, title: 'Cocina integral', validUntil: '2099-12-31', items })
+    expect((await db.quote.get(q.id))?.status).toBe('pending')
+    await syncA()
+    const mine = (await db.quote.get(q.id))!
+    expect(mine).toMatchObject({ title: 'Cocina integral', status: 'accepted', chosenOption: 1 })
+    expect(mine.acceptedOnline).toBeTruthy()
+    await syncB()
+    expect(await b.quote.get(q.id)).toMatchObject({ title: 'Cocina integral', status: 'accepted', chosenOption: 1 })
+    // Ya enterado, el dueño sí puede regresarla a pendiente.
+    await db.quote.update(q.id, { status: 'pending', updatedAt: new Date().toISOString() })
+    await syncA()
+    expect((await db.quote.get(q.id))?.status).toBe('pending')
+  })
+
+  it('la opción que eligió el cliente gana a la que ya había puesto el taller, y queda el aviso de poner ese precio', async () => {
+    const { chooseOption, optionsToApply } = await import('../data/quoteOptions')
+    const c = await createContact(B, 'customer', { name: 'Cliente' })
+    const make = async (token: string) => {
+      const q = await createQuote(B, { contactId: c.id, title: 'Cocina', validUntil: '2099-12-31', items: [{ name: 'Cocina', quantity: 1, unitPriceCents: 1000000 }] })
+      await db.quote.update(q.id, { shareToken: token, options: [{ name: 'Básica', priceCents: 1000000, desc: '' }, { name: 'Media', priceCents: 1150000, desc: '' }] })
+      await chooseOption(q.id, 0)
+      return q.id
+    }
+    const otra = await make('tok_gana_cliente_12345')
+    const misma = await make('tok_misma_cliente_1234')
+    await syncA()
+    await s.rpc(null, 'public_accept_quote', ['tok_gana_cliente_12345', 1])
+    await s.rpc(null, 'public_accept_quote', ['tok_misma_cliente_1234', 0])
+    // Sin haber bajado la aceptación, el teléfono cambia la nota.
+    for (const id of [otra, misma]) await db.quote.update(id, { notes: 'Nota nueva', updatedAt: new Date().toISOString() })
+    await push(db, transport, B)
+    await syncA()
+    expect(await db.quote.get(otra)).toMatchObject({ notes: 'Nota nueva', status: 'accepted', chosenOption: 1, optionApplied: false })
+    expect(await db.quote.get(misma)).toMatchObject({ status: 'accepted', chosenOption: 0, optionApplied: true })
+    expect(optionsToApply(await db.quote.toArray()).map((x) => [x.quote.id, x.option.name])).toEqual([[otra, 'Media']])
+    expect(await s.rpc(null, 'public_quote', ['tok_gana_cliente_12345'])).toMatchObject({ chosenOption: 1, optionApplied: false })
+    await chooseOption(otra, 1)
+    expect((await db.quote.get(otra))?.totalCents).toBe(1150000)
+  })
+
+  it('un cambio a media obra que el cliente aceptó en su enlace tampoco se pierde', async () => {
+    const c = await createContact(B, 'customer', { name: 'Cliente' })
+    const q = await createQuote(B, { contactId: c.id, title: 'Clóset', validUntil: '2099-12-31', items: [{ name: 'Clóset', quantity: 1, unitPriceCents: 900000 }] })
+    const change = { id: crypto.randomUUID(), text: 'Agregar cajonera', cents: 150000, status: 'pendiente', at: '2026-12-01T10:00:00.000Z' }
+    const job = { stage: 'corte', changes: [change] }
+    await db.quote.update(q.id, { job } as never)
+    await syncA()
+    // Lo mismo que hace public_accept_change en el servidor.
+    const accepted = { ...change, status: 'aceptado', acceptedAt: '2026-12-02T09:00:00.000Z', online: true }
+    await s.admin(`update sync_row set data = jsonb_set(data, '{job,changes}', $2::jsonb) where tbl = 'quote' and id = $1`, [q.id, JSON.stringify([accepted])])
+    await db.quote.update(q.id, { job: { ...job, stage: 'armado' }, updatedAt: new Date().toISOString() } as never)
+    await syncA()
+    const saved = (await db.quote.get(q.id)) as unknown as { job: { stage: string; changes: { status: string; online?: boolean; acceptedAt?: string }[] } }
+    expect(saved.job.stage).toBe('armado')
+    expect(saved.job.changes).toMatchObject([{ status: 'aceptado', online: true, acceptedAt: '2026-12-02T09:00:00.000Z' }])
+  })
+
+  it('la página sabe si el precio de la opción ya está puesto, también si el cliente elige otra distinta de la que puso el taller', async () => {
+    const c = await createContact(B, 'customer', { name: 'Cliente' })
+    const options = [{ name: 'Básica', priceCents: 500000, desc: '' }, { name: 'Media', priceCents: 650000, desc: '' }]
+    const make = async (token: string, extra: object) => {
+      const q = await createQuote(B, { contactId: c.id, title: 'Cocina', validUntil: '2099-12-31', items: [{ name: 'Cocina', quantity: 1, unitPriceCents: 500000 }] })
+      await db.quote.update(q.id, { shareToken: token, options, ...extra })
+    }
+    await make('tok_sin_opcion_1234567', {})
+    await make('tok_misma_opcion_12345', { chosenOption: 1, optionApplied: true })
+    await make('tok_otra_opcion_123456', { chosenOption: 0, optionApplied: true })
+    await syncA()
+    const accept = async (token: string) => {
+      await s.rpc(null, 'public_accept_quote', [token, 1])
+      return s.rpc(null, 'public_quote', [token])
+    }
+    expect(await accept('tok_sin_opcion_1234567')).toMatchObject({ status: 'accepted', chosenOption: 1, optionApplied: false })
+    expect(await accept('tok_misma_opcion_12345')).toMatchObject({ status: 'accepted', chosenOption: 1, optionApplied: true })
+    expect(await accept('tok_otra_opcion_123456')).toMatchObject({ status: 'accepted', chosenOption: 1, optionApplied: false })
+  })
+
+  it('un teléfono nuevo baja todo aunque una fila pesada quede después de una página ligera', async () => {
+    const light = await createContact(B, 'customer', { name: 'Ligero', notes: 'x'.repeat(300_000) })
+    await syncA()
+    const heavy = await createContact(B, 'customer', { name: 'Pesado', notes: 'x'.repeat(2_800_000) })
+    await syncA()
+    await syncB()
+    expect(await b.contact.get(light.id)).toBeTruthy()
+    expect(await b.contact.get(heavy.id)).toBeTruthy()
+  })
+
+  it('una cotización vencida ya no se puede aceptar desde el enlace', async () => {
+    const c = await createContact(B, 'customer', { name: 'Cliente' })
+    const q = await createQuote(B, { contactId: c.id, title: 'Vieja', validUntil: '2099-12-31', items: [{ name: 'Mesa', quantity: 1, unitPriceCents: 100000 }] })
+    await db.quote.update(q.id, { shareToken: 'tok_vencida_1234567890', validUntil: '2020-01-31' })
+    await syncA()
+    expect(await s.rpc(null, 'public_accept_quote', ['tok_vencida_1234567890', null])).toEqual({ ok: false, status: 'expired' })
+    expect((await s.admin(`select data->>'status' st from sync_row where tbl = 'quote' and id = $1`, [q.id]))[0].st).toBe('pending')
+  })
+
+  it('si otro teléfono cambió lo mismo mientras aquí había un cambio sin subir, se avisa (y gana este teléfono)', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
+    try {
+      const c = await createContact(B, 'customer', { name: 'Ana' })
+      await syncA()
+      // El otro teléfono (aquí, directo en el servidor) le cambió el nombre.
+      await s.admin(`update sync_row set data = data || '{"name":"Ana López","updatedAt":"2026-12-20T10:00:00.000Z"}' where tbl = 'contact' and id = $1`, [c.id])
+      await updateContact(c.id, { name: 'Ana Pérez' })
+      await syncA()
+      expect((await db.contact.get(c.id))?.name).toBe('Ana Pérez')
+      expect(JSON.parse(store.get(CLASH_KEY) ?? '[]')).toMatchObject([{ id: c.id, what: 'un contacto' }])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -1,5 +1,6 @@
 // Cosas de clientes que ayudan a vender más: por qué se pierden cotizaciones, quién recomienda,
 // fechas para volver a escribirles, lista de espera y obras atoradas.
+import { dayKey } from './dates'
 import { db } from './db'
 import { updateBusiness } from './business'
 import type { Business, Contact, Quote, WaitItem } from './types'
@@ -61,11 +62,11 @@ export function upcomingDates(contacts: Contact[], quotes: Pick<Quote, 'contactI
   return out.sort((a, b) => a.day.localeCompare(b.day))
 }
 
-/** Obras que llevan demasiados días en la misma etapa (sin contar las liquidadas). */
-export function stuckJobs<T extends { job: { stage: string; stageAt?: string; startedAt: string }; title: string; id: string }>(jobs: T[], today: string, limit = 10): (T & { days: number })[] {
+/** Obras que llevan demasiados días en la misma etapa (sin contar las liquidadas). `startedAt` es un instante: su día se saca en la zona del negocio. */
+export function stuckJobs<T extends { job: { stage: string; stageAt?: string; startedAt: string }; title: string; id: string }>(jobs: T[], today: string, timeZone: string, limit = 10): (T & { days: number })[] {
   return jobs
     .filter((j) => j.job.stage !== 'liquidado')
-    .map((j) => ({ ...j, days: Math.floor((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${(j.job.stageAt ?? j.job.startedAt).slice(0, 10)}T12:00:00Z`)) / 86_400_000) }))
+    .map((j) => ({ ...j, days: Math.floor((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${j.job.stageAt ?? dayKey(j.job.startedAt, timeZone)}T12:00:00Z`)) / 86_400_000) }))
     .filter((j) => j.days >= limit)
     .sort((a, b) => b.days - a.days)
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { estimateRange } from './leadTypes'
 import { dayRoute, installChecklist, TOOLS } from './fieldwork'
 import { withFavorite, MAX_FAVORITES } from './favorites'
-import { fillCampaign } from './campaigns'
+import { campaignTargets, fillCampaign } from './campaigns'
+import { db } from './db'
 import { toBackupFile } from '../sync/cloudBackup'
 import type { Appointment } from './types'
 import type { JobItem } from './jobs'
@@ -47,10 +48,19 @@ describe('favoritos', () => {
 })
 
 describe('campañas y respaldos', () => {
+  it('los últimos meses se cuentan con el día de compra en la hora del negocio', async () => {
+    await Promise.all([db.txn.clear(), db.contact.clear()])
+    const c = { id: 'c1', businessId: 'b1', type: 'customer', name: 'Ana', phone: '3781234567', createdAt: '', updatedAt: '' } as never
+    // Compró el 1 de diciembre de 2025 a las 8 pm de México (2 de diciembre en UTC): a 12 meses justos ya quedó fuera.
+    await db.txn.add({ id: 't1', businessId: 'b1', type: 'sale', amountCents: 100000, contactId: 'c1', status: 'paid', paymentMethod: 'cash', date: '2025-12-02T02:00:00.000Z', createdAt: '', updatedAt: '' } as never)
+    expect(await campaignTargets('b1', [c], undefined, '2026-12-02', 'America/Mexico_City')).toHaveLength(1)
+    expect(await campaignTargets('b1', [c], 12, '2026-12-02', 'America/Mexico_City')).toHaveLength(0)
+  })
   it('pone el primer nombre y el negocio', () => expect(fillCampaign('Hola {nombre}, {negocio}', { name: 'Ana López', business: 'House Lite' })).toBe('Hola Ana, House Lite'))
   it('respaldo de la nube a archivo de copia', () => {
-    const f = toBackupFile([{ tbl: 'contact', data: { id: 'c1' } }, { tbl: 'raro', data: { id: 'x' } }], '2026-11-28T14:00:00Z')
+    const f = toBackupFile([{ tbl: 'contact', data: { id: 'c1' } }, { tbl: 'raro', data: { id: 'x' } }], '2026-11-28T14:00:00Z', 'b1')
     expect(f.tables.contact).toEqual([{ id: 'c1' }])
+    expect(f.tables.meta).toEqual([{ key: 'currentBusinessId', value: 'b1' }])
     expect(f.tables.raro).toBeUndefined()
     expect(f.tables.txn).toEqual([])
   })

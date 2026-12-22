@@ -20,3 +20,9 @@ export function normalizeNumber(input: string): string | null {
   }
   return /^\d+(\.\d*)?$/.test(s) ? s : null
 }
+
+/** Lo que se escribió, como número: «1,100» → 1100, «12,5» → 12.5, «$ 950» → 950. null si está vacío o no es un número. */
+export function readNumber(input: string): number | null {
+  const clean = normalizeNumber(input.replace(/^(\s*\$?\s*)[.,](?=\d)/, '$10.'))
+  return clean === null ? null : Number(clean)
+}

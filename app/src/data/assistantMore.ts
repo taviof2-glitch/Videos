@@ -15,7 +15,8 @@ import { loadForecast } from './forecast'
 import { dueTasks, listMachines } from './machines'
 import { listSwatches } from './swatches'
 import { hourProfitByType } from './hourProfit'
-import { jobProfit, type JobItem } from './jobs'
+import { type JobItem } from './jobs'
+import { jobProfit } from './jobProfit'
 import { LEAD_TYPES, leadPricesOf } from './leads'
 import { bestPrice, listMaterials, priceRises } from './materials'
 import { formatMoney } from './money'
@@ -50,7 +51,7 @@ export async function moreContext(business: Business, today: string, o: { jobs: 
   const active = o.jobs.filter((j) => j.job.stage !== 'liquidado')
   const cap = capacity(business, active.filter((j) => !['instalado', 'liquidado'].includes(j.job.stage)), today)
   const tax = estimateTaxes(taxOf(business), mm.incomeCents, mm.expenseCents)
-  const follow = o.quotes.filter((q) => !q.job && followUpDue(q, today) !== undefined)
+  const follow = o.quotes.filter((q) => !q.job && followUpDue(q, today, business.timezone) !== undefined)
   const after = afterSaleDue(o.jobs, today)
   const profits = o.jobs.map((j) => jobProfit(business, j)).filter((p) => p.incomeCents > 0)
   const perHour = hourProfitByType(business, o.jobs)
@@ -84,12 +85,18 @@ export async function moreContext(business: Business, today: string, o: { jobs: 
     ...rows('Ganancia por hora por tipo de mueble', perHour.map((r) => `${r.label}: ${money(r.perHourCents)}/h (${r.jobs} obras, ${r.hours} h${r.estimated ? ', horas en parte estimadas' : ''})`)),
     '',
     ...rows('Material que falta comprar para las obras por cortar (se necesita / hay / falta)', needs.lines.filter((l) => l.short > 0).map((l) => `${l.name}: ${l.need} / ${l.have} / faltan ${l.short} ${l.unit}${l.supplier ? `, con ${l.supplier}` : ''}`)),
+    ...rows('Material con el color sin elegir (hay varios en el taller; no se sabe si alcanza)', needs.lines.filter((l) => l.choose).map((l) => `${l.name}: ${l.need} ${l.unit}, para ${l.jobs.join('; ')}`)),
     `Obras listas para cortar (con todo el material): ${needs.jobs.filter((j) => j.ready).map((j) => j.label).join('; ') || 'ninguna'}.`,
     ...rows('Material del taller (existencias)', mats.map((m) => `${m.name}: ${m.stock} ${m.unit}${m.min !== undefined ? ` (mínimo ${m.min})` : ''}${bestPrice(m) ? `, mejor precio ${money(bestPrice(m)!.priceCents)} con ${bestPrice(m)!.supplier}` : ''}`)),
     ...rows('Subidas de precio recientes del material', rises.map((r) => `${r.material.name} con ${r.supplier}: de ${money(r.fromCents)} a ${money(r.toCents)} (+${r.pct} %)`)),
     ...rows('Retacera (sobrantes guardados)', offcuts.map((g) => `${g.key}: ${g.items.length} retazos, ${g.areaM2.toFixed(2)} m² (el mayor ${Math.max(...g.items.map((x) => x.l))}×${Math.max(...g.items.map((x) => x.a))} mm)`)),
     '',
-    ...rows('Pedidos pendientes', pendingOrders.map((x) => `#${x.number} ${x.customerName || 'sin nombre'} (${SRC[x.source] ?? x.source}): ${(itemsBy.get(x.id) ?? []).join(', ') || 'sin artículos'}${x.totalCents ? `, ${money(x.totalCents)}` : ''}${x.notes ? `. Nota: ${x.notes.slice(0, 100)}` : ''}`)),
+    ...rows('Pedidos pendientes', pendingOrders.map((x) => {
+      // Lo que llegó por internet lo escribió alguien de fuera: va en un solo renglón, sin símbolos de marcado y señalado como tal.
+      const outside = x.source !== 'manual'
+      const said = (s: string) => (outside ? s.replace(/[\r\n<>]+/g, ' ') : s)
+      return `#${x.number} ${said(x.customerName) || 'sin nombre'} (${SRC[x.source] ?? x.source}${outside ? ', texto del cliente' : ''}): ${said((itemsBy.get(x.id) ?? []).join(', ')) || 'sin artículos'}${x.totalCents ? `, ${money(x.totalCents)}` : ''}${x.notes ? `. Nota: ${said(x.notes).slice(0, 100)}` : ''}`
+    })),
     `Cotizador en línea para clientes: ${business.leadToken ? 'enlace activo' : 'aún sin enlace (se crea en Datos del negocio)'}; precios por metro: ${LEAD_TYPES.map(([k, l]) => `${l.replace(/ \(.*\)/, '')} ${money(lead[k])}`).join(', ')}.`,
     `Galería pública: ${business.galleryToken ? 'enlace activo' : 'sin enlace todavía'}. Obras marcadas para la galería: ${o.jobs.filter((j) => j.job.gallery).length}.`,
     `Favoritos de Bases: ${business.favorites?.map((f) => f.name).join(', ') || 'ninguno'}.`,

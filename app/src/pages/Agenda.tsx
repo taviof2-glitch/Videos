@@ -1,11 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, MapPin, Navigation, Phone } from 'lucide-react'
+import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, CloudRain, CloudSun, MapPin, Navigation, Phone, Sun, TriangleAlert } from 'lucide-react'
 import { createAppointment, formatTime, KIND_LABEL, KINDS, listAppointments, mapsLink, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput } from '../data/agenda'
 import { getContact, listContacts, updateContact } from '../data/contacts'
-import { addDays, dayKey, formatDay, weekdayShort, weekStart } from '../data/dates'
+import { addDays, dayKey, formatDay, isValidDayKey, weekdayShort, weekStart } from '../data/dates'
 import { dayRoute, installChecklist } from '../data/fieldwork'
 import { listJobs, type JobItem } from '../data/jobs'
 import { formatMoney } from '../data/money'
@@ -30,17 +30,40 @@ export default function Agenda({ business }: { business: Business }) {
   const navigate = useNavigate()
   const draft = (useLocation().state as { cita?: AgendaDraft } | null)?.cita
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
-  const [week, setWeek] = useState(() => weekStart(draft?.date ?? today))
-  const [editing, setEditing] = useState<Appointment | 'new' | undefined>(draft || new URLSearchParams(location.search).has('nueva') ? 'new' : undefined)
+  // /agenda?dia=2026-12-30 (desde Buscar) abre la semana de ese día y lo deja a la vista.
+  const [picked] = useState(() => { const d = new URLSearchParams(location.search).get('dia') ?? ''; return isValidDayKey(d) ? d : undefined })
+  const [week, setWeek] = useState(() => weekStart(draft?.date ?? picked ?? today))
+  // La cita que se edita se abre en su propio lugar de la lista (`at`: en cuál de las dos listas se tocó).
+  const [editing, setEditing] = useState<{ id: string; at: 'late' | 'week' } | 'new' | undefined>(draft || new URLSearchParams(location.search).has('nueva') ? 'new' : undefined)
   const end = addDays(week, 6)
   const list = useLiveQuery(() => listAppointments(business.id, week, end), [business.id, week, end])
   const late = useLiveQuery(() => overdueAppointments(business.id, today), [business.id, today]) ?? []
   const contacts = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c])), [business.id])
-  const jobs = useLiveQuery(async () => new Map((await listJobs(business.id)).map((j) => [j.id, j])), [business.id])
+  const jobs = useLiveQuery(async () => new Map((await listJobs(business.id)).flatMap((j) => [[j.id, j], ...(j.sale ? [[j.sale.id, j] as const] : [])] as const)), [business.id])
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
   // Clima de Tepatitlán para los próximos 7 días (si hay internet); avisa en los días con instalación o entrega.
   const [wx, setWx] = useState<DayWeather[]>([])
   useEffect(() => { if (navigator.onLine) void forecast().then(setWx, () => setWx([])) }, [])
+  const jumped = useRef(false)
+  useEffect(() => {
+    if (!picked || !list || jumped.current) return
+    jumped.current = true
+    document.getElementById(`dia-${picked}`)?.scrollIntoView({ block: 'start' })
+  }, [picked, list])
+
+  const form = (current?: Appointment) => (
+    <AppointmentForm
+      key={current?.id ?? 'new'} business={business} today={today} current={current} draft={current ? undefined : draft}
+      onDone={(a) => {
+        setEditing(undefined)
+        if (draft) navigate('.', { replace: true, state: null })
+        if (a) setWeek(weekStart(a.date))
+      }}
+    />
+  )
+  const row = (a: Appointment, at: 'late' | 'week') => (editing && editing !== 'new' && editing.id === a.id && editing.at === at
+    ? <li key={a.id}>{form(a)}</li>
+    : <Item key={a.id} a={a} contact={contacts?.get(a.contactId ?? '')} job={jobs?.get(a.linkId ?? '')} business={business} today={today} showDay={at === 'late'} onEdit={() => setEditing({ id: a.id, at })} />)
 
   return (
     <>
@@ -50,21 +73,12 @@ export default function Agenda({ business }: { business: Business }) {
       </section>
       <p className="muted">Visitas para medir, instalaciones y entregas. Toca la dirección para abrir el mapa.</p>
 
-      {editing && (
-        <AppointmentForm
-          business={business} today={today} current={editing === 'new' ? undefined : editing} draft={editing === 'new' ? draft : undefined}
-          onDone={(a) => {
-            setEditing(undefined)
-            if (draft) navigate('.', { replace: true, state: null })
-            if (a) setWeek(weekStart(a.date))
-          }}
-        />
-      )}
+      {editing === 'new' && form()}
 
       {late.length > 0 && (
         <section className="card">
           <h2>Pendientes de días pasados</h2>
-          <ul className="agenda-list">{late.map((a) => <Item key={a.id} a={a} contact={contacts?.get(a.contactId ?? '')} job={jobs?.get(a.linkId ?? '')} business={business} today={today} showDay onEdit={() => setEditing(a)} />)}</ul>
+          <ul className="agenda-list">{late.map((a) => row(a, 'late'))}</ul>
         </section>
       )}
 
@@ -81,16 +95,16 @@ export default function Agenda({ business }: { business: Business }) {
           if (!here.length && (d !== today || list.length === 0)) return null
           const route = dayRoute(here)
           return (
-            <section key={d} className={`agenda-day ${d === today ? 'today' : ''}`}>
-              <h2>{dayTitle(d, today)}{(() => { const w = wx.find((x) => x.date === d); return w ? <small className="muted wx"> · {w.rainPct >= 50 ? '🌧' : w.rainPct >= 25 ? '🌦' : '☀️'} {Math.round(w.max)}°{w.rainPct ? ` · ${w.rainPct} %` : ''}</small> : null })()}</h2>
-              {(() => { const w = weatherWarn(wx.find((x) => x.date === d)); return w && here.some((a) => a.kind === 'instalar' || a.kind === 'entregar') && (w.rain || w.finish) ? <p className="note-box bad">⚠️ {w.text}.</p> : null })()}
+            <section key={d} id={`dia-${d}`} className={`agenda-day ${d === today ? 'is-today' : ''} ${d === picked ? 'picked' : ''}`}>
+              <h2>{dayTitle(d, today)}{(() => { const w = wx.find((x) => x.date === d); if (!w) return null; const Sky = w.rainPct >= 50 ? CloudRain : w.rainPct >= 25 ? CloudSun : Sun; return <small className="muted wx"> · <Sky className="i-inline" aria-label={w.rainPct >= 50 ? 'Lluvia' : w.rainPct >= 25 ? 'Puede llover' : 'Sol'} /> {Math.round(w.max)}°{w.rainPct ? ` · ${w.rainPct} % de lluvia` : ''}</small> })()}</h2>
+              {(() => { const w = weatherWarn(wx.find((x) => x.date === d)); return w && here.some((a) => a.kind === 'instalar' || a.kind === 'entregar') && (w.rain || w.finish) ? <p className="note-box bad"><TriangleAlert className="i-inline" aria-hidden /> {w.text}.</p> : null })()}
               {route && (route.stops.length > 1 || d === today) && (
-                <div className="note-box">
-                  <strong>Ruta {d === today ? 'de hoy' : 'del día'}:</strong> {route.stops.map((a, i) => `${i + 1}. ${formatTime(a.time)} ${contacts?.get(a.contactId ?? '')?.name ?? a.title}`).join(' → ')}
-                  <a className="btn primary small" style={{ marginTop: 8 }} href={route.url} target="_blank" rel="noopener noreferrer"><Navigation aria-hidden /> Abrir ruta en Google Maps</a>
+                <div className="note-box agenda-route">
+                  <span><strong>Ruta {d === today ? 'de hoy' : 'del día'}:</strong> {route.stops.map((a, i) => `${i + 1}. ${formatTime(a.time)} ${contacts?.get(a.contactId ?? '')?.name ?? a.title}`).join(' → ')}</span>
+                  <a className="btn primary small" href={route.url} target="_blank" rel="noopener noreferrer"><Navigation aria-hidden /> Abrir ruta en Google Maps</a>
                 </div>
               )}
-              {here.length ? <ul className="agenda-list">{here.map((a) => <Item key={a.id} a={a} contact={contacts?.get(a.contactId ?? '')} job={jobs?.get(a.linkId ?? '')} business={business} today={today} onEdit={() => setEditing(a)} />)}</ul> : <p className="muted">Nada agendado hoy.</p>}
+              {here.length ? <ul className="agenda-list">{here.map((a) => row(a, 'week'))}</ul> : <p className="muted">Nada agendado hoy.</p>}
             </section>
           )
         })
@@ -129,7 +143,7 @@ function Item({ a, contact, job, business, today, showDay, onEdit }: { a: Appoin
       <div className="quick">
         {phone && <a className="btn ghost small" href={`tel:${phone.replace(/[^\d+]/g, '')}`}><Phone aria-hidden /> Llamar</a>}
         {phone && <a className="btn ghost small" href={whatsappLink(`Hola ${contact?.name ?? ''}, le escribo de ${business.name} para confirmar la cita: ${KIND_LABEL[a.kind].toLowerCase()} el ${dayTitle(a.date, today).toLowerCase()}${a.time ? ` a las ${formatTime(a.time)}` : ''}.`, phone, business.country)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
-        {a.linkId && <Link className="btn ghost small" to="/obras">Ver obra</Link>}
+        {a.linkId && <Link className="btn ghost small" to={`/obras?abrir=${a.linkId}`}>Ver obra</Link>}
         {a.kind === 'instalar' && <button type="button" className="btn ghost small" aria-expanded={list} onClick={() => setList(!list)}><ClipboardCheck aria-hidden /> Lista para salir</button>}
         <button type="button" className="btn ghost small" onClick={() => {
           const title = `${KIND_LABEL[a.kind]}: ${who}`
@@ -185,6 +199,12 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
   const [note, setNote] = useState(init?.note ?? '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // El formulario se abre donde está la cita: se trae a la vista y el lector de pantalla lo anuncia.
+  const box = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    box.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
+  }, [])
 
   // Al elegir un cliente con dirección guardada, se pone sola (si no se escribió otra).
   async function pickContact(id: string) {
@@ -222,14 +242,14 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
   }
 
   return (
-    <form className="card form" onSubmit={save} aria-label={current ? 'Editar cita' : 'Nueva cita'}>
-      <h2>{current ? 'Editar cita' : 'Nueva cita'}</h2>
+    <form ref={box} className="card form agenda-form" onSubmit={save} aria-label={current ? 'Editar cita' : 'Nueva cita'}>
+      <h2 tabIndex={-1}>{current ? 'Editar cita' : 'Nueva cita'}</h2>
       <div className="chips wrap" role="group" aria-label="Tipo de cita">
         {KINDS.map((k) => <button key={k} type="button" className={`chip ${kind === k ? 'on' : ''}`} aria-pressed={kind === k} onClick={() => setKind(k)}>{KIND_LABEL[k]}</button>)}
       </div>
-      <div className="two">
+      <div className="two date-time">
         <label>Día<DateInput value={date} onChange={(e) => setDate(e.target.value)} required /></label>
-        <label>Hora <small className="muted">(opcional)</small><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+        <label>Hora<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /><small className="hint">Opcional</small></label>
       </div>
       <ContactSelect businessId={business.id} type="customer" value={contactId} onChange={(id) => void pickContact(id)} newName={newContact} onNewName={setNewContact} />
       <label>Qué se va a hacer <small className="muted">(o a quién, si no es cliente guardado)</small><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Closet de recámara, cocina" /></label>

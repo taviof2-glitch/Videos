@@ -68,3 +68,45 @@ describe('historial de precios', () => {
     expect(priceRises(list)).toMatchObject([{ supplier: 'Maximaderas', fromCents: 85000, toCents: 92000, pct: 8 }])
   })
 })
+
+describe('todo o nada', () => {
+  it('si el gasto no se puede anotar, el material no se queda sumado', async () => {
+    const mel = await saveMaterial(biz, { name: 'Hoja de melamina 15 mm', unit: 'hojas', stock: 2 })
+    const lines = [{ materialId: mel.id, name: mel.name, unit: 'hojas', quantity: 5, unitCents: 90000 }]
+    await expect(applyTicket(biz, { supplier: 'Maderas Tepa', lines, expense: { amountCents: 4500.5, method: 'cash' } })).rejects.toThrow()
+    expect(listMaterials((await db.business.get(biz))!)[0]).toMatchObject({ stock: 2, prices: [] })
+    expect(await db.contact.count()).toBe(0)
+    // Al reintentar bien se suma una sola vez.
+    await applyTicket(biz, { supplier: 'Maderas Tepa', lines, expense: { amountCents: 450000, method: 'cash' } })
+    expect(listMaterials((await db.business.get(biz))!)[0].stock).toBe(7)
+  })
+})
+
+describe('pedido que llegó', () => {
+  it('suma, da de alta lo nuevo, no suma lo que se cuenta en otra unidad y carga el gasto a la obra', async () => {
+    const hoja = await saveMaterial(biz, { name: 'Hoja de melamina 15 mm', unit: 'hojas', stock: 1 })
+    await saveMaterial(biz, { name: 'Bisagras', unit: 'cajas', stock: 2 })
+    const r = await applyTicket(biz, {
+      supplier: 'Maderas Tepa', checkUnits: true, label: 'Material',
+      lines: [
+        { materialId: hoja.id, name: hoja.name, unit: 'hojas', quantity: 5, unitCents: 98000 },
+        { materialId: '', name: 'Jaladeras', unit: 'piezas', quantity: 4, unitCents: 0 },
+        { materialId: '', name: 'bisagras', unit: 'piezas', quantity: 8, unitCents: 1500 },
+      ],
+      expense: { amountCents: 490000, method: 'transfer', jobId: 'obra-1' },
+    })
+    expect(r).toMatchObject({ updated: 1, created: 1, skipped: ['Bisagras'] })
+    const list = listMaterials((await db.business.get(biz))!)
+    expect(list.map((m) => [m.name, m.stock, m.unit])).toEqual([['Hoja de melamina 15 mm', 6, 'hojas'], ['Bisagras', 2, 'cajas'], ['Jaladeras', 4, 'piezas']])
+    expect(list[0].prices).toEqual([{ supplier: 'Maderas Tepa', priceCents: 98000 }])
+    expect(list[1].prices).toEqual([])
+    expect(r.expense).toMatchObject({ amountCents: 490000, jobId: 'obra-1', concept: 'Material Maderas Tepa: Hoja de melamina 15 mm, Jaladeras' })
+  })
+
+  it('solo el total, sin renglones: queda el gasto de Material para la obra', async () => {
+    const r = await applyTicket(biz, { supplier: '', label: 'Material', lines: [], expense: { amountCents: 120000, method: 'cash', jobId: 'obra-1' } })
+    expect(r.expense).toMatchObject({ amountCents: 120000, jobId: 'obra-1', concept: 'Material' })
+    expect((await db.category.get(r.expense!.categoryId!))?.name).toBe('Material')
+    await expect(applyTicket(biz, { supplier: '', lines: [] })).rejects.toThrow('No hay nada')
+  })
+})

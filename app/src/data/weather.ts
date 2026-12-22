@@ -27,5 +27,5 @@ export function weatherWarn(w: DayWeather | undefined): { rain: boolean; finish:
   const finish = w.humidity >= 85 || w.min <= 8
   if (!rain && !finish) return undefined
   const parts = [rain && `${w.rainPct} % de lluvia${w.rainMm ? ` (${Math.round(w.rainMm)} mm)` : ''}: protege los muebles al bajarlos`, finish && (w.min <= 8 ? `frío (${Math.round(w.min)} °C): el barniz tarda más en secar` : `humedad alta (${Math.round(w.humidity)} %): mejor no barnizar`)].filter(Boolean)
-  return { rain, finish, text: parts.join('; ') }
+  return { rain, finish, text: parts.join('; ').replace(/^./, (c) => c.toUpperCase()) }
 }

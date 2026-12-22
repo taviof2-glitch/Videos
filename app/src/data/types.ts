@@ -18,7 +18,7 @@ export interface Business {
   /** Costos y tipos de trabajo del cotizador rápido (ver quoter.ts); lo que falta usa los valores iniciales. */
   /** Despieces del dueño (captura o archivo de su programa) comparados con el calculado, para aprender cómo corta. */
   cutLearn?: import('./priceLearning').CutLesson[]
-  quoter?: { /** Día en que se guardaron o confirmaron los costos por última vez (ISO). */ pricedAt?: string; cfg?: Partial<import('./quoter').QuoterConfig>; types?: Record<string, import('./quoter').JobType>; /** Materiales con su precio por hoja. */ mats?: import('./quoter').Mat[]; /** Servicios extra encendidos y sus precios. */ serv?: import('./services').ServConfig; /** Costos propios de cada trabajo (lo que falta usa el general). */ over?: import('./quoter').JobOverrides }
+  quoter?: { /** Día en que se guardaron o confirmaron los costos por última vez (ISO). */ pricedAt?: string; cfg?: Partial<import('./quoter').QuoterConfig>; types?: Record<string, import('./quoter').JobType>; /** Materiales con su precio por hoja. */ mats?: import('./quoter').Mat[]; /** Servicios extra encendidos y sus precios. */ serv?: import('./services').ServConfig; /** Costos propios de cada trabajo (lo que falta usa el general). */ over?: import('./quoter').JobOverrides; /** Precios de picnic, tapizados, tarima y anuncios. */ extras?: import('./quoter').QuoterExtras; /** Días que no se trabaja: «MM-DD» cada año o «AAAA-MM-DD». */ diasNo?: string[] }
   /** Pagos habituales del taller (renta, luz, sueldos…); cada pago hecho es un gasto normal enlazado por `fixedId`. */
   fixedPayments?: FixedPayment[]
   /** Material del taller (hojas, herrajes, retazos) con existencias y precios por proveedor (ver materials.ts). */
@@ -139,6 +139,10 @@ export interface FixedPayment {
   day?: number
   /** Mes (1–12) en que toca: el anual, ese mes; el bimestral, ese y cada dos meses. */
   month?: number
+  /** Categoría con la que se guarda cada pago. Sin ella se usa la que va con el nombre (Renta, Luz…). */
+  categoryId?: string
+  /** Mes (AAAA-MM) en que se dio de alta: los meses anteriores no cuentan como vencidos. */
+  since?: string
 }
 
 export interface Meta {
@@ -287,16 +291,28 @@ export interface Transaction extends Row {
   orderId?: string
   /** Solo ventas: si es un encargo que se sigue en Obras (ver jobs.ts). */
   job?: QuoteJob
+  /** La obra que se quitó a propósito (cuándo había empezado), para que no regrese con una copia atrasada del otro teléfono. */
+  jobRemoved?: string
   /** Solo ventas: foto de referencia del mueble (JPEG reducido en data URI; ver refPhoto.ts). */
   refPhoto?: string
   /** Más fotos de referencia (otros artículos del mismo encargo); la primera es `refPhoto`. */
   refMore?: string[]
-  /** Solo ventas: se marcó que no es obra (no sale en «Ventas sin pasar a obra»). */
+  /** Solo ventas: se marcó que no es obra (no sale en «Aceptado, falta pasarlo a obra»). */
   noJob?: boolean
   /** Solo ventas: factura electrónica timbrada. */
   invoice?: SaleInvoice
   /** Solo gastos: es el sueldo que se pagó el dueño (nómina, desde Mi dinero). */
   ownerPay?: boolean
+  /** Solo gastos: pago de nómina. 'week' = raya por cronómetro (`key` es la semana pagada en `business.payPaid`); 'shifts' = turnos de Horas. */
+  payroll?: { kind: 'week'; key: string } | { kind: 'shifts' }
+  /** Al borrarlo: la cotización y los gastos de obra que se soltaron, para volver a ligarlos si se recupera. */
+  voidLinks?: {
+    quoteId?: string; quotePaid?: boolean; expenseIds?: string[]
+    /** La obra de esa cotización estaba «Liquidada» (y desde qué día): al borrar el cobro regresó a «Instalado». */
+    quoteSettled?: { at?: string }
+  }
+  /** Es la copia con la que se recuperó un movimiento borrado (el id del borrado). */
+  restoredFrom?: string
 }
 
 /** Línea de una venta, con precio y costo "congelados" al momento de vender. */
@@ -372,7 +388,7 @@ export interface Quote extends Row {
   contactId: string
   /** Última fecha de vigencia, 'YYYY-MM-DD'. */
   validUntil: string
-  /** Se marcó que no es obra (no sale en «Sin pasar a obra»). */
+  /** Se marcó que no es obra (no sale en «Aceptado, falta pasarlo a obra»). */
   noJob?: boolean
   /** Día en que se espera cobrar (anticipo o total), 'YYYY-MM-DD'; para «Cuánto dinero viene». */
   payDate?: string
@@ -399,7 +415,9 @@ export interface Quote extends Row {
   contract?: QuoteContract
   /** Si ya es una obra del taller: en qué etapa va, cuándo se entrega y lo que costó de verdad (ver jobs.ts). */
   job?: QuoteJob
-  /** Hasta qué día se conserva aunque no se concrete ('YYYY-MM-DD'); sin esto, 30 días desde que se hizo. */
+  /** La obra que se quitó a propósito (cuándo había empezado), para que no regrese con una copia atrasada del otro teléfono. */
+  jobRemoved?: string
+  /** Hasta qué día se conserva aunque no se concrete ('YYYY-MM-DD'); sin esto, 30 días desde la última vez que se movió. */
   keepUntil?: string
   /** Días en que se le dio seguimiento al cliente ('YYYY-MM-DD'). */
   followUps?: string[]
@@ -411,6 +429,8 @@ export interface Quote extends Row {
   chosenOption?: number
   /** Ya se agregó a la cotización la diferencia de la opción elegida. */
   optionApplied?: boolean
+  /** Cómo estaba la cotización antes de ponerle una opción (anticipo, total y los descuentos que se tocaron, por lugar del artículo), para poder cambiar de opción. */
+  optionBase?: { advanceCents: number; totalCents: number; discounts: { index: number; discountType?: 'percent' | 'amount'; discountValue?: number }[] }
   /** Código del enlace para que el cliente la vea y la acepte (/c/<código>); solo si se compartió. */
   shareToken?: string
   /** Cuándo la aceptó el cliente desde el enlace. */
@@ -441,7 +461,7 @@ export type JobStage = 'anticipo' | 'material' | 'corte' | 'armado' | 'listo' | 
 export type TimerPhase = 'corte' | 'enchapado' | 'armado' | 'instalado'
 /** Cronómetro de la obra: milisegundos guardados por fase y, si va corriendo, en cuál y desde cuándo. */
 /** `log`: tiempo cronometrado por persona y día (para la raya semanal). */
-export interface JobTimer { ms: Partial<Record<TimerPhase, number>>; run?: { phase: TimerPhase; since: string; who?: string }; last?: TimerPhase; noInstall?: boolean; log?: { who: string; day: string; ms: number }[] }
+export interface JobTimer { ms: Partial<Record<TimerPhase, number>>; run?: { phase: TimerPhase; since: string; who?: string }; last?: TimerPhase; noInstall?: boolean; /** Horas que ya estaban escritas a mano al empezar a cronometrar: se suman al total. */ before?: number; log?: { who: string; day: string; ms: number }[] }
 /** Algo que se usó en la obra y lo que costó (centavos). */
 export interface JobCostLine { id: string; n: string; cents: number }
 
@@ -511,6 +531,8 @@ export interface QuoteJob {
   rotate?: boolean
   /** Avance de cada pieza del despiece (clave = número de etiqueta): 1 cortada, 2 enchapada, 3 armada. */
   pieceState?: Record<string, number>
+  /** Pasos de la hoja de armado ya palomeados (su lugar en la lista, desde 0). */
+  assemblyDone?: number[]
   /** Cambios que pidió el cliente a media obra, con su precio. */
   changes?: JobChangeOrder[]
   /** Receta del acabado, para igualarlo después. */
@@ -557,6 +579,8 @@ export interface MaterialUse {
   lines: { materialId: string; name: string; qty: number; unit: string; costCents: number }[]
   /** Retazos que dejó la obra (ids en `Business.offcuts`). */
   offcutIds: string[]
+  /** Lo que la obra lleva y no se pudo descontar: no está en el taller, se cuenta en otra unidad o no alcanzó. */
+  skipped?: { name: string; qty: number; unit: string; why: 'falta' | 'unidad' | 'poco' }[]
 }
 
 /** Retazo (pedacera) de tablero o fondo que sobró de un mueble y se puede aprovechar en otro. Medidas en mm. */
@@ -591,6 +615,8 @@ export interface QuoterSnapshot {
   anuncio?: import('./anuncio').AnuncioSpec
   /** Otros productos de la misma cotización. */
   lines?: import('./quoter').QLine[]
+  /** La cotización lleva solo los productos de `lines`: no hay un producto más en el formulario. */
+  soloLineas?: true
   /** No lleva fondo trasero. */
   sinFondo?: boolean
   /** Tabla de picar (cm). */
@@ -607,8 +633,14 @@ export interface QuoterSnapshot {
   km: number
   xmat: number
   xhrs: number
+  /** Mueble de Bases: material ($) y horas del puro mueble al guardar; lo que pase de ahí en `xmat`/`xhrs` son extras del dueño. */
+  std?: { mat: number; hrs: number }
   desc: string
   delivery: string
+  /** Entrega que se puso sola por la carga del taller: su rango (AAAA-MM-DD), para avisar si ya no sale y fechar la obra. */
+  deliveryFrom?: string
+  deliveryTo?: string
+  deliveryAuto?: boolean
   iva: boolean
   costCents: number
   /** Escritorio a la medida: medidas en cm y cajones. */
@@ -691,6 +723,8 @@ export interface Order extends Row {
   status: OrderStatus
   totalCents: number
   source: 'catalog' | 'manual' | 'web'
+  /** Pedido del catálogo: la huella de su código (8 letras), para avisar si el mismo mensaje se pega dos veces. */
+  code?: string
   /** Venta creada al cobrarlo. */
   transactionId?: string
 }
@@ -699,7 +733,8 @@ export interface OrderItem {
   id: string
   orderId: string
   position: number
-  productId: string
+  /** Sin producto: renglón libre (lo que pide el cotizador en línea). */
+  productId?: string
   variantId?: string
   name: string
   quantity: number

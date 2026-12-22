@@ -8,6 +8,6 @@ export async function payLink(input: { title: string; amountCents: number; refer
   if (!t) throw new Error('Entra a tu cuenta en «Cuenta y nube» para hacer ligas de cobro.')
   const res = await fetch('/api/factura?cobro=1', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify(input) })
   const out = (await res.json().catch(() => null)) as { url?: string; message?: string } | null
-  if (!res.ok || !out?.url) throw new Error(out?.message ?? 'No se pudo hacer la liga de cobro. Intenta de nuevo.')
+  if (!res.ok || !out?.url) throw new Error(out?.message ?? 'No se pudo hacer la liga de cobro. Vuelve a intentar.')
   return out.url
 }

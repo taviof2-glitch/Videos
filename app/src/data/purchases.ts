@@ -30,7 +30,7 @@ export type PurchaseInput = {
 
 export const PURCHASE_CATEGORY = 'Compras de mercancía'
 
-const STORES = () => [db.purchase, db.purchaseItem, db.product, db.productVariant, db.stockMovement, db.txn, db.txnItem, db.payment, db.category, db.contact]
+const STORES = () => [db.purchase, db.purchaseItem, db.product, db.productVariant, db.stockMovement, db.txn, db.txnItem, db.payment, db.category, db.contact, db.quote]
 
 /**
  * Costo del producto tras comprar `qty` a `unitCost`: promedio ponderado con lo que ya hay.

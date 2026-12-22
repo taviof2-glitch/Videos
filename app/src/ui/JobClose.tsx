@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { addCost, costsPatch } from '../data/jobTimer'
+import { addCost, costsBase, costsPatch } from '../data/jobTimer'
 import { updateJob, type JobItem } from '../data/jobs'
+import { formatDay } from '../data/dates'
 import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
@@ -11,12 +12,10 @@ export const QC_POINTS = ['Puertas alineadas y con la misma separación', 'Cajon
 /** Cierre de la obra: revisión de calidad, firma de recibido, encuesta corta y gasolina de la instalación. */
 export default function JobClose({ business, item, phone, customer }: { business: Business; item: JobItem; phone?: string; customer?: string }) {
   const job = item.job
-  const done = new Set(job.qc ?? [])
   const [msg, setMsg] = useState('')
   const [km, setKm] = useState('')
   const [note, setNote] = useState(job.survey?.note ?? '')
   const save = (patch: Parameters<typeof updateJob>[1], ok = '') => void updateJob(item.id, patch).then(() => setMsg(ok), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo guardar'))
-  const toggle = (p: string) => { const next = new Set(done); if (next.has(p)) next.delete(p); else next.add(p); save({ qc: [...next] }) }
   const { cfg } = quoterSettings(business)
   const kmN = Number(km.replace(',', '.')) || 0
   const gasCents = Math.round(kmN * 2 * cfg.km * 100)
@@ -24,16 +23,8 @@ export default function JobClose({ business, item, phone, customer }: { business
   const ask = `Hola${first ? ` ${first}` : ''}, gracias por confiar en ${business.name}. ¿Me ayudas con 2 preguntas? 1) Del 1 al 5, ¿qué tal quedó tu mueble? 2) ¿Nos recomendarías?`
   return (
     <div className="form">
-      <h3>Revisión antes de entregar ({done.size} de {QC_POINTS.length})</h3>
-      {QC_POINTS.map((p) => <label key={p} className="check"><input type="checkbox" checked={done.has(p)} onChange={() => toggle(p)} /><span>{p}</span></label>)}
-
-      <h3>Firma de recibido</h3>
-      {job.signature ? (
-        <>
-          <img src={job.signature} alt="Firma del cliente" className="sign-img" />
-          <small className="muted">Firmó el {job.signedAt?.slice(0, 10)}. <button type="button" className="link danger-link" onClick={() => save({ signature: undefined, signedAt: undefined }, 'Firma quitada.')}>Quitar</button></small>
-        </>
-      ) : <SignPad onSave={(png) => save({ signature: png, signedAt: new Date().toISOString() }, 'Firma guardada.')} />}
+      <QcList item={item} />
+      <Signature item={item} />
 
       <h3>Encuesta de 2 preguntas</h3>
       <a className="btn ghost" href={whatsappLink(ask, phone ?? '', business.country)} target="_blank" rel="noreferrer">Preguntarle por WhatsApp</a>
@@ -48,10 +39,43 @@ export default function JobClose({ business, item, phone, customer }: { business
       <h3>Gasolina de la instalación</h3>
       <div className="two">
         <label>Km de ida<input value={km} onChange={(e) => setKm(e.target.value)} inputMode="decimal" placeholder="Ej. 12" /></label>
-        <button type="button" className="btn ghost" disabled={gasCents <= 0} onClick={() => { save(costsPatch(addCost(job.costs, `Gasolina (${kmN} km ida y vuelta)`, gasCents)), 'Gasolina sumada al costo real de la obra.'); setKm('') }}>{gasCents > 0 ? `Sumar ${formatMoney(gasCents, business.currency)}` : 'Sumar al costo'}</button>
+        <button type="button" className="btn ghost" disabled={gasCents <= 0} onClick={() => { save(costsPatch(addCost(costsBase(job.costs, job.realMaterialCents), `Gasolina (${kmN} km ida y vuelta)`, gasCents)), 'Gasolina sumada al costo real de la obra.'); setKm('') }}>{gasCents > 0 ? `Sumar ${formatMoney(gasCents, business.currency)}` : 'Sumar al costo'}</button>
       </div>
       <small className="muted">Usa tu costo por km de «Mis costos» ({formatMoney(Math.round(cfg.km * 100), business.currency)}), ida y vuelta.</small>
       {msg && <p className="success" role="status">{msg}</p>}
+    </div>
+  )
+}
+
+/** Lista de lo que se revisa antes de entregar. */
+export function QcList({ item }: { item: JobItem }) {
+  const done = new Set(item.job.qc ?? [])
+  const [error, setError] = useState('')
+  const toggle = (p: string) => { const next = new Set(done); if (next.has(p)) next.delete(p); else next.add(p); void updateJob(item.id, { qc: [...next] }).then(() => setError(''), (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar')) }
+  return (
+    <div className="form">
+      <h3>Revisión antes de entregar <small className="muted">{done.size} de {QC_POINTS.length}</small></h3>
+      {QC_POINTS.map((p) => <label key={p} className="check"><input type="checkbox" checked={done.has(p)} onChange={() => toggle(p)} /><span>{p}</span></label>)}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+/** Firma de recibido del cliente: firmar, ver la que ya está o quitarla. */
+export function Signature({ item }: { item: JobItem }) {
+  const { job } = item
+  const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
+  const save = (patch: Parameters<typeof updateJob>[1], ok: string) => void updateJob(item.id, patch).then(() => setMsg({ ok: true, text: ok }), (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))
+  return (
+    <div className="form">
+      <h3>Firma de recibido</h3>
+      {job.signature ? (
+        <>
+          <img src={job.signature} alt="Firma del cliente" className="sign-img" />
+          <small className="muted">{job.signedAt && `Firmó el ${formatDay(job.signedAt.slice(0, 10))}. `}<button type="button" className="link danger-link" onClick={() => save({ signature: undefined, signedAt: undefined }, 'Firma quitada.')}>Quitar</button></small>
+        </>
+      ) : <SignPad onSave={(png) => save({ signature: png, signedAt: new Date().toISOString() }, 'Firma guardada.')} />}
+      {msg && <p className={msg.ok ? 'success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
     </div>
   )
 }
