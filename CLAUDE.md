@@ -79,16 +79,19 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- cf90efa La entrega de cada cotización se pone sola según las horas de trabajo que hay en el taller
+- 7d754b5 Cotizador de anuncios y logos con luz LED dentro del Cotizador: placa con luz, letras 3D, halo, caja de luz y neón
+- 6c56801 Actualiza el bloque de recuperación de sesión en CLAUDE.md
 - 4923b51 Estándar del taller: revisión de todos los muebles, 14 muebles nuevos y modo para empleados con letra, lugar de cada pieza y conteo de material
 - 7d692a7 Gola, shaker y corredera oculta también en Bases, Diseñar en 3D y Cocina 3D; medidas del estilo en Mis costos
-- 42168a3 Biblioteca de módulos en el Cotizador: colecciones, gola, shaker, corredera oculta y proyecto con despiece de todo
-- 6c25219 Actualiza el bloque de recuperación de sesión en CLAUDE.md
-- 39a8a0e Varias fotos de referencia por encargo; solo la primera sale en chico
+
+**In-progress files (1):**
+- CLAUDE.md
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-19 07:17:54 UTC
+**Hook generated:** 2026-12-22 06:55:02 UTC
 <!-- post-compact-recovery-end -->
