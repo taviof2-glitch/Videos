@@ -16,7 +16,7 @@ test('el resumen trae el balance del día y quién debe', async () => {
   await createSale(b.id, { amountCents: 150_000, date: `${today}T18:00:00.000Z` })
   await createSale(b.id, { amountCents: 80_000, date: `${today}T18:00:00.000Z`, credit: true, contactId: ana.id })
   const text = await businessContext((await db.business.get(b.id))!, today)
-  for (const part of ['Agenda de hoy', 'Corte de caja de hoy', 'Capacidad del taller', 'Impuestos estimados', 'Retacera', 'Cotizador en línea', 'Ganancia por hora', 'Favoritos de Bases']) expect(text).toContain(part)
+  for (const part of ['Agenda de hoy', 'Corte de caja de hoy', 'Capacidad del taller', 'Impuestos estimados', 'Retacera', 'Cotizador en línea', 'Ganancia por hora', 'Muebles favoritos']) expect(text).toContain(part)
   expect(text).toContain('Negocio: House Lite. Hoy es 2026-11-26.')
   expect(text).toMatch(/Hoy: cobrado \$1,500\.00 \(2 ventas registradas/)
   expect(text).toMatch(/Ana Ruiz: \$800\.00/)
@@ -59,5 +59,138 @@ describe('contexto corto', () => {
     expect(r.shown[0].name).toBe('Marta López')
     expect(r.shown).toHaveLength(5)
     expect(r.more).toBe(46)
+  })
+})
+
+describe('cotizar un mueble desde el asistente', () => {
+  const dato = (campo: string, valor: number, unidad: string, dicho = '') => ({ campo, valor, unidad, dicho })
+  const raw = (x: object) => ({ type: 'cotizar_mueble', accion: 'nuevo', muebles: [], cambios: [], falta: [], cliente: {}, ...x })
+  const mueble = (clave: string, datos: unknown[] = []) => ({ clave, cantidad: 1, datos, color: '', material: '', detalles: [] })
+  const negocio = async () => (await db.business.get((await createBusiness({ name: 'House Lite' })).id))!
+
+  it('el precio sale del cálculo de la app aunque el modelo mande otro', async () => {
+    const { prepararCotizacion } = await import('./assistant')
+    const { calcQuote, quoterSettings } = await import('./quoter')
+    const b = await negocio()
+    const c = (await prepararCotizacion(b, raw({ precio: 1, total: 99, muebles: [{ ...mueble('buro', [dato('ancho', 50, 'sin_unidad')]), precio: 7 }], cliente: { nombre: 'Lupita' } }), 'cotiza un buró de 50 para Lupita'))!
+    const i = c.inbox!.items[0]
+    if (i.kind !== 'form') throw new Error('sin mueble')
+    const { cfg, types, mats, over } = quoterSettings(b)
+    expect(c.abrir).toBe(true)
+    expect(i.form.base?.values.ancho).toBe(500)
+    expect(c.precioCents).toBe(calcQuote(cfg, types, i.form, mats, over).priceCents)
+    expect(c.precioCents).toBeGreaterThan(10_000)
+    expect(c.inbox!.client?.nombre).toBe('Lupita')
+  })
+  it('solo preguntar, guardar o mandar deja una tarjeta', async () => {
+    const { prepararCotizacion } = await import('./assistant')
+    const b = await negocio()
+    for (const [q, accion] of [['¿Cuánto cuesta un buró?', 'nuevo'], ['un buró', 'preguntar_precio'], ['cotiza un buró y mándaselo a Lupita', 'nuevo'], ['cotiza un buró y guárdala', 'nuevo']]) {
+      const c = (await prepararCotizacion(b, raw({ accion, muebles: [mueble('buro')] }), q))!
+      expect([q, c.abrir, !!c.inbox]).toEqual([q, false, true])
+    }
+    expect((await prepararCotizacion(b, raw({ muebles: [mueble('nave_espacial')] }), 'cotiza una nave'))!).toMatchObject({ abrir: false, precioCents: 0, lines: expect.arrayContaining([expect.stringContaining('Cotizador')]) })
+  })
+  it('«cuánto cuesta, cotízame» sí es cotizar', async () => {
+    const { soloPregunta, pideGuardarOMandar } = await import('./assistant')
+    expect(soloPregunta('¿Cuánto me sale un clóset de 2.40?')).toBe(true)
+    expect(soloPregunta('Cotízame un clóset, ¿cuánto sale?')).toBe(false)
+    expect(soloPregunta('cotiza un buró de 50')).toBe(false)
+    expect(pideGuardarOMandar('mándale la cotización a Ana')).toBe(true)
+    expect(pideGuardarOMandar('cotiza un guardarropa de 2 metros')).toBe(false)
+  })
+  it('«el mismo pero de 2.60» y luego «ahora de 2.80»: el segundo parte del primero', async () => {
+    const { prepararCotizacion } = await import('./assistant')
+    const b = await negocio()
+    for (const [clave, a, z, re] of [['cot_closet', 2.6, 2.8, /260.*280/], ['buro', 0.6, 0.8, /60.*80/]] as const) {
+      let form = undefined as import('./quoter').QuoterForm | undefined
+      const di = async (x: object) => { const c = (await prepararCotizacion(b, raw(x), 'x', form))!; const i = c.inbox!.items[0]; if (i.kind === 'form') form = i.form; return c }
+      await di({ muebles: [mueble(clave)] })
+      await di({ accion: 'cambiar', cambios: [{ mueble: 0, campo: 'ancho', op: 'poner', valor: a, unidad: 'm' }] })
+      const c = await di({ accion: 'cambiar', cambios: [{ mueble: 0, campo: 'ancho', op: 'poner', valor: z, unidad: 'm' }] })
+      expect(c.inbox!.cambio!.join()).toMatch(re)
+    }
+  })
+  it('con varios muebles, corregir uno no toca ni borra el de pantalla', async () => {
+    const { prepararCotizacion, textoEnPantalla } = await import('./assistant')
+    const { itemKey, lineOf, quoterSettings } = await import('./quoter')
+    const b = await negocio(), { cfg, types, mats, over } = quoterSettings(b)
+    const de = async (clave: string, ...d: unknown[]) => { const i = (await prepararCotizacion(b, raw({ muebles: [mueble(clave, d)] }), 'x'))!.inbox!.items[0]; if (i.kind !== 'form') throw new Error(clave); return i.form }
+    const comoda = await de('comoda'), buro = await de('buro'), closet = await de('cot_closet')
+    const lines = [buro, closet].map((f) => lineOf(cfg, types, { ...f, km: 0 }, mats, over)), hay = { lines, cliente: 'Ana' }
+    const di = async (x: object) => (await prepararCotizacion(b, raw({ accion: 'cambiar', ...x }), 'x', comoda, hay))!
+    const ancho = { mueble: 0, campo: 'ancho', op: 'poner', valor: 60, unidad: 'cm' }
+    // a) nombrado con cambios, b) nombrado con sus datos, c) por número.
+    for (const x of [{ muebles: [mueble('buro')], cambios: [ancho] }, { muebles: [mueble('buro', [dato('ancho', 60, 'cm')])] }, { cambios: [{ ...ancho, mueble: 1 }] }]) {
+      const c = await di(x), i = c.inbox!.items[0]
+      expect(c.abrir).toBe(true)
+      expect(c.inbox).toMatchObject({ accion: 'cambiar', renglon: itemKey(buro), sobre: { key: itemKey(comoda), cliente: 'Ana' } })
+      expect(i.kind === 'form' && i.form.base).toMatchObject({ key: 'buro', values: { ancho: 600 } })
+    }
+    const c = await di({ muebles: [mueble('closet')], cambios: [{ ...ancho, valor: 2.8, unidad: 'm' }] })
+    expect(c.inbox).toMatchObject({ renglon: itemKey(closet) }); expect(c.texto).toMatch(/280/)
+    // Uno que no está: no cambia nada y lo dice.
+    const n = await di({ muebles: [mueble('zapatera')], cambios: [ancho] })
+    expect(n.inbox).toBeUndefined(); expect(n.texto).toContain('no cambié nada')
+    expect((await di({ cambios: [{ ...ancho, mueble: 7 }] })).inbox).toBeUndefined()
+    // Sin nombrar otro, el de pantalla.
+    expect((await di({ cambios: [ancho] })).inbox!.renglon).toBeUndefined()
+    const t = textoEnPantalla(b, comoda, 'Ana', lines)
+    expect(t).toMatch(/^0 \(en pantalla\)/); expect(t).toMatch(/\n1: /); expect(t).toMatch(/\n2: /)
+  })
+  it('«la misma pero para Beto» es otra cotización con lo mismo; con «Mi precio» se dicen los dos', async () => {
+    const { prepararCotizacion } = await import('./assistant')
+    const { lineOf, quoterSettings } = await import('./quoter')
+    const { learnKey } = await import('./priceLearning')
+    const b = await negocio(), { cfg, types, mats, over } = quoterSettings(b)
+    const i = (await prepararCotizacion(b, raw({ muebles: [mueble('comoda')] }), 'x'))!.inbox!.items[0]
+    if (i.kind !== 'form') throw new Error('sin mueble')
+    const l = lineOf(cfg, types, { ...i.form, km: 0 }, mats, over), total = lineOf(cfg, types, i.form, mats, over).priceCents + l.priceCents
+    const c = (await prepararCotizacion(b, raw({ accion: 'cambiar', cliente: { nombre: 'Beto' } }), 'la misma pero para Beto', i.form, { cliente: 'Ana', quoteId: 'q1', lines: [l] }))!
+    expect(c).toMatchObject({ abrir: true, precioCents: total, inbox: { accion: 'nueva', items: [{ kind: 'form', form: i.form }], lines: [l], client: { nombre: 'Beto' } } })
+    expect((await prepararCotizacion(b, raw({ accion: 'cambiar', cliente: { nombre: 'Beto' } }), 'x'))!.texto).toContain('No hay ningún mueble')
+    const m = (await prepararCotizacion(b, raw({ accion: 'cambiar', cambios: [{ mueble: 0, campo: 'ancho', op: 'poner', valor: 1, unidad: 'm' }] }), 'x', i.form, { mine: { key: learnKey(i.form), cents: 1_400_000 } }))!
+    expect(m.texto).toMatch(/Lo sugerido es .*tienes puesto tu precio de \$14,000/)
+  })
+  it('el flete de la obra no se pierde ni se cobra dos veces, y «Mi precio» de otro cliente se dice', async () => {
+    const { prepararCotizacion } = await import('./assistant')
+    const { DEFAULT_FORM, displayName, lineOf, quoterSettings } = await import('./quoter')
+    const { learnKey } = await import('./priceLearning')
+    const b = await negocio(), { cfg, types, mats, over } = quoterSettings(b)
+    const de = async (clave: string) => { const i = (await prepararCotizacion(b, raw({ muebles: [mueble(clave)] }), 'x'))!.inbox!.items[0]; if (i.kind !== 'form') throw new Error(clave); return i.form }
+    const comoda = { ...(await de('comoda')), km: 40 }, buro = { ...(await de('buro')), km: 0 }, zapatera = await de('zapatera')
+    const hay = { cliente: 'Ana', lines: [lineOf(cfg, types, comoda, mats, over)] }
+    const di = async (x: object, form = buro, h: object = hay) => (await prepararCotizacion(b, raw({ accion: 'cambiar', ...x }), 'x', form, h))!
+    const forma = (c: Awaited<ReturnType<typeof di>>) => { const i = c.inbox!.items[0]; if (i.kind !== 'form') throw new Error('x'); return i.form }
+    const vale = (f: typeof buro) => lineOf(cfg, types, f, mats, over).priceCents
+    // Otro cliente: el buró iba en 0 porque el flete lo traía la cómoda.
+    const beto = await di({ cambios: [{ mueble: 0, campo: 'ancho', op: 'poner', valor: 60, unidad: 'cm' }], cliente: { nombre: 'Beto' } })
+    expect(forma(beto).km).toBe(40); expect(beto.precioCents).toBe(vale(forma(beto))); expect(beto.precioCents).toBeGreaterThan(vale({ ...forma(beto), km: 0 }))
+    // El mismo cliente: sigue en 0.
+    expect(forma(await di({ cambios: [{ mueble: 0, campo: 'ancho', op: 'poner', valor: 60, unidad: 'cm' }] })).km).toBe(0)
+    // Cambiarlo por otro mueble: se queda con el flete del que sale.
+    for (const [form, h, km] of [[buro, hay, 0], [comoda, { cliente: 'Ana' }, 40]] as const) {
+      const c = await di({ muebles: [mueble('zapatera')] }, form, h)
+      expect(forma(c).km).toBe(km); expect(c.precioCents).toBe(vale({ ...zapatera, km })); expect(c.inbox!.entendi).toBeTruthy()
+    }
+    expect(zapatera.km).toBe(DEFAULT_FORM.km)
+    // La copia para otro dice que a Ana se le puso otro precio.
+    const copia = await di({ cliente: { nombre: 'Beto' } }, comoda, { cliente: 'Ana', mine: { key: learnKey(comoda), cents: 900_000 } })
+    expect(copia.texto).toMatch(/A Ana le pusiste tu precio de \$9,000/); expect(copia.inbox!.avisos!.some((a) => a.texto.includes('$9,000'))).toBe(true)
+    // El que no está se nombra como en pantalla.
+    const n = await di({ muebles: [mueble('cocina_inf')], cambios: [{ mueble: 0, campo: 'ancho', op: 'poner', valor: 60, unidad: 'cm' }] })
+    expect(n.texto).toContain(`«${types.cocina_inf.n}»`); expect(displayName(types, comoda, cfg)).toBeTruthy()
+  })
+  it('sin la señal nueva, las herramientas son las de siempre', async () => {
+    const { TOOLS, toolsFor } = await import('../../api/_tools')
+    expect(toolsFor(false)).toBe(TOOLS)
+    expect(TOOLS.some((t) => t.name === 'cotizar_mueble')).toBe(false)
+    const con = toolsFor(true)
+    expect(con).toHaveLength(TOOLS.length + 1)
+    expect(con.find((t) => t.name === 'cotizar_mueble')?.strict).toBeUndefined()
+  })
+  it('el resumen con las claves cabe en lo que acepta el servidor', async () => {
+    const { clavesParaCotizar } = await import('./assistant')
+    expect(clavesParaCotizar(await negocio()).length).toBeLessThan(17_000)
   })
 })

@@ -170,7 +170,9 @@ export function moveModule(list: KModule[], id: string, dir: -1 | 1): KModule[] 
 /** Lo que ocupan los bajos de una pared contra lo que mide (para avisar si sobra o falta). */
 export function wallFit(k: KitchenState, pared: Pared): { used: number; len: number; diff: number } {
   const start = frames(k)[pared]?.start ?? 0
-  const used = start + frozen(k).filter((m) => m.pared === pared && !isUpper(m)).reduce((s, m) => s + m.ancho, 0)
+  // En U, el final de A ya lo ocupa el esquinero de B: ese lugar no sobra.
+  const end = k.forma === 'U' && pared === 'A' ? 900 : 0
+  const used = start + end + frozen(k).filter((m) => m.pared === pared && !isUpper(m)).reduce((s, m) => s + m.ancho, 0)
   const len = wallLen(k, pared)
   return { used, len, diff: len - used }
 }

@@ -108,6 +108,7 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       if (!lines.length) throw new Error('La cotización no trae artículos.')
       const subtotal = lines.reduce((s, l) => s + Math.round(l.cantidad * cents(l.precio)), 0)
       const total = a.iva ? Math.round(subtotal * 1.16) : subtotal
+      if (!(total > 0)) throw new Error('Esa cotización sale en $0: dime el precio o pídeme «cotiza» con las medidas y la armo en el Cotizador.')
       const days = a.vigencia_dias > 0 ? Math.round(a.vigencia_dias) : 15
       return {
         title: 'Cotización por confirmar',
@@ -281,5 +282,6 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
         run: async () => { await saveLeadPrices(business.id, { ...leadPricesOf(business), [t[0]]: cents(a.precio_por_metro) }); return { message: 'Precio actualizado.', link: '/negocio' } },
       }
     }
+    default: throw new Error('Eso todavía no lo puede hacer esta versión. Actualiza la app: ciérrala y vuelve a abrirla con internet.')
   }
 }

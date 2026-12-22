@@ -9,7 +9,7 @@ import { getContact } from '../data/contacts'
 import { findJob, listJobs, type JobItem } from '../data/jobs'
 import { qrSvg } from '../data/qr'
 import type { Business } from '../data/types'
-import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, voiceCommand, type CutSheet, type DrillPlan } from '../data/workshop'
+import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, voiceCommand, type CutSheet, type DrillPlan, type ShopData } from '../data/workshop'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
@@ -49,9 +49,9 @@ export default function Shop({ business }: { business: Business }) {
     if (!u) return
     const cur = stateOf(item.job, u.no)
     const nx = nextState(cur, u.mdf)
-    void setPieceState(item.id, u.no, nx).then(() => setMsg(`Pieza #${u.no} «${u.name}»: ${PIECE_STATES[nx].toLowerCase()}.`))
+    void setPieceState(item.id, u.no, nx, data).then(() => setMsg(`Pieza #${u.no} «${u.name}»: ${PIECE_STATES[nx].toLowerCase()}.`))
     setParams({}, { replace: true })
-  }, [params, item, units, setParams])
+  }, [params, item, units, data, setParams])
 
   if (item === undefined) return <p className="loading">Cargando…</p>
   if (!item) return <section className="card"><h1>Obra no encontrada</h1><Link to="/obras" className="btn primary">Volver a Obras</Link></section>
@@ -82,8 +82,8 @@ export default function Shop({ business }: { business: Business }) {
           </section>
           <div className="tabs tabs-tight" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab-btn ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
           {msg && <p className="success" role="status">{msg}</p>}
-          {tab === 'corte' && <CutMode item={item} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} code={code} />}
-          {tab === 'piezas' && <Pieces item={item} units={units} title={title} code={code} />}
+          {tab === 'corte' && <CutMode item={item} data={data} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} code={code} />}
+          {tab === 'piezas' && <Pieces item={item} data={data} units={units} title={title} code={code} />}
           {tab === 'perforar' && <Drilling plans={drillPlans(data.pieces)} />}
           {tab === 'armado' && <Assembly item={item} business={business} />}
           {tab === 'material' && <Material item={item} business={business} sheets={plan.sheets} title={title} />}
@@ -96,7 +96,7 @@ export default function Shop({ business }: { business: Business }) {
 type Rec = { start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; lang: string; continuous: boolean }
 
 /** Modo corte: una pieza a la vez, en grande. «Listo» la marca cortada y pasa a la siguiente; también por voz. */
-function CutMode({ item, sheets, tooBig, code }: { item: JobItem; sheets: CutSheet[]; tooBig: string[]; code: Code }) {
+function CutMode({ item, data, sheets, tooBig, code }: { item: JobItem; data: ShopData; sheets: CutSheet[]; tooBig: string[]; code: Code }) {
   const flat = useMemo(() => sheets.flatMap((s, si) => s.steps.map((st) => ({ si, st }))), [sheets])
   const firstPending = Math.max(0, flat.findIndex((f) => stateOf(item.job, f.st.no) < 1))
   const [at, setAt] = useState(firstPending)
@@ -121,7 +121,7 @@ function CutMode({ item, sheets, tooBig, code }: { item: JobItem; sheets: CutShe
     const f = flat[i]
     if (!f) return
     if (stateOf(jobRef.current.job, f.st.no) < 1) {
-      await setPieceState(jobRef.current.id, f.st.no, 1)
+      await setPieceState(jobRef.current.id, f.st.no, 1, data)
       if (byVoice) setHeard({ no: f.st.no, at: i })
     }
     setAt((a) => Math.min(flat.length - 1, a + 1))
@@ -185,7 +185,7 @@ function CutMode({ item, sheets, tooBig, code }: { item: JobItem; sheets: CutShe
   )
 }
 
-function Pieces({ item, units, title, code }: { item: JobItem; units: ReturnType<typeof shopUnits>; title: string; code: Code }) {
+function Pieces({ item, data, units, title, code }: { item: JobItem; data: ShopData; units: ReturnType<typeof shopUnits>; title: string; code: Code }) {
   const [filter, setFilter] = useState(-1)
   const shown = units.filter((u) => filter < 0 || stateOf(item.job, u.no) === filter)
   const print = () => void openPrint(`Etiquetas · ${title}`, `<div class="grid">${units.map((u) => `<div class="lab">${qrSvg(`${location.origin}/taller/${item.id}?p=${u.no}`, 78)}<div><b>${escHtml(code(u.name, u.l, u.a))} · #${u.no}/${u.total}</b><br>${escHtml(u.name)}<br>${u.l} × ${u.a} mm<br><small>${escHtml(u.edges)}</small><br><small>Va: ${escHtml(pieceRole(u.name).where)}</small></div></div>`).join('')}</div>`)
@@ -200,7 +200,7 @@ function Pieces({ item, units, title, code }: { item: JobItem; units: ReturnType
           return (
             <li key={u.no}>
               <span><strong className="piece-code">{code(u.name, u.l, u.a)}</strong> <strong>#{u.no}</strong> {u.name}<br /><small className="muted">{u.l} × {u.a} mm · {u.edges}</small><br /><small className="muted">Va: {pieceRole(u.name).where}</small></span>
-              <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, u.no, s >= 3 ? 0 : nextState(s, u.mdf))}>{PIECE_STATES[s]}</button>
+              <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, u.no, s >= 3 ? 0 : nextState(s, u.mdf), data)}>{PIECE_STATES[s]}</button>
             </li>
           )
         })}
@@ -284,7 +284,7 @@ function Assembly({ item, business }: { item: JobItem; business: Business }) {
       <ol className="assembly">
         {steps.map((s, i) => (
           <li key={i} className={done.includes(i) ? 'done' : ''}>
-            <label className="check"><input type="checkbox" checked={done.includes(i)} onChange={() => void toggleAssemblyStep(item.id, i)} /><span><strong>{i + 1}. {s.title}</strong></span></label>
+            <label className="check"><input type="checkbox" checked={done.includes(i)} onChange={() => void toggleAssemblyStep(item.id, i, data)} /><span><strong>{i + 1}. {s.title}</strong></span></label>
             <p>{s.text}</p>
             {s.pieces.length > 0 && <small className="muted">Piezas: {s.pieces.join(', ')}.</small>}
             {s.hardware.length > 0 && <small className="muted"> Herraje: {s.hardware.join(', ')}.</small>}

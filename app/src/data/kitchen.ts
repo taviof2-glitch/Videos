@@ -19,6 +19,8 @@ export type KitchenState = {
   sobreRefri?: boolean
   /** La lista editada a mano; si falta, se reparte sola. */
   modules?: KModule[]
+  /** 2 = los aparatos nunca se enciman con el esquinero ni la fila rebasa la pared (ver carpentry.ts). Sin esto, el reparto de siempre. */
+  tv?: 2
 }
 
 export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'esquinero' | 'ajuste' | 'alacena' | 'torre'
@@ -117,6 +119,15 @@ export function fill(len: number): { mods: number[]; rest: number } {
 
 /** Dónde empieza la fila de abajo de una pared (mm): en L y en U, la pared que sale de un esquinero empieza después de él. */
 export const rowStart = (k: Pick<KitchenState, 'forma'>, pared: Pared) => ((k.forma === 'L' && pared === 'B') || (k.forma === 'U' && pared === 'C') ? CORNER : 0)
+/** Lo que ocupa al final de una pared el esquinero propio o el de la pared que sigue (mm). */
+export const rowEnd = (k: Pick<KitchenState, 'forma'>, pared: Pared) => ((k.forma === 'L' && pared === 'A') || (k.forma === 'U' && pared !== 'C') ? CORNER : 0)
+/** El lugar de un aparato ya sin encimarse en los esquineros (solo con `tv`): entre el del principio y el del final. */
+function fitSpot(k: KitchenState, s: Spot): Spot {
+  if (!k.tv) return s
+  const from = k.forma === 'U' && s.pared === 'B' ? CORNER : rowStart(k, s.pared)
+  const to = wallLen(k, s.pared) - rowEnd(k, s.pared) - s.ancho
+  return { ...s, pos: Math.max(from, Math.min(to, s.pos)) }
+}
 /** Los módulos que van colgados arriba; los demás forman la fila de abajo. */
 export const UPPER: KKind[] = ['alacena']
 export const isUpper = (m: KModule) => UPPER.includes(m.kind)
@@ -141,7 +152,8 @@ export function planKitchen(k: KitchenState): KModule[] {
     if (cornerAtEnd) fixed.push([len - CORNER, len, { id: id(), pared, kind: 'esquinero', ancho: CORNER }])
     if (blockedStart) fixed.push([0, blockedStart, { id: id(), pared, kind: 'ajuste', ancho: 0 }])
     if (blockedEnd) fixed.push([len - blockedEnd, len, { id: id(), pared, kind: 'ajuste', ancho: 0 }])
-    for (const [kind, s] of [['fregadero', k.fregadero], ['estufa', k.estufa], ['refri', k.refri]] as const) {
+    for (const [kind, s0] of [['fregadero', k.fregadero], ['estufa', k.estufa], ['refri', k.refri]] as const) {
+      const s = fitSpot(k, s0)
       if (s.pared !== pared || !walls(k).includes(s.pared)) continue
       const start = Math.max(blockedStart, Math.min(len - s.ancho, s.pos))
       fixed.push([start, start + s.ancho, { id: id(), pared, kind, ancho: s.ancho }])
@@ -227,7 +239,7 @@ const APPLIANCES: Appliance[] = ['fregadero', 'estufa', 'refri']
  * empieza donde acaba el anterior, igual que en el 3D); un aparato que ya se quitó no sale.
  */
 export function applianceSpots(k: KitchenState): Partial<Record<Appliance, Spot>> {
-  if (!k.modules) return { fregadero: k.fregadero, estufa: k.estufa, refri: k.refri }
+  if (!k.modules) return { fregadero: fitSpot(k, k.fregadero), estufa: fitSpot(k, k.estufa), refri: fitSpot(k, k.refri) }
   const out: Partial<Record<Appliance, Spot>> = {}
   for (const pared of walls(k)) {
     let at = rowStart(k, pared)

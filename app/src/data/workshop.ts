@@ -1,7 +1,8 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
 import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, sheetOf, TEMPLATES, writeSct, type BaseState, type BPiece, type Layout, type Hardware } from './bases'
-import { mutateJob, updateJob } from './jobs'
+import { sellarBase, sellarSpec } from './carpentry'
+import { mutateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, DEFAULT_SPECS } from './cutlist'
 import { optimize, usefulOffcuts, type Cut } from './cutOptimizer'
@@ -17,12 +18,12 @@ export function quoteBases(q: Quote, cfg: QuoterConfig): BaseState[] {
   if (!s) return []
   const out: BaseState[] = []
   if (s.base) out.push(s.base)
-  if (s.type === RECEPTION_KEY && s.recep) out.push(receptionState(s.recep, cfg, s.q, s.suave))
+  if (s.type === RECEPTION_KEY && s.recep) out.push(receptionState(s.recep, cfg, s.q, s.suave, s.tv))
   for (const p of s.parts ?? []) if (p.base) out.push(p.base)
   // Los otros productos de la misma cotización.
   for (const l of s.lines ?? []) {
     if (l.form.base) out.push(l.form.base)
-    if (l.form.type === RECEPTION_KEY && l.form.recep) out.push(receptionState(l.form.recep, cfg, l.form.q, l.form.suave))
+    if (l.form.type === RECEPTION_KEY && l.form.recep) out.push(receptionState(l.form.recep, cfg, l.form.q, l.form.suave, l.form.tv))
     for (const p of l.form.parts ?? []) if (p.base) out.push(p.base)
   }
   return out
@@ -76,8 +77,9 @@ const tplState = (key: string, cfg: QuoterConfig, v: Record<string, number> = {}
 /**
  * Despiece estándar para una obra que no trae medidas: por metro lineal sale del tipo de mueble con sus metros;
  * si no, del nombre («closet», «buró»…) con las medidas normales de ese mueble. Es para revisarlo y guardarlo.
+ * `nuevas`: con las piezas corregidas. Una obra que ya tiene marcas pide las de siempre, para que cada marca siga en su pieza.
  */
-export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterConfig): { pieces: BPiece[]; from: string; hw: Hardware; puertas: number; cajones: number; notes: string[] } | undefined {
+export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterConfig, nuevas = true): { pieces: BPiece[]; from: string; hw: Hardware; puertas: number; cajones: number; notes: string[] } | undefined {
   const pieces: BPiece[] = []
   const from: string[] = []
   // Los herrajes, puertas, cajones y notas del mueble propuesto también cuentan (para la lista de material y el armado).
@@ -85,7 +87,7 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
   const base = (st: BaseState | undefined, name: string) => {
     if (!st) return
     try {
-      const b = calcBase(st, cfg).built
+      const b = calcBase(nuevas ? sellarBase(st) : st, cfg).built
       pieces.push(...b.pieces); from.push(name)
       more.puertas += b.puertas; more.cajones += b.cajones; more.notes.push(...b.notes)
       for (const k of ['bis', 'jal', 'pata', 'sop', 'tubo', 'riel', 'piston'] as const) more.hw[k] += b.hw[k]
@@ -97,7 +99,7 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
     const kind = MEASURED_KIND[f.type]
     if (f.type === SIMPLE_KEY) { const s = f.simple; base(tplState('closet_sencillo', cfg, s ? { ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas } : {}, f.q), 'Closet sencillo') }
     else if (f.type === DESK_KEY) base(tplState('escritorio', cfg, {}, f.q), 'Escritorio')
-    else if (kind) { const d = DEFAULT_SPECS[kind]; const largo = Math.max(30, Math.round((f.q || 1) * 100)); pieces.push(...fromCutPieces(cutList({ ...d, largo }))); from.push(`${largo / 100} m de ${kind === 'bajo' ? 'cocina (bajos)' : kind}`) }
+    else if (kind) { const d = DEFAULT_SPECS[kind]; const largo = Math.max(30, Math.round((f.q || 1) * 100)); const spec = { ...d, largo }; pieces.push(...fromCutPieces(cutList(nuevas ? sellarSpec(spec) : spec))); from.push(`${largo / 100} m de ${kind === 'bajo' ? 'cocina (bajos)' : kind}`) }
   }
   const s = q?.quoter
   if (s) { form(s); for (const l of s.lines ?? []) form(l.form) }
@@ -114,13 +116,18 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
   return pieces.length ? { pieces, from: from.join(' + '), ...more } : undefined
 }
 
+/** Si la obra ya tiene avance guardado por número de pieza o por paso del armado. */
+const hasMarks = (job?: QuoteJob) => !!job && (Object.keys(job.pieceState ?? {}).length > 0 || !!job.assemblyDone?.length)
+
 /** Todas las piezas y herrajes de la cotización (Bases y despiece de Cotizar). */
 export function shopData(q: Quote | undefined, business: Business, job: QuoteJob | undefined = q?.job, title = q?.title ?? ''): ShopData {
   const out = computedShop(q, business)
-  if (job?.pieces?.length) return { ...out, pieces: job.pieces, source: 'guardado' }
-  if (out.pieces.length) return { ...out, source: 'medidas' }
-  const guess = proposePieces(q, title, quoterSettings(business).cfg)
-  return guess ? { ...out, pieces: guess.pieces, hw: guess.hw, puertas: guess.puertas, cajones: guess.cajones, notes: guess.notes, source: 'propuesto', from: guess.from } : out
+  if (job?.pieces?.length && !job.piecesAuto) return { ...out, pieces: job.pieces, source: 'guardado' }
+  if (out.pieces.length) return { ...out, ...(job?.pieces?.length && { pieces: job.pieces }), source: 'medidas' }
+  // Una obra de antes con piezas ya marcadas sigue con las de siempre: las marcas van por número de pieza.
+  const guess = proposePieces(q, title, quoterSettings(business).cfg, !!job?.piecesAuto || !hasMarks(job))
+  if (!guess && job?.pieces?.length) return { ...out, pieces: job.pieces, source: 'guardado' }
+  return guess ? { ...out, pieces: job?.pieces?.length ? job.pieces : guess.pieces, hw: guess.hw, puertas: guess.puertas, cajones: guess.cajones, notes: guess.notes, source: 'propuesto', from: guess.from } : out
 }
 
 function computedShop(q: Quote | undefined, business: Business): ShopData {
@@ -166,17 +173,32 @@ export const shopUnits = (q: Quote | undefined, business: Business, job?: QuoteJ
 /** Guarda el despiece corregido de la obra (o lo quita, para volver al calculado). El avance por pieza empieza de cero: cambian los números. */
 export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined): Promise<void> {
   const clean = (pieces ?? []).map((p) => ({ ...p, n: p.n.trim(), l: Math.round(Math.max(p.l, p.a)), a: Math.round(Math.min(p.l, p.a)), q: Math.round(p.q) })).filter((p) => p.n && p.l > 0 && p.a > 0 && p.q > 0)
-  await updateJob(jobId, { pieces: clean.length ? clean : undefined, pieceState: undefined, assemblyDone: undefined })
+  await mutateJob(jobId, (job) => {
+    const { pieces: _p, piecesAuto: _a, pieceState: _s, assemblyDone: _d, ...rest } = job
+    return { ...rest, ...(clean.length && { pieces: clean }) }
+  })
 }
 
 // ── Avance por pieza ────────────────────────────────────────────────────────────────────────────────────────────────
 export const PIECE_STATES = ['Por cortar', 'Cortada', 'Enchapada', 'Armada'] as const
 export const stateOf = (job: QuoteJob, no: number) => Math.min(3, Math.max(0, job.pieceState?.[String(no)] ?? 0))
 
-/** Marca el avance de una pieza sobre lo guardado en ese momento: dos toques seguidos en piezas distintas no se pisan. */
-export async function setPieceState(jobId: string, no: number, state: number): Promise<void> {
-  await mutateJob(jobId, (job) => {
-    const { pieceState, ...rest } = job
+/**
+ * La primera marca de un despiece propuesto guarda sus piezas en la obra: así los números ya no se mueven aunque después
+ * cambie la plantilla. Con marcas de antes no se guarda nada: esa obra sigue con la plantilla de siempre.
+ */
+function keepPieces(job: QuoteJob, data?: ShopData): QuoteJob {
+  if (data?.source !== 'propuesto' || !data.pieces.length || job.pieces?.length || hasMarks(job)) return job
+  return { ...job, pieces: data.pieces, piecesAuto: true }
+}
+
+/**
+ * Marca el avance de una pieza sobre lo guardado en ese momento: dos toques seguidos en piezas distintas no se pisan.
+ * `data` es el despiece que se está viendo (`shopData`): si es propuesto, se queda guardado con la primera marca.
+ */
+export async function setPieceState(jobId: string, no: number, state: number, data?: ShopData): Promise<void> {
+  await mutateJob(jobId, (job0) => {
+    const { pieceState, ...rest } = keepPieces(job0, data)
     const next = { ...(pieceState ?? {}) }
     if (state <= 0) delete next[String(no)]
     else next[String(no)] = Math.min(3, state)
@@ -185,9 +207,9 @@ export async function setPieceState(jobId: string, no: number, state: number): P
 }
 
 /** Palomea o despalomea un paso del armado sobre lo guardado en ese momento, para que no se pierda al cambiar de pestaña. */
-export async function toggleAssemblyStep(jobId: string, step: number): Promise<void> {
-  await mutateJob(jobId, (job) => {
-    const { assemblyDone, ...rest } = job
+export async function toggleAssemblyStep(jobId: string, step: number, data?: ShopData): Promise<void> {
+  await mutateJob(jobId, (job0) => {
+    const { assemblyDone, ...rest } = keepPieces(job0, data)
     const cur = assemblyDone ?? []
     const next = cur.includes(step) ? cur.filter((x) => x !== step) : [...cur, step].sort((a, b) => a - b)
     return { ...rest, ...(next.length && { assemblyDone: next }) }

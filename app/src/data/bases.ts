@@ -1,6 +1,7 @@
 // Bases: muebles con despiece automático en milímetros (piezas con cantos, herrajes, horas, acomodo en hojas y precio).
 // Las fórmulas son reglas de taller redactadas con nuestras palabras; las medidas de los modelos son guía y se verifican en obra.
-import { autoFront, fDoors, fDrawers, fOpen, fOpenCols } from './front'
+import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
+import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, slideOf, slidingLeaf, usoDe } from './carpentry'
 import { optimize } from './cutOptimizer'
 import { counterMeters, DEFAULT_KITCHEN, kitchenTitle, moduleState, modulesOf, type KitchenState } from './kitchen'
 import type { QuoterConfig } from './quoter'
@@ -72,6 +73,8 @@ export type BaseOpts = {
   frente?: 'liso' | 'shaker'
   /** Corredera oculta (debajo del cajón) en vez de la telescópica. */
   corredera?: 'tele' | 'oculta'
+  /** 2 = arma las piezas corregidas (ver carpentry.ts). Sin esto, el despiece de siempre. No lo pone `defaultOpts`. */
+  tv?: 2
 }
 
 export type Tablero = 'melamina' | 'mdf' | 'madera'
@@ -203,7 +206,8 @@ const doors = (out: BPiece[], hw: Hardware, n: number, alto: number, ancho: numb
 
 /** Dos hojas corredizas (sistema de riel arriba y abajo) para un frente de ancho W y alto H. */
 const slidingDoors = (out: BPiece[], hw: Hardware, W: number, H: number) => {
-  out.push({ n: 'Hoja corrediza', l: H - 178, a: fl(W / 2 - 8), q: 2, e: 'GGGG' })
+  const hoja = slidingLeaf(KITS.closet, W, H, 2)
+  out.push({ n: 'Hoja corrediza', l: hoja.h, a: hoja.w, q: 2, e: 'GGGG' })
   hw.riel += W / 1000
   hw.jal += 2
   return 2
@@ -229,7 +233,9 @@ function kitchenBase(v: Record<string, number>, o: BaseOpts, opt: { repisas: boo
   out.push({ n: 'Zoclo', l: W, a: 100, q: 1, e: 'D---' })
   if (opt.fondo) backPanel(out, H, W, o.fondo)
   hw.pata += 4
-  return { pieces: out, hw, puertas, cajones: 0, notes: [] }
+  // El zoclo va aparte, abajo de la caja: las puertas tapan todo su alto.
+  const front = n ? fDoorsOf(3, 2, W - 6, n, doorWidth(W, n), H - 4) : fOpen(e, e, Wi, H - 2 * e, r)
+  return { pieces: out, hw, puertas, cajones: 0, notes: [], front }
 }
 
 /**
@@ -269,7 +275,7 @@ function vanityBox(v: Record<string, number>, o: BaseOpts, zoclo: number): Built
   }
   const puertas = doors(out, hw, n, Hc - 6, doorWidth(doorsW, n))
   const r = doorsW >= 250 ? int(v.repisas) : 0
-  if (r) out.push({ n: 'Repisa (con saque para el sifón)', l: doorsW - 2 * e, a: D - 60, q: r, e: 'D---' })
+  if (r) out.push({ n: 'Repisa (con saque para el sifón)', l: o.tv && colW > 0 && colW < W ? doorsW - e : doorsW - 2 * e, a: D - 60, q: r, e: 'D---' })
   const front: FrontPart[] = [...(n ? fDoors(0, 0, doorsW, Hc, n) : fOpen(e, e, doorsW - 2 * e, Hc - 2 * e, r)), ...fDrawers(doorsW, 0, colW, Hc, nc)]
   const notes = ['No lleva fondo para que pase la tubería: mide la altura de las tomas y del desagüe antes de poner repisas.']
   if (nc && colW === W) notes.push('El cajón de arriba va en «U»: recorta frente, contrafrente y fondo al centro para librar el sifón.')
@@ -287,7 +293,7 @@ export const TEMPLATES: Template[] = [
     build: (v, o) => designBuild(DEFAULT_DESIGN, v, o),
   },
   {
-    key: 'cocina', name: 'Cocina completa (asistente)', group: 'Cocinas', fondo: 'embutido', cubierta: true, fields: [],
+    key: 'cocina', name: 'Cocina completa', group: 'Cocinas', fondo: 'embutido', cubierta: true, fields: [],
     tips: ['Fregadero y estufa van completos dentro de un módulo, nunca entre dos.', 'Lo que sobra de cada pared se tapa con un panel de ajuste de 5 a 10 cm.'],
     dims: () => [0, 0, 0],
     build: () => ({ pieces: [], hw: noHw(), puertas: 0, cajones: 0, notes: [] }),
@@ -316,7 +322,7 @@ export const TEMPLATES: Template[] = [
       drawers(n, { wh: Wi, dint: D - (o.fondo === 'embutido' ? 22 : 0), tapaW: W - 6, tapaH: fl((H - 4 - 3 * (n - 1)) / n), e, holg: v.__holg, hw, out })
       backPanel(out, H, W, o.fondo)
       hw.pata += 4
-      return { pieces: out, hw, puertas: 0, cajones: n, notes: [] }
+      return { pieces: out, hw, puertas: 0, cajones: n, notes: [], front: fDrawersOf(0, 2, W, n, W - 6, fl((H - 4 - 3 * (n - 1)) / n)) }
     },
   },
   {
@@ -379,7 +385,11 @@ export const TEMPLATES: Template[] = [
       const b = kitchenBase({ ancho: Math.max(300, v.ladoB - v.fondo - 100), alto: v.alto, fondo: v.fondo, puertas: 1, repisas: 1 }, o, { repisas: true, fondo: true })
       const pieces = [...a.pieces.map((p) => ({ ...p, n: `${p.n} (caja ciega)` })), ...b.pieces.map((p) => ({ ...p, n: `${p.n} (caja con puerta)` })), { n: 'Panel de ajuste', l: v.alto - 4, a: 100, q: 1, e: 'GG--' }]
       const hw = sumHw(a.hw, b.hw)
-      return { pieces, hw, puertas: b.puertas, cajones: 0, notes: [] }
+      // De frente se ve la caja ciega y, a un lado, la puerta que da el acceso.
+      const e = o.esp, W = v.ladoA, H = v.alto
+      const w = doorWidth(Math.max(300, v.ladoB - v.fondo - 100), 1)
+      const front = fClip([...fOpen(e, e, W - w - 6 - 2 * e, H - 2 * e, 1), ...fDoorsOf(W - w - 3, 2, w, 1, w, H - 4)], W, H)
+      return { pieces, hw, puertas: b.puertas, cajones: 0, notes: [], front }
     },
   },
   {
@@ -495,7 +505,12 @@ export const TEMPLATES: Template[] = [
       }
       backPanel(out, H - z - tp, W, o.fondo)
       hw.pata += 4
-      return { pieces: out, hw, puertas, cajones: nc, notes: ['Puertas de cubrir: verifica en obra.'] }
+      // Los cajones van adentro, en la sección 1: con puertas quedan tapados.
+      const n = int(v.puertas)
+      const hoja = slidingLeaf(KITS.closet, W, H, 2)
+      const adentro = [...fOpenCols(e, e + tp, Wi, H - 2 * e - z - tp, s, 0, e), ...fDrawersOf(e, H - z - e - nc * 203, Ws, nc, Ws - 4, 200)]
+      const front = fClip([...adentro, ...(v.corrediza ? fDoorsOf(0, Math.max(0, (178 - z) / 2), W, 2, hoja.w, hoja.h, true) : fDoorsOf(3, 1, W - 6, n, doorWidth(W, n), H - z - 3))], W, H)
+      return { pieces: out, hw, puertas, cajones: nc, notes: ['Puertas de cubrir: verifica en obra.'], front }
     },
   },
   {
@@ -550,7 +565,7 @@ export const TEMPLATES: Template[] = [
       const nc = int(v.cajones)
       if (nc) drawers(nc, { wh: Wi, dint: D - (o.fondo === 'embutido' ? 22 : 0), tapaW: W - 6, tapaH: 180, e, holg: v.__holg, hw, out })
       const n = int(v.puertas)
-      const puertas = doors(out, hw, n, 700, doorWidth(W, n))
+      const puertas = doors(out, hw, n, o.tv ? clamp(H - 106 - nc * 183, 150, 700) : 700, doorWidth(W, n))
       backPanel(out, H, W, o.fondo)
       return { pieces: out, hw, puertas, cajones: nc, notes: [] }
     },
@@ -666,15 +681,17 @@ export const TEMPLATES: Template[] = [
         const Wi = BL - 2 * e
         out.push({ n: 'Lateral de la base', l: Hb, a: BD, q: 2, e: 'D---' }, { n: 'Piso de la base', l: Wi, a: BD, q: 1, e: 'D---' }, { n: 'Amarre de arriba', l: Wi, a: 100, q: 2, e: '----' })
         const nc = int(v.cajones), np = int(v.puertas)
+        // Puertas y tapas van metidas entre los costados: su alto es el claro entre el piso y el amarre de arriba.
+        const claro = o.tv ? Hb - 2 * e : undefined
         // Los cajones van en una columna a un lado (45 cm) y las puertas cubren lo demás.
         const colW = nc && np ? Math.min(450, fl(Wi / 2)) : Wi
-        if (nc && np) out.push({ n: 'División de la base', l: Hb - e, a: BD - 22, q: 1, e: 'D---' })
+        if (nc && np) out.push({ n: 'División de la base', l: claro ?? Hb - e, a: BD - 22, q: 1, e: 'D---' })
         const doorsW = nc && np ? Wi - colW - e : Wi
         const r = int(v.repisas)
         if (r && (np || !nc)) out.push({ n: 'Repisa de la base', l: doorsW, a: BD - 22, q: r, e: 'D---' })
-        if (nc) drawers(nc, { wh: colW, dint: BD - (o.fondo === 'ninguno' ? 0 : 22), tapaW: (np ? colW : Wi) - 4, tapaH: fl((Hb - 4 * (nc + 1)) / nc), e, holg: v.__holg, hw, out })
+        if (nc) drawers(nc, { wh: colW, dint: BD - (o.fondo === 'ninguno' ? 0 : 22), tapaW: (np ? colW : Wi) - 4, tapaH: fl(((claro ?? Hb) - 4 * (nc + 1)) / nc), e, holg: v.__holg, hw, out })
         cajones = nc
-        puertas = np ? doors(out, hw, np, Hb - 6, fl((doorsW - 4 - 3 * (np - 1)) / np)) : 0
+        puertas = np ? doors(out, hw, np, claro != null ? claro - 4 : Hb - 6, fl((doorsW - 4 - 3 * (np - 1)) / np)) : 0
         backPanel(out, Hb, BL, o.fondo)
         hw.pata += 4
       } else {
@@ -721,7 +738,9 @@ export const TEMPLATES: Template[] = [
       }
       backPanel(out, H - 100, W, o.fondo)
       hw.pata += 4
-      return { pieces: out, hw, puertas, cajones: 0, notes: [] }
+      const pw = doorWidth(W, porFila)
+      const front = !n ? fOpen(e, e, Wi, H - 100 - 2 * e, r) : filas === 1 ? fDoorsOf(3, 3, W - 6, porFila, pw, H - 106) : [...fDoorsOf(3, 3, W - 6, porFila, pw, H - 1009), ...fDoorsOf(3, H - 1003, W - 6, porFila, pw, 900)]
+      return { pieces: out, hw, puertas, cajones: 0, notes: [], front }
     },
   },
   {
@@ -751,7 +770,15 @@ export const TEMPLATES: Template[] = [
         puertas += up
       }
       backPanel(out, H - 80, W, o.fondo)
-      return { pieces: out, hw, puertas, cajones: nc, notes: [] }
+      // Bajo el techo van los cajones y abajo de ellos las puertas.
+      const y = e + 2 + 180 * nc, n = int(v.puertas)
+      const libre = H - 80 - 2 - y
+      const front = fClip([
+        ...(n || up ? [] : fOpen(e, y, Wi, libre - e, r)), ...fDrawersOf(0, e + 2, W, nc, W - 6, 180, 0),
+        ...fDoorsOf(3, Math.min(y, H - 200), W - 6, n, doorWidth(W, n), Math.max(200, libre)),
+        ...(up ? fDrawersOf(0, y, W, up, W - 6, fl(libre / up) - 3).map((p): FrontPart => ({ ...p, kind: 'door' })) : []),
+      ], W, H)
+      return { pieces: out, hw, puertas, cajones: nc, notes: [], front }
     },
   },
   {
@@ -779,7 +806,13 @@ export const TEMPLATES: Template[] = [
       if (arriba > 0) puertas += doors(out, hw, pa, arriba - e - 4, doorWidth(W, pa), 'Puerta de arriba')
       backPanel(out, H, W, o.fondo)
       hw.pata += 4
-      return { pieces: out, hw, puertas, cajones: nc, notes: [] }
+      const y = H - bajo
+      const front = fClip([
+        ...(arriba > 0 ? (pa ? fDoorsOf(3, 2, W - 6, pa, doorWidth(W, pa), arriba - e - 4) : fOpen(e, e, Wi, arriba - 2 * e, arriba > 500 ? 2 : 1)) : []),
+        ...fOpen(e, Math.max(e, arriba), Wi, y - Math.max(e, arriba)),
+        ...fDrawersOf(0, y + e + 2, W, nc, W - 6, 150), ...(pb ? fDoorsOf(3, y + e + 2 + 153 * nc, W - 6, pb, doorWidth(W, pb), bajo - e - 4 - 153 * nc) : fOpen(e, y + e + 2 + 153 * nc, Wi, bajo - 2 * e - 4 - 153 * nc, 1)),
+      ], W, H)
+      return { pieces: out, hw, puertas, cajones: nc, notes: [], front }
     },
   },
   {
@@ -796,7 +829,9 @@ export const TEMPLATES: Template[] = [
       const n = int(v.puertas)
       const puertas = doors(out, hw, n, Math.max(200, H - 80 - 400 - e - 4), doorWidth(W, n))
       backPanel(out, H - 80, W, o.fondo)
-      return { pieces: out, hw, puertas, cajones: 0, notes: [] }
+      const ph = Math.max(200, H - 80 - 400 - e - 4), y = H - 82 - ph
+      const front = fClip([...fOpen(e, e, Wi, y - 2 * e), ...(n ? fDoorsOf(3, y, W - 6, n, doorWidth(W, n), ph) : fOpen(e, y, Wi, ph - e, 1))], W, H)
+      return { pieces: out, hw, puertas, cajones: 0, notes: [], front }
     },
   },
   {
@@ -815,7 +850,10 @@ export const TEMPLATES: Template[] = [
     build: (v, o) => {
       const b = dresser({ ancho: v.anchoBuro, alto: v.altoBuro, fondo: v.fondo, porColumna: v.cajones, columnas: 1, __holg: v.__holg }, o, 50)
       const pieces = [...b.pieces.map((p) => ({ ...p, n: `${p.n} (buró)`, q: p.q * 2 })), { n: 'Cabecera', l: v.cama + 100, a: v.altoCab, q: 1, e: 'GGGG' }]
-      return { pieces, hw: scaleHw(b.hw, 2), puertas: 0, cajones: b.cajones * 2, notes: [] }
+      // Un buró de cada lado; en medio, la cabecera.
+      const W = v.cama + 2 * v.anchoBuro, per = Math.max(1, int(v.cajones))
+      const caj = (x: number) => fDrawersOf(x, v.altoCab - v.altoBuro + o.esp + 2, v.anchoBuro, per, v.anchoBuro - 6, fl((v.altoBuro - o.esp - 50 - 4 - 3 * (per - 1)) / per))
+      return { pieces, hw: scaleHw(b.hw, 2), puertas: 0, cajones: b.cajones * 2, notes: [], front: fClip([...caj(0), ...caj(W - v.anchoBuro)], W, v.altoCab) }
     },
   },
   {
@@ -823,7 +861,7 @@ export const TEMPLATES: Template[] = [
     fields: [{ k: 'colchon', label: 'Colchón', def: 1, choices: [[1, 'Individual 90 × 190'], [2, 'Individual chico 80 × 190']] }, f('libre', 'Altura libre abajo', 1400, 900, 1600), f('baranda', 'Baranda arriba del colchón', 450, 300, 600), { k: 'abajo', label: 'Abajo de la cama', def: 0, choices: [[0, 'Nada'], [1, 'Escritorio'], [2, 'Clóset']] }],
     tips: ['Usa base de 25 mm o refuérzala: carga a un niño brincando.', 'La baranda debe quedar mínimo 30 cm arriba del colchón.'],
     dims: (v) => [(int(v.colchon) === 2 ? 800 : 900) + 100, v.libre + v.baranda + 200, 1964 + 1000],
-    build: (v) => {
+    build: (v, o) => {
       const A = int(v.colchon) === 2 ? 800 : 900
       const L = 1900
       const out: BPiece[] = [
@@ -831,8 +869,13 @@ export const TEMPLATES: Template[] = [
         { n: 'Cabecera y piecera', l: A + 100, a: v.libre + v.baranda + 200, q: 2, e: 'GGGG' }, { n: 'Travesaño bajo la base', l: L + 64, a: 150, q: 2, e: '----' },
         { n: 'Lateral de la escalera', l: 1000, a: 1000, q: 2, e: 'GG--' }, { n: 'Paso de escalón', l: 464, a: 300, q: 4, e: 'G---' },
       ]
-      const hw = { ...noHw(), corr: { 300: 3, 200: 1 }, jal: 4 }
-      out.push({ n: 'Tapa de cajón de escalón', l: 458, a: 220, q: 4, e: 'GGGG' }, { n: 'Lateral de cajón', l: 280, a: 180, q: 8, e: 'D---' }, { n: 'Frente y contrafrente de cajón', l: 400, a: 180, q: 8, e: 'D---' }, { n: 'Fondo de cajón', l: 400, a: 258, q: 4, e: '----', mdf: true })
+      const hw: Hardware = o.tv ? noHw() : { ...noHw(), corr: { 300: 3, 200: 1 }, jal: 4 }
+      // Cada cajón va entre los dos costados de la escalera (464 libres) y corre en los 300 de su escalón.
+      if (o.tv) {
+        const caja: BPiece[] = []
+        drawers(4, { wh: 464, dint: 300, tapaW: 458, tapaH: 220, e: o.esp, holg: v.__holg, hw, out: caja })
+        out.push(...caja.map((p) => (p.n === 'Tapa de cajón' ? { ...p, n: 'Tapa de cajón de escalón' } : p)))
+      } else out.push({ n: 'Tapa de cajón de escalón', l: 458, a: 220, q: 4, e: 'GGGG' }, { n: 'Lateral de cajón', l: 280, a: 180, q: 8, e: 'D---' }, { n: 'Frente y contrafrente de cajón', l: 400, a: 180, q: 8, e: 'D---' }, { n: 'Fondo de cajón', l: 400, a: 258, q: 4, e: '----', mdf: true })
       let puertas = 0
       if (v.abajo === 1) out.push({ n: 'Tablero de escritorio', l: 1200, a: 500, q: 1, e: 'GGGG' }, { n: 'Pata de escritorio', l: 760, a: 480, q: 1, e: 'D-D-' })
       if (v.abajo === 2) {
@@ -841,7 +884,10 @@ export const TEMPLATES: Template[] = [
         hw.sop += 2
         puertas = doors(out, hw, 2, v.libre - 6, doorWidth(A + 100, 2))
       }
-      return { pieces: out, hw, puertas, cajones: 4, notes: [`Altura libre abajo: ${v.libre} mm.`] }
+      // La escalera va al frente: 4 escalones de 25 cm, cada uno con su cajón. Atrás queda el hueco (o el clóset) bajo la cama.
+      const W = A + 100, H = v.libre + v.baranda + 200
+      const front = fClip([...(v.abajo === 2 ? fDoorsOf(3, H - v.libre + 3, W - 6, 2, doorWidth(W, 2), v.libre - 6) : fOpen(o.esp, H - v.libre, W - 2 * o.esp, v.libre)), ...fDrawersOf(o.esp, H - 985, 464, 4, 458, 220, 30)], W, H)
+      return { pieces: out, hw, puertas, cajones: 4, front, notes: [`Altura libre abajo: ${v.libre} mm.`] }
     },
   },
   {
@@ -856,7 +902,9 @@ export const TEMPLATES: Template[] = [
       const out: BPiece[] = [{ n: 'Tablero', l: W, a: D, q: 1, e: 'GGGG' }, { n: 'Lateral', l: H - e, a: D, q: 2, e: 'D-DD' }, { n: 'Repisa de abajo', l: Wi, a: D - 40, q: 1, e: 'D---' }, { n: 'Amarre', l: Wi, a: 100, q: 1, e: '----' }]
       const hw = noHw()
       const nc = int(v.cajones)
-      drawers(nc, { wh: fl(Wi / Math.max(1, nc)), dint: D - 20, tapaW: fl((W - 6 - 3 * (nc - 1)) / Math.max(1, nc)), tapaH: 100, e, holg: v.__holg, hw, out })
+      const bay = o.tv && nc > 1 ? fl((Wi - (nc - 1) * e) / nc) : fl(Wi / Math.max(1, nc))
+      if (o.tv && nc > 1) out.push({ n: 'División de cajones', l: D - 20, a: 104, q: nc - 1, e: 'D---' })
+      drawers(nc, { wh: bay, dint: D - 20, tapaW: fl((W - 6 - 3 * (nc - 1)) / Math.max(1, nc)), tapaH: 100, e, holg: v.__holg, hw, out })
       return { pieces: out, hw, puertas: 0, cajones: nc, notes: [] }
     },
   },
@@ -937,9 +985,12 @@ export const TEMPLATES: Template[] = [
       if (r) out.push({ n: 'Repisa flotante', l: fl(W / 2), a: 250, q: r, e: 'DDDD' })
       const hw = { ...noHw(), sop: 2 * r + 5 }
       const n = int(v.puertas)
-      const puertas = doors(out, hw, n, hm - 2 * e - 4, doorWidth(W, n))
+      const puertas = doors(out, hw, n, hm - (o.tv ? 1 : 2) * e - 4, doorWidth(W, n))
       backPanel(out, hm, W, o.fondo)
-      return { pieces: out, hw, puertas, cajones: 0, notes: [] }
+      // Arriba el panel; abajo la mesa con sus puertas (o abierta).
+      const y = H - hm
+      const front = n ? fDoorsOf(3, y + e + 2, W - 6, n, doorWidth(W, n), hm - (o.tv ? 1 : 2) * e - 4) : fOpenCols(e, y + e, Wi, hm - 2 * e, 2, 0, e)
+      return { pieces: out, hw, puertas, cajones: 0, notes: [], front }
     },
   },
   {
@@ -989,7 +1040,12 @@ export const TEMPLATES: Template[] = [
       const ledM = v.led === 2 ? front * 2 : v.led === 1 ? front : 0
       if (ledM > 0) extras.push({ name: 'Tira LED con perfil y difusor', qty: Math.ceil(ledM * 10) / 10, unit: 'metros', price: 'ledML', hours: 'hLed' }, { name: 'Fuente para LED', qty: Math.max(1, Math.ceil(ledM / 5)), unit: 'piezas', price: 'ledFuente' })
       if (v.lambrin === 1) extras.push({ name: 'Lambrín para el frente', qty: Math.ceil(front * ((H - zoclo) / 1000) * 10) / 10, unit: 'm²', price: 'lambrinM2', hours: 'hLambrin' })
-      return { pieces: out, hw, puertas: 0, cajones: nCaj * nc, notes: R > 0 ? ['En L: el frente y el retorno se arman por separado y se unen en obra con tornillo de unión.'] : [], extras }
+      // Se dibuja del lado de quien atiende, que es donde van las cajoneras.
+      const y = H - work + e, tapaH = clamp(fl((work - e - 3 * (nc + 1)) / nc), 120, 300)
+      const dibujo = fClip([
+        ...fOpen(e + (nCaj ? 450 : 0), y, W - 2 * e - 450 * nCaj, work - e), ...(nCaj ? fDrawersOf(e, y + 3, 450, nc, 446, tapaH) : []), ...(nCaj > 1 ? fDrawersOf(W - e - 450, y + 3, 450, nc, 446, tapaH) : []),
+      ], W, H)
+      return { pieces: out, hw, puertas: 0, cajones: nCaj * nc, front: dibujo, notes: R > 0 ? ['En L: el frente y el retorno se arman por separado y se unen en obra con tornillo de unión.'] : [], extras }
     },
   },
   {
@@ -1061,7 +1117,11 @@ export const TEMPLATES: Template[] = [
       backPanel(out, abajo + 22, W, o.fondo, 'Fondo de abajo')
       if (arriba > 0) backPanel(out, arriba + 22, W, o.fondo, 'Fondo de arriba')
       hw.pata += 4
-      return { pieces: out, hw, puertas, cajones: nc, notes: [`Nicho libre de ${Wi} × ${v.nicho} mm.`] }
+      const front = fClip([
+        ...(puertas ? fDoorsOf(3, 2, W - 6, 1, W - 6, arriba - 4) : fOpen(e, e, Wi, arriba - 2 * e)), ...fOpen(e, arriba + 50, Wi, v.nicho),
+        ...(nc ? fDrawersOf(0, H - v.base + 2, W, nc, W - 6, fl((abajo - 4 - 3 * (nc - 1)) / nc)) : fOpen(e, H - v.base + e, Wi, abajo - 2 * e)),
+      ], W, H)
+      return { pieces: out, hw, puertas, cajones: nc, front, notes: [`Nicho libre de ${Wi} × ${v.nicho} mm.`] }
     },
   },
   {
@@ -1130,7 +1190,7 @@ export const TEMPLATES: Template[] = [
         out.push({ n: 'Base y techo de la cajonera', l: W, a: D, q: 2, e: 'D-DD' }, { n: 'Lateral de la cajonera', l: D, a: H - 2 * e, q: 2, e: 'D---' })
         if (bays > 1) out.push({ n: 'División de la cajonera', l: D - 22, a: H - 2 * e, q: bays - 1, e: 'D---' })
         const bay = fl((W - 2 * e - (bays - 1) * e) / bays)
-        if (n) drawers(n, { wh: bay + 2 * e, dint: D - (o.fondo === 'ninguno' ? 0 : 22), tapaW: fl((W - 2 * e - 4 - 3 * (n - 1)) / n), tapaH: H - 2 * e - 4, e, holg: v.__holg, hw, out })
+        if (n) drawers(n, { wh: o.tv ? bay : bay + 2 * e, dint: D - (o.fondo === 'ninguno' ? 0 : 22), tapaW: fl((W - 2 * e - 4 - 3 * (n - 1)) / n), tapaH: H - 2 * e - 4, e, holg: v.__holg, hw, out })
         cajones = n
         backPanel(out, H, W, o.fondo, 'Fondo de la cajonera')
         hw.sop += Math.max(3, Math.ceil(W / 600))
@@ -1159,7 +1219,17 @@ export const TEMPLATES: Template[] = [
       }
       if (v.lambrin === 1) extras.push({ name: 'Lambrín de fondo', qty: Math.ceil((v.lambrinAncho / 1000) * (v.lambrinAlto / 1000) * 10) / 10, unit: 'm²', price: 'lambrinM2', hours: 'hLambrin' })
       if (!out.length && !extras.length) notes.push('Elige al menos una parte: cajonera, marco, repisa, torre o lambrín.')
-      return { pieces: out, hw, puertas: 0, cajones, notes, extras }
+      // Abajo la cajonera; arriba el hueco de la tele al centro y la torre a un lado si cabe.
+      const lado = (on: number, a: number) => (on === 1 ? a : 0)
+      const W = Math.max(lado(v.cajonera, v.ancho), lado(v.marco, v.marcoAncho), lado(v.lambrin, v.lambrinAncho)) || v.ancho
+      const H = Math.max(lado(v.cajonera, v.altoCaj), lado(v.marco, v.marcoAlto), lado(v.torre, v.torreAlto), lado(v.lambrin, v.lambrinAlto)) || v.altoCaj
+      const caj = lado(v.cajonera, v.altoCaj), cx = (W - v.ancho) / 2, B = v.marcoBorde
+      const front = fClip([
+        ...(v.marco === 1 ? fOpen((W - v.marcoAncho) / 2 + B, B, v.marcoAncho - 2 * B, Math.min(v.marcoAlto - 2 * B, H - caj - B - 20)) : []),
+        ...(v.torre === 1 && (v.marco !== 1 || (W - v.marcoAncho) / 2 >= v.torreAncho) ? fOpen(W - v.torreAncho + e, Math.max(0, H - caj - v.torreAlto) + e, v.torreAncho - 2 * e, Math.min(v.torreAlto, H - caj) - 2 * e, int(v.torreRepisas)) : []),
+        ...(v.cajonera !== 1 ? [] : cajones ? fDrawerRow(cx + e + 2, H - caj + e + 2, v.ancho - 2 * e - 4, cajones, fl((v.ancho - 2 * e - 4 - 3 * (cajones - 1)) / cajones), caj - 2 * e - 4) : fOpen(cx + e, H - caj + e, v.ancho - 2 * e, caj - 2 * e)),
+      ], W, H)
+      return { pieces: out, hw, puertas: 0, cajones, notes, extras, front }
     },
   },
   {
@@ -1235,15 +1305,21 @@ export const TEMPLATES: Template[] = [
       const np = int(v.puertasDer)
       const puertas = doors(out, hw, np, Hc - 2 * e - 4, fl((Rc - 4 - 3 * (np - 1)) / Math.max(1, np)))
       backPanel(out, Hc, W, o.fondo)
-      return { pieces: out, hw, puertas, cajones: nc, notes }
+      const y0 = (tapa ? e : 0) + e, piso = H - patas - e, dentro = piso - y0
+      const front = fClip([
+        ...fOpen(e, y0, Lc, dentro - zona - (nc && nicho > 150 ? e : 0)), ...fDrawersOf(e, piso - zona + 2, Lc, nc, Lc - 4, v.altoCajon, 4),
+        ...(np ? fDoorsOf(2 * e + Lc + 2, y0 + 2, Rc - 4, np, fl((Rc - 4 - 3 * (np - 1)) / np), dentro - 4) : fOpen(2 * e + Lc, y0, Rc, dentro, r)),
+        ...(patas ? fOpen(80, H - patas, W - 160, patas) : []),
+      ], W, H)
+      return { pieces: out, hw, puertas, cajones: nc, notes, front }
     },
   },
   {
     key: 'cama_baja', name: 'Cama baja con cajones', group: 'Infantiles', fondo: 'sobrepuesto', piso: true,
     fields: [{ k: 'colchon', label: 'Colchón', def: 1, choices: [[1, 'Individual 90 × 190'], [2, 'Individual chico 80 × 190'], [3, 'Matrimonial 135 × 190']] }, f('cajones', 'Cajones abajo', 3, 0, 6), { k: 'cabecera', label: 'Cabecera y piecera', def: 1, choices: [[1, 'Sí'], [0, 'No']] }],
     tips: ['Cajones con corredera de 45 por el lado libre de la cama.', 'Con 6 cajones van 3 por lado (cama individual con cajones del Tomo I).'],
-    dims: (v) => { const m = KID_MATTRESS[int(v.colchon)] ?? KID_MATTRESS[1]; return [m.a + 60, 450, m.l + 64] },
-    build: (v, o) => lowBed(v, o),
+    dims: (v) => { const m = KID_MATTRESS[int(v.colchon)] ?? KID_MATTRESS[1]; return [m.l + 64, 450, m.a + 60] },
+    build: (v, o) => lowBed(v, o, 450),
   },
   {
     key: 'cama_sofa', name: 'Cama sofá', group: 'Infantiles', fondo: 'sobrepuesto', piso: true,
@@ -1251,7 +1327,7 @@ export const TEMPLATES: Template[] = [
     tips: ['De día es sillón: el respaldo va a lo largo y los brazos en las cabeceras.'],
     dims: (v) => { const m = KID_MATTRESS[int(v.colchon)] ?? KID_MATTRESS[1]; return [m.l + 64, 450 + v.respaldo, m.a + 60] },
     build: (v, o) => {
-      const b = lowBed({ ...v, cabecera: 0 }, o)
+      const b = lowBed({ ...v, cabecera: 0 }, o, 450 + v.respaldo)
       const m = KID_MATTRESS[int(v.colchon)] ?? KID_MATTRESS[1]
       b.pieces.push({ n: 'Respaldo', l: m.l + 64, a: v.respaldo, q: 1, e: 'GGGG' }, { n: 'Brazo', l: m.a + 60, a: 450 + v.respaldo - 100, q: 2, e: 'GGGG' })
       return b
@@ -1306,11 +1382,20 @@ export const TEMPLATES: Template[] = [
       if (r) out.push({ n: 'Repisa', l: rd((Wi - d * e) / (d + 1)), a: D - 22, q: r * (d + 1), e: 'D---' })
       const hw = noHw()
       const nc = int(v.cajones)
-      if (nc) drawers(nc, { wh: Wi, dint: D - (o.fondo === 'embutido' ? 22 : 0), tapaW: W - 6, tapaH: 180, e, holg: v.__holg, hw, out })
+      // Con divisiones, los cajones se reparten hueco por hueco para que ninguno cruce una división.
+      const porHueco = !!o.tv && d > 0 && nc > 0
+      const filas = porHueco ? Math.ceil(nc / (d + 1)) : nc
+      if (porHueco) {
+        const bays = d + 1
+        for (let b = 0; b < bays; b++) {
+          const k = fl(nc / bays) + (b < nc % bays ? 1 : 0)
+          if (k) drawers(k, { wh: fl((Wi - d * e) / bays), dint: D - (o.fondo === 'embutido' ? 22 : 0), tapaW: fl((W - 6 - 3 * d) / bays), tapaH: fl((filas * 183) / k) - 3, e, holg: v.__holg, hw, out })
+        }
+      } else if (nc) drawers(nc, { wh: Wi, dint: D - (o.fondo === 'embutido' ? 22 : 0), tapaW: W - 6, tapaH: 180, e, holg: v.__holg, hw, out })
       const n = int(v.puertas)
-      const puertas = doors(out, hw, n, Math.max(150, H - 6 - nc * 183), doorWidth(W, n))
+      const puertas = doors(out, hw, n, Math.max(150, H - 6 - filas * 183), doorWidth(W, n))
       backPanel(out, H, W, o.fondo)
-      return { pieces: out, hw, puertas, cajones: nc, notes: [] }
+      return { pieces: out, hw, puertas, cajones: nc, notes: porHueco ? [`Los cajones van repartidos entre las divisiones: ${filas === 1 ? 'uno' : `hasta ${filas}`} por hueco${nc < d + 1 ? `; ${d + 1 - nc === 1 ? 'un hueco queda' : `${d + 1 - nc} huecos quedan`} sin cajón` : ''}.`] : [] }
     },
   },
   {
@@ -1447,7 +1532,7 @@ export const TEMPLATES: Template[] = [
       drawers(nc, { wh: colW - 2 * e, dint: D, tapaW: colW - 5, tapaH: nc ? fl((Hc - 6) / nc) - 3 : 0, e, holg: v.__holg, hw, out })
       const puertas = doors(out, hw, 2 * n, Hc - 6, doorWidth(side, n))
       const r = int(v.repisas)
-      if (r) out.push({ n: 'Repisa (con saque para el sifón)', l: rd(side - 2 * e), a: D - 60, q: 2 * r, e: 'D---' })
+      if (r) out.push({ n: 'Repisa (con saque para el sifón)', l: !o.tv ? rd(side - 2 * e) : nc ? fl(side - e) : fl((Wi - e) / 2), a: D - 60, q: 2 * r, e: 'D---' })
       const front: FrontPart[] = [...fDoors(0, 0, side, Hc, n), ...fDrawers(side, 0, colW, Hc, nc), ...fDoors(side + colW, 0, side, Hc, n)]
       const notes = ['No lleva fondo para que pase la tubería de los dos lavabos.', `Centro de cada lavabo: a ${rd(side / 2)} mm de cada orilla.`]
       const extras = vanityMirror(v, o, out, notes)
@@ -1523,7 +1608,8 @@ export const TEMPLATES: Template[] = [
         drawers(nc, { wh: 400, dint: D - 20, tapaW: 396, tapaH: clamp(fl((H - e - 150 - 3 * (nc - 1)) / nc), 100, 250), e, holg: v.__holg, hw, out })
       }
       hw.pata += 6
-      const front: FrontPart[] = nc ? [...fDrawers(e, e, 400, Math.min(H - e - 100, nc * 160), nc), ...fOpen(e, e + Math.min(H - e - 100, nc * 160), 400, H - e - Math.min(H - e - 100, nc * 160)), ...fOpen(2 * e + 400, e, W - 3 * e - 400, H - e)] : fOpen(e, e, W - 2 * e, H - e)
+      const tapaH = nc ? clamp(fl((H - e - 150 - 3 * (nc - 1)) / nc), 100, 250) : 0, zona = nc * (tapaH + 3)
+      const front: FrontPart[] = nc ? [...fDrawersOf(e, e + 2, 400, nc, 396, tapaH), ...fOpen(e, e + zona, 400, H - e - zona), ...fOpen(2 * e + 400, e, W - 3 * e - 400, H - e)] : fOpen(e, e, W - 2 * e, H - e)
       return { pieces: out, hw, puertas: 0, cajones: nc, notes: ['Une los dos tableros por debajo con 2 placas rectas o con minifix.'], front }
     },
   },
@@ -1710,7 +1796,7 @@ export const TEMPLATES: Template[] = [
       if (r) out.push({ n: 'Repisa', l: Wi, a: D - e - 20, q: r, e: 'D---' })
       const hw = noHw()
       const n = int(v.puertas)
-      const puertas = doors(out, hw, n, 700, doorWidth(W, n))
+      const puertas = doors(out, hw, n, o.tv ? H - e - 80 - 4 : 700, doorWidth(W, n))
       const front: FrontPart[] = [] as FrontPart[]
       return { pieces: out, hw, puertas, cajones: 0, notes: ['Botellero en X o portacopas: se agregan como extra.'], front }
     },
@@ -1826,7 +1912,9 @@ export const TEMPLATES: Template[] = [
       hw.tubo += (int(v.tubos) * sec) / 1000
       const puertas = slidingDoors(out, hw, W, H - 80)
       backPanel(out, H - 80, W, o.fondo)
-      const front: FrontPart[] = fDoors(0, 0, W, H - 80, W > 1800 ? 3 : 2, true)
+      const hoja = slidingLeaf(KITS.closet, W, H - 80, 2)
+      // Las hojas tapan los cajones, que van adentro.
+      const front: FrontPart[] = fClip([...fDrawersOf(e, H - 80 - e - nc * 203, sec, nc, sec - 6, 200), ...fDoorsOf(0, 89, W, 2, hoja.w, hoja.h, true)], W, H)
       return { pieces: out, hw, puertas, cajones: nc, notes: [], front }
     },
   },
@@ -1966,11 +2054,12 @@ export const TEMPLATES: Template[] = [
     dims: (v) => [v.ancho, v.alto, 0],
     build: (v) => {
       const n = clamp(int(v.hojas), 2, 4)
-      const out: BPiece[] = [{ n: 'Hoja corrediza', l: v.alto - 60, a: fl(v.ancho / n) + 25, q: n, e: 'GGGG' }]
+      const hoja = slidingLeaf(KITS.soloPuertas, v.ancho, v.alto, n as 2 | 3 | 4)
+      const out: BPiece[] = [{ n: 'Hoja corrediza', l: hoja.h, a: hoja.w, q: n, e: 'GGGG' }]
       const hw = noHw()
       hw.riel += v.ancho / 1000
       hw.jal += n
-      const front: FrontPart[] = fDoors(0, 0, v.ancho, v.alto, n, true)
+      const front: FrontPart[] = fDoorsOf(0, 30, v.ancho, n, hoja.w, hoja.h, true)
       return { pieces: out, hw, puertas: n, cajones: 0, notes: ['Hojas de más de 1.22 m de ancho no salen de una hoja de tablero: agrega otra hoja corrediza.'], front }
     },
   },
@@ -2052,7 +2141,9 @@ export const TEMPLATES: Template[] = [
       if (r) out.push({ n: 'Repisa', l: Wi, a: D - 60, q: r, e: 'D---' })
       const hw = noHw()
       const nc = int(v.cajones)
-      drawers(nc, { wh: fl(Wi / Math.max(1, nc)), dint: D - 60, tapaW: fl((Wi - 3 * (nc - 1)) / Math.max(1, nc)) - 3, tapaH: 120, e, holg: v.__holg, hw, out })
+      const bay = o.tv && nc > 1 ? fl((Wi - (nc - 1) * e) / nc) : fl(Wi / Math.max(1, nc))
+      if (o.tv && nc > 1) out.push({ n: 'División de cajones', l: D - 60, a: 124, q: nc - 1, e: 'D---' })
+      drawers(nc, { wh: bay, dint: D - 60, tapaW: fl((Wi - 3 * (nc - 1)) / Math.max(1, nc)) - 3, tapaH: 120, e, holg: v.__holg, hw, out })
       const front: FrontPart[] = [...fOpen(e, e * top, 30, H - e * top), ...fOpen(30 + 2 * e, e * top + (nc ? 130 : 0), L - 60 - 4 * e, H - e * top - (nc ? 130 : 0), r), ...(nc ? Array.from({ length: nc }, (_, i) => fDrawers(30 + 2 * e + (i * (L - 60 - 4 * e)) / nc, e * top, (L - 60 - 4 * e) / nc - 3, 127, 1)).flat() : []), ...fOpen(L - 30 - e, e * top, 30, H - e * top)]
       return { pieces: out, hw, puertas: 0, cajones: nc, notes: [], front }
     },
@@ -2403,7 +2494,7 @@ const TOWER = 600
 const KID_MATTRESS: Record<number, { l: number; a: number }> = { 1: { l: 1900, a: 900 }, 2: { l: 1900, a: 800 }, 3: { l: 1900, a: 1350 } }
 
 /** Cama baja: base, laterales, cabecera y piecera opcionales y cajones abajo (corredera de 45). */
-function lowBed(v: Record<string, number>, o: BaseOpts): Built {
+function lowBed(v: Record<string, number>, o: BaseOpts, H: number): Built {
   const e = o.esp
   const m = KID_MATTRESS[int(v.colchon)] ?? KID_MATTRESS[1]
   const L = m.l + 64
@@ -2412,8 +2503,15 @@ function lowBed(v: Record<string, number>, o: BaseOpts): Built {
   if (v.cabecera) out.push({ n: 'Cabecera y piecera', l: A + 40, a: 450, q: 2, e: 'GGGG' })
   const hw = noHw()
   const nc = int(v.cajones)
-  if (nc) drawers(nc, { wh: fl(L / Math.max(1, Math.ceil(nc / (nc > 3 ? 2 : 1)))) - 40, dint: 500, tapaW: fl(L / Math.ceil(nc / (nc > 3 ? 2 : 1))) - 6, tapaH: 220, e, holg: v.__holg, hw, out })
-  return { pieces: out, hw, puertas: 0, cajones: nc, notes: [] }
+  const cols = Math.max(1, Math.ceil(nc / (nc > 3 ? 2 : 1)))
+  if (nc && o.tv) {
+    // De 4 en adelante salen por los dos lados: cada uno tiene la mitad del ancho de la cama.
+    if (cols > 1) out.push({ n: 'División de cajones', l: A - 2 * e, a: 300, q: cols - 1, e: 'D---' })
+    drawers(nc, { wh: fl((L - 2 * e - (cols - 1) * e) / cols), dint: nc > 3 ? fl((A - 2 * e) / 2) : 500, tapaW: fl(L / cols) - 6, tapaH: 220, e, holg: v.__holg, hw, out })
+  } else if (nc) drawers(nc, { wh: fl(L / Math.max(1, Math.ceil(nc / (nc > 3 ? 2 : 1)))) - 40, dint: 500, tapaW: fl(L / Math.ceil(nc / (nc > 3 ? 2 : 1))) - 6, tapaH: 220, e, holg: v.__holg, hw, out })
+  // Se dibuja por el lado largo; con 4 o más, la otra mitad va por el lado de atrás.
+  const front = nc ? fDrawerRow(3, H - 260, L - 6, cols, fl(L / cols) - 6, 220) : []
+  return { pieces: out, hw, puertas: 0, cajones: nc, notes: nc && o.tv ? [`Cajones: haz su hueco en el lateral de la cama (${cols} de ${fl((L - 2 * e - (cols - 1) * e) / cols)} mm de ancho${nc > 3 ? ' por lado' : ''}).`] : [], front }
 }
 
 const MATTRESS: Record<number, { l: number; a: number }> = { 1: { l: 1900, a: 900 }, 2: { l: 1900, a: 1350 }, 3: { l: 2000, a: 1500 }, 4: { l: 2000, a: 1900 } }
@@ -2432,7 +2530,7 @@ function dresser(v: Record<string, number>, o: BaseOpts, zoclo: number): Built {
   const np = int(v.puertas)
   // Las puertas van en una sección propia, al lado de las columnas de cajones.
   const sections = cols + (np ? 1 : 0)
-  if (sections > 1) out.push({ n: 'Vertical', l: H - e - zoclo, a: D, q: sections - 1, e: 'D---' })
+  if (sections > 1) out.push({ n: 'Vertical', l: H - (o.tv ? 2 : 1) * e - zoclo, a: D, q: sections - 1, e: 'D---' })
   const hw = noHw()
   const wc = rd((Wi - (sections - 1) * e) / sections)
   const tapaW = fl((W - 6 - 3 * (sections - 1)) / sections)
@@ -2613,7 +2711,17 @@ function styleBuilt(b: Built, key: string, W: number, o: BaseOpts, cfg: StyleCfg
     hw.jal = 0
     notes.push('Torre en cocina con gola: se cotiza con push-open (el perfil gola vertical se cotiza aparte si lo quieres).')
   }
-  if (oculta) {
+  if (oculta && o.tv) {
+    // Regla de la corredera oculta: la caja mide su hueco menos 12 y el lateral, el largo de la corredera menos 10.
+    const mas = HOLGURA_CAJA.normal - HOLGURA_CAJA.oculta
+    const lateral = (l: number) => Math.min(l, slideOf(l) - 10)
+    for (const p of pieces) {
+      if (p.n.startsWith('Frente y contrafrente de cajón')) p.l += mas
+      else if (p.n.startsWith('Lateral de cajón')) p.l = lateral(p.l)
+      else if (p.n.startsWith('Fondo de cajón')) { p.a += mas; p.l = lateral(p.l + 2 * o.esp - 8) - 2 * o.esp + 8 }
+    }
+    notes.push('Corredera oculta: la caja del cajón queda 12 mm más angosta que su hueco, su costado mide 10 mm menos que la corredera y el fondo va remetido 13 mm. Verifica con la ficha de tu corredera.')
+  } else if (oculta) {
     for (const p of pieces) {
       if (p.n.startsWith('Frente y contrafrente de cajón')) p.l += 16
       else if (p.n.startsWith('Fondo de cajón')) p.a += 16
@@ -2684,7 +2792,7 @@ export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & S
 export type SheetSpec = { l: number; a: number; sierra: number; refile: number }
 export type PlacedPiece = { i: number; x: number; y: number; w: number; h: number; rot: boolean }
 /** `free`: los huecos que quedan sin usar en la hoja (mm, ya con el refilado), para guardarlos como retazos. */
-export type Sheet = { placed: PlacedPiece[]; usedPct: number; free: { x: number; y: number; w: number; h: number }[]; /** Si es un retazo u hoja que ya se tenía: su medida (mm). */ size?: { l: number; a: number } }
+export type Sheet = { placed: PlacedPiece[]; usedPct: number; free: { x: number; y: number; w: number; h: number }[]; /** Si es un retazo u hoja que ya se tenía: su medida (mm). */ size?: { l: number; a: number }; /** Sentido pedido para el primer corte (solo el acomodo nuevo). */ dir?: 'largo' | 'ancho' }
 export type Layout = { sheets: Sheet[]; tooBig: number[] }
 
 /**
@@ -2806,7 +2914,7 @@ export function sheetOf(cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA' | 'sierra' | '
 export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
   const r = calcListed(s, cfg)
   // Lo que se sale del estándar del taller (puertas muy anchas, repisas largas sin apoyo, piezas que no caben en la hoja) sale como aviso.
-  const avisos = standardWarnings(r.built.pieces, cfg).map((w) => `${STD_NOTE}${w}`)
+  const avisos = standardWarnings(r.built.pieces, cfg, usoDe(s.key), s.opts.esp).map((w) => `${STD_NOTE}${w}`)
   return avisos.length ? { ...r, built: { ...r.built, notes: [...r.built.notes, ...avisos] } } : r
 }
 
@@ -2828,15 +2936,25 @@ export function calcBaseOnce(s: BaseState, cfg: QuoterConfig): BaseResult {
   return r
 }
 
-function calcListed(s: BaseState, cfg: QuoterConfig): BaseResult {
-  const r = calcBaseRaw(s, cfg)
+const LISTA_NOTE = 'Precio amarrado a tu precio de lista'
+/** `acomodar` = false: solo el dinero, sin acomodar las piezas en hojas (el precio no depende del acomodo). */
+function calcListed(s: BaseState, cfg: QuoterConfig, acomodar = true): BaseResult {
+  const tv = s.opts.tv ?? s.kitchen?.tv
+  if (tv && !PRECIO_NUEVO.has(s.key)) {
+    // Piezas corregidas con el dinero de siempre: el material, las horas, los m² y el precio salen del despiece de antes.
+    const { precio: _p, ...now } = calcBaseRaw(s, cfg)
+    const was = calcListed(sinTvBase(s), cfg, false)
+    const lista = was.built.notes.filter((n) => n.startsWith(LISTA_NOTE))
+    return { ...now, built: { ...now.built, notes: [...now.built.notes, ...lista] }, material: was.material, parts: was.parts, hours: was.hours, m2: was.m2, ...(was.precio != null && { precio: was.precio }) }
+  }
+  const r = calcBaseRaw(s, cfg, acomodar)
   const t = templateOf(s.key)
   const anchor = t.ref ?? (t.lista ? { v: {}, pesos: t.lista } : undefined)
   if (!anchor || r.precio == null) return r
   const rv = { ...defaultValues(t), ...anchor.v }
-  const ref = calcBaseRaw({ key: s.key, values: rv, opts: defaultOpts(cfg, t) }, cfg)
+  const ref = calcBaseRaw({ key: s.key, values: rv, opts: { ...defaultOpts(cfg, t), ...(tv && { tv }) } }, cfg, false)
   if (!(ref.precio! > 0)) return r
-  const note = `Precio amarrado a tu precio de lista: $${anchor.pesos.toLocaleString('es-MX')} el de ${t.dims(rv).filter((x) => x > 0).join(' × ')} mm. Por m² (sin lista) este saldría en $${(Math.ceil(r.precio / 50) * 50).toLocaleString('es-MX')}.`
+  const note = `${LISTA_NOTE}: $${anchor.pesos.toLocaleString('es-MX')} el de ${t.dims(rv).filter((x) => x > 0).join(' × ')} mm. Por m² (sin lista) este saldría en $${(Math.ceil(r.precio / 50) * 50).toLocaleString('es-MX')}.`
   return { ...r, precio: (anchor.pesos * r.precio) / ref.precio!, built: { ...r.built, notes: [...r.built.notes, note] } }
 }
 
@@ -2862,7 +2980,7 @@ export function fasteners(pieces: BPiece[], hw: Hardware, key?: string) {
   return { screws, tornillos, angulos, tapas, clavos }
 }
 
-function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
+function calcBaseRaw(s: BaseState, cfg: QuoterConfig, acomodar = true): BaseResult {
   const tablero: Tablero = s.opts.tablero ?? 'melamina'
   const raw0 = buildBase(s, cfg)
   // MDF y madera no llevan cubrecanto: los cantos se lijan y se pintan o barnizan con lo demás.
@@ -2872,8 +2990,9 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): BaseResult {
   const t = templateOf(s.key)
   const boardIdx = built.pieces.flatMap((p, i) => (p.mdf ? [] : [i]))
   const mdfIdx = built.pieces.flatMap((p, i) => (p.mdf ? [i] : []))
-  const board = packSheets(built.pieces, boardIdx, sheetOf(cfg), s.opts.veta)
-  const mdf = packSheets(built.pieces, mdfIdx, { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 }, false)
+  const nada: Layout = { sheets: [], tooBig: [] }
+  const board = acomodar ? packSheets(built.pieces, boardIdx, sheetOf(cfg), s.opts.veta) : nada
+  const mdf = acomodar ? packSheets(built.pieces, mdfIdx, { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 }, false) : nada
   const raw = edgeLength(built.pieces)
   const edge = { d: raw.d * 1.1, g: raw.g * 1.1 }
   const hw = built.hw

@@ -1,10 +1,13 @@
 import { loadAct, loadChat, saveAct, saveChat } from '../ui/chatKeep'
-import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Mic, Send, Sparkles, Square, Volume2, VolumeX } from 'lucide-react'
-import { businessContext, executeSale, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
+import { businessContext, clavesParaCotizar, executeSale, prepararCotizacion, textoEnPantalla, type EnCotizador, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
 import { ACTION_TYPES, prepareAction, type AppAction, type Prepared } from '../data/actions'
 import { formatMoney } from '../data/money'
+import { itemKey, type QLine, type QuoterForm } from '../data/quoter'
+import { peekQuoteInbox, putQuoteInbox, type QuoteInbox } from '../data/quoteInbox'
+import { loadQuoterDraft } from '../ui/quoterDraft'
 import { dayKey } from '../data/dates'
 import type { Business } from '../data/types'
 import { askAssistant, type ChatMessage } from '../sync/assistant'
@@ -23,16 +26,46 @@ const IDEAS = ['Agrega una venta de ', '¿Qué tengo en la agenda esta semana?',
 // La conversación se queda aunque se cambie de pantalla o se cierre la app (se guarda en el teléfono).
 const kept = new Map<string, ChatMessage[]>()
 
+/** Lo que hay en el Cotizador en este momento: lo que va llegando o lo que quedó en pantalla. */
+function enCotizador(businessId: string): EnCotizador & { form?: QuoterForm; lines: QLine[]; cliente: string } {
+  const d = loadQuoterDraft(businessId)
+  const llega = peekQuoteInbox(businessId)?.items[0]
+  if (llega?.kind === 'form') return { form: llega.form, cliente: typeof d.customer === 'string' ? d.customer : '', lines: Array.isArray(d.lines) ? (d.lines as QLine[]) : [] }
+  let form = d.form && typeof d.form === 'object' ? (d.form as QuoterForm) : undefined
+  let lines = Array.isArray(d.lines) ? (d.lines as QLine[]) : []
+  // Lo de pantalla ya está en la lista: se cuenta una vez. Si la cotización lleva solo la lista, ese mueble no es parte de ella.
+  if (form && lines.length && d.soloKey === itemKey(form)) {
+    const at = lines.map((l) => itemKey(l.form)).lastIndexOf(d.soloKey)
+    if (at >= 0) lines = lines.filter((_, i) => i !== at)
+    else form = undefined
+  }
+  const mine = d.mine && typeof d.mine === 'object' ? (d.mine as EnCotizador['mine']) : undefined
+  return { form, lines, cliente: typeof d.customer === 'string' ? d.customer : '', ...(typeof d.quoteId === 'string' && { quoteId: d.quoteId }), ...(mine && mine.cents > 0 && { mine }) }
+}
+type PorAbrir = Omit<QuoteInbox, 'v' | 'id' | 'at'>
+const SIN_ESPACIO = 'Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.'
+
+/** Se cerró la app mientras pensaba: la última pregunta se quedó sin contestar. */
+const sinContestar = (m: ChatMessage[]) => (m.at(-1)?.role === 'user' ? m.at(-1)!.content : '')
+
 /** Asistente: preguntas sobre el negocio contestadas con los datos de la app. */
 export default function Assistant({ business }: { business: Business }) {
   const st = useSyncStatus()
-  const [messages, setMessages] = useState<ChatMessage[]>(() => kept.get(business.id) ?? loadChat(business.id))
-  const [text, setText] = useState('')
+  const [previa] = useState<ChatMessage[]>(() => kept.get(business.id) ?? loadChat(business.id))
+  const pendiente = sinContestar(previa)
+  const [messages, setMessages] = useState<ChatMessage[]>(pendiente ? previa.slice(0, -1) : previa)
+  const [text, setText] = useState(pendiente)
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState('')
+  const [problem, setProblem] = useState(pendiente ? 'No alcancé a contestarte. Tu pregunta está en el cuadro: vuelve a mandarla.' : '')
   const [pending, setPending] = useState<{ action: SaleAction; plan: SalePlan | string }>()
   const navigate = useNavigate()
   const [other, setOther] = useState<Prepared | string>()
+  // El mueble de la tarjeta: se pone en el Cotizador hasta que se toca «Abrir en el Cotizador».
+  const [porAbrir, setPorAbrir] = useState<PorAbrir>()
+  // La pantalla se queda viva aunque te vayas: solo te lleva al Cotizador si sigues aquí cuando llega la respuesta.
+  const donde = useLocation().pathname
+  const aqui = useRef(donde)
+  useEffect(() => { aqui.current = donde; return () => { aqui.current = '' } }, [donde])
   const [link, setLink] = useState<string>()
   const [ticket, setTicket] = useState(false)
   const [allIdeas, setAllIdeas] = useState(false)
@@ -61,7 +94,12 @@ export default function Assistant({ business }: { business: Business }) {
     void (async () => {
       try {
         if (act.type === 'venta') { const plan = await planSale(business, act as SaleAction); if (alive) setPending({ action: act as SaleAction, plan }) }
-        else if (ACTION_TYPES.includes(act.type!)) { const prep = await prepareAction(business, act as AppAction); if (alive) setOther(prep) }
+        else if (act.type === 'cotizar_mueble') {
+          // La tarjeta vuelve tal cual se armó: con lo que hay ahora en el Cotizador podría ser la de otro cliente.
+          const { pregunta = '', tarjeta } = act as { pregunta?: string; tarjeta?: { lines: string[]; inbox?: PorAbrir } }
+          const c = tarjeta ?? (await prepararCotizacion(business, act, pregunta))
+          if (alive && c) tarjetaDe(c.lines, c.inbox)
+        } else if (ACTION_TYPES.includes(act.type!)) { const prep = await prepareAction(business, act as AppAction); if (alive) setOther(prep) }
       } catch { saveAct(business.id, undefined) }
       restoring.current = false
     })()
@@ -75,6 +113,11 @@ export default function Assistant({ business }: { business: Business }) {
     if (messages.length || busy) end.current?.scrollIntoView({ block: 'end' })
   }, [messages, busy, business.id])
 
+  function tarjetaDe(lines: string[], inbox?: PorAbrir) {
+    setPorAbrir(inbox)
+    setOther({ title: inbox ? 'Cotización armada' : 'No pude armarla', lines, open: { href: '/cotizador', label: 'Abrir en el Cotizador', external: false }, run: async () => ({ message: '' }) })
+  }
+
   const contextRef = useRef<string | undefined>(undefined)
   async function send(question: string) {
     const q = question.trim()
@@ -84,6 +127,7 @@ export default function Assistant({ business }: { business: Business }) {
     setText('')
     setProblem('')
     setOther(undefined)
+    setPorAbrir(undefined)
     setLink(undefined)
     setBusy(true)
     try {
@@ -91,10 +135,21 @@ export default function Assistant({ business }: { business: Business }) {
       // armar al empezar, después de confirmar algo, o si se menciona un cliente o producto que no venía en el resumen.
       const fresh = await businessContext(business, dayKey(Date.now(), business.timezone), next.map((m) => m.content).join(' '))
       const ids = (t: string) => t.match(/\[[0-9a-f]{8}\]/g) ?? []
-      if (!contextRef.current || ids(fresh).some((id) => !contextRef.current!.includes(id))) contextRef.current = fresh
+      if (!contextRef.current || ids(fresh).some((id) => !contextRef.current!.includes(id))) contextRef.current = `${fresh}\n${clavesParaCotizar(business)}`
       const context = contextRef.current
-      const answer = await askAssistant(next, context)
+      const hay = enCotizador(business.id)
+      const answer = await askAssistant(next, context, { cotiza: true, borrador: textoEnPantalla(business, hay.form, hay.cliente, hay.lines) })
       const act = answer.action
+      if (act && (act.type as string) === 'cotizar_mueble') {
+        const c = await prepararCotizacion(business, act, q, hay.form, hay)
+        if (!c) { setMessages([...next, { role: 'assistant', content: answer.text }]); return }
+        const abre = c.abrir && !!c.inbox && aqui.current === '/asistente'
+        if (abre && !putQuoteInbox(business.id, c.inbox!)) { setMessages([...next, { role: 'assistant', content: c.texto }]); setProblem(SIN_ESPACIO); return }
+        setMessages([...next, { role: 'assistant', content: `${c.texto}${abre ? ' Ya está en el Cotizador.' : ''}` }])
+        if (abre) navigate('/cotizador')
+        else { tarjetaDe(c.lines, c.inbox); saveAct(business.id, { ...act, pregunta: q, tarjeta: { lines: c.lines, inbox: c.inbox } }) }
+        return
+      }
       if (act && act.type === 'venta') {
         // La venta propuesta queda como mensaje (para que el asistente sepa qué propuso) y como tarjeta para confirmar.
         const sale = act as SaleAction
@@ -107,6 +162,9 @@ export default function Assistant({ business }: { business: Business }) {
         setMessages([...next, { role: 'assistant', content: `${answer.text}\n[Propuesto: ${typeof prep === 'string' ? prep : `${prep.title}: ${prep.lines.join('; ')}`}]` }])
         setOther(prep)
         if (typeof prep !== 'string') saveAct(business.id, act)
+      } else if (act) {
+        // Algo que esta versión todavía no sabe hacer: se dice, nunca un «listo» que no pasó.
+        setMessages([...next, { role: 'assistant', content: 'Eso todavía no lo puede hacer esta versión. Actualiza la app: ciérrala y vuelve a abrirla con internet.' }])
       } else setMessages([...next, { role: 'assistant', content: answer.text }])
     } catch (e) {
       // La pregunta vuelve al cuadro para no tener que escribirla otra vez.
@@ -160,7 +218,11 @@ export default function Assistant({ business }: { business: Business }) {
         )}
         {pending && typeof pending.plan === 'string' && <p className="error" role="alert">{pending.plan}</p>}
         {other && typeof other !== 'string' && (
-          <ActionCard prep={other} onCancel={() => { setOther(undefined); setMessages((m) => [...m, { role: 'assistant', content: 'Listo, no hice el cambio.' }]) }}
+          <ActionCard prep={other} onCancel={() => { setOther(undefined); if (!other.open) setMessages((m) => [...m, { role: 'assistant', content: 'Listo, no hice el cambio.' }]) }}
+            onOpen={(e) => {
+              if (porAbrir && !putQuoteInbox(business.id, porAbrir)) { e.preventDefault(); setProblem(SIN_ESPACIO); return }
+              setPorAbrir(undefined); setOther(undefined)
+            }}
             onConfirm={async () => {
               const r = await other.run()
               contextRef.current = undefined
@@ -194,7 +256,7 @@ export default function Assistant({ business }: { business: Business }) {
 }
 
 /** Cualquier otra acción que preparó el asistente (gasto, abono, cotización, obra…): se revisa y solo se hace al confirmar. */
-function ActionCard({ prep, onConfirm, onCancel }: { prep: Prepared; onConfirm: () => Promise<void>; onCancel: () => void }) {
+function ActionCard({ prep, onConfirm, onCancel, onOpen }: { prep: Prepared; onOpen: (e: MouseEvent) => void; onConfirm: () => Promise<void>; onCancel: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   return (
@@ -207,7 +269,7 @@ function ActionCard({ prep, onConfirm, onCancel }: { prep: Prepared; onConfirm: 
           <button type="button" className="btn ghost" onClick={onCancel}>Cerrar</button>
           {prep.open.external
             ? <a className="btn primary" href={prep.open.href} target="_blank" rel="noopener noreferrer">{prep.open.label}</a>
-            : <Link className="btn primary" to={prep.open.href}>{prep.open.label}</Link>}
+            : <Link className="btn primary" to={prep.open.href} onClick={onOpen}>{prep.open.label}</Link>}
         </div>
       ) : (
       <div className="quick">

@@ -97,7 +97,8 @@ export function cutHabits(business: Business, jobs: Pick<JobItem, 'job' | 'quote
   const acc = new Map<string, { n: number; ratios: number[]; added: Map<string, number>; removed: Map<string, number> }>()
   for (const j of jobs) {
     const s = j.quote?.quoter
-    if (!s || !j.job.pieces?.length) continue
+    // Las que guardó la app sola al marcar la primera pieza no son un despiece corregido.
+    if (!s || !j.job.pieces?.length || j.job.piecesAuto) continue
     let calc
     try { calc = shopData(j.quote, business, { stage: j.job.stage, startedAt: j.job.startedAt }).pieces } catch { continue }
     if (!calc.length) continue

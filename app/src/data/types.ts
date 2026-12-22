@@ -523,6 +523,8 @@ export interface QuoteJob {
   adjustOffered?: string
   /** Despiece corregido y guardado a mano (mm): si existe, manda sobre el que se calcula de la cotización. */
   pieces?: import('./bases').BPiece[]
+  /** Las `pieces` las guardó la app al marcar la primera pieza de un despiece propuesto (para que los números no se muevan): no es un despiece corregido por el dueño. */
+  piecesAuto?: boolean
   /** Retazos que se van a usar para cortar esta obra (mm): las piezas se acomodan primero ahí y lo demás en hojas enteras. `id` = el de la retacera, si salió de ahí; `taken` = ya se quitó de la retacera. */
   useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean }[]
   /** Sentido de los cortes de la obra: tiras a lo largo de la hoja, a lo ancho, o mixto (lo que más convenga). */
@@ -619,6 +621,8 @@ export interface QuoterSnapshot {
   soloLineas?: true
   /** No lleva fondo trasero. */
   sinFondo?: boolean
+  /** 2 = se cotizó con las piezas corregidas (ver carpentry.ts). Sin esto, su despiece sale como siempre. */
+  tv?: 2
   /** Tabla de picar (cm). */
   board?: import('./quoter').BoardSpec
   /** Tablas de melamina sueltas (cm). */

@@ -5,6 +5,7 @@ import { DEFAULT_NIDO, nido, nidoSummary } from './nido'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES, tapiz, tapizName, tapizSummary, type TapizSpec } from './tapiz'
 import { DEFAULT_TARIMA, TARIMA_PRICES, tarima, tarimaName, tarimaSummary, type TarimaSpec } from './tarima'
 import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, type AnuncioSpec } from './anuncio'
+import { PRECIO_NUEVO, sellarBase, sellarSpec, sinTv, sinTvSpec } from './carpentry'
 import { createContact, listContacts } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
 import { baseTitle, calcBase, calcBaseOnce, defaultOpts, defaultValues, templateOf, type BaseState } from './bases'
@@ -343,9 +344,13 @@ export const SIMPLE_KEY = 'closet_sencillo'
 export const DEFAULT_SIMPLE: SimpleCloset = { ancho: 90, alto: 210, fondo: 50, tubos: 2, repisas: 0 }
 export const simpleSummary = (s: SimpleCloset) => `${s.ancho} × ${s.alto} × ${s.fondo} cm, ${s.tubos === 1 ? '1 tubo' : `${s.tubos} tubos`}${s.repisas ? `, ${s.repisas === 1 ? '1 repisa' : `${s.repisas} repisas`}` : ''}`
 
-export function simpleJob(s: SimpleCloset, cfg: QuoterConfig = DEFAULT_CONFIG): JobType {
+/** El closet sencillo como mueble de Bases (mm). */
+export function simpleState(s: SimpleCloset, cfg: QuoterConfig = DEFAULT_CONFIG): BaseState {
   const t = templateOf(SIMPLE_KEY)
-  const r = calcBase({ key: SIMPLE_KEY, values: { ...defaultValues(t), ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas }, opts: defaultOpts(cfg, t) }, cfg)
+  return { key: SIMPLE_KEY, values: { ...defaultValues(t), ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas }, opts: defaultOpts(cfg, t) }
+}
+export function simpleJob(s: SimpleCloset, cfg: QuoterConfig = DEFAULT_CONFIG): JobType {
+  const r = calcBase(simpleState(s, cfg), cfg)
   return { n: 'Closet sencillo abierto', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: r.material, hr: r.hours, fr: 0, cub: 0, lista: 0, ...(r.precio != null && { precio: r.precio }) }
 }
 
@@ -404,13 +409,14 @@ export const DEFAULT_RECEPTION: ReceptionSpec = { largo: 240, alto: 110, fondo: 
 export const LED_LABEL = ['Sin luz', 'Abajo del frente', 'Abajo del frente y bajo la cubierta alta']
 
 /** El mueble de Bases que corresponde (mm), con «cuántos iguales» = la cantidad. */
-export function receptionState(r: ReceptionSpec, cfg: QuoterConfig, q = 1, suave = true): import('./bases').BaseState {
+export function receptionState(r: ReceptionSpec, cfg: QuoterConfig, q = 1, suave = true, tv?: 2): import('./bases').BaseState {
   const t = templateOf('recepcion')
-  return {
+  const s: BaseState = {
     key: 'recepcion',
     values: { ...defaultValues(t), ancho: r.largo * 10, alto: r.alto * 10, fondo: r.fondo * 10, retorno: r.retorno * 10, cajoneras: r.cajoneras, cajones: r.cajones, led: r.led, lambrin: r.lambrin ? 1 : 0 },
     opts: { ...defaultOpts(cfg, t), suave, iguales: Math.max(1, Math.round(q || 1)) },
   }
+  return tv ? sellarBase(s) : s
 }
 
 export const receptionSummary = (r: ReceptionSpec) => `${r.retorno > 0 ? `en L de ${r.largo} × ${r.retorno} cm` : `recta de ${r.largo} cm`}, ${r.alto} cm de alto, ${r.fondo} de fondo, ${r.cajoneras ? `${r.cajoneras} cajonera${r.cajoneras > 1 ? 's' : ''} de ${r.cajones} cajones` : 'sin cajonera'}${r.led ? `, luz LED ${r.led === 2 ? 'abajo y bajo la cubierta' : 'abajo del frente'}` : ''}${r.lambrin ? ', frente de lambrín' : ''}`
@@ -547,7 +553,8 @@ export function m2Standard(cfg: QuoterConfig, m2: number, fino: number): number 
 const hourCost = (cfg: QuoterConfig) => (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
 
 export function measuredJob(spec: CutSpec, cfg: QuoterConfig = DEFAULT_CONFIG, base?: JobType): JobType {
-  const pieces = cutList(spec)
+  // El dinero sale del despiece de siempre, aunque se corte con las piezas corregidas (hasta que el dueño acepte el precio nuevo).
+  const pieces = cutList(PRECIO_NUEVO.has(`med:${spec.kind}`) ? spec : sinTvSpec(spec))
   const m2 = (pick: (name: string, material: string) => boolean) => pieces.filter((p) => pick(p.name, p.material)).reduce((a, p) => a + p.qty * p.largo * p.ancho, 0) / 10_000
   const area = m2((_, material) => material === 'melamina')
   // Se cuentan del despiece: en cocina hay puertas y cajones en cada módulo.
@@ -587,7 +594,7 @@ const unitCost = (t: JobType, cfg: QuoterConfig, o: { suave?: boolean; sinFondo?
 export function anchoredJob(spec: CutSpec, cfg: QuoterConfig, base: JobType | undefined, o: { suave?: boolean; sinFondo?: boolean } = {}): JobType {
   const t = measuredJob(spec, cfg, base)
   if (t.precio != null || !base?.lista || base.u !== 'metros lineales') return t
-  const std = DEFAULT_SPECS[spec.kind]
+  const std = spec.tv ? sellarSpec(DEFAULT_SPECS[spec.kind]) : DEFAULT_SPECS[spec.kind]
   const ref = unitCost(measuredJob(std, cfg, base), cfg, o)
   if (!(ref > 0)) return t
   const k = (unitCost(base, cfg, o) * std.largo) / 100 / ref
@@ -632,6 +639,8 @@ export const isMeasured = (types: Record<string, JobType>, f: Pick<QuoterForm, '
 export type QuoterForm = {
   /** El mueble no lleva fondo trasero. */
   sinFondo?: boolean
+  /** 2 = piezas corregidas (lo pone `sellar`, en carpentry.ts). Sin esto, el despiece de siempre. */
+  tv?: 2
   /** Material elegido (nombre en la lista de materiales). */
   mat?: string
   /** Tabla de picar (cm). */
@@ -1003,7 +1012,7 @@ export function projectLines(cfg: QuoterConfig, types: Record<string, JobType>, 
     const s = e.spec
     const desk = s.kind === 'escritorio'
     const form: QuoterForm = {
-      type: desk ? DESK_KEY : (KIND_TYPE[s.kind] ?? s.kind), q: 1, km: 0, suave: f.suave, pint: f.pint, cub: f.cub, xmat: 0, xhrs: 0, ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }),
+      type: desk ? DESK_KEY : (KIND_TYPE[s.kind] ?? s.kind), q: 1, km: 0, ...(s.tv && { tv: s.tv }), suave: f.suave, pint: f.pint, cub: f.cub, xmat: 0, xhrs: 0, ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }),
       ...(desk ? { desk: { largo: s.largo, fondo: s.fondo, alto: s.alto, cajones: s.cajones, ...(s.retorno && { retorno: s.retorno }) } } : { med: s }),
     }
     return { ...lineOf(cfg, types, form, mats, over), name: e.name, q: 1, u: 'piezas', priceCents: e.result.priceCents, costCents: e.result.costCents, hours: e.result.hours }
@@ -1012,10 +1021,11 @@ export function projectLines(cfg: QuoterConfig, types: Record<string, JobType>, 
 
 /**
  * La huella de un producto: si no cambia, sigue siendo el mismo mueble. La distancia es de la obra, no del mueble: no cuenta.
- * Tampoco los precios del negocio (tela, tablas, acrílico...), que pueden llegar cambiados del otro teléfono.
+ * Tampoco los precios del negocio (tela, tablas, acrílico...), que pueden llegar cambiados del otro teléfono, ni si usa las
+ * piezas corregidas: es el mismo mueble al mismo precio.
  */
 export function itemKey(f: QuoterForm): string {
-  const out: Record<string, unknown> = { ...f, km: 0 }
+  const out: Record<string, unknown> = { ...sinTv(f), km: 0 }
   for (const [k, prices] of Object.entries(EXTRA_KEYS)) {
     const v = f[k as keyof QuoterExtras]
     if (v) out[k] = Object.fromEntries(Object.entries(v).filter(([kk]) => !(kk in prices)))
@@ -1024,7 +1034,7 @@ export function itemKey(f: QuoterForm): string {
 }
 
 /** La huella de todo lo cotizado (el mueble y los demás de su proyecto): mientras no cambie, se respeta el precio guardado. */
-export const heldKeyOf = (f: QuoterForm, sumMore: boolean, more: CutSpec[]): string => stableKey([f, sumMore, more])
+export const heldKeyOf = (f: QuoterForm, sumMore: boolean, more: CutSpec[]): string => stableKey([sinTv(f), sumMore, more.map(sinTvSpec)])
 
 /** Medidas guardadas hace tiempo, con lo que hoy llevan de más puesto como de fábrica: al recargar el borrador salen idénticas. */
 export function fillSpecs<T extends Partial<Pick<QuoterForm, 'board' | 'tablas' | 'recep' | 'picnic' | 'nido' | 'tapiz' | 'tarima' | 'anuncio'>>>(m: T): T {
@@ -1114,16 +1124,18 @@ export type SaveExtras = MessageExtras & { phone: string; quoteId?: string; /** 
 
 /** Las medidas para el despiece de lo que se cotiza (solo muebles cotizados por medidas). */
 export function cutSpecOf(types: Record<string, JobType>, f: QuoterForm, grosor = 15): CutSpec | undefined {
-  if (f.type === DESK_KEY && !types[DESK_KEY] && f.desk) return { kind: 'escritorio', largo: f.desk.largo, alto: f.desk.alto, fondo: f.desk.fondo, cajones: f.desk.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor, ...(f.desk.retorno && { retorno: f.desk.retorno }) }
-  if (isMeasured(types, f)) return { ...f.med!, grosor }
+  if (f.type === DESK_KEY && !types[DESK_KEY] && f.desk) return { kind: 'escritorio', largo: f.desk.largo, alto: f.desk.alto, fondo: f.desk.fondo, cajones: f.desk.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor, ...(f.desk.retorno && { retorno: f.desk.retorno }), ...(f.tv && { tv: f.tv }) }
+  if (isMeasured(types, f)) return { ...f.med!, grosor, ...(f.tv && { tv: f.tv }) }
   return undefined
 }
 
+/** Los demás muebles del proyecto se arman igual que el principal: con las piezas corregidas o como siempre. */
+const moreOf = (f: QuoterForm, more: CutSpec[] = []) => (f.tv ? more.map(sellarSpec) : more)
 const buildCut = (specs: CutSpec[], girar: boolean): NonNullable<QuoterSnapshot['cut']> => ({ spec: specs[0], ...(specs.length > 1 && { more: specs.slice(1) }), girar, pieces: projectPieces(specs) })
 /** El despiece por medidas (escritorio, cocina, closet…) de lo que está en el cotizador, igual que al guardarlo. */
 export function formCut(types: Record<string, JobType>, f: QuoterForm, cutPrefs?: SaveExtras['cutPrefs']): QuoterSnapshot['cut'] {
   const spec = cutSpecOf(types, f, cutPrefs?.grosor)
-  return spec ? buildCut([spec, ...(cutPrefs?.more ?? [])], cutPrefs?.girar ?? true) : undefined
+  return spec ? buildCut([spec, ...moreOf(f, cutPrefs?.more)], cutPrefs?.girar ?? true) : undefined
 }
 
 /** Pone o quita el boceto en la cotización que recibe el cliente. */
@@ -1200,7 +1212,7 @@ export async function saveQuoterQuote(business: Business, f: QuoterForm, x: Save
   const lines = x.lines ?? []
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.base && { base: f.base }), ...(std && { std: { mat: std.material, hrs: std.hours } }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...(x.cutPrefs?.more ?? [])], x.cutPrefs?.girar ?? true) }) }
+  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.tv && { tv: f.tv }), ...(f.base && { base: f.base }), ...(std && { std: { mat: std.material, hrs: std.hours } }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...moreOf(f, x.cutPrefs?.more)], x.cutPrefs?.girar ?? true) }) }
   // Un mueble de Bases se llama como el mueble (Buró, Cómoda…), no «Otro a la medida».
   // El artículo lleva las mismas medidas y opciones que el mensaje (sale de la misma función).
   const sum = jobSummary(types, f).replace(/^medidas /, '')

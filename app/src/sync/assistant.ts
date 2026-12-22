@@ -8,7 +8,8 @@ export class AssistantError extends Error {}
 
 const TIMEOUT_MS = 70_000
 
-export async function askAssistant(messages: ChatMessage[], context: string): Promise<{ text: string; action?: import('../data/assistant').SaleAction | import('../data/actions').AppAction }> {
+/** `cotiza`: esta pantalla sabe recibir muebles armados. `borrador`: lo que hay ahora en el Cotizador, para «el mismo pero de 2.60». */
+export async function askAssistant(messages: ChatMessage[], context: string, o: { cotiza?: boolean; borrador?: string } = {}): Promise<{ text: string; action?: import('../data/assistant').SaleAction | import('../data/actions').AppAction }> {
   if (!navigator.onLine) throw new AssistantError('Sin conexión. El asistente necesita internet.')
   const token = await sessionToken().catch(() => undefined)
   if (!token) throw new AssistantError('Entra a tu cuenta en «Cuenta y nube» para usar el asistente.')
@@ -18,7 +19,7 @@ export async function askAssistant(messages: ChatMessage[], context: string): Pr
     const res = await fetch('/api/assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ messages, context }),
+      body: JSON.stringify({ messages, context, ...(o.cotiza && { cotiza: 1, ...(o.borrador && { borrador: o.borrador }) }) }),
       signal: ctrl.signal,
     })
     const body = (await res.json().catch(() => null)) as { text?: string; message?: string; action?: import('../data/assistant').SaleAction | import('../data/actions').AppAction } | null
@@ -35,7 +36,7 @@ export async function askAssistant(messages: ChatMessage[], context: string): Pr
 export type FurnitureGuess = { key: string; values: Record<string, number>; explanation: string; assumptions: string[]; confidence: 'alta' | 'media' | 'baja'; /** Si era un chat: lo que se supo del cliente. */ client?: { name: string; phone: string; when: string; address: string; summary: string } }
 export type CatalogItem = { key: string; name: string; group?: string; fields: { k: string; label: string; def: number; choices?: [number, string][] }[] }
 
-/** Manda la foto (base64 sin encabezado) y las medidas; regresa qué mueble de Bases es y cómo llenarlo. */
+/** Manda la foto (base64 sin encabezado) y las medidas; regresa qué mueble es y cómo llenarlo. */
 export async function analyzeFurniture(input: { image?: string; images?: string[]; mediaType?: string; text: string; catalog: CatalogItem[] }): Promise<FurnitureGuess> {
   if (!navigator.onLine) throw new AssistantError('Sin conexión. El asistente necesita internet.')
   const token = await sessionToken().catch(() => undefined)

@@ -1,5 +1,6 @@
 // Estándar del taller: dónde va cada pieza, las reglas con las que la app saca el despiece, los avisos cuando un mueble
 // se sale de ellas y el conteo exacto de material de una obra. Las reglas están redactadas con nuestras palabras.
+import { shelfWarning, usableSheet, type ShelfUse } from './carpentry'
 import { edgeLength, fasteners, hardwareList, MDF_SHEET, type BPiece, type Hardware } from './bases'
 import { BOTTOM_RE } from './pieceNames'
 import type { QuoterConfig } from './quoter'
@@ -63,16 +64,24 @@ export const MAX_DOOR = 600
 export const MAX_SHELF = 1200
 export const MAX_DRAWER = 1200
 
-/** Lo que conviene corregir antes de cortar. Lista vacía = todo dentro del estándar. */
-export function standardWarnings(pieces: BPiece[], cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA'>): string[] {
+/**
+ * Lo que conviene corregir antes de cortar. Lista vacía = todo dentro del estándar. La hoja se mide ya sin la orilla que se
+ * refila. `uso`: lo que van a cargar las repisas; sin él solo se avisa de las muy largas.
+ */
+export function standardWarnings(pieces: BPiece[], cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA'> & Partial<Pick<QuoterConfig, 'refile'>>, uso?: ShelfUse, esp = 15): string[] {
   const out = new Set<string>()
   const cm = (mm: number) => Math.round(mm / 10)
+  const util = usableSheet({ l: cfg.hojaL, a: cfg.hojaA, sierra: 0, refile: cfg.refile ?? 10 })
   for (const p of pieces) {
     const big = Math.max(p.l, p.a), small = Math.min(p.l, p.a)
-    const sheet = p.mdf ? MDF_SHEET : { l: cfg.hojaL, a: cfg.hojaA }
+    const sheet = p.mdf ? MDF_SHEET : util
     if (big > Math.max(sheet.l, sheet.a) || small > Math.min(sheet.l, sheet.a)) out.add(`«${p.n}» de ${cm(p.l)} × ${cm(p.a)} cm no cabe en una hoja: pártela en 2 o cambia la medida.`)
     if (/^Puerta/i.test(p.n) && !/corrediza|arriba/i.test(p.n) && small > MAX_DOOR) out.add(`Puerta de ${cm(small)} cm de ancho: lo estándar es máximo ${MAX_DOOR / 10} cm. Pon más puertas para que no se cuelgue.`)
-    if (!p.mdf && /^(Repisa|Entrepa)/i.test(p.n) && !/flotante|trabajo|monitor/i.test(p.n) && big > MAX_SHELF) out.add(`«${p.n}» de ${cm(big)} cm sin apoyo: de más de ${MAX_SHELF / 10} cm se pandea con el peso. Pon una división o un refuerzo.`)
+    if (!p.mdf && /^(Repisa|Entrepa)/i.test(p.n) && !/flotante|trabajo|monitor/i.test(p.n) && (uso || big > MAX_SHELF)) {
+      const aviso = uso && shelfWarning(big, small, esp, uso)
+      if (aviso) out.add(aviso)
+      else if (!uso) out.add(`«${p.n}» de ${cm(big)} cm sin apoyo: de más de ${MAX_SHELF / 10} cm se pandea con el peso. Pon una división o un refuerzo.`)
+    }
     if (/^Tapa de caj/i.test(p.n) && big > MAX_DRAWER) out.add(`Cajón de ${cm(big)} cm de ancho: de más de ${MAX_DRAWER / 10} cm usa corredera reforzada o pártelo en 2 cajones.`)
   }
   return [...out]

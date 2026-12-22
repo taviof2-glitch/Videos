@@ -118,4 +118,11 @@ describe('acciones del asistente', () => {
     const [j] = await listJobs(biz.id)
     expect(j.job).toMatchObject({ realHours: 12, realMaterialCents: 350000 })
   })
+  it('una cotización en $0 no se puede confirmar', async () => {
+    await expect(prepareAction(await fresh(), { type: 'cotizacion', cliente: 'Luis', cliente_id: '', telefono: '', titulo: 'Clóset', lineas: [{ nombre: 'Clóset', producto_id: '', cantidad: 1, precio: 0 }], anticipo: 0, iva: false, vigencia_dias: 15 })).rejects.toThrow(/\$0/)
+    expect(await listQuotes(biz.id)).toHaveLength(0)
+  })
+  it('algo que esta versión no conoce pide actualizar la app', async () => {
+    await expect(prepareAction(await fresh(), { type: 'cosa_nueva' } as unknown as AppAction)).rejects.toThrow(/Actualiza la app/)
+  })
 })

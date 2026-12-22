@@ -2,23 +2,21 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { createContact, listContacts } from '../data/contacts'
 import { Camera, Sparkles } from 'lucide-react'
-import type { BaseOpts } from '../data/bases'
 import { photoCatalog, photoIntent, type PhotoIntent } from '../data/photoCatalog'
 import type { Business, Product } from '../data/types'
 import { analyzeFurniture, type FurnitureGuess } from '../sync/assistant'
 import { shrinkPhoto } from './photoShrink'
 
 const CONF: Record<FurnitureGuess['confidence'], string> = { alta: 'Confianza alta', media: 'Confianza media: revisa las medidas', baja: 'Confianza baja: casi todo es estimado, revisa todo' }
-const WHERE: Record<PhotoIntent['kind'], string> = { base: 'ya está en Bases', board: 'ya está en Cotizar', tablas: 'ya está en Cotizar', cotizar: 'ya está en Cotizar', serv: 'ya está en Servicios', product: 'producto de tu inventario' }
 
 /**
- * Cotizar desde una foto, de todo: el asistente reconoce si es un mueble de Bases, una tabla de picar, un trabajo de
- * Cotizar (closet, cocina, escritorio…), un servicio de obra o un producto del inventario, y la app abre lo que corresponde.
+ * Cotizar desde una foto, de todo: el asistente reconoce si es un mueble, una tabla de picar, un trabajo de
+ * Cotizar (closet, cocina, escritorio…), un servicio de obra o un producto del inventario, y la app lo pone en Cotizar con su precio.
  */
 /** Hasta cuántas fotos se mandan juntas (una lista de medidas en varias hojas). */
 const MAX_PHOTOS = 4
 
-export default function PhotoQuote({ business, products, baseOpts, onIntent }: { business: Business; products: Product[]; baseOpts: BaseOpts; onIntent: (i: PhotoIntent) => void }) {
+export default function PhotoQuote({ business, products, onIntent }: { business: Business; products: Product[]; onIntent: (i: PhotoIntent, g: FurnitureGuess) => void }) {
   const [photos, setPhotos] = useState<{ data: string; preview: string }[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -43,9 +41,9 @@ export default function PhotoQuote({ business, products, baseOpts, onIntent }: {
     setSaved(undefined)
     try {
       const g = await analyzeFurniture({ ...(photos.length > 0 && { images: photos.map((p) => p.data), mediaType: 'image/jpeg' }), text, catalog: photoCatalog(business, products) })
-      const intent = photoIntent(g, business, products, baseOpts)
+      const intent = photoIntent(g, business, products)
       if (!intent) throw new Error('El asistente eligió algo que ya no está en la lista. Vuelve a intentar.')
-      onIntent(intent)
+      onIntent(intent, g)
       setGuess({ ...g, intent })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo analizar la foto')
@@ -57,7 +55,7 @@ export default function PhotoQuote({ business, products, baseOpts, onIntent }: {
     <details className="card photo-quote">
       <summary><Sparkles className="i-inline" aria-hidden /> <strong>Cotizar desde una foto o un chat</strong> <small className="muted">· con el asistente</small></summary>
       <div className="form">
-        <p className="muted">Toma o elige la foto y escribe las medidas o detalles que tengas. También puedes pegar la conversación de WhatsApp con el cliente (o subir su captura): saca lo que pidió, sus medidas y sus datos. El asistente reconoce qué es (mueble, closet, cocina, escritorio, tabla de picar, trabajo de obra o un producto tuyo). Si mandas una lista de medidas para cortar (en una o varias fotos, o escrita), la abre en «Tablas de melamina» con cada medida. y abre su cotización ya llena.</p>
+        <p className="muted">Toma o elige la foto y escribe las medidas o detalles que tengas. También puedes pegar la conversación de WhatsApp con el cliente (o subir su captura): saca lo que pidió, sus medidas y sus datos. El asistente reconoce qué es (mueble, closet, cocina, escritorio, tabla de picar, trabajo de obra o un producto tuyo). Si mandas una lista de medidas para cortar (en una o varias fotos, o escrita), la abre en «Tablas de melamina» con cada medida.</p>
         <label className="btn ghost photo-add">
           <Camera className="i-inline" aria-hidden /> {photos.length ? 'Agregar otra foto' : 'Tomar o elegir fotos'}
           <input type="file" accept="image/*" multiple hidden disabled={photos.length >= MAX_PHOTOS} onChange={(e) => { const fs = [...(e.target.files ?? [])].slice(0, MAX_PHOTOS - photos.length); e.target.value = ''; void Promise.all(fs.map((f) => shrinkPhoto(f, 1600))).then((ps) => setPhotos((old) => [...old, ...ps].slice(0, MAX_PHOTOS)), (err) => setError(err instanceof Error ? err.message : 'No se pudo leer la foto')) }} />
@@ -81,7 +79,7 @@ export default function PhotoQuote({ business, products, baseOpts, onIntent }: {
         {error && <p className="error" role="alert">{error}</p>}
         {guess && (
           <div className="note-box" role="status">
-            <strong>{guess.intent.label} ({WHERE[guess.intent.kind]}).</strong> {guess.explanation}
+            <strong>{guess.intent.label}: lo puse en Cotizar con su precio.</strong> {guess.explanation}
             {guess.assumptions.length > 0 && <ul>{guess.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
             <small className="muted">{CONF[guess.confidence]}. Puedes corregir cualquier dato.</small>
             {guess.client && (

@@ -42,6 +42,35 @@ describe('optimizador del despiece', () => {
     expect(r.tried).toBeGreaterThan(10)
   })
 
+  it('da el mismo acomodo de siempre: las obras a medio cortar y el nido dependen de eso', () => {
+    const r = (fast: boolean, o = {}) => { const l = optimize(closet, all(closet), sheet, false, fast, o); return [l.sheets.length, l.cutCount, l.cutM, l.tried, l.sheets.map((s) => s.placed.reduce((a, p) => (a * 31 + p.i + p.x + p.y * 7) % 1000003, 0)).join()] }
+    expect([r(true), r(false), r(true, { dir: 'largo', stock: [{ l: 1200, a: 600, q: 1 }], stockRefile: 0 })]).toMatchInlineSnapshot(`
+      [
+        [
+          4,
+          48,
+          39.8,
+          150,
+          "701710,928882,942365,151032",
+        ],
+        [
+          4,
+          48,
+          39.8,
+          153,
+          "701710,928882,942365,151032",
+        ],
+        [
+          5,
+          47,
+          45.5,
+          45,
+          "907,324934,167977,562810,283122",
+        ],
+      ]
+    `)
+  })
+
   it('los retazos chicos no cuentan', () => {
     expect(usefulOffcuts([{ w: 80, h: 900 }, { w: 400, h: 1200 }, { w: 250, h: 250 }])).toEqual([{ w: 1200, h: 400 }])
   })

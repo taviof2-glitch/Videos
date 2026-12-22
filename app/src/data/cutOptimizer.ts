@@ -12,7 +12,7 @@ export type OptLayout = Layout & {
 
 /** Cómo va la pieza en la hoja: como caiga mejor, con su largo a lo largo de la hoja, o atravesada. */
 export type Turn = 'libre' | 'largo' | 'cruz'
-type Item = { i: number; w: number; h: number; m?: Turn }
+type Item = { i: number; w: number; h: number; m?: Turn; /** No cabe en la hoja normal: solo puede ir en un retazo. */ s?: boolean }
 /** Opciones del acomodo. */
 export type OptOpts = {
   /** Por pieza (mismo índice que `pieces`): no girarla aunque el material no tenga veta. */
@@ -27,7 +27,13 @@ export type OptOpts = {
   stock?: { l: number; a: number; q: number }[]
   /** Refilado de los retazos (mm); si no se dice, el mismo de la hoja. */
   stockRefile?: number
+  /** Solo el motor nuevo (`sheetPlan.ts`), para no mover lo ya guardado: los retazos van con el largo y ancho tal como se escribieron (su veta) y las piezas que no caben en la hoja pueden ir en un retazo más grande. */
+  exacto?: boolean
 }
+/** Los retazos del trabajo, uno por uno y de chico a grande. */
+export const stockList = (o: OptOpts, sr: number): { l: number; a: number }[] => (o.stock ?? []).filter((s) => s.l > 2 * sr && s.a > 2 * sr && s.q > 0).flatMap((s) => Array.from({ length: Math.min(50, Math.round(s.q)) }, () => (o.exacto ? { l: s.l, a: s.a } : { l: Math.max(s.l, s.a), a: Math.min(s.l, s.a) }))).sort((a, b) => a.l * a.a - b.l * b.a)
+/** ¿Cabe la pieza en un espacio de `W` x `H`, girándola solo si se vale? */
+export const fitsIn = (p: { l: number; a: number }, m: Turn, W: number, H: number) => (m !== 'cruz' && p.l <= W && p.a <= H) || (m !== 'largo' && p.a <= W && p.l <= H)
 /** `r`: refilado de esta hoja (los retazos pueden ir sin refilar). */
 type Open = { free: Free[]; placed: PlacedPiece[]; cuts: Cut[]; size?: { l: number; a: number }; r: number }
 type Stock = { l: number; a: number; r: number }
@@ -92,8 +98,10 @@ const blank = (sheet: SheetSpec, size?: Stock): Open => { const r = size ? size.
 function run(items: Item[], sheet: SheetSpec, fixed: boolean, sort: Sort | null, fit: Fit, split: Split, first = false, stock: Stock[] = []): Open[] {
   // Los retazos van abiertos desde el principio (los que queden vacíos se quitan al final).
   const sheets: Open[] = stock.map((s) => blank(sheet, s))
-  for (const it of sort ? [...items].sort(SORTS[sort]) : items) {
-    if (place(sheets, it, sheet, fixed, fit, split, first)) continue
+  const order = sort ? [...items].sort(SORTS[sort]) : items
+  // Las que solo caben en un retazo van primero; si no alcanzó el lugar, no abren hoja.
+  for (const it of order.some((x) => x.s) ? [...order.filter((x) => x.s), ...order.filter((x) => !x.s)] : order) {
+    if (place(sheets, it, sheet, fixed, fit, split, first) || it.s) continue
     sheets.push(blank(sheet))
     place([sheets[sheets.length - 1]], it, sheet, fixed, fit, split, first)
   }
@@ -104,7 +112,7 @@ function run(items: Item[], sheet: SheetSpec, fixed: boolean, sort: Sort | null,
  * Hoja por hoja: para cada hoja prueba varios órdenes y se queda con el que más la llena; lo que no cupo pasa a la
  * siguiente. Así las primeras hojas quedan muy llenas y suele ahorrarse la última.
  */
-function sheetBySheet(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Split[], stock: Stock[], tries: number, rnd: () => number): Open[] {
+function* sheetBySheet(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Split[], stock: Stock[], tries: number, rnd: () => number): Generator<void, Open[]> {
   let left = [...items].sort(SORTS.area)
   const out: Open[] = []
   const pending = [...stock]
@@ -122,6 +130,7 @@ function sheetBySheet(items: Item[], sheet: SheetSpec, fixed: boolean, splits: S
       for (const it of order) if (!place([sh], it, sheet, fixed, fit, split, true)) rest.push(it)
       const used = sh.placed.reduce((a, p) => a + p.w * p.h, 0)
       if (!best || used > best.used) best = { sh, rest, used }
+      yield
     }
     if (!best || !best.sh.placed.length) { if (size) continue; break }
     out.push(best.sh)
@@ -134,7 +143,7 @@ function sheetBySheet(items: Item[], sheet: SheetSpec, fixed: boolean, splits: S
  * Retazos primero, uno por uno: a cada retazo le busca las piezas que más lo llenan (probando varios órdenes y las piezas
  * giradas, empezando por las que ya traen la medida del ancho del retazo); lo que sobra se acomoda después en hojas.
  */
-function fillStock(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Split[], stock: Stock[], rnd: () => number): { opened: Open[]; rest: Item[] } {
+function* fillStock(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Split[], stock: Stock[], rnd: () => number): Generator<void, { opened: Open[]; rest: Item[] }> {
   let left = [...items]
   const opened: Open[] = []
   const sorts = Object.keys(SORTS) as Sort[], fits = Object.keys(FITS) as Fit[]
@@ -166,6 +175,7 @@ function fillStock(items: Item[], sheet: SheetSpec, fixed: boolean, splits: Spli
       for (const it of order) if (place([sh], it, sheet, fixed, fit, split, true)) ids.add(it)
       const used = sh.placed.reduce((a, p) => a + p.w * p.h, 0)
       if (!best || used > best.used) best = { sh, ids, used }
+      yield
     }
     if (!best || !best.used) continue
     opened.push(best.sh)
@@ -188,39 +198,46 @@ function score(all: Open[], goal: 'hojas' | 'cortes' = 'hojas'): [number, number
 }
 
 export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean, fast = false, o: OptOpts = {}): OptLayout {
+  const it = optimizeSteps(pieces, idx, sheet, fixed, fast, o)
+  for (;;) { const r = it.next(); if (r.done) return r.value }
+}
+
+/** Lo mismo que `optimize`, pero se detiene seguido (`yield`) para poder hacerlo por pedacitos sin trabar la pantalla. */
+export function* optimizeSteps(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean, fast = false, o: OptOpts = {}): Generator<void, OptLayout> {
   const W = sheet.l - 2 * sheet.refile, H = sheet.a - 2 * sheet.refile
   // Retazos de chico a grande: primero se intenta en el más chico donde quepa.
   const sr = Math.max(0, o.stockRefile ?? sheet.refile)
-  const stock: Stock[] = (o.stock ?? []).filter((s) => s.l > 2 * sr && s.a > 2 * sr && s.q > 0).flatMap((s) => Array.from({ length: Math.min(50, Math.round(s.q)) }, () => ({ l: Math.max(s.l, s.a), a: Math.min(s.l, s.a), r: sr }))).sort((a, b) => a.l * a.a - b.l * b.a)
+  const stock: Stock[] = stockList(o, sr).map((s) => ({ ...s, r: sr }))
   const items: Item[] = []
   const tooBig: number[] = []
   for (const i of idx) {
     const p = pieces[i]
     const m: Turn = o.turn?.[i] ?? (o.lock?.[i] || fixed ? 'largo' : 'libre')
-    const fits = (m !== 'cruz' && p.l <= W && p.a <= H) || (m !== 'largo' && p.a <= W && p.l <= H)
-    if (!fits) tooBig.push(i)
-    else for (let c = 0; c < p.q; c++) items.push({ i, w: p.l, h: p.a, m })
+    const s = !fitsIn(p, m, W, H)
+    if (s && !(o.exacto && stock.some((x) => fitsIn(p, m, x.l - 2 * sr, x.a - 2 * sr)))) tooBig.push(i)
+    else for (let c = 0; c < p.q; c++) items.push({ i, w: p.l, h: p.a, m, ...(s && { s }) })
   }
   let best: ReturnType<typeof run> | undefined
-  let bestScore: [number, number, number, number] | undefined
+  let bestScore: number[] | undefined
+  const some = items.some((x) => x.s), placedIn = (r: Open[]) => r.reduce((a, s) => a + s.placed.length, 0)
   let tried = 0
   // Con muchísimas piezas se prueban menos combinaciones para no trabar el teléfono.
   const sorts: Sort[] = items.length > 400 ? ['lado', 'area'] : ['lado', 'area', 'ancho', 'alto', 'perim']
   const splits: Split[] = o.dir === 'largo' ? ['horizontal'] : o.dir === 'ancho' ? ['vertical'] : items.length > 400 ? ['area', 'cortoEje'] : ['area', 'cortoEje', 'largoEje', 'horizontal', 'vertical']
   const keep = (r: ReturnType<typeof run>) => {
     tried++
-    const sc = score(r, o.goal)
+    const sc = [some ? items.length - placedIn(r) : 0, ...score(r, o.goal)]
     const better = !bestScore || sc.some((v, n) => sc.slice(0, n).every((x, m) => x === bestScore![m]) && v < bestScore![n])
     if (better) { best = r; bestScore = sc }
   }
   const fits: Fit[] = ['corto', 'largo', 'area']
-  for (const sort of sorts) for (const fit of fits) for (const split of splits) for (const first of [false, true]) keep(run(items, sheet, fixed, sort, fit, split, first, stock))
+  for (const sort of sorts) for (const fit of fits) for (const split of splits) for (const first of [false, true]) { keep(run(items, sheet, fixed, sort, fit, split, first, stock)); yield }
   // Con retazos: también se prueba llenar primero cada retazo con las piezas que mejor le quedan.
   if (stock.length && items.length) {
     let seed = 4242
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
-    const { opened, rest } = fillStock(items, sheet, fixed, splits, stock, rnd)
-    for (const sort of sorts) for (const fit of fits) for (const split of splits) keep([...opened, ...run(rest, sheet, fixed, sort, fit, split, false)])
+    const { opened, rest } = yield* fillStock(items, sheet, fixed, splits, stock, rnd)
+    for (const sort of sorts) for (const fit of fits) for (const split of splits) { keep([...opened, ...run(rest, sheet, fixed, sort, fit, split, false)]); yield }
   }
   // Si todavía usa más hojas que el mínimo posible, revuelve un poco el orden y vuelve a probar (siempre igual: la
   // «suerte» sale de una semilla fija, así el mismo despiece da el mismo acomodo).
@@ -230,11 +247,12 @@ export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixe
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
     const base = [...items].sort(SORTS.lado)
     const rounds = items.length > 150 ? 60 : 400
-    for (let n = 0; n < rounds && bestScore && bestScore[0] > minSheets; n++) {
+    for (let n = 0; n < rounds && bestScore && bestScore[1] > minSheets; n++) {
       const order = [...base]
       const swaps = 1 + Math.floor(rnd() * Math.max(2, order.length / 4))
       for (let k = 0; k < swaps; k++) { const a = Math.floor(rnd() * order.length), b = Math.min(order.length - 1, a + 1 + Math.floor(rnd() * 6)); [order[a], order[b]] = [order[b], order[a]] }
       keep(run(order, sheet, fixed, null, fits[n % 3], splits[n % splits.length], n % 2 === 0, stock))
+      yield
     }
   }
   // Hoja por hoja, llenando cada una lo más posible (más intentos mientras menos piezas sean).
@@ -242,9 +260,20 @@ export function optimize(pieces: BPiece[], idx: number[], sheet: SheetSpec, fixe
     let seed = 987654
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
     const tries = Math.max(10, Math.min(90, Math.round(6000 / items.length)))
-    for (let n = 0; n < (items.length > 150 ? 1 : 3); n++) keep(sheetBySheet(items, sheet, fixed, splits, stock, tries, rnd))
+    for (let n = 0; n < (items.length > 150 ? 1 : 3); n++) keep(yield* sheetBySheet(items, sheet, fixed, splits, stock, tries, rnd))
   }
   const sheets = best ?? []
+  if (some && placedIn(sheets) < items.length) {
+    // No hubo retazo para todas las piezas de esa medida: se avisa que no cabe y lo demás se acomoda sin ella.
+    const left = new Map<number, number>()
+    for (const x of items) if (x.s) left.set(x.i, (left.get(x.i) ?? 0) + 1)
+    for (const s of sheets) for (const p of s.placed) if (left.has(p.i)) left.set(p.i, left.get(p.i)! - 1)
+    const out = [...left].find(([, n]) => n > 0)?.[0]
+    if (out !== undefined) {
+      const l = yield* optimizeSteps(pieces, idx.filter((i) => i !== out), sheet, fixed, fast, o)
+      return { ...l, tooBig: idx.filter((i) => i === out || l.tooBig.includes(i)) }
+    }
+  }
   const area = sheet.l * sheet.a
   const cuts = sheets.map((s) => s.cuts)
   const all = cuts.flat()

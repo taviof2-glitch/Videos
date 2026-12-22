@@ -16,6 +16,10 @@ import { createContact } from './contacts'
 import { createProduct } from './products'
 import { createSale } from './transactions'
 import { startJob } from './jobs'
+import { aplicarCambios, cambiosDe, claveDe, clavesCortas, fichaDeForm, formInicial, leerFicha, resolverFicha, valoresDe, type FichaAviso } from './ficha'
+import { learnKey } from './priceLearning'
+import { displayName, itemKey, lineOf, quoterSettings, type QLine, type QuoterForm } from './quoter'
+import { esOtroCliente, type QuoteInbox, type Sobre } from './quoteInbox'
 import type { Business, Contact, PaymentMethod, Product, Transaction } from './types'
 
 const MAX_ROWS = 15
@@ -182,4 +186,135 @@ export async function executeSale(business: Business, a: SaleAction): Promise<Tr
 /** Resumen corto de la venta propuesta (queda en la conversación para que el asistente sepa qué propuso). */
 export function saleSummary(a: SaleAction): string {
   return `${a.cliente || 'sin cliente'}; ${a.productos.map((p) => `${p.cantidad} × ${p.nombre}${p.medidas ? ` (${p.medidas})` : ''} a $${p.precio}`).join(', ')}; ${a.pago}${a.anticipo ? `, anticipo $${a.anticipo}` : ''}${a.encargo ? ', encargo' : ''}`
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// «Cotiza un buró de 50»: de lo que entendió el asistente a un mueble con precio para el Cotizador
+
+const sinAcento = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+/** Solo quiere saber cuánto cuesta: se le dice, sin cambiarlo de pantalla. */
+export const soloPregunta = (q: string) => /\b(cuanto|que precio|en cuanto)\b.*\b(cuesta|cuestan|sale|salen|vale|valen|cobro|cobrar|costaria|saldria|seria|precio)\b/.test(sinAcento(q)) && !/\b(cotiza|cotizame|cotizale|cotizacion|hazme|hazle|arma|armame|agrega|agregale)\b/.test(sinAcento(q))
+/** Pidió además guardar o mandar: eso siempre lo confirma él, así que no se le mueve la pantalla. */
+export const pideGuardarOMandar = (q: string) => /\b(guarda|guardala|guardalo|guardame|manda|mandala|mandalo|mandale|mandame|mandaselo|mandasela|envia|enviala|envialo|enviale|enviaselo|enviasela|registra|registrala)\b/.test(sinAcento(q))
+
+/** Las claves con que el asistente dice qué mueble es; van en el resumen, que se queda en caché. */
+export const clavesParaCotizar = (business: Business) => `\nClaves para cotizar (clave=nombre: campos; [0/1] es no/sí):\n${clavesCortas(business)}`
+
+/** Lo que hay en el Cotizador, para «el mismo pero de 2.60». Vacío si no hay nada. */
+export function textoEnPantalla(business: Business, form: QuoterForm | undefined, cliente = '', lines: QLine[] = []): string {
+  if (!form) return ''
+  // Cada producto con su número: así «al buró ponle 60» dice a cuál y no se le cambia al de pantalla.
+  const otros = lines.slice(0, 10).map((l, i) => `${i + 1}: ${(esProducto(l.form) ? `${l.name}, cantidad ${l.q}` : fichaDeForm(l.form, business)).replace(/\n/g, ', ').slice(0, 200)}`)
+  return [`0 (en pantalla): ${fichaDeForm(form, business)}`, ...(cliente.trim() ? [`Cliente: ${cliente.trim()}`] : []), ...(otros.length ? ['Otros productos de esta cotización, con su número:', ...otros] : [])].join('\n').slice(0, 2900)
+}
+/** Un producto del inventario: tiene su precio de venta y no se le cambian medidas. */
+const esProducto = (f: QuoterForm) => f.type === 'otro' && !f.base && !f.serv && !f.parts?.length && !f.xmat && !f.xhrs
+
+/** Lo demás que hay en el Cotizador además del mueble en pantalla. `lines`: los otros productos, en el orden en que se numeran. */
+export type EnCotizador = { lines?: QLine[]; cliente?: string; quoteId?: string; mine?: { key: string; cents: number } }
+
+/** ¿Este trabajo es del mueble que nombró? El mismo mueble puede ir por medidas o con despiece exacto. */
+const esDe = (f: QuoterForm, clave: string, business: Business) => { const k = (claveDe(clave, business) ?? clave).replace(/^cot_/, ''); return valoresDe(f, business)?.clave.replace(/^cot_/, '') === k }
+
+export type Cotizado = {
+  /** Lo que se pone en el Cotizador; no viene si no se reconoció nada. */
+  inbox?: Omit<QuoteInbox, 'v' | 'id' | 'at'>
+  /** Se abre solo, o se queda como tarjeta en el chat. */
+  abrir: boolean; lines: string[]; precioCents: number; texto: string
+}
+
+/** Resuelve lo que mandó el asistente. El precio sale siempre del cálculo de la app. `form`: lo que hay en pantalla; `hay`: lo demás de esa cotización. */
+export async function prepararCotizacion(business: Business, raw: unknown, pregunta: string, form?: QuoterForm, hay: EnCotizador = {}): Promise<Cotizado | undefined> {
+  const { ficha, avisos: leidos } = leerFicha(raw)
+  if (ficha.accion === 'no_es_cotizacion' && !ficha.muebles.length) return undefined
+  const money = (c: number) => formatMoney(c, business.currency)
+  const { cfg, types, mats, over } = quoterSettings(business)
+  const tarjeta = ficha.accion === 'preguntar_precio' || soloPregunta(pregunta) || pideGuardarOMandar(pregunta)
+  const sinDireccion = (a: FichaAviso[]): FichaAviso[] => (ficha.cliente.direccion ? [...a, { mueble: 0, nivel: 'info', texto: `Dirección: ${ficha.cliente.direccion}` }] : a)
+  const di = (s: string) => s.replace(/[.\s]+$/, '')
+
+  const lines = hay.lines ?? [], cliente = hay.cliente ?? ''
+  // El flete va en un solo producto de la cotización: de ahí sale la distancia de la obra.
+  const kmObra = form && (form.km > 0 ? form.km : lines.find((l) => l.form.km > 0)?.form.km ?? 0)
+  const sobre: Sobre | undefined = form && { key: itemKey(form), cliente, ...(hay.quoteId && { quoteId: hay.quoteId }), ...(kmObra && { km: kmObra }) }
+  const nombreDe = (g: QuoterForm) => displayName(types, g, cfg)
+  const nada = (texto: string): Cotizado => ({ abrir: false, lines: [texto], precioCents: 0, texto })
+  let cambiaPorOtro = false
+  if (ficha.accion === 'cambiar') {
+    if (!form && !ficha.muebles.length) return { abrir: false, lines: ['No hay ningún mueble en el Cotizador para cambiar. Dime cuál quieres cotizar y sus medidas.'], precioCents: 0, texto: 'No hay ningún mueble en el Cotizador para cambiar. Dime cuál cotizo.' }
+    const todos = cambiosDe(ficha), pide = ficha.muebles[0]?.clave
+    const paraOtro = esOtroCliente(cliente, ficha.cliente.nombre)
+    const k = pide && claveDe(pide, business), deEse = k ? formInicial(k, business) : undefined
+    if (form && !todos.length && ficha.cliente.nombre && (!pide || esDe(form, pide, business))) {
+      // «La misma pero para Beto»: con otro cliente es otra cotización, con todo lo que lleva esta.
+      if (!paraOtro && cliente.trim()) return nada(`Esa cotización ya es de ${cliente.trim()}.`)
+      const nuevo = { ...form, ...(ficha.cliente.km !== undefined && { km: ficha.cliente.km }) }
+      const line = lineOf(cfg, types, nuevo, mats, over), total = line.priceCents + (paraOtro ? lines.reduce((a, l) => a + l.priceCents, 0) : 0)
+      const que = `${nombreDe(nuevo)}${paraOtro && lines.length ? ` y ${lines.length === 1 ? 'otro producto' : `otros ${lines.length} productos`}` : ''}, para ${ficha.cliente.nombre}`
+      // La copia lleva lo sugerido: si a este cliente se le puso otro precio, se dice.
+      const suyo = paraOtro && hay.mine && hay.mine.key === learnKey(form) && hay.mine.cents !== lineOf(cfg, types, form, mats, over).priceCents ? hay.mine.cents : undefined
+      const ojo = suyo === undefined ? undefined : `A ${cliente.trim()} le pusiste tu precio de ${money(suyo)} en ${nombreDe(form)}; aquí va lo sugerido.`
+      return {
+        abrir: !tarjeta, precioCents: total, lines: [que, `Precio: ${money(total)}`, ...(ojo ? [ojo] : [])], texto: `${que}. Sale en ${money(total)}.${ojo ? ` ${ojo}` : ''}`,
+        inbox: { accion: paraOtro ? 'nueva' : 'cambiar', origen: 'asistente', items: [{ kind: 'form', form: nuevo, label: nombreDe(nuevo) }], ...(paraOtro ? { lines, entendi: que } : { cambio: [`Cliente: ${ficha.cliente.nombre}`], sobre }), avisos: sinDireccion(ojo ? [...leidos, { mueble: 0, nivel: 'revisar', texto: ojo }] : leidos), client: ficha.cliente, precioVistoCents: total },
+      }
+    }
+    // ¿A cuál? Primero el número que dijo; si no, el que nombró; si no nombró ninguno, el de pantalla. Nunca a otro por error.
+    const num = todos.find((c) => c.mueble > 0)?.mueble ?? 0
+    let en = -1   // -1: el de pantalla
+    if (form && num > 0) {
+      if (!lines[num - 1]) return nada(`En esta cotización no hay un producto ${num}. Dime cuál cambio.`)
+      en = num - 1
+    } else if (form && pide && !esDe(form, pide, business)) {
+      const son = lines.flatMap((l, i) => (esDe(l.form, pide, business) ? [i] : []))
+      if (son.length > 1) return nada(`Hay ${son.length} iguales de ese tipo: ${son.map((i) => `producto ${i + 1}, ${fichaDeForm(lines[i].form, business).split('\n')[0].slice(0, 90)}`).join('; ')}. Dime cuál cambio.`)
+      if (son.length) en = son[0]
+      else if (ficha.cambios.length) return nada(`En esta cotización no hay ${deEse ? `«${nombreDe(deEse)}»` : 'ese mueble'}, así que no cambié nada. Dime cuál cambio o pídeme agregarlo.`)
+      else cambiaPorOtro = true
+    }
+    if (form && !cambiaPorOtro) {
+      const actual = en < 0 ? form : lines[en].form
+      if (en >= 0 && esProducto(actual)) return nada(`«${lines[en].name}» es de tu inventario: cámbialo en el Cotizador.`)
+      const suyos = todos.filter((c) => c.mueble === num)
+      const r = aplicarCambios(actual, suyos.map((c) => ({ ...c, mueble: 0 })), business)
+      const nuevo = { ...r.form, ...(paraOtro && !(r.form.km > 0) && kmObra && { km: kmObra }), ...((en < 0 || paraOtro) && ficha.cliente.km !== undefined && { km: ficha.cliente.km }) }
+      const line = lineOf(cfg, types, nuevo, mats, over), nombre = nombreDe(nuevo)
+      const avisos = sinDireccion([...leidos, ...r.avisos, ...(suyos.length < todos.length ? [{ mueble: 0, nivel: 'revisar' as const, texto: `Solo cambié ${nombre}. Dime aparte lo de los otros.` }] : [])])
+      const cambio = en < 0 ? r.antesDespues : r.antesDespues.map((t, i) => (i ? t : `${nombre} · ${t}`))
+      const que = r.antesDespues.join(' · ')
+      const hizo = r.antesDespues.length > 0 || (en < 0 && ficha.cliente.km !== undefined)
+      // Con «Mi precio» puesto, en pantalla se cobra ese: se dicen los dos para que no parezcan distintos.
+      const suyo = en < 0 && !paraOtro && hay.mine && hay.mine.key === learnKey(nuevo) && hay.mine.cents !== line.priceCents ? hay.mine.cents : undefined
+      const sale = suyo === undefined ? `Sale en ${money(line.priceCents)}.` : `Lo sugerido es ${money(line.priceCents)}; tienes puesto tu precio de ${money(suyo)}.`
+      return {
+        abrir: !tarjeta && hizo, precioCents: line.priceCents, lines: [nombre, ...(r.antesDespues.length ? r.antesDespues : ['Sin cambios']), suyo === undefined ? `Precio: ${money(line.priceCents)}` : sale, ...avisos.map((a) => a.texto)],
+        texto: que ? `${nombre}, ${que}. ${sale}` : hizo ? `${nombre}. ${sale}` : `No le pude cambiar eso a ${nombre}.`,
+        inbox: { accion: 'cambiar', origen: 'asistente', items: [{ kind: 'form', form: nuevo, label: nombre }], cambio, avisos, preguntas: r.preguntas, client: ficha.cliente, desc: r.desc, precioVistoCents: line.priceCents, sobre, ...(en >= 0 && { renglon: itemKey(lines[en].form) }) },
+      }
+    }
+  }
+
+  const [products, quotes] = await Promise.all([listProducts(business.id), listQuotes(business.id)])
+  const usados: Record<string, number> = {}
+  for (const q of quotes) if (q.quoter) { const k = learnKey(q.quoter); usados[k] = (usados[k] ?? 0) + 1 }
+  const r = resolverFicha(ficha, business, products, usados)
+  const avisos = sinDireccion([...leidos, ...r.avisos])
+  if (!r.items.length) return { abrir: false, lines: [...(avisos.length ? avisos.map((a) => a.texto) : ['No reconocí qué mueble es.']), 'Dímelo con otras palabras o elígelo tú en el Cotizador.'], precioCents: 0, texto: 'No reconocí qué mueble es. Dímelo con otras palabras o elígelo en el Cotizador.' }
+  let precioCents = r.precioCents
+  const uno = r.items[0]
+  if (cambiaPorOtro && form && uno.kind === 'form') {
+    // El mueble que entra se queda con el flete del que sale: ni se pierde ni se cobra dos veces.
+    const km = r.cliente.km ?? (esOtroCliente(cliente, r.cliente.nombre) ? kmObra! : form.km)
+    if (km !== uno.form.km) {
+      const con = { ...uno.form, km }
+      if (precioCents > 0) precioCents += lineOf(cfg, types, con, mats, over).priceCents - lineOf(cfg, types, uno.form, mats, over).priceCents
+      r.items[0] = { ...uno, form: con }
+    }
+  }
+  const accion = ficha.accion === 'agregar' ? 'agregar' : cambiaPorOtro ? 'cambiar' : 'auto'
+  return {
+    abrir: !tarjeta, precioCents: precioCents, lines: [r.entendi, precioCents > 0 ? `Precio: ${money(precioCents)}` : 'Falta un dato para darle precio.', ...avisos.map((a) => a.texto), ...r.preguntas.map((p) => p.texto)],
+    texto: `${di(r.entendi)}. ${precioCents > 0 ? `Sale en ${money(precioCents)}.` : 'Falta un dato para darle precio.'}`,
+    inbox: { accion, ...(accion !== 'auto' && { sobre }), origen: 'asistente', items: r.items, entendi: r.entendi, avisos, preguntas: r.preguntas, client: r.cliente, ...(r.cliente.km !== undefined && { km: r.cliente.km }), desc: r.desc, precioVistoCents: precioCents },
+  }
 }

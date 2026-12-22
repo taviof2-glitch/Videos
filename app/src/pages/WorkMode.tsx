@@ -95,7 +95,7 @@ export default function WorkMode({ business }: { business: Business }) {
           <small className="muted">Toca una pieza para marcarla: cortada, enchapada, armada.</small>
           <ul className="wm-pieces">
             {units.map((u) => { const st = stateOf(job, u.no); return (
-              <li key={u.no}><button type="button" className={`s${st}`} onClick={() => void setPieceState(item.id, u.no, st >= 3 ? 0 : nextState(st, u.mdf)).catch((e) => setError(explicar(e, 'marcar la pieza')))}>
+              <li key={u.no}><button type="button" className={`s${st}`} onClick={() => void setPieceState(item.id, u.no, st >= 3 ? 0 : nextState(st, u.mdf), data).catch((e) => setError(explicar(e, 'marcar la pieza')))}>
                 <b>#{u.no}</b><span>{u.name}<small>{u.l} × {u.a} mm</small></span><i>{PIECE_STATES[st]}</i>
               </button></li>
             ) })}

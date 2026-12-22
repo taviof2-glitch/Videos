@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { FurnitureGuess } from '../sync/assistant'
+import { formDeIntent } from './photoCatalog'
+import type { Business } from './types'
 import { baseTitle, calcBase, cutText, defaultValues, templateOf, type BaseState } from './bases'
 import { DEFAULT_CONFIG, DEFAULT_MATS, quoterSettings } from './quoter'
 
@@ -179,5 +182,25 @@ describe('barra de recepción en Cotizar', () => {
     expect(text).toContain('2 cajoneras de 3 cajones')
     expect(text).toContain('luz LED')
     expect(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, { ...f, q: 2 }).priceCents).toBeGreaterThan(r.priceCents)
+  })
+})
+
+describe('la foto siempre llega a Cotizar con precio', () => {
+  const b = { id: 'b', currency: 'MXN' } as Business
+  const g = (key: string, values: Record<string, number> = {}): FurnitureGuess => ({ key, values, explanation: '', assumptions: [], confidence: 'alta' })
+  const { cfg, types, mats, over } = quoterSettings(b)
+  it('mueble, cocina y servicio quedan como un trabajo con precio', () => {
+    for (const key of ['buro', 'cot_cocina_inf', 'cot_closet', 'srv_espejo', 'tabla_picar']) {
+      const i = photoIntent(g(key), b, [])
+      const x = i && formDeIntent(i, b)
+      expect([key, x?.kind]).toEqual([key, 'form'])
+      if (x?.kind === 'form') expect(calcQuote(cfg, types, x.form, mats, over).priceCents).toBeGreaterThan(0)
+    }
+  })
+  it('los iguales y el tablero del mueble que estaba en pantalla no se heredan', () => {
+    const antes = { ...state('madera').opts, iguales: 4 }
+    const i = photoIntent(g('buro'), b, [], antes)
+    expect(i?.kind === 'base' && i.state.opts.iguales).toBe(1)
+    expect(i?.kind === 'base' && i.state.opts.tablero).toBeUndefined()
   })
 })

@@ -1,7 +1,7 @@
 // Genera dist-artifact/conta.html: toda la app (JS y CSS) dentro de un solo archivo, lista para publicarla
 // como página en claude.ai. Uso: npm run build:artifact
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const out = 'dist-artifact'
@@ -17,6 +17,9 @@ const html = readFileSync(join(out, 'build', 'index.html'), 'utf8')
 const scripts = [...html.matchAll(/<script[^>]*\ssrc="\.?\/?([^"]+)"[^>]*><\/script>/g)].map((m) => m[1])
 const styles = [...html.matchAll(/<link[^>]*rel="stylesheet"[^>]*\shref="\.?\/?([^"]+)"[^>]*>/g)].map((m) => m[1])
 if (scripts.length !== 1) throw new Error(`Se esperaba un solo script y hay ${scripts.length}: ${scripts}`)
+// Si quedara otro archivo de código, esa parte de la app no abriría: la página es una sola. (Lo de public/ se copia tal cual y aquí no se usa.)
+const extra = readdirSync(join(out, 'build'), { recursive: true }).map(String).filter((f) => /\.m?js$/.test(f) && f !== scripts[0] && !existsSync(join('public', f)))
+if (extra.length) throw new Error(`La app quedó partida y la página no los trae: ${extra.join(', ')}`)
 if (styles.length === 0) throw new Error('La página no trae hoja de estilos')
 
 const read = (f) => readFileSync(join(out, 'build', f), 'utf8')

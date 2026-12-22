@@ -89,7 +89,8 @@ function CutOrder({ sheet }: { sheet: CutSheet }) {
  */
 export default function WorkCuts({ item, business, onError }: { item: JobItem; business: Business; onError: (m: string) => void }) {
   const plan = useMemo(() => cutPlan(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
-  const drill = useMemo(() => new Map(drillPlans(shopData(item.quote, business, item.job, item.hint ?? item.title).pieces).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [item.quote, business, item.job, item.hint ?? item.title])
+  const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
+  const drill = useMemo(() => new Map(drillPlans(data.pieces).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [data])
   const [filter, setFilter] = useState<Filter>('todas')
   const [open, setOpen] = useState<number | null>(null)
   // De dónde se escogió la pieza: tocando el dibujo sale su ficha justo debajo de la hoja; tocando la lista se abre ahí.
@@ -111,10 +112,10 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
     const st = stateOf(job, no)
     if (st > 1) return onError('Esa pieza ya está enchapada o armada: cámbiala en «Todas las piezas».')
     onError('')
-    void setPieceState(item.id, no, st ? 0 : 1).catch((e) => onError(explicar(e, 'guardar el corte')))
+    void setPieceState(item.id, no, st ? 0 : 1, data).catch((e) => onError(explicar(e, 'guardar el corte')))
   }
   const sheetAll = (nos: number[]) => void (async () => {
-    for (const no of nos) if (stateOf(job, no) < 1) await setPieceState(item.id, no, 1)
+    for (const no of nos) if (stateOf(job, no) < 1) await setPieceState(item.id, no, 1, data)
   })().catch((e) => onError(explicar(e, 'guardar el corte')))
   const [sent, setSent] = useState('')
   // El archivo se arma antes, para que al tocar el botón el menú de compartir abra al instante (si tarda, el teléfono lo bloquea).

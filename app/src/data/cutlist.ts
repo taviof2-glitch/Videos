@@ -50,6 +50,8 @@ export type CutSpec = {
   costados?: number
   /** No lleva fondo trasero (los fondos de cajón sí van). */
   sinFondo?: boolean
+  /** 2 = arma las piezas corregidas (ver carpentry.ts). Sin esto, el despiece de siempre. */
+  tv?: 2
 }
 
 export type PuertaTipo = 'abatible' | 'corrediza'
@@ -225,12 +227,12 @@ export function cutList(s: CutSpec): Piece[] {
     if (qty > 0 && largo > 0 && ancho > 0) raw.push({ name, qty, largo: r1(Math.max(largo, ancho)), ancho: r1(Math.min(largo, ancho)), material, modulo })
   }
 
-  /** Las piezas de `n` cajones para un hueco de ese ancho. */
-  const drawers = (n: number, hueco: number, frenteAlto: number) => {
+  /** Las piezas de `n` cajones para un hueco de ese ancho (`frente`: ancho del frente si no es el de siempre). */
+  const drawers = (n: number, hueco: number, frenteAlto: number, frente = hueco + t - LUZ, cajaAlto = CAJA_CAJON) => {
     const caja = hueco - 2 * CORREDERA
-    add('Frente de cajón', n, hueco + t - LUZ, frenteAlto - LUZ)
-    add('Lateral de cajón', n * 2, F - 5, CAJA_CAJON)
-    add('Frente y trasera de caja', n * 2, caja - 2 * t, CAJA_CAJON)
+    add('Frente de cajón', n, frente, frenteAlto - LUZ)
+    add('Lateral de cajón', n * 2, F - 5, cajaAlto)
+    add('Frente y trasera de caja', n * 2, caja - 2 * t, cajaAlto)
     add('Fondo de cajón', n, caja - 0.2, F - 5, 'fondo')
   }
 
@@ -316,12 +318,27 @@ export function cutList(s: CutSpec): Piece[] {
       add(PIEZA.repisa, entrepanos * (veces - nCaj), hueco - 0.2, F - 2)
       if (puertas) add('Puerta', puertas * (veces - nCaj), cuerpo - LUZ, w / puertas - LUZ)
       // Módulos con cajones: solo cajones, con los frentes repartidos en todo el alto.
-      if (nCaj) drawers(cajones * nCaj, interior, cuerpo / cajones)
+      if (nCaj) drawers(cajones * nCaj, interior, cuerpo / cajones, s.tv ? w - LUZ : undefined)
       continue
     }
 
     add(PIEZA.repisa, entrepanos, hueco - 0.2, F - 2)
     const puertas = int(s.puertas)
+    if (s.tv && puertas && cajones) {
+      // Puertas y cajones no pueden ir uno sobre otro: con divisiones, los cajones van apilados en el primer hueco y las
+      // puertas tapan lo demás; sin divisiones, los cajones van arriba a todo el ancho y las puertas abajo.
+      if (divisiones) {
+        const frente = hueco + 1.5 * t
+        const alto = cuerpo / cajones <= 30 ? cuerpo / cajones : FRENTE_CAJON
+        drawers(cajones, hueco, alto, frente - LUZ, Math.min(CAJA_CAJON, alto - 4))
+        add('Puerta', puertas, cuerpo - LUZ, (w - frente) / puertas - LUZ)
+      } else {
+        const alto = Math.min(FRENTE_CAJON, cuerpo / 2 / cajones)
+        drawers(cajones, hueco, alto, w - LUZ, Math.min(CAJA_CAJON, alto - 4))
+        add('Puerta', puertas, cuerpo - cajones * alto - LUZ, w / puertas - LUZ)
+      }
+      continue
+    }
     if (puertas) add('Puerta', puertas, cuerpo - LUZ, w / puertas - LUZ)
     if (cajones) drawers(cajones, hueco, FRENTE_CAJON)
   }

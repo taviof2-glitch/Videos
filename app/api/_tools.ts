@@ -135,7 +135,7 @@ export const TOOLS: Anthropic.Tool[] = [
     telefono: str('Teléfono si lo dieron y no está guardado; vacío si no.'),
     texto: str('El mensaje completo, cordial y corto.'),
   }),
-  tool('abrir_pantalla', 'Lleva a una pantalla de la app cuando lo que piden se hace mejor ahí (ver la ruta del día, lista para instalar, campañas, Bases y despiece, retacera, vista 3D, galería, corte, estadísticas, respaldos, datos del negocio, etc.).', {
+  tool('abrir_pantalla', 'Lleva a una pantalla de la app cuando lo que piden se hace mejor ahí (ver la ruta del día, lista para instalar, campañas, despiece, retacera, vista 3D, galería, corte, estadísticas, respaldos, datos del negocio, etc.).', {
     pantalla: { type: 'string', enum: ['inicio', 'agenda', 'obras', 'cotizaciones', 'cotizador', 'material', 'campanas', 'galeria', 'corte', 'estadisticas', 'pedidos', 'clientes', 'proveedores', 'inventario', 'compras', 'pagos', 'deudas', 'negocio', 'mas', 'catalogo', 'balance', 'cuenta', 'plan', 'buscar', 'material_necesario', 'herramientas', 'casa', 'disenar', 'cocina3d', 'cortes', 'plano', 'plano_casa', 'mi_dinero'] },
     motivo: str('Qué va a encontrar ahí, en una frase.'),
   }),
@@ -146,11 +146,54 @@ export const TOOLS: Anthropic.Tool[] = [
   }),
 ]
 
-export const TOOL_NAMES = new Set(TOOLS.map((t) => t.name))
+/** Cotizar un mueble: solo dice qué se entendió; medidas, reparto y precio los hace la app. Sin estricto (`STRICT`): su forma ya es grande. */
+const COTIZAR: Anthropic.Tool = {
+  name: 'cotizar_mueble',
+  description: 'Arma en el Cotizador uno o varios muebles, servicios o productos del inventario, o cambia el que está en pantalla. Úsala siempre que pidan cotizar, armar, agregar o cambiar un mueble, o pregunten cuánto cuesta uno. Tú solo dices qué se entendió, con las palabras y los números tal como se dijeron: la app convierte unidades, reparte cajones y puertas y calcula el precio. Nunca mandes ni digas un precio.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      accion: { type: 'string', enum: ['nuevo', 'agregar', 'cambiar', 'preguntar_precio', 'no_es_cotizacion'], description: 'nuevo: otra cotización. agregar: «también», «agrégale otro mueble» a la que está en pantalla. cambiar: «el mismo pero…», «ahora de…», «quítale un cajón», «al buró ponle…» sobre lo que hay en <en_pantalla>; también «la misma pero para Beto» (con el cliente y sin cambios). preguntar_precio: solo quieren saber cuánto cuesta, sin pedir la cotización.' },
+      muebles: {
+        type: 'array', description: 'Vacío con accion cambiar, salvo que pidan poner otro mueble en lugar del de pantalla.',
+        items: {
+          type: 'object',
+          properties: {
+            clave: str('La clave exacta de la lista «Claves para cotizar» del resumen (o prod_ y el id corto de un producto del inventario).'), cantidad: num('Cuántos iguales; 1 si no lo dicen.'),
+            datos: {
+              type: 'array', description: 'Solo lo que se dijo. Lo que no se dijo, no se manda.',
+              items: { type: 'object', properties: { campo: str('Campo de esa clave.'), valor: num('El número tal como se dijo, sin convertir: 2.40, 45, 6. Cajones y puertas: el total del mueble. Opciones: el número de la opción (0 no, 1 sí).'), unidad: { type: 'string', enum: ['mm', 'cm', 'm', 'pulgada', 'pieza', 'sin_unidad'], description: 'La que se dijo; sin_unidad si no la dijeron.' }, dicho: str('Las palabras exactas.') }, required: ['campo', 'valor', 'unidad', 'dicho'], additionalProperties: false },
+            },
+            color: str('Color; vacío si no.'), material: str('Material; vacío si no.'), detalles: { type: 'array', items: { type: 'string' }, description: 'Lo demás que pidió y no es un campo.' },
+          },
+          required: ['clave', 'cantidad', 'datos', 'color', 'material', 'detalles'], additionalProperties: false,
+        },
+      },
+      cambios: {
+        type: 'array', description: 'Solo con accion cambiar: qué se mueve, de uno solo de los muebles de <en_pantalla>.',
+        items: { type: 'object', properties: { mueble: num('El número que trae en <en_pantalla>: 0 es el que se está armando; 1, 2… los otros productos de la cotización. Si nombran uno («al buró ponle 60»), el número de ese, no 0.'), campo: str('Campo, o color, material, cantidad.'), op: { type: 'string', enum: ['poner', 'sumar', 'quitar'], description: 'poner: queda en ese valor. sumar o quitar: se le mueve ese tanto.' }, valor: num('El número tal como se dijo.'), unidad: { type: 'string', enum: ['mm', 'cm', 'm', 'pulgada', 'pieza', 'sin_unidad'] }, texto: str('Para color o material.') }, required: ['mueble', 'campo', 'op'], additionalProperties: false },
+      },
+      falta: { type: 'array', items: { type: 'string' }, description: 'Como mucho 2 campos sin los que el precio no sirve (por ejemplo forma en una cocina, puertas en un clóset). Vacío si con lo dicho alcanza.' },
+      cliente: {
+        type: 'object', description: 'Solo lo que se dijo del cliente.',
+        properties: { nombre: { type: 'string' }, telefono: { type: 'string' }, cuando: str('Para cuándo, con sus palabras.'), fecha: str('AAAA-MM-DD si se puede sacar con la fecha de hoy.'), direccion: { type: 'string' }, resumen: { type: 'string' }, km: num('Kilómetros de ida, solo si los dijeron.') }, additionalProperties: false,
+      },
+    },
+    required: ['accion', 'muebles', 'cambios', 'falta', 'cliente'], additionalProperties: false,
+  },
+}
+
+/** Las herramientas para esta app: las de siempre y, solo si la app ya sabe recibirla, cotizar un mueble. */
+export function toolsFor(cotiza: boolean): Anthropic.Tool[] {
+  if (!cotiza) return TOOLS
+  return [...TOOLS.map((t) => (t.name === 'proponer_cotizacion' ? { ...t, description: 'Prepara una cotización con el precio que dictó el dueño. Úsala solo cuando él diga el precio; si no lo dice, usa cotizar_mueble.' } : t)), COTIZAR]
+}
+
+export const TOOL_NAMES = new Set([...TOOLS, COTIZAR].map((t) => t.name))
 
 /** Rellena los campos que el modelo no mandó (herramientas no estrictas): texto vacío, -1 donde «-1 para no cambiarlo», 0, false o []. */
 export function fillDefaults(name: string, input: Record<string, unknown>): Record<string, unknown> {
-  const t = TOOLS.find((x) => x.name === name)
+  const t = [...TOOLS, COTIZAR].find((x) => x.name === name)
   const props = (t?.input_schema.properties ?? {}) as Record<string, { type?: string; description?: string; enum?: unknown[] }>
   const out: Record<string, unknown> = { ...input }
   for (const [k, p] of Object.entries(props)) {

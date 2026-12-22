@@ -1,8 +1,10 @@
 // Cotizar desde una foto, de todo: muebles de Bases, tablas de picar, trabajos de Cotizar (closets, cocinas, escritorio…),
 // servicios de obra y productos del inventario. Arma la lista que ve el asistente y convierte su respuesta en qué abrir.
-import { defaultValues, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
+import { defaultOpts, defaultValues, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
 import { DEFAULT_SPECS, type CutSpec } from './cutlist'
-import { TABLAS_KEY, type TablasSpec, BOARD_KEY, BUILTIN_MEASURED, DEFAULT_DESK, DEFAULT_SIMPLE, DESK_KEY, MEASURED_KIND, SIMPLE_KEY, quoterSettings, type BoardSpec, type DeskSpec, type SimpleCloset } from './quoter'
+import { formDeBase, formDeServicio, repartir } from './ficha'
+import type { EntradaItem } from './quoteInbox'
+import { DEFAULT_FORM, RECEPTION_KEY, type QuoterForm, TABLAS_KEY, type TablasSpec, BOARD_KEY, BUILTIN_MEASURED, DEFAULT_DESK, DEFAULT_SIMPLE, DESK_KEY, MEASURED_KIND, SIMPLE_KEY, quoterSettings, type BoardSpec, type DeskSpec, type SimpleCloset } from './quoter'
 import { isOn, serviceDefaults, SERVICES, type ServState } from './services'
 import type { Business, Product } from './types'
 
@@ -65,13 +67,13 @@ export function boardFromGuess(v: Record<string, number>): { board: BoardSpec; q
 
 const MED_FIELDS = (s: CutSpec): Field[] => [
   { k: 'largo', label: 'Largo o ancho del frente (cm)', def: s.largo }, { k: 'alto', label: 'Alto (cm)', def: s.alto }, { k: 'fondo', label: 'Fondo (cm)', def: s.fondo },
-  { k: 'puertas', label: 'Puertas (abatibles o corredizas, cuéntalas todas)', def: s.puertas }, { k: 'cajones', label: 'Cajones', def: s.cajones }, { k: 'entrepanos', label: 'Entrepaños o repisas', def: s.entrepanos },
+  { k: 'puertas', label: 'Puertas en total (abatibles o corredizas, cuéntalas todas)', def: s.puertas }, { k: 'cajones', label: 'Cajones en total (cuéntalos todos)', def: s.cajones }, { k: 'entrepanos', label: 'Entrepaños o repisas', def: s.entrepanos },
 ]
 
 /** Todo lo que el negocio cotiza, como lista para el asistente. */
 export function photoCatalog(business: Business, products: Product[] = []): PhotoItem[] {
   const { types, serv } = quoterSettings(business)
-  const bases: PhotoItem[] = TEMPLATES.filter((t) => t.key !== 'cocina' && t.key !== 'disenador').map((t) => ({ key: t.key, name: `${t.name} (Bases, despiece en mm)`, group: t.group, fields: t.fields.map((f) => ({ k: f.k, label: f.label, def: f.def, ...(f.choices && { choices: f.choices }) })) }))
+  const bases: PhotoItem[] = TEMPLATES.filter((t) => t.key !== 'cocina' && t.key !== 'disenador').map((t) => ({ key: t.key, name: `${t.name} (despiece exacto, medidas en mm)`, group: t.group, fields: t.fields.map((f) => ({ k: f.k, label: f.label, def: f.def, ...(f.choices && { choices: f.choices }) })) }))
   const cot: PhotoItem[] = []
   for (const [k, t] of Object.entries(types)) {
     if (k === 'otro' || safe(k) !== k) continue
@@ -87,8 +89,8 @@ export function photoCatalog(business: Business, products: Product[] = []): Phot
   return [...bases, BOARD_ITEM, ...(TABLAS_KEY in types ? [] : [TABLAS_ITEM]), ...cot, ...srv, ...prods]
 }
 
-/** Qué abrir con la respuesta del asistente. */
-export function photoIntent(g: PhotoGuess, business: Business, products: Product[], baseOpts: BaseOpts): PhotoIntent | undefined {
+/** Qué abrir con la respuesta del asistente. Las opciones son las de fábrica: nada del mueble que estaba en pantalla se hereda. */
+export function photoIntent(g: PhotoGuess, business: Business, products: Product[], _antes?: BaseOpts): PhotoIntent | undefined {
   const v = g.values
   const n = (k: string, def: number) => (Number.isFinite(v[k]) && v[k] > 0 ? v[k] : def)
   if (g.key === TABLAS_KEY) {
@@ -118,7 +120,15 @@ export function photoIntent(g: PhotoGuess, business: Business, products: Product
     const label = types[type]?.n ?? BUILTIN_MEASURED[type] ?? type
     if (kind) {
       const d = DEFAULT_SPECS[kind]
-      return { kind: 'cotizar', type, q: 1, med: { ...d, largo: n('largo', d.largo), alto: n('alto', d.alto), fondo: n('fondo', d.fondo), puertas: v.corredizas === 1 && !(v.puertas > 0) ? 2 : Math.round(v.puertas ?? d.puertas), cajones: Math.round(v.cajones ?? d.cajones), entrepanos: Math.round(v.entrepanos ?? d.entrepanos), ...(kind === 'closet' && v.corredizas !== undefined && { puertaTipo: v.corredizas === 1 ? 'corrediza' : 'abatible' }) }, label }
+      const med: CutSpec = { ...d, largo: n('largo', d.largo), alto: n('alto', d.alto), fondo: n('fondo', d.fondo), puertas: v.corredizas === 1 && !(v.puertas > 0) ? 2 : Math.round(v.puertas ?? d.puertas), cajones: Math.round(v.cajones ?? d.cajones), entrepanos: Math.round(v.entrepanos ?? d.entrepanos), ...(kind === 'closet' && v.corredizas !== undefined && { puertaTipo: v.corredizas === 1 ? 'corrediza' : 'abatible' }) }
+      // Los cajones y puertas que cuenta el asistente son del mueble completo: aquí se reparten por torre o módulo.
+      const r = repartir(g.key, { largo: med.largo }, { ...(v.cajones !== undefined && { cajones: v.cajones }), ...(v.puertas !== undefined && !(v.corredizas === 1 && !(v.puertas > 0)) && { puertas: v.puertas }) }).values
+      if (r.cajones !== undefined) med.cajones = r.cajones
+      if (r.puertas !== undefined) med.puertas = kind === 'closet' && v.corredizas === 1 ? Math.max(2, r.puertas) : r.puertas
+      if (r.modCajones !== undefined) med.modCajones = r.modCajones
+      if (r.nMod !== undefined) med.nMod = r.nMod
+      if (kind === 'closet' && r.torres !== undefined) med.divisiones = r.torres - 1
+      return { kind: 'cotizar', type, q: 1, med, label }
     }
     if (type in types) return { kind: 'cotizar', type, q: n('cantidad', 1), label }
     return undefined
@@ -126,5 +136,24 @@ export function photoIntent(g: PhotoGuess, business: Business, products: Product
   const t = TEMPLATES.find((x) => x.key === g.key)
   if (!t) return undefined
   const tt = templateOf(t.key)
-  return { kind: 'base', state: { key: tt.key, values: { ...defaultValues(tt), ...v }, opts: { ...baseOpts, fondo: tt.fondo, cubierta: false } }, label: tt.name }
+  return { kind: 'base', state: { key: tt.key, values: { ...defaultValues(tt), ...v }, opts: { ...defaultOpts(quoterSettings(business).cfg, tt), cubierta: false } }, label: tt.name }
+}
+
+/** Lo que reconoció la foto, como trabajo listo para el Cotizador (siempre ahí, nunca en otra pestaña). */
+export function formDeIntent(i: PhotoIntent, business: Business): EntradaItem {
+  const nueva = (type: string, x: Partial<QuoterForm>): EntradaItem => ({ kind: 'form', label: i.label, form: { type, q: 1, km: DEFAULT_FORM.km, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, ...x } })
+  switch (i.kind) {
+    case 'product': return { kind: 'product', productId: i.product.id, q: i.q, label: i.label }
+    case 'board': return nueva(BOARD_KEY, { board: i.board, q: i.q })
+    case 'tablas': return nueva(TABLAS_KEY, { tablas: i.tablas })
+    case 'serv': return { kind: 'form', label: i.label, form: formDeServicio(i.serv, business) }
+    case 'cotizar': return nueva(i.type, { q: i.q, ...(i.med && { med: i.med }), ...(i.desk && { desk: i.desk }), ...(i.simple && { simple: i.simple }) })
+    case 'base': {
+      if (i.state.key === 'recepcion' && !(RECEPTION_KEY in quoterSettings(business).types)) {
+        const v = i.state.values
+        return nueva(RECEPTION_KEY, { recep: { largo: (v.ancho || 2400) / 10, alto: (v.alto || 1100) / 10, fondo: (v.fondo || 600) / 10, retorno: (v.retorno || 0) / 10, cajoneras: v.cajoneras ?? 1, cajones: v.cajones || 3, led: v.led ?? 1, lambrin: v.lambrin !== 0 } })
+      }
+      return { kind: 'form', label: i.label, form: formDeBase(i.state, business) }
+    }
+  }
 }

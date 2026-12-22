@@ -29,6 +29,31 @@ export function fOpenCols(x: number, y: number, w: number, h: number, cols: numb
   return Array.from({ length: n }, (_, i) => fOpen(x + i * (cw + e), y, cw, h, shelves)).flat()
 }
 
+/** Puertas (u hojas) lado a lado con la medida exacta de su pieza (`w` × `h`), repartidas en un frente de ancho `W`. */
+export function fDoorsOf(x: number, y: number, W: number, n: number, w: number, h: number, liso = false): FrontPart[] {
+  if (n <= 0 || w <= 0 || h <= 0) return []
+  const paso = n > 1 ? (W - w) / (n - 1) : 0
+  return Array.from({ length: n }, (_, i): FrontPart => ({ x: n > 1 ? x + i * paso : x + (W - w) / 2, y, w, h, kind: 'door', ...(liso && { liso }) }))
+}
+
+/** Cajones uno sobre otro con la medida exacta de su tapa, centrados en un hueco de ancho `W`. */
+export function fDrawersOf(x: number, y: number, W: number, n: number, w: number, h: number, gap = GAP): FrontPart[] {
+  if (n <= 0 || w <= 0 || h <= 0) return []
+  return Array.from({ length: n }, (_, i): FrontPart => ({ x: x + (W - w) / 2, y: y + i * (h + gap), w, h, kind: 'drawer' }))
+}
+
+/** Cajones uno junto al otro con la medida exacta de su tapa. */
+export function fDrawerRow(x: number, y: number, W: number, n: number, w: number, h: number): FrontPart[] {
+  return fDoorsOf(x, y, W, n, w, h).map((p) => ({ ...p, kind: 'drawer' }))
+}
+
+/** Recorta lo que se salga del frente (medidas que no caben de verdad): el dibujo nunca pinta fuera del mueble. */
+export const fClip = (parts: FrontPart[], W: number, H: number): FrontPart[] => parts.flatMap((p) => {
+  const x = Math.max(0, p.x), y = Math.max(0, p.y)
+  const w = Math.min(W, p.x + p.w) - x, h = Math.min(H, p.y + p.h) - y
+  return w > 1 && h > 1 ? [{ ...p, x, y, w, h }] : []
+})
+
 const count = (pieces: BPiece[], re: RegExp) => pieces.reduce((a, p) => a + (re.test(p.n) ? p.q : 0), 0)
 
 /** Alto del zoclo si el mueble lo lleva (para dibujarlo remetido). */

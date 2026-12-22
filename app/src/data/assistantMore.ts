@@ -99,7 +99,7 @@ export async function moreContext(business: Business, today: string, o: { jobs: 
     })),
     `Cotizador en línea para clientes: ${business.leadToken ? 'enlace activo' : 'aún sin enlace (se crea en Datos del negocio)'}; precios por metro: ${LEAD_TYPES.map(([k, l]) => `${l.replace(/ \(.*\)/, '')} ${money(lead[k])}`).join(', ')}.`,
     `Galería pública: ${business.galleryToken ? 'enlace activo' : 'sin enlace todavía'}. Obras marcadas para la galería: ${o.jobs.filter((j) => j.job.gallery).length}.`,
-    `Favoritos de Bases: ${business.favorites?.map((f) => f.name).join(', ') || 'ninguno'}.`,
+    `Muebles favoritos: ${business.favorites?.map((f) => f.name).join(', ') || 'ninguno'}.`,
     `Campañas disponibles: ${CAMPAIGNS.map((c) => c.name).join(', ')}.`,
     `Datos para que paguen: ${business.payInfo?.clabe ? 'CLABE guardada' : 'sin CLABE guardada'}. Enlace de reseñas de Google: ${business.reviewUrl ? 'guardado' : 'no guardado'}.`,
     `Última copia descargada en este aparato: ${lastBackup ? lastBackup.slice(0, 10) : 'nunca'}. Respaldos semanales en la nube: automáticos (Más → Respaldos semanales).`,
