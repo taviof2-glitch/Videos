@@ -18,11 +18,11 @@ function page(title: string, body: string): string {
 :root{--bg:#f4f5f3;--card:#fff;--ink:#141414;--muted:#6b6f6a;--brand:#2f4d40;--line:#e3e5e1}
 @media (prefers-color-scheme:dark){:root{--bg:#121412;--card:#1c1f1c;--ink:#f1f2ef;--muted:#a3a8a1;--line:#2c302c}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:520px;margin:0 auto;padding:16px;display:grid;gap:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;gap:10px}
+main{max-width:520px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
 header{display:flex;gap:12px;align-items:center}header img{width:56px;height:56px;border-radius:12px;object-fit:cover}h1{margin:0;font-size:1.3rem}h2{margin:0;font-size:1.05rem}
-label{display:grid;gap:4px;font-weight:600;font-size:.95rem}input,select,textarea{font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;font-weight:600;font-size:.95rem}input,select,textarea{width:100%;min-width:0;font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .muted{color:var(--muted);font-weight:400}.big{font-size:1.6rem;font-weight:800}.btn{display:block;text-align:center;border:0;background:var(--brand);color:#fff;font:inherit;font-weight:700;padding:15px;border-radius:14px;cursor:pointer;text-decoration:none}
-.ok{background:#e9f5ee;color:#1f6b41;border-radius:14px;padding:14px;font-weight:600}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ok{background:#e9f5ee;color:#1f6b41;border-radius:14px;padding:14px;font-weight:600}.two{display:grid;align-items:end;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 </style></head><body><main>${body}</main></body></html>`
 }
 
