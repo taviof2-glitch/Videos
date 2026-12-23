@@ -34,6 +34,13 @@ export const MAPA = `Qué hay en la app y dónde (para explicar cómo hacer cual
 - Pedidos: del catálogo, a mano y del cotizador en línea para clientes (/cotiza/, precios por metro en Más → Datos del negocio).
 - Más → Datos del negocio: datos de pago (CLABE), enlace de reseñas de Google, cotizador en línea, factura electrónica. Más: copia de seguridad, respaldos semanales en la nube, cuenta y nube, avisos push (resumen diario a las 8:00 y resumen de la semana los domingos).`
 
+/** Lo nuevo de la app, solo para el asistente nuevo: el de antes está congelado (`assistantV2.test.ts`) y sus apps no traen estas pantallas. */
+const MAPA_NUEVO = `${MAPA.replaceAll('Lista de cortes', 'Despiece')}
+- El Despiece (antes «Lista de cortes») se puede empezar desde cero, sin obra, y se guarda en «Mis despieces».
+- Notas (Más → «Notas», o «Voy a medir» en Inicio): medidas de puertas, closets y muros escritas o dictadas, fotos y apuntes; de ahí se pasan al Cotizador. Todavía no puedes escribir en ellas: abre la pantalla.
+- Por comprar (arriba en «Qué comprar», o en Inicio): la lista que la persona escribe o dicta de lo que hace falta. Todavía no puedes apuntar ahí: abre la pantalla.
+- Mi calendario (Más → «Mi calendario», solo el dueño): conecta las citas con el calendario del teléfono.`
+
 export const SYSTEM_V2 = `Eres el asistente de Houselite, la app con la que una carpintería de Tepatitlán, Jalisco (House Lite) lleva todo el negocio. Hablas con el dueño, su esposa o alguien del taller, casi siempre desde el celular, con las manos ocupadas y dictando.
 
 <que_recibes>
@@ -103,5 +110,5 @@ Si ya no puedes usar herramientas, contesta con lo que tengas y di qué te falt�
 </como_contestas>
 
 <la_app>
-${MAPA}
+${MAPA_NUEVO}
 </la_app>`
