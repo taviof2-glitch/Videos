@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppAction } from './actions'
 import { setAppointmentDone } from './agenda'
 import type { SaleAction } from './assistant'
-import { agregar, agregarOCambiar, cambiar, confirmables, confirmar, corregir, deshacer, dichoDePaso, enMarcha, nombreDePaso, nuevoLote, quitar, repasar, type Lote } from './assistantBatch'
+import { agregar, agregarOCambiar, cambiar, confirmables, confirmar, corregir, deshacer, dichoDePaso, enMarcha, nombreDePaso, nuevoLote, paraLeer, quitar, repasar, type Lote } from './assistantBatch'
+import { saveWorker } from './attendance'
 import { createBusiness } from './business'
 import { createContact, updateContact } from './contacts'
 import { dayKey } from './dates'
@@ -595,5 +596,90 @@ describe('lo que propone el asistente de antes con tarjetas en pantalla', () => 
     await pon(venta({ cliente: 'Ana', cliente_id: ana.id }))
     expect((await propone(venta({ cliente: 'Beto' }))).parecida?.id).toBe('a1')
     expect((await propone(venta({ cliente: 'Beto', productos: [{ nombre: 'Mesa', producto_id: '', cantidad: 1, precio: 900, medidas: '' }] }))).cambiada?.id).toBe('a2')
+  })
+})
+
+describe('guardar diciendo «sí»', () => {
+  const lee = async () => { const r = await repasar(lote, biz, SOLO_OWNER); lote = r.lote; return paraLeer(lote, r.preps, biz) }
+  const solo = async (...as: unknown[]) => { lote = nuevoLote(biz.id); await pon(...as); return lee() }
+
+  it('lo sencillo entra, y se lee completo', async () => {
+    const r = await solo(gasto(), cita({ cliente: 'Ana' }))
+    expect(r).toMatchObject({ titulo: 'Son 2 cosas por confirmar', ids: ['a1', 'a2'] })
+    for (const l of lote.pasos.flatMap((p) => p.lineas)) expect(r!.lineas).toContain(l)
+    expect((await solo(contacto({ telefono: '3781112233' })))?.lineas).toContain('Teléfono: 3781112233')
+  })
+  it('dice también lo que se guarda y la tarjeta no pone en sus renglones', async () => {
+    const r = await solo(venta({ cliente: 'Rosa Nueva', telefono: '3789990000', productos: [{ nombre: 'Repisa', producto_id: '', cantidad: 1, precio: 500, medidas: '80 por 30' }] }))
+    expect(r!.lineas).toEqual(expect.arrayContaining(['Medidas de Repisa: 80 por 30', 'Teléfono: 3789990000']))
+  })
+  it('hasta $5,000 sumando todas; un peso más pide el dedo', async () => {
+    expect(await solo(gasto({ monto: 5000 }))).toBeTruthy()
+    expect(await solo(gasto({ monto: 5001 }))).toBeUndefined()
+    expect(await solo(gasto({ monto: 3000 }), venta({ productos: [{ nombre: 'Mesa', producto_id: '', cantidad: 2, precio: 1000, medidas: '' }] }))).toBeTruthy()
+    expect(await solo(gasto({ monto: 3000 }), gasto({ concepto: 'Lija', monto: 2001 }))).toBeUndefined()
+  })
+  it('una venta en $0 o de más de $5,000 pide el dedo', async () => {
+    const p = await createProduct(biz.id, { name: 'Clóset', priceCents: 900_000, madeToOrder: true })
+    expect(await solo(venta({ productos: [{ nombre: 'Clóset', producto_id: p.id, cantidad: 1, precio: 0, medidas: '' }] }))).toBeUndefined()
+    expect(await solo(venta({ productos: [{ nombre: 'Clóset', producto_id: p.id, cantidad: 1, precio: 9000, medidas: '' }] }))).toBeUndefined()
+  })
+  it('nómina siempre con el dedo, también si solo dice el nombre de alguien del equipo', async () => {
+    for (const x of [{ concepto: 'Sueldo de Beto' }, { concepto: 'Raya' }, { concepto: 'Pago', categoria: 'Nómina' }]) expect(await solo(gasto(x))).toBeUndefined()
+    await setOwnerPin(biz.id, '1234')
+    await createEmployee(biz.id, { name: 'Beto Ruiz', pin: '5678', permissions: [] })
+    expect(await solo(gasto({ concepto: 'Para Beto' }))).toBeUndefined()
+    expect(await solo(gasto({ concepto: 'Betún' }))).toBeTruthy()
+    expect(await solo({ type: 'pago_taller', nombre: 'Renta', monto: 100, metodo: 'efectivo' }).catch(() => undefined)).toBeUndefined()
+  })
+  it('nómina: también quien está en Horas del equipo, en la raya o en el cronómetro, por cualquiera de sus nombres', async () => {
+    expect(await solo(gasto({ concepto: 'Comida Chuy' }))).toBeTruthy()
+    await saveWorker(biz.id, { name: 'Chuy Pérez' })
+    await setOwnerPin(biz.id, '1234')
+    await createEmployee(biz.id, { name: 'José Luis Ruiz', pin: '5678', permissions: [] })
+    biz = { ...biz, payRates: { Toño: 6000 } }
+    for (const concepto of ['Pago a Chuy', 'Comida Chuy', 'Comida Chui', 'Pago de Toño', 'Pago a Luis', 'Para José', 'Lo de Pérez']) expect(await solo(gasto({ concepto })), concepto).toBeUndefined()
+    expect(await solo(gasto({ concepto: 'Gasolina' }))).toBeTruthy()
+  })
+  it('nómina: palabras de pago a gente, y dinero para alguien que no es proveedor', async () => {
+    for (const concepto of ['Pago al ayudante', 'Semana del ayudante', 'Pago de la semana', 'Pago semanal', 'Jornal', 'Mano de obra', 'Horas extra', 'Pago a Nacho', 'Adelanto para Nacho']) expect(await solo(gasto({ concepto })), concepto).toBeUndefined()
+    const s = await createContact(biz.id, 'supplier', { name: 'Maderas del Norte' })
+    expect(await solo(gasto({ concepto: 'Pago a Maderas del Norte', proveedor: s.name, proveedor_id: s.id }))).toBeTruthy()
+    for (const concepto of ['Pago de luz', 'Comida de la semana', 'Lijas', 'Renta']) expect(await solo(gasto({ concepto })), concepto).toBeTruthy()
+  })
+  it('una cotización con anticipo mayor que el total pide el dedo: se guardaría otro', async () => {
+    const cot = (anticipo: number, iva = false) => solo({ type: 'cotizacion', cliente: 'Eva', cliente_id: '', telefono: '', titulo: '', lineas: [{ nombre: 'Mesa', producto_id: '', cantidad: 1, precio: 1000 }], anticipo, iva, vigencia_dias: 0 })
+    expect(await cot(3000)).toBeUndefined()
+    expect(await cot(1160)).toBeUndefined()
+    expect(await cot(1160, true)).toBeTruthy()
+    expect((await cot(1000))!.lineas.join()).toMatch(/Anticipo: \$1,000/)
+  })
+  it('una sola que pida el dedo detiene a todas', async () => {
+    await createContact(biz.id, 'customer', { name: 'Lupita Gómez' }); await createContact(biz.id, 'customer', { name: 'Lupita Ruiz' })
+    for (const x of [cita({ cliente: 'Lupita' }), { type: 'meta_mes', monto: 100 }, { type: 'mensaje', nombre: 'Lupita Ruiz', contacto_id: '', telefono: '', texto: 'hola' }, cita({ fecha: '2020-01-01' }), gasto({ concepto: 'Ver https://x.com/a' })]) {
+      expect(await solo(gasto(), x)).toBeUndefined()
+    }
+    lote = nuevoLote(biz.id); await pon(gasto())
+    lote = { ...lote, pasos: lote.pasos.map((p) => ({ ...p, peligro: { recuperable: true, arrastra: [] } })) }
+    expect(await paraLeer(lote, { a1: {} as never }, biz)).toBeUndefined()
+  })
+  it('si algo cambia ya no es lo que se leyó; lo guardado no entra', async () => {
+    const a = await solo(gasto(), gasto({ concepto: 'Lija', monto: 50 }))
+    lote = (await corregir(lote, 'a1', [{ campo: 'monto', valor: '600' }], biz, SOLO_OWNER)).lote
+    const b = await lee()
+    expect(b!.huella).not.toBe(a!.huella)
+    expect((await lee())!.huella).toBe(b!.huella)
+    await confirma(['a1'])
+    expect((await lee())!.ids).toEqual(['a2'])
+    await confirma(['a2'])
+    expect(await lee()).toBeUndefined()
+  })
+  it('cambió el cliente después de leerlo: se nota antes de guardar', async () => {
+    const c = await createContact(biz.id, 'customer', { name: 'Ana Ruiz' })
+    const a = await solo(cita({ cliente: 'Ana Ruiz', cliente_id: c.id }))
+    await updateContact(c.id, { ...c, name: 'Rogelio Díaz' })
+    const b = await lee()
+    expect(b!.huella).not.toBe(a!.huella)
+    expect(b!.lineas.join()).toContain('Rogelio')
   })
 })

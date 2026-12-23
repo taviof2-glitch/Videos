@@ -1,5 +1,6 @@
 // Recorrido del asistente en Chromium real, 360x780, claro y oscuro: 8 preguntas seguidas, escoger entre varios, voz, y cita al calendario.
 // `platicas`: el asistente nuevo (varias vueltas y varias tarjetas) contra un servidor de mentira que revisa el hilo como el de verdad.
+// `conSi` (SOLO=si): guardar diciendo «sí», con voz y micrófono de mentira que tardan como los de verdad.
 // Uso: node scripts/e2e-asistente.mjs [carpeta-de-capturas]   (APP_URL=http://localhost:4178 usa un servidor de desarrollo ya abierto)
 // La inteligencia artificial, la sesión, el micrófono y la voz se simulan aquí: no usa llaves ni internet.
 import { spawn } from 'node:child_process'
@@ -304,6 +305,8 @@ async function platicas(tema) {
   p.on('console', (m) => m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|ERR_ABORTED/.test(m.text()) && errs.push(m.text()))
   await p.addInitScript((x) => {
     if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
+    // Aquí se confirma con el dedo; lo de decir «sí» va en `conSi`.
+    localStorage.setItem('assistant:si', '0')
     window.__voz = []
     speechSynthesis.speak = (u) => { window.__voz.push(u.text) }
     speechSynthesis.cancel = () => undefined
@@ -661,7 +664,215 @@ async function cambioDeServidor(tema, width, height) {
   rec(`${t}: sin errores en la consola`, !errs.length, errs.slice(0, 2).join(' | '))
   await context.close()
 }
+/** Guardar diciendo «sí»: solo después de leer todo, solo lo sencillo, solo con un «sí» claro y una sola vez. */
+async function conSi(tema, width, height) {
+  const t = `sí ${tema} ${width}x${height}`
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', timezoneId: 'America/Mexico_City' })
+  const p = await context.newPage()
+  p.setDefaultTimeout(8000)
+  const reqs = [], errs = []
+  let guion = [], ids = 0
+  p.on('pageerror', (e) => errs.push(e.message))
+  p.on('console', (m) => m.type() === 'error' && errs.push(m.text()))
+  await p.addInitScript((x) => {
+    if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
+    window.__mic = []; window.__voz = []; window.__abre = true
+    class Dictado {
+      start() { window.__mic.push(this); setTimeout(() => (window.__abre ? this.onstart?.() : this.onerror?.({ error: 'not-allowed' })), 20) }
+      stop() { setTimeout(() => this.onend?.(), 20) }
+      abort() {}
+    }
+    window.SpeechRecognition = window.webkitSpeechRecognition = Dictado
+    // Una voz que tarda lo suyo; callarla también «termina» la frase, como en Safari.
+    let cola = [], reloj
+    const sigue = () => { const u = cola[0]; if (!u) return; u.onstart?.(); reloj = setTimeout(() => { cola.shift(); u.onend?.(); sigue() }, u.text.length * 26) }
+    speechSynthesis.speak = (u) => { window.__voz.push(u.text); cola.push(u); if (cola.length === 1) sigue() }
+    speechSynthesis.cancel = () => { clearTimeout(reloj); const c = cola; cola = []; c.forEach((u) => u.onend?.()) }
+  }, tema)
+  await p.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, body: (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"') })
+  })
+  await p.route(/open-meteo/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
+  const usa = (name, input = {}) => ({ type: 'tool_use', id: `ts_${++ids}`, name, input })
+  await p.route(/\/api\/assistant$/, async (r) => {
+    const b = r.request().postDataJSON(); reqs.push(b)
+    const paso = guion.shift() ?? 'Bien.', content = typeof paso === 'string' ? [{ type: 'text', text: paso }] : paso
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ v: 2, pv: 'a', estado: typeof paso === 'string' ? 'listo' : 'sigue', text: typeof paso === 'string' ? paso : '', turno: { role: 'assistant', content }, uso: { modelo: 'prueba', entrada: 1, cache_leida: 1, cache_escrita: 1, salida: 1 } }) })
+  })
+  const boton = (name) => p.getByRole('button', { name, exact: true })
+  const go = async (u) => { await p.evaluate((x) => { history.pushState({}, '', x); dispatchEvent(new PopStateEvent('popstate')) }, u); await p.waitForTimeout(500) }
+  const caja = p.getByLabel('Tu pregunta')
+  const gasto = (x) => usa('proponer_gasto', { concepto: 'Gasolina', monto: 500, ...x })
+  const ask = async (q, ...pasos) => { guion = pasos; await caja.fill(q); await boton('Enviar').click(); await p.waitForTimeout(300); await p.locator('.bubble.typing').waitFor({ state: 'detached' }) }
+  const filas = () => p.evaluate(async () => (await (await import('/src/data/db.ts')).db.txn.toArray()).filter((x) => !x.deletedAt).map((x) => x.amountCents / 100).sort((a, b) => a - b).join())
+  const mics = () => p.evaluate(() => window.__mic.length)
+  const voz = () => p.evaluate(() => window.__voz.splice(0).join(' '))
+  const pide = p.getByText('Di sí para guardar')
+  const oyendo = () => pide.waitFor({ timeout: 25_000 })
+  const dice = (...ts) => p.evaluate((l) => window.__mic.at(-1).onresult?.({ resultIndex: 0, results: l.map((x) => Object.assign([{ transcript: x, confidence: 0.9 }], { isFinal: true })) }), ts)
+  const fin = async (x) => { await p.getByText(x).waitFor(); await p.waitForTimeout(200) }
+  const limpia = async () => { await boton('Nueva conversación').click(); await p.evaluate(async () => { await (await import('/src/data/db.ts')).db.txn.clear() }); await voz() }
+  const shot = async (n) => {
+    const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
+    rec(`${t} ${n}: nada se sale de lado`, w[0] <= w[1], w.join('/'))
+    if (shots) await p.screenshot({ path: `${shots}/si-${tema}-${width}-${n}.png` })
+  }
+
+  await p.goto(BASE)
+  await p.getByLabel('Nombre del negocio *').fill('Carpintería López')
+  await p.getByRole('button', { name: 'Empezar' }).click()
+  await p.getByText('Tu negocio hoy').waitFor()
+  await go('/asistente')
+  const interruptor = p.getByRole('checkbox', { name: /Guardar diciendo/ })
+  rec(`${t} sin voz no hay interruptor`, !(await interruptor.count()))
+  await ask('500 de gasolina', [gasto()], 'Listo.'); await p.waitForTimeout(600)
+  rec(`${t} sin voz ni lee ni abre el micrófono`, !(await voz()) && !(await mics()))
+  await limpia()
+  await boton('Sin voz').click()
+  rec(`${t} con voz sale prendido`, await interruptor.isChecked())
+
+  // 1. Dos cosas: lee todo, escucha, «sí», guarda.
+  await ask('500 de gasolina y 80 de lija', [gasto(), gasto({ concepto: 'Lija', monto: 80 })], 'Te dejé dos gastos.')
+  rec(`${t} mientras lee no escucha`, await p.getByText('Te leo lo que se va a guardar…').isVisible() && !(await mics()))
+  await shot('1-leyendo')
+  await oyendo()
+  const leido = await voz()
+  rec(`${t} leyó las dos completas`, /Te dejé dos gastos\..*Gasolina: 500 pesos.*De contado.*Lija: 80 pesos.*De contado.*¿Lo guardo\?$/.test(leido), leido)
+  rec(`${t} oyendo: se ve y se puede parar`, (await boton('Dejar de escuchar').boundingBox()).height >= 44 && await pide.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 5, (r.top + r.bottom) / 2)) }))
+  await shot('2-oyendo')
+  rec(`${t} nada guardado antes del «sí»`, (await filas()) === '')
+  await dice('sí'); await p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor(); await p.waitForTimeout(700)
+  rec(`${t} «sí» guarda las dos, una vez`, (await filas()) === '80,500' && (await mics()) === 1, await filas())
+  rec(`${t} y lo dice`, /quedó guardado/.test(await voz()))
+  await limpia()
+
+  // 2. No, su propia voz, silencio y «sí… bueno no».
+  await ask('500 de gasolina', [gasto()], 'Va.'); await oyendo()
+  await dice('lo guardo'); await p.waitForTimeout(1800)
+  rec(`${t} su propia voz no contesta`, await pide.isVisible())
+  await dice('lo guardo', 'no'); await fin(/No guardé nada/)
+  rec(`${t} «no» no guarda y deja la tarjeta`, (await filas()) === '' && await boton('Confirmar').isVisible())
+  await shot('3-no')
+  await limpia()
+  let van = await mics()
+  await ask('500 de gasolina', [gasto()], 'Va.'); await oyendo(); await p.getByText(/No te escuché/).waitFor({ timeout: 12_000 }); await p.waitForTimeout(1500)
+  rec(`${t} silencio: deja de oír, no insiste y no guarda`, (await mics()) === van + 1 && (await filas()) === '' && await boton('Confirmar').isVisible())
+  await limpia()
+
+  // 3. Lo demás es una corrección: cambia la tarjeta, se vuelve a leer y ahora sí.
+  await ask('500 de gasolina', [gasto()], 'Va.'); await oyendo(); await voz()
+  guion = [[usa('cambiar_pendiente', { accion: 'a1', cambios: [{ campo: 'monto', valor: '600' }] })], 'Corregido.']
+  await dice('sí', 'bueno no, eran 600')
+  await p.locator('.bubble.user', { hasText: 'eran 600' }).waitFor(); await p.locator('.lote').getByText(/\$600/).waitFor()
+  rec(`${t} «sí, bueno no…» no guarda: corrige`, (await filas()) === '')
+  await oyendo()
+  rec(`${t} lee la corregida`, /600 pesos/.test(await voz()))
+  await dice('sí'); await p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor()
+  rec(`${t} y guarda lo corregido`, (await filas()) === '600', await filas())
+  // Una respuesta que no cambia tarjetas no vuelve a preguntar.
+  await limpia(); van = await mics()
+  await ask('500 de gasolina', [gasto()], 'Va.'); await oyendo(); await boton('Dejar de escuchar').click()
+  await ask('gracias', 'De nada.'); await p.waitForTimeout(1800)
+  rec(`${t} sin tarjetas nuevas no vuelve a escuchar`, (await mics()) === van + 1 && !(await pide.count()))
+  await limpia()
+
+  // 4. Cambió por debajo entre leerla y el «sí»: se vuelve a leer.
+  const id = await p.evaluate(async () => { const { db } = await import('/src/data/db.ts'), { createContact } = await import('/src/data/contacts.ts'); return (await createContact((await db.business.toArray())[0].id, 'supplier', { name: 'Maderas Ruiz' })).id })
+  await ask('500 a Maderas Ruiz', [gasto({ concepto: 'Tablas', proveedor: 'Maderas Ruiz', proveedor_id: id })], 'Va.'); await oyendo(); await voz()
+  await p.evaluate(async (x) => { const { db } = await import('/src/data/db.ts'), { updateContact } = await import('/src/data/contacts.ts'); await updateContact(x, { ...(await db.contact.get(x)), name: 'Triplay Díaz' }) }, id)
+  await dice('sí'); await p.getByText('Te leo lo que se va a guardar…').waitFor()
+  rec(`${t} cambió: no guarda lo que no se leyó`, (await filas()) === '')
+  await oyendo()
+  rec(`${t} cambió: lo lee otra vez`, /Algo cambió.*Triplay Díaz/.test(await voz()))
+  await dice('sí'); await p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor()
+  rec(`${t} cambió: el segundo «sí» guarda`, (await filas()) === '500', await filas())
+  await limpia()
+
+  // 5. Con el dedo: más de $5,000 entre todas, y nómina.
+  van = await mics()
+  await ask('3000 de tablas y 2500 de pintura', [gasto({ concepto: 'Tablas', monto: 3000 }), gasto({ concepto: 'Pintura', monto: 2500 })], 'Van.'); await p.waitForTimeout(6000)
+  rec(`${t} más de $5,000 entre todas: solo con el dedo`, (await mics()) === van && !(await p.locator('.si-voz').count()) && /confirma en la pantalla/.test(await voz()))
+  await limpia()
+  await ask('sueldo de Beto', [gasto({ concepto: 'Sueldo Beto', monto: 1000 })], 'Va.'); await p.waitForTimeout(5000)
+  rec(`${t} nómina: solo con el dedo`, (await mics()) === van && await boton('Confirmar').isVisible())
+  await limpia()
+
+  await p.evaluate(async () => { const { db } = await import('/src/data/db.ts'), { saveWorker } = await import('/src/data/attendance.ts'); await saveWorker((await db.business.toArray())[0].id, { name: 'Chuy Pérez' }) })
+  await ask('págale 800 a Chuy', [gasto({ concepto: 'Pago a Chuy', monto: 800 })], 'Va.'); await p.waitForTimeout(5000)
+  rec(`${t} pago a alguien de Horas del equipo: solo con el dedo`, (await mics()) === van && await boton('Confirmar').isVisible())
+  await limpia()
+
+  // 5b. «sí… bueno no» y el navegador se come el «bueno no».
+  await ask('500 de gasolina', [gasto()], 'Va.'); await oyendo()
+  const manda = (...l) => p.evaluate((x) => window.__mic.at(-1).onresult?.({ resultIndex: 0, results: x.map(([t, f]) => Object.assign([{ transcript: t, confidence: 0.9 }], { isFinal: f })) }), l)
+  await manda(['sí', true]); await p.waitForTimeout(400); await manda(['sí', true], ['bueno no', false]); await p.waitForTimeout(400); await manda(['sí', true], ['', true])
+  await fin(/No te oí bien/)
+  rec(`${t} «sí… bueno no» retirado: no guarda`, (await filas()) === '' && await boton('Confirmar').isVisible())
+  await limpia()
+
+  // 5c. La cámara deja de escuchar, aunque no se escoja foto.
+  await ask('500 de gasolina', [gasto()], 'Va.'); await oyendo()
+  const abreFotos = p.waitForEvent('filechooser')
+  await p.getByRole('button', { name: /^Mandar una foto/ }).click(); await abreFotos
+  await dice('sí'); await p.waitForTimeout(2200)
+  rec(`${t} abrir la cámara deja de escuchar`, (await filas()) === '' && !(await pide.count()))
+  await limpia()
+
+  // 5d. Con varias, al subir a revisarlas el aviso y «Parar» siguen a la vista.
+  await ask('cinco gastos', [1, 2, 3, 4, 5].map((n) => gasto({ concepto: `Lija ${n}`, monto: n * 10 })), 'Van.'); await oyendo()
+  await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(300)
+  const parar = await boton('Dejar de escuchar').boundingBox()
+  rec(`${t} arriba de la lista se ve que escucha`, await p.evaluate(() => scrollY) === 0 && parar.y >= 0 && parar.y + parar.height <= height && await pide.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 5, (r.top + r.bottom) / 2)) }), JSON.stringify(parar))
+  await shot('5-arriba')
+  await boton('Dejar de escuchar').click(); await dice('sí'); await p.waitForTimeout(2000)
+  rec(`${t} y se puede parar desde ahí`, (await filas()) === '' && !(await pide.count()))
+  await limpia()
+
+  // 6. Interrumpir la lectura, tocar la tarjeta, escribir, salir de la pantalla o apagar la voz: ese «sí» ya no se espera.
+  for (const [que, hace] of [
+    ['parar la lectura', () => boton('Dejar de leer').click()],
+    ['escribir', () => caja.fill('mejor')],
+    ['apagar la voz', async () => { await boton('Voz').click(); await boton('Sin voz').click() }],
+    ['cambiar de pantalla', async () => { await go('/deudas'); await go('/asistente') }],
+  ]) {
+    van = await mics()
+    await ask('500 de gasolina', [gasto()], 'Va.'); await p.getByText('Te leo lo que se va a guardar…').waitFor(); await hace(); await p.waitForTimeout(5000)
+    rec(`${t} ${que}: no abre el micrófono ni guarda`, (await mics()) === van && (await filas()) === '' && !(await pide.count()) && await boton('Confirmar').isVisible())
+    await caja.fill(''); await limpia()
+  }
+  await ask('500 de gasolina y 80 de lija', [gasto(), gasto({ concepto: 'Lija', monto: 80 })], 'Van.'); await oyendo()
+  await p.getByRole('button', { name: /^Quitar 2/ }).click(); await dice('sí'); await p.waitForTimeout(2200)
+  rec(`${t} quitar una con el dedo mientras oye: el «sí» no cuenta`, (await filas()) === '' && !(await pide.count()) && await boton('Confirmar').isVisible())
+  await limpia()
+
+  // 7. iPhone: no deja abrir el micrófono sin un toque.
+  await p.evaluate(() => { window.__abre = false })
+  await ask('500 de gasolina', [gasto()], 'Va.'); await p.getByText(/no dejó abrir el micrófono/).waitFor({ timeout: 15_000 })
+  rec(`${t} sin micrófono: lo dice y queda el botón`, (await filas()) === '')
+  await shot('4-sin-microfono')
+  await boton('Confirmar').click(); await p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor()
+  rec(`${t} con el dedo se guarda igual`, (await filas()) === '500')
+  await p.evaluate(() => { window.__abre = true })
+  await limpia()
+
+  // 8. Una venta sola abre su comprobante.
+  await ask('vendí una repisa en 500', [usa('proponer_venta', { productos: [{ nombre: 'Repisa', cantidad: 1, precio: 500 }], pago: 'contado' })], 'Va.'); await oyendo()
+  await dice('sí'); await p.waitForURL(/\/venta\/.*\/comprobante/); await p.waitForTimeout(700)
+  rec(`${t} la venta se guarda una vez y abre su comprobante`, (await filas()) === '500' && /quedó guardado/.test(await voz()), await filas())
+  await go('/asistente'); await limpia()
+
+  // 9. Apagado: se queda apagado al recargar y lee como antes.
+  await interruptor.uncheck(); await p.reload(); await caja.waitFor(); van = await mics()
+  rec(`${t} el interruptor se acuerda`, !(await interruptor.isChecked()))
+  await ask('500 de gasolina', [gasto()], 'Va.'); await p.waitForTimeout(5500)
+  rec(`${t} apagado: lee y no escucha`, (await mics()) === van && /Falta que lo confirmes/.test(await voz()) && !(await p.locator('.si-voz').count()))
+  rec(`${t}: sin errores en la consola`, !errs.length, errs.slice(0, 2).join(' | '))
+  await context.close()
+}
 const solo = process.env.SOLO
+if (!solo || solo === 'si') for (const [tema, w, h] of [['claro', 360, 640], ['oscuro', 390, 844]]) await conSi(tema, w, h).catch((e) => rec(`sí ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
+if (solo === 'si') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
 if (solo !== 'v2') for (const [tema, w, h] of [['claro', 390, 844], ['oscuro', 360, 640]]) await cambioDeServidor(tema, w, h).catch((e) => rec(`cambio ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 if (solo === 'cambio') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
 for (const tema of ['claro', 'oscuro']) await platicas(tema).catch((e) => rec(`v2 ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))

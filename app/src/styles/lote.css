@@ -26,3 +26,15 @@
 .lote-parado { color: var(--warn-ink); }
 /* Lo que se sube a la vista queda arriba de la caja de texto, que está fija abajo. */
 .lote-deshacer .quick { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 7rem); }
+/* Guardar diciendo «sí»: va en el pie fijo, y lo último del chat queda arriba de él. */
+.chat:has(.chat-pie .si-voz) .chat-end { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 10rem); }
+.si-voz { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--inset); color: var(--ink); overflow-wrap: anywhere; }
+.si-voz > svg { width: 20px; height: 20px; }
+.si-voz.oyendo { background: var(--sale-soft); color: var(--ok-ink); }
+.si-voz.oyendo > svg { animation: si-late 1.2s ease-in-out infinite; }
+.si-voz.quieto { display: block; font-size: var(--fs-md); }
+.si-switch { margin: 0; }
+@keyframes si-late { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .si-voz.oyendo > svg { animation: none; } }
+.lote-caja:empty { display: none; }
+.lote-caja { min-width: 0; }

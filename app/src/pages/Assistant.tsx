@@ -6,7 +6,7 @@ import { Camera, Mic, Send, Sparkles, Square, Volume2, VolumeX, X } from 'lucide
 import { businessContext, clavesParaCotizar, executeSale, precioDicho, prepararCotizacion, saleLines, textoEnPantalla, type EnCotizador, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
 import { ACTION_TYPES, prepareAction, type AppAction, type Prepared } from '../data/actions'
 import { calendarFor, formatTime, markInCalendar } from '../data/agenda'
-import { agregar, agregarOCambiar, confirmar, corregir, deshacer, dichoDePaso, nombreDePaso, nuevoLote, quitar, repasar, type Lote, type Paso, type PreparadoLote } from '../data/assistantBatch'
+import { agregar, agregarOCambiar, confirmar, corregir, deshacer, dichoDePaso, huellaDeLote, nombreDePaso, nuevoLote, paraLeer, quitar, repasar, type LecturaLote, type Lote, type Paso, type PreparadoLote } from '../data/assistantBatch'
 import { formatMoney } from '../data/money'
 import { itemKey, quoterSettings, type QLine, type QuoterForm } from '../data/quoter'
 import { esOtroCliente, peekQuoteInbox, putQuoteInbox, type QuoteInbox } from '../data/quoteInbox'
@@ -20,10 +20,10 @@ import { ahoraTexto, correrTurno, mensajeDe, tocaHiloNuevo } from '../sync/assis
 import { creaUsa, hechoDe, porConfirmar, renglonesVivos, siembra, vozDe } from '../sync/assistantUsa'
 import { pideV2, puedeDe } from '../sync/assistantV2'
 import { useSyncStatus } from '../sync/runner'
-import { useDictation, useVerLoUltimo } from '../ui/dictation'
-import { canSpeak, readCard, setVoiceOn, speak, stopSpeaking, voiceOn } from '../ui/speech'
+import { canDictate, escucharSi, useDictation, useVerLoUltimo } from '../ui/dictation'
+import { canSpeak, cardText, leerCompleto, readCard, setSiOn, setVoiceOn, siOn, speak, speakable, stopSpeaking, voiceOn } from '../ui/speech'
 import CalendarButton from '../ui/CalendarButton'
-import LoteCard from '../ui/LoteCard'
+import LoteCard, { SiVoz, type SiEstado } from '../ui/LoteCard'
 import SaleCard from '../ui/SaleCard'
 import TicketReader from '../ui/TicketReader'
 import { jobNotice, notifyTeam } from '../sync/push'
@@ -39,6 +39,10 @@ const SIN_RED = 'Sin internet no puedo contestar. Tu pregunta se queda aquí: m�
 const SIN_LUGAR = 'Tu teléfono casi no tiene espacio: si cierras la app se pierde lo que falta por confirmar.'
 /** Con el servidor de antes se pregunta por el ciclo viejo; pasado este rato se vuelve a probar el nuevo. */
 const VIEJO_MS = 10 * 60_000
+/** Correcciones seguidas dichas de viva voz sin tocar nada: con la tele prendida no se queda platicando solo. */
+const MAX_CADENA = 3
+/** Que acabe de sonar la bocina antes de abrir el micrófono. */
+const RESPIRO_MS = 500
 
 /** Lo que hay en el Cotizador en este momento: lo que va llegando o lo que quedó en pantalla. */
 function enCotizador(business: Business): EnCotizador & { form?: QuoterForm; lines: QLine[]; cliente: string } {
@@ -131,6 +135,16 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
   const porLeerVoz = useRef<{ title: string; lines: string[]; cierre?: string } | string>(undefined)
   const spoken = useRef(messages.length)
   const voice = useDictation(setText, (t) => { askedByVoice.current = true; void send(t) })
+  // Guardar diciendo «sí»: primero se lee todo lo que se va a guardar y, si se oyó completo, se escucha una sola respuesta.
+  const [conSi, setConSi] = useState(siOn)
+  const [siEstado, setSiEstado] = useState<SiEstado>()
+  const [siAviso, setSiAviso] = useState('')
+  const siVivo = useRef<{ huella: string; corta: () => void }>(undefined)
+  /** Lo que llegó con la última respuesta, listo para leerse. */
+  const siListo = useRef<LecturaLote>(undefined)
+  const cadena = useRef(0)
+  const ultimas = useRef<{ send: (q: string) => Promise<void>; confirmaLote: typeof confirmaLote }>(undefined)
+  useEffect(() => { ultimas.current = { send, confirmaLote } })
   const caja = useRef<HTMLTextAreaElement>(null)
   useVerLoUltimo(caja, text, voice.listening)
   // Uno a la vez, el más reciente: dictar quita el otro, y mandar algo quita el del dictado.
@@ -145,19 +159,42 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
     if (last?.role !== 'assistant') return
     const t = porLeerVoz.current
     porLeerVoz.current = undefined
+    const si = siListo.current
+    siListo.current = undefined
+    // Con otra tarjeta en pantalla, o si ya está escribiendo, no se sabría a qué contesta el «sí».
+    if (si && si.huella === huellaDeLote(platica.current.lote) && readAloud && conSi && aqui.current === '/asistente' && !llevado.current && document.visibilityState === 'visible' && !pending && !other && !ticket && !pideDeshacer && !text.trim() && !voice.listening && cadena.current < MAX_CADENA) {
+      askedByVoice.current = false
+      pideSi(last.content, si)
+      return
+    }
     // En otra pantalla no hay botón para callarla.
     if ((readAloud || askedByVoice.current) && (aqui.current === '/asistente' || llevado.current)) {
       speak(typeof t === 'string' ? `${last.content} ${t}` : last.content)
       if (t && typeof t !== 'string') readCard(t.title, t.lines, t.cierre)
     }
     askedByVoice.current = false
+  // Solo al llegar un mensaje: lo demás se lee como está en ese momento.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, readAloud])
   // Al salir se calla: esta pantalla no se desmonta. Va después de leer, para no confundir el viaje que hizo el asistente.
   useEffect(() => {
+    if (donde !== '/asistente') paraSi()
     if (donde !== '/asistente' && !llevado.current) stopSpeaking()
     llevado.current = false
   }, [donde])
-  useEffect(() => () => stopSpeaking(), [])
+  useEffect(() => {
+    const sale = () => { if (document.visibilityState === 'hidden') paraSi() }
+    document.addEventListener('visibilitychange', sale)
+    return () => {
+      document.removeEventListener('visibilitychange', sale)
+      const v = siVivo.current
+      siVivo.current = undefined
+      v?.corta()
+      stopSpeaking()
+    }
+  }, [])
+  // Solo al empezar: si sube a revisar las tarjetas mientras lee o escucha, no se le mueve la pantalla.
+  useEffect(() => { if (siEstado === 'leyendo') end.current?.scrollIntoView({ block: 'end' }) }, [siEstado])
   // Si quedó una tarjeta sin confirmar al cerrar la app, se arma otra vez.
   const restoring = useRef(true), claveMueble = `${clave}-mueble`
   useEffect(() => {
@@ -198,6 +235,8 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
   const guardaPlatica = () => { platicas.set(clave, platica.current); return savePlatica(clave, platica.current) }
   function ponLote(l: Lote | undefined, p?: Record<string, PreparadoLote>) {
     platica.current = { ...platica.current, lote: l }
+    // Ya no es lo que se está leyendo: ese «sí» no vale.
+    if (siVivo.current && siVivo.current.huella !== huellaDeLote(l)) paraSi()
     setLote(l)
     if (p) setPreps(p)
     return guardaPlatica()
@@ -255,6 +294,85 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
     saveAct(clave, action)
   }
 
+  /** Deja de leer o de oír, sin guardar nada. Las tarjetas se quedan. */
+  function paraSi(aviso = '') {
+    const v = siVivo.current
+    siVivo.current = undefined
+    setSiEstado(undefined)
+    setSiAviso(aviso)
+    v?.corta()
+  }
+  /** Lee todo lo que falta por confirmar y escucha una respuesta. Solo un «sí» claro guarda, y solo lo que se leyó. `otra`: ya se había leído y cambió. */
+  function pideSi(antes: string, l: LecturaLote, otra = false) {
+    paraSi()
+    const leido = `${speakable(antes)} ${cardText(l.titulo, l.lineas, '¿Lo guardo?')}`.trim()
+    const yo = { huella: l.huella, corta: () => stopSpeaking() }
+    const mio = () => siVivo.current === yo
+    siVivo.current = yo
+    setSiEstado('leyendo')
+    leerCompleto(leido, (completa) => {
+      if (!mio()) return
+      if (!completa) return paraSi('No se leyó completo. Confirma con el botón.')
+      const reloj = setTimeout(() => {
+        if (!mio()) return
+        let acabo = false
+        const oido = escucharSi(leido, {
+          onOye: () => { if (mio()) setSiEstado('oyendo') },
+          onFin: (r) => {
+            acabo = true
+            if (!mio()) return
+            if (r === 'si') return void guardaConSi(l, mio, otra)
+            if (typeof r === 'object') {
+              paraSi()
+              cadena.current++
+              askedByVoice.current = true
+              void ultimas.current?.send(r.dijo)
+              return
+            }
+            paraSi(r === 'no' ? 'No guardé nada. Ahí quedan las tarjetas.' : r === 'dudoso' ? 'No te oí bien y no guardé nada. Confirma con el botón.' : r === 'sin_microfono' ? 'Tu teléfono no dejó abrir el micrófono sin tocarlo. Confirma con el botón.' : r === 'cortado' ? 'Se cortó el micrófono y no guardé nada. Confirma con el botón.' : 'No te escuché. Cuando quieras, confirma con el botón.')
+          },
+        })
+        if (!acabo) yo.corta = oido.cancel
+      }, RESPIRO_MS)
+      yo.corta = () => clearTimeout(reloj)
+    })
+  }
+  async function guardaConSi(l: LecturaLote, mio: () => boolean, otra: boolean) {
+    setSiEstado('guardando')
+    try {
+      // Se arma otra vez con lo que hay ahora: solo se guarda si es exactamente lo que se leyó.
+      const hoy = await repasar(platica.current.lote!, business, actor), ahora = await paraLeer(hoy.lote, hoy.preps, business)
+      // Entre tanto la tocó, la quitó o se fue de aquí.
+      if (!mio() || aqui.current !== '/asistente') return
+      siVivo.current = undefined
+      if (ahora?.huella !== l.huella) {
+        ponLote(hoy.lote, hoy.preps)
+        if (ahora && !otra) pideSi('Algo cambió y no he guardado nada. Ahora queda así:', ahora, true)
+        else paraSi(porConfirmar(hoy.lote).length ? 'Algo cambió y no guardé nada. Revísalo y confirma con el botón.' : 'Ya no hay nada por confirmar.')
+        return
+      }
+      // Una venta sola abre su comprobante: el «guardado» se dice allá.
+      llevado.current = true
+      const fin = await ultimas.current!.confirmaLote(hoy.lote, l.ids)
+      const todo = l.ids.every((id) => fin.pasos.find((p) => p.id === id)?.estado === 'hecho')
+      const dice = todo ? 'Listo, quedó guardado.' : 'No se guardó todo. Revisa la pantalla.'
+      paraSi(todo ? '' : dice)
+      setTimeout(() => { llevado.current = false; if (voiceOn()) speak(dice) }, 400)
+    } catch (e) {
+      llevado.current = false
+      paraSi(`${e instanceof Error ? e.message : 'No se pudo guardar.'} Revisa la tarjeta y confirma con el botón.`)
+    }
+  }
+  /** Lo que se acaba de poner o cambiar, si se puede guardar con un «sí». */
+  async function preparaSi() {
+    siListo.current = undefined
+    const l = platica.current.lote
+    if (!l || !readAloud || !conSi || !canDictate() || !porConfirmar(l).length) return
+    const r = await repasar(l, business, actor)
+    ponLote(r.lote, r.preps)
+    siListo.current = await paraLeer(r.lote, r.preps, business)
+  }
+
   /** Lo de `Confirmar`: guarda, avisa al equipo y ofrece el calendario. */
   async function confirmaLote(l: Lote, ids: string[]): Promise<Lote> {
     const guarda = (x: Lote) => { platica.current = { ...platica.current, lote: x }; if (!guardaPlatica()) throw new Error('sin espacio') }
@@ -285,6 +403,9 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
     const r = await corregir(platica.current.lote!, id, [{ campo, valor: o.id }], business, actor)
     const todo = await repasar(r.lote, business, actor)
     ponLote(todo.lote, todo.preps)
+    cadena.current = 0
+    const si = readAloud && conSi && canDictate() && !other && !pending && !ticket && !pideDeshacer && !text.trim() && !busy && !voice.listening ? await paraLeer(todo.lote, todo.preps, business) : undefined
+    if (si && aqui.current === '/asistente') return pideSi('', si)
     const voz = vozDe([r.paso])
     if ((readAloud || conVoz.current) && voz) { stopSpeaking(); readCard(voz.title, voz.lines, voz.cierre) }
   }
@@ -340,6 +461,7 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
     if (!ponLote(r.lote, r.preps)) setProblem(SIN_LUGAR)
     if (r.cambiada) avisa('quitados', [`${r.cambiada.id}: ${r.cambiada.titulo}`])
     porLeerVoz.current = vozDe([r.paso])
+    await preparaSi()
     return [
       r.cambiada && `Cambié la tarjeta «${nombreDePaso(r.cambiada)}» por esta. Si eran dos cosas distintas, dímelo.`,
       r.guardada && `Ojo: ya se guardó «${nombreDePaso(r.guardada)}». Si esta la corrige, primero deshaz la otra.`,
@@ -362,7 +484,7 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
     }
     const { hechos, quitados } = platica.current
     const mensaje = mensajeDe({ texto: q, ahora: ahoraTexto(Date.now(), business.timezone), hechos, quitados, porConfirmar: [...renglonesVivos(platica.current.lote), ...armado()], enPantalla: textoEnPantalla(business, hay.form, hay.cliente, hay.lines) })
-    const viejo = platica.current.lote
+    const viejo = platica.current.lote, huellaAntes = huellaDeLote(viejo)
     const nuevos = new Set<string>()
     let mueble: { c: NonNullable<Awaited<ReturnType<typeof prepararCotizacion>>> } | undefined
     const ctrl = new AbortController()
@@ -411,6 +533,8 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
     const m = mueble as typeof mueble
     if (!m) {
       porLeerVoz.current = vozDe(tarjetas)
+      // También si solo corrigió una: hay que volver a leerla. Si no cambió nada, no se vuelve a preguntar.
+      if (huellaDeLote(platica.current.lote) !== huellaAntes) await preparaSi()
       setMessages([...next, { role: 'assistant', content: v.text }])
       return true
     }
@@ -451,6 +575,8 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
     const q = question.trim()
     // Se está guardando una tarjeta suelta: hasta que termine no se sabe si hay que pasarla al lote.
     if (!q || busy || guardando.current) return
+    paraSi()
+    siListo.current = undefined
     voice.cancel()
     voice.clearError()
     // Sin señal ni se intenta: la pregunta se queda en el cuadro, y las tarjetas en su lugar.
@@ -535,6 +661,7 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
   /** Lee la foto (o el chat que se compartió) y abre lo que toca: el ticket aquí mismo, y un mueble o un chat en el Cotizador. */
   async function leerFoto(que: { files?: File[]; sobran?: number; text?: string; recortado?: boolean; clase?: ClaseFoto }) {
     if (busy || guardando.current) return
+    paraSi()
     voice.clearError()
     setProblem(que.sobran ? `Solo leo 4 fotos a la vez: ${que.sobran === 1 ? 'manda la otra' : `manda las otras ${que.sobran}`} después.` : ''); setLink(undefined); setCitaIds([]); setTicket(undefined); setOtras([])
     setBusy(true)
@@ -595,17 +722,26 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [busy, porLeer, lugar])
 
+  /** Tocar cualquier botón, campo o tarjeta (la cámara también) es seguir con el dedo: ya no se espera el «sí». Parar tiene lo suyo. */
+  const conElDedo = (e: MouseEvent) => {
+    const t = e.target as Element
+    if (siVivo.current && !t.closest('.si-voz') && t.closest('button, a, input, textarea, label, .lote-caja')) paraSi()
+  }
+
   return (
-    <div className="chat">
+    <div className="chat" onClickCapture={conElDedo}>
       <div className="row-between">
         <h1>Asistente</h1>
         {canSpeak() && (
-          <button type="button" className="btn ghost small" aria-pressed={readAloud} onClick={() => { const on = !readAloud; setReadAloud(on); setVoiceOn(on) }} title={readAloud ? 'No leer las respuestas' : 'Leer las respuestas en voz alta'}>
+          <button type="button" className="btn ghost small" aria-pressed={readAloud} onClick={() => { const on = !readAloud; paraSi(); setReadAloud(on); setVoiceOn(on) }} title={readAloud ? 'No leer las respuestas' : 'Leer las respuestas en voz alta'}>
             {readAloud ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />} {readAloud ? 'Voz' : 'Sin voz'}
           </button>
         )}
-        {messages.length > 0 && !busy && <button type="button" className="link" onClick={() => { voice.cancel(); voice.clearError(); setMessages([]); setPending(undefined); quitaMueble(); setLink(undefined); setCitaIds([]); platica.current = { hechos: [], quitados: [] }; ponLote(undefined, {}); setPideDeshacer(false); setTicket(undefined); setOtras([]); setFoto(undefined); stopSpeaking(); contextRef.current = undefined }}>Nueva conversación</button>}
+        {messages.length > 0 && !busy && <button type="button" className="link" onClick={() => { paraSi(); cadena.current = 0; voice.cancel(); voice.clearError(); setMessages([]); setPending(undefined); quitaMueble(); setLink(undefined); setCitaIds([]); platica.current = { hechos: [], quitados: [] }; ponLote(undefined, {}); setPideDeshacer(false); setTicket(undefined); setOtras([]); setFoto(undefined); stopSpeaking(); contextRef.current = undefined }}>Nueva conversación</button>}
       </div>
+      {readAloud && canSpeak() && canDictate() && (
+        <label className="check si-switch"><input type="checkbox" checked={conSi} onChange={(e) => { paraSi(); setConSi(e.target.checked); setSiOn(e.target.checked) }} /><span>Guardar diciendo «sí» (cosas sencillas, hasta $5,000)</span></label>
+      )}
       {!st.session && (
         <Link to="/cuenta" className="alert">Entra a tu cuenta para usar el asistente<span>Entrar</span></Link>
       )}
@@ -654,8 +790,8 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
             })} />
         )}
         {other && typeof other === 'string' && <p className="error" role="alert">{other}</p>}
-        {lote && (lote.id !== oculto || pideDeshacer || porConfirmar(lote).length > 0) && <LoteCard key={lote.id} lote={lote} currency={business.currency} ventas={Object.fromEntries(Object.entries(preps).map(([id, p]) => [id, p.venta]))} pideDeshacer={pideDeshacer}
-          onConfirmar={confirmaLote} onQuitar={quitaDelLote} onEscoger={escogeEnLote} onAbrir={abreDelLote} onDeshacer={deshaceLote} />}
+        {lote && (lote.id !== oculto || pideDeshacer || porConfirmar(lote).length > 0) && <div className="lote-caja" inert={siEstado === 'guardando'} onClickCapture={() => { cadena.current = 0; paraSi() }}><LoteCard key={lote.id} lote={lote} currency={business.currency} ventas={Object.fromEntries(Object.entries(preps).map(([id, p]) => [id, p.venta]))} pideDeshacer={pideDeshacer}
+          onConfirmar={confirmaLote} onQuitar={quitaDelLote} onEscoger={escogeEnLote} onAbrir={abreDelLote} onDeshacer={deshaceLote} /></div>}
         {citas.map((cita) => <CalendarButton key={cita.appointment.id} event={cita.event} business={business} primary cual={citas.length > 1 ? `${cita.event.title}, ${formatDay(cita.event.date)}${cita.event.time ? ` ${formatTime(cita.event.time).toLowerCase()}` : ''}` : undefined} onSent={() => { markInCalendar(cita.appointment, cita.event); setTimeout(() => end.current?.scrollIntoView({ block: 'end' }), 50) }} />)}
         {link && <Link to={link} className="btn ghost">Ver lo que se registró</Link>}
         {ticket && <TicketReader key={ticket.data.length} photo={ticket} business={business} onClose={() => setTicket(undefined)} onDone={(m, expenseId) => { contextRef.current = undefined; setTicket(undefined); setFoto(undefined); setMessages((ms) => [...ms, { role: 'assistant', content: m }]); setLink(expenseId ? `/gasto/${expenseId}` : '/material') }} />}
@@ -672,11 +808,13 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
       </div>
       {/* El aviso va pegado a la caja: suelto quedaba detrás de ella y parecía que no había pasado nada. */}
       <div className="chat-pie">
+        {/* Aquí y no junto a las tarjetas: con el micrófono abierto, el aviso y «Parar» se ven aunque suba a revisarlas. */}
+        <SiVoz estado={siEstado} aviso={siAviso} onParar={() => paraSi()} />
         {aviso && <p className="error" role="alert">{aviso}</p>}
-        <form className="chat-form" onSubmit={(e) => { e.preventDefault(); void send(text) }}>
-          <textarea ref={caja} aria-label="Tu pregunta" rows={2} value={text} placeholder={voice.listening ? 'Te escucho… toca ■ al terminar' : 'Escribe o toca el micrófono'} maxLength={2000} readOnly={voice.listening} onChange={(e) => { setText(e.target.value); voice.clearError() }} />
+        <form className="chat-form" onSubmit={(e) => { e.preventDefault(); cadena.current = 0; void send(text) }}>
+          <textarea ref={caja} aria-label="Tu pregunta" rows={2} value={text} placeholder={voice.listening ? 'Te escucho… toca ■ al terminar' : 'Escribe o toca el micrófono'} maxLength={2000} readOnly={voice.listening} onChange={(e) => { paraSi(); setText(e.target.value); voice.clearError() }} />
           <button type="button" className={`btn ${voice.listening ? 'expense mic-on' : 'ghost'}`} disabled={busy} aria-pressed={voice.listening}
-            aria-label={voice.listening ? 'Terminar y mandar' : 'Dictar con la voz'} onClick={() => { setProblem(''); voice.toggle(text) }}>
+            aria-label={voice.listening ? 'Terminar y mandar' : 'Dictar con la voz'} onClick={() => { paraSi(); cadena.current = 0; setProblem(''); voice.toggle(text) }}>
             {voice.listening ? <Square aria-hidden /> : <Mic aria-hidden />}
           </button>
           <input ref={camara} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void leerFoto({ files: fs.slice(0, 4), sobran: Math.max(0, fs.length - 4) }) }} />

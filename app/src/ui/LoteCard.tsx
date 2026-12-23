@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Loader, TriangleAlert, Undo2 } from 'lucide-react'
+import { Check, Loader, Mic, Square, TriangleAlert, Undo2, Volume2 } from 'lucide-react'
 import type { SalePlan } from '../data/assistant'
 import { confirmables, dichoDePaso, enMarcha, nombreDePaso, porDeshacer, type Lote, type Paso } from '../data/assistantBatch'
 import EscogerCard, { type Opcion } from './EscogerCard'
@@ -123,6 +123,19 @@ export default function LoteCard({ lote, currency, ventas = {}, pideDeshacer = f
         </div>
       ) : si.length > 0 && !resultado && <button type="button" className="btn ghost small lote-atras" disabled={trabaja} onClick={() => setPregunta(true)}><Undo2 aria-hidden /> Deshacer lo guardado</button>}
     </section>
+  )
+}
+
+export type SiEstado = 'leyendo' | 'oyendo' | 'guardando'
+/** En qué va lo de guardar diciendo «sí»; va fijo junto a la caja de texto. `aviso`: cómo acabó, cuando ya no está oyendo. */
+export function SiVoz({ estado, aviso, onParar }: { estado?: SiEstado; aviso: string; onParar: () => void }) {
+  if (!estado) return aviso ? <p className="si-voz quieto" role="status">{aviso}</p> : null
+  return (
+    <div className={`si-voz ${estado}`} role="status">
+      {estado === 'leyendo' ? <Volume2 aria-hidden /> : estado === 'oyendo' ? <Mic aria-hidden /> : <Loader aria-hidden />}
+      <strong>{estado === 'leyendo' ? 'Te leo lo que se va a guardar…' : estado === 'oyendo' ? 'Di sí para guardar' : 'Guardando…'}</strong>
+      {estado !== 'guardando' && <button type="button" className="btn ghost small" onClick={onParar} aria-label={estado === 'leyendo' ? 'Dejar de leer' : 'Dejar de escuchar'}><Square aria-hidden /> Parar</button>}
+    </div>
   )
 }
 

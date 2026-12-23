@@ -77,10 +77,33 @@ export function joinResults(parts: Part[]): string {
 
 const SIES = new Set(['si', 'si confirmo', 'confirmo', 'si guardalo', 'guardalo', 'si por favor'])
 
-/** ¿La frase completa es un «sí» y nada más? Todavía no confirma nada: queda listo para cuando el dueño lo decida. */
+/** ¿La frase completa es un «sí» y nada más? */
 export function esSi(texto: string): boolean {
   if (/[¿?]/.test(texto)) return false
-  return SIES.has(texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())
+  return SIES.has(llano(texto))
+}
+const llano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+const NOES = new Set(['no', 'no no', 'no gracias', 'no guardes', 'no lo guardes', 'no lo guardes no', 'mejor no', 'todavia no', 'cancela', 'cancelar', 'cancelalo'])
+
+/** Lo que contestó: `nada` si no se oyó o fue el propio teléfono; `dudoso`, un «sí» que no se oyó claro. */
+export type Contesta = 'si' | 'no' | 'nada' | 'dudoso' | { dijo: string }
+/** Las últimas palabras de lo leído: lo que el micrófono alcanza a oír del propio teléfono. */
+const COLA = 8
+
+/** Entiende la respuesta a «¿Lo guardo?». `leido`: lo que acaba de decir el teléfono, para no tomarlo como respuesta. */
+export function queContesto(texto: string, leido: string): Contesta {
+  const l = llano(leido).split(' '), dichas = texto.trim().split(/\s+/).filter((x) => llano(x))
+  const igual = (a: string[], b: string[]) => a.join(' ') === b.join(' ')
+  // «…lo guardo? sí»: se quita el principio que es el final de lo leído.
+  for (let n = Math.min(l.length, dichas.length); n > 0; n--) {
+    if (igual(dichas.slice(0, n).map(llano), l.slice(-n))) { dichas.splice(0, n); break }
+  }
+  const queda = dichas.join(' '), t = llano(queda)
+  if (!t) return 'nada'
+  if (NOES.has(t)) return 'no'
+  const hay = (en: string[]) => ` ${en.join(' ')} `.includes(` ${t} `)
+  if (hay(l.slice(-COLA)) || (dichas.length >= 3 && hay(l))) return 'nada'
+  return esSi(queda) ? 'si' : { dijo: queda }
 }
 
 const ERRORS: Record<string, string> = {
@@ -242,6 +265,103 @@ export function crearDictado(C: RecognitionCtor, avisa: Avisos, silencioMs = SIL
     /** Se cerró la pantalla: se apaga sin avisar nada. */
     dispose() { if (activo) apaga(true) },
   }
+}
+
+/** Lo que se espera a que el micrófono abra: el iPhone puede no abrirlo sin un toque, y no siempre lo dice. */
+const ABRIR_MS = 4000
+/** Lo que se espera el «sí»; si no llega, se deja de oír. */
+export const ESPERA_SI_MS = 8000
+/** Silencio después de lo último que se oyó: que alcance a decir «sí… bueno, no». */
+const REMATE_MS = 1500
+/** Aunque la tele siga hablando, ya no se oye más. */
+const TOPE_SI_MS = 25_000
+
+/**
+ * Oye una sola respuesta, una sola vez: nunca vuelve a abrir el micrófono. `sin_microfono`: no se pudo abrir; `cortado`: falló
+ * a media respuesta. Ante cualquier duda no contesta «si».
+ */
+export function escucharSi(leido: string, avisa: { onOye: () => void; onFin: (r: Contesta | 'sin_microfono' | 'cortado') => void }, C: RecognitionCtor | undefined = ctor()): { cancel: () => void } {
+  let rec: Recognition | undefined, vivo = true, abierto = false, cerrando = false
+  let texto = '', firme = false, seguro = true
+  /** Todo lo que pareció una respuesta, aunque el navegador después lo haya quitado. */
+  const oidas = new Set<string>()
+  let abrir: ReturnType<typeof setTimeout> | undefined, espera: ReturnType<typeof setTimeout> | undefined, remate: ReturnType<typeof setTimeout> | undefined, tope: ReturnType<typeof setTimeout> | undefined
+
+  function apaga(abortar: boolean) {
+    vivo = false
+    for (const t of [abrir, espera, remate, tope]) clearTimeout(t)
+    const r = rec
+    rec = undefined
+    if (r) {
+      r.onstart = r.onresult = r.onerror = r.onend = null
+      if (abortar) try { r.abort() } catch { /* ya estaba cerrado */ }
+    }
+    micOpen(false)
+  }
+  function fin(r: Contesta | 'sin_microfono' | 'cortado', abortar = true) {
+    if (!vivo) return
+    apaga(abortar)
+    avisa.onFin(r)
+  }
+  /** Con todo lo que se oyó. Un «sí» solo vale si el navegador ya lo dio por firme y nunca se oyó algo más: «sí… bueno no» que se quedó en «sí» no vale. */
+  function juzga(abortar: boolean) {
+    const r = queContesto(texto, leido), solo = [...oidas].every((x) => llano(texto).startsWith(x))
+    fin(r === 'si' && !(firme && seguro && solo) ? 'dudoso' : r, abortar)
+  }
+  function para() {
+    if (!vivo || cerrando) return
+    cerrando = true
+    clearTimeout(remate); clearTimeout(espera)
+    remate = setTimeout(() => juzga(true), CERRAR_MS)
+    try { rec!.stop() } catch { juzga(true) }
+  }
+
+  if (!C) { avisa.onFin('sin_microfono'); return { cancel: () => undefined } }
+  micOpen(true)
+  try {
+    const r = new C()
+    rec = r
+    r.lang = 'es-MX'; r.continuous = true; r.interimResults = true
+    r.onstart = () => {
+      if (abierto) return
+      abierto = true
+      clearTimeout(abrir)
+      espera = setTimeout(para, ESPERA_SI_MS)
+      tope = setTimeout(() => fin('nada'), TOPE_SI_MS)
+      avisa.onOye()
+    }
+    r.onresult = (e) => {
+      const parts: Part[] = []
+      let todoFirme = true, claro = true
+      for (let i = 0; i < e.results.length; i++) {
+        const { isFinal, 0: alt } = e.results[i]
+        if (!alt.transcript.trim()) continue
+        if (!isFinal) todoFirme = false
+        // Cero o nada es que el navegador no lo sabe, no que se oyó mal.
+        if (alt.confidence && alt.confidence < 0.5) claro = false
+        parts.push({ text: alt.transcript, final: isFinal })
+      }
+      const dicho = joinResults(parts)
+      if (!dicho) return
+      const cambio = dicho !== texto
+      texto = dicho; firme = todoFirme; seguro = claro
+      if (queContesto(dicho, leido) !== 'nada') oidas.add(llano(dicho))
+      if (cerrando || !cambio) return
+      clearTimeout(remate)
+      // Si solo se ha oído al propio teléfono, se sigue esperando la respuesta.
+      if (queContesto(texto, leido) === 'nada') return
+      clearTimeout(espera)
+      remate = setTimeout(para, REMATE_MS)
+    }
+    r.onerror = (e) => {
+      if (e.error === 'no-speech') return // sigue `onend`
+      fin(abierto && !/not-allowed$/.test(e.error) ? 'cortado' : 'sin_microfono')
+    }
+    r.onend = () => (abierto ? juzga(false) : fin('sin_microfono', false))
+    abrir = setTimeout(() => fin('sin_microfono'), ABRIR_MS)
+    r.start()
+  } catch { fin('sin_microfono') }
+  return { cancel: () => { if (vivo) apaga(true) } }
 }
 
 /**
