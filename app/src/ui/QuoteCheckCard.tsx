@@ -48,8 +48,10 @@ export default function QuoteCheckCard({ business, quote, items, contact, today 
         <section className="card">
           <h2>Hoja de visita</h2>
           <p style={{ whiteSpace: 'pre-wrap' }}>{visitText(quote.visit).replace(/\*/g, '')}</p>
+          <div className="tool-acts">
           {note && <Link className="btn ghost small" to={`/notas/${note.id}`} state={{ from: `/cotizaciones/${quote.id}` }}>Abrir la nota de medidas</Link>}
           <button type="button" className="link danger-link" onClick={() => void saveVisit(quote.id, undefined)}>Quitar</button>
+          </div>
         </section>
       )}
       {(quote.measurePhotos?.length ?? 0) > 0 && (

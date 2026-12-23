@@ -11,7 +11,7 @@ import { optimize, usefulOffcuts, type Cut, type OptLayout } from './cutOptimize
 import { nido } from './nido'
 import { listOffcuts, sabeVeta } from './offcuts'
 import { BOTTOM_RE, SHELF_RE, SIDE_RE } from './pieceNames'
-import { conRegla, cutSpecOf, formCut, tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import { conRegla, cutSpecOf, formCut, tablasPieces, DESK_KEY, DOOR_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import { pieceCodes, planSheets, planSig, sawSteps, slotsDe, type PlanOpts, type PlanSlot, type SawStep, type SheetPlan } from './sheetPlan'
 import type { Business, Quote, QuoteJob, QuoterSnapshot } from './types'
 
@@ -118,6 +118,13 @@ type Puesta = PlacedPiece & { u?: number }
 type Hoja = Omit<Sheet, 'placed'> & { placed: Puesta[]; fija?: boolean; lugar?: number; /** El número con que se ve («Tablero 2»): ya no cambia aunque se agreguen o quiten otras. */ num?: number }
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+/** Las puertas de cuarto (la del vano) de una cotización: se cotizan por pieza y la app no saca su despiece. */
+const esPuerta = (f?: Pick<QuoterForm, 'type' | 'base' | 'med'>) => f?.type === DOOR_KEY && !f.base && !f.med
+/** Lo que hay que decir cuando una puerta de cuarto no trae piezas; vacío si no lleva ninguna. */
+export function avisoPuertas(s?: { type?: string; q?: number; base?: unknown; med?: unknown; lines?: { form: Pick<QuoterForm, 'type' | 'q' | 'base' | 'med'> }[] }): string {
+  const n = [s as QuoterForm | undefined, ...(s?.lines ?? []).map((l) => l.form)].reduce((t, f) => t + (esPuerta(f as QuoterForm) ? Math.max(1, f?.q || 1) : 0), 0)
+  return n ? (n > 1 ? 'Las puertas no traen piezas; agrégalas a mano.' : 'La puerta no trae piezas; agrégalas a mano.') : ''
+}
 /** Palabra del nombre → mueble de Bases con el que se propone el despiece (el primero que coincide). */
 const GUESS: [RegExp, string][] = [
   [/alacena/, 'alacena'], [/fregadero|tarja/, 'coc_fregadero'], [/despensa|torre/, 'torre'], [/cocina|gabinete/, 'cocina'],
@@ -165,12 +172,14 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
   }
   const s = q?.quoter
   if (s) { form(s); for (const l of s.lines ?? []) form(l.form) }
-  if (!pieces.length) {
+  // Una puerta de cuarto no son puertas de mueble. Una obra que ya tiene marcas sigue con las piezas que le tocaron.
+  const formas = s ? [s as unknown as QuoterForm, ...(s.lines ?? []).map((l) => l.form)] : [], puertas = nuevas && formas.some(esPuerta)
+  if (!pieces.length && !(puertas && formas.every(esPuerta))) {
     const names = [title, q?.title ?? '', s?.desc ?? ''].filter(Boolean)
     const seen = new Set<string>()
     for (const n of names) {
       const hit = GUESS.find(([re]) => re.test(plain(n)))
-      if (!hit || seen.has(hit[1])) continue
+      if (!hit || seen.has(hit[1]) || (puertas && hit[1] === 'puerta_mueble')) continue
       seen.add(hit[1])
       base(tplState(hit[1], cfg), TEMPLATES.find((t) => t.key === hit[1])?.name ?? hit[1])
     }

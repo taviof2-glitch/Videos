@@ -1228,6 +1228,15 @@ body { background: var(--bg); }
 .act i svg { width: 20px; height: 20px; }
 .act.sale { background: var(--gold); color: var(--on-gold); font-weight: 700; }
 .act.sale i { background: var(--on-gold); color: var(--gold); }
+/* Teléfono bajito: todo un poco más junto, para que «Registrar venta» y «Registrar gasto» no queden bajo la barra. */
+@media (max-height: 700px) and (max-width: 600px) {
+  .hero { gap: var(--sp-1); padding-block: .7rem .65rem; }
+  .hero-big { font-size: calc(var(--fs-figure) * .82); }
+  .hero-row { min-height: 26px; }
+  .hero .hero-stats { margin-top: 0; padding-top: .4rem; }
+  .acts { gap: var(--sp-2); }
+  .act { min-height: 54px; padding-block: .3rem; }
+}
 .todo h3 { margin: .5rem .25rem 0; }
 .todo-list { background: var(--card); border-radius: var(--r-xl); overflow: hidden; box-shadow: var(--shadow); }
 .todo-list .alert { position: relative; gap: var(--sp-3); padding: 1rem; margin: 0; border-radius: 0; background: none; box-shadow: none; color: var(--ink); justify-content: flex-start; animation: enter-tab var(--t-slow) var(--ease-out) backwards; }

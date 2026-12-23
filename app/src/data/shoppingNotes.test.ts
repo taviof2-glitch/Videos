@@ -160,3 +160,17 @@ describe('la lista guardada', () => {
     expect(groupShop(all, 'job', (id) => (id === 'j1' ? 'Clóset Ana' : '')).map((g) => g.title)).toEqual(['Clóset Ana', 'Obra que ya no está', 'Sin obra'])
   })
 })
+
+describe('cantidades que se leían mal', () => {
+  it.each([
+    ['2 y media hojas de blanco', 2.5, 'hojas', 'blanco'], ['una y media hojas de blanco', 1.5, 'hojas', 'blanco'], ['diez y seis bisagras', 16, 'piezas', 'bisagras'], ['veinte y cinco pijas', 25, 'piezas', 'pijas'],
+    ['tres cuartos de litro de tinta', 0.75, 'litros', 'tinta'], ['3/4 de litro de tinta', 0.75, 'litros', 'tinta'], ['un cuarto de litro de tinta', 0.25, 'litros', 'tinta'], ['treinta y dos pijas', 32, 'piezas', 'pijas'],
+    ['3 mts2 de lambrín', undefined, undefined, '3 mts2 de lambrín'], ['3 metros cuadrados de lambrín', undefined, undefined, '3 metros cuadrados de lambrín'], ['3 mts de lambrín', 3, 'metros', 'lambrín'], ['2 y media pulgadas pijas', undefined, undefined, '2 y media pulgadas pijas'],
+  ])('%s', (t, qty, unit, name) => expect(readShop(t)).toEqual({ name, ...(qty && { qty, unit }) }))
+  it.each([
+    ['veinte bisagras diez correderas', ['veinte bisagras', 'diez correderas']], ['20 bisagras 10 correderas y resistol', ['20 bisagras', '10 correderas', 'resistol']],
+    ['tres hojas de blanco dos de nogal', ['tres hojas de blanco', 'dos de nogal']], ['2 hojas de blanco 3 de nogal', ['2 hojas de blanco', '3 de nogal']],
+    ['dos hojas de blanco quince de arauco', ['dos hojas de blanco quince de arauco']], ['diez pijas de dos pulgadas', ['diez pijas de dos pulgadas']], ['dos y media hojas de blanco', ['dos y media hojas de blanco']],
+    ['un taladro dos baterías', ['un taladro dos baterías']], ['una caja de cien pijas', ['una caja de cien pijas']], ['diez y seis bisagras', ['diez y seis bisagras']], ['closet con dos puertas', ['closet con dos puertas']],
+  ])('dictado: %s', (t, out) => expect(splitSpoken(t)).toEqual(out))
+})

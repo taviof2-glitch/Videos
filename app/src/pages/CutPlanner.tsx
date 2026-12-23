@@ -22,7 +22,7 @@ import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
-import { cutPlan, guardarLista, hasMarks, hojasEmpezadas, hojasSueltas, shopData, type HojaEmpezada, type HojasLista } from '../data/workshop'
+import { avisoPuertas, cutPlan, guardarLista, hasMarks, hojasEmpezadas, hojasSueltas, shopData, type HojaEmpezada, type HojasLista } from '../data/workshop'
 import Captura, { VistaPrevia, type Nueva, type Pendiente } from '../ui/cortes/Captura'
 import { avanceDe } from '../ui/cortes/avance'
 import { EligeAcomodo, cuantas, lasCortadas, lectorDe, lugaresHechos, nombreHoja, useAcomodo, VisorHojas, type Grupo, type Slot } from '../ui/cortes/Hojas'
@@ -173,7 +173,7 @@ export default function CutPlanner({ business }: { business: Business }) {
   const [sel, setSel] = useState('')
   const [prices, setPrices] = useState<CutPrices>(pricesOf(business, cfg))
   /** Lo que se trajo de un archivo, una obra o un mueble y falta revisar. */
-  const [porEntrar, setPorEntrar] = useState<{ titulo: string; filas: Nueva[]; malas?: ReturnType<typeof readPieces>['malas']; color?: string; mueble?: boolean; obra?: string; veta?: boolean; empezadas?: HojaEmpezada[] }>()
+  const [porEntrar, setPorEntrar] = useState<{ titulo: string; filas: Nueva[]; malas?: ReturnType<typeof readPieces>['malas']; color?: string; mueble?: boolean; obra?: string; veta?: boolean; falta?: string; empezadas?: HojaEmpezada[] }>()
   const [matNueva, setMatNueva] = useState('')
   const [visor, setVisor] = useState<{ id: string; si: number }>()
   const [kept, setKept] = useState('')
@@ -320,22 +320,22 @@ export default function CutPlanner({ business }: { business: Business }) {
     if (filas.length > 1 || aviso) say(`${n === 1 ? 'Se agregó 1 pieza.' : `Se agregaron ${n} piezas.`}${aviso}`, () => vuelve(p))
   }
   /** Un mueble con sus cantos: cada tablero y el fondo van en su material. */
-  function meteMueble(pcs: BPiece[], titulo: string, color?: string, fresh?: { veta?: boolean } & Partial<Lista>, veta?: boolean, empezadas: HojaEmpezada[] = []) {
+  function meteMueble(pcs: BPiece[], titulo: string, color?: string, fresh?: { veta?: boolean } & Partial<Lista>, veta?: boolean, empezadas: HojaEmpezada[] = [], falta?: string) {
     const base: Lista = fresh ? { ...nuevo(), name: titulo } : p
     const { veta: suVeta, ...resto } = fresh ?? {}
     const board = base.materials.find((m) => m.id === matNueva && !esFondo(m)) ?? base.materials.find((m) => !esFondo(m))
     const x = materialesDeMueble(pcs, { mats: base.materials, pieces: base.pieces, board }, cfg, { color, nueva: !!fresh, veta: fresh ? suVeta : veta, plan: fresh?.sheetPlan })
     const disco = slotsDe(fresh?.sheetPlan).find((y) => y?.hoja && y !== fresh?.sheetPlan?.fondo)?.hoja
-    setP(conEmpezadas({ ...base, ...(disco && { sierra: disco.sierra, refile: disco.refile }), ...resto, name: base.name || titulo, materials: x.mats, pieces: [...base.pieces, ...x.pieces] }, x.pieces.map((y) => y.id), empezadas, cfg.sierra, cfg.refile), true, !!fresh)
+    setP(conEmpezadas({ ...base, ...(disco && { sierra: disco.sierra, refile: disco.refile }), ...resto, ...(falta && { falta }), name: base.name || titulo, materials: x.mats, pieces: [...base.pieces, ...x.pieces] }, x.pieces.map((y) => y.id), empezadas, cfg.sierra, cfg.refile), true, !!fresh)
   }
-  const propone = (pcs: BPiece[], titulo: string, extra: { color?: string; obra?: string; veta?: boolean; empezadas?: HojaEmpezada[] } = {}) => {
-    if (!pcs.some((x) => x.q > 0)) return say('Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
+  const propone = (pcs: BPiece[], titulo: string, extra: { color?: string; obra?: string; veta?: boolean; falta?: string; empezadas?: HojaEmpezada[] } = {}) => {
+    if (!pcs.some((x) => x.q > 0)) return say(extra.falta || 'Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
     setPorEntrar({ titulo, mueble: true, ...extra, filas: pcs.filter((x) => x.q > 0).map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, cantos: edgesOf(x.e), ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })) })
   }
   const revisado = (filas: Nueva[]) => {
     if (!porEntrar) return
     if (porEntrar.mueble) {
-      meteMueble(filas.map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, e: ['c1', 'c2', 'l1', 'l2'].map((k) => x.cantos[k as 'c1'] || '-').join('') as Edges, ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true as const }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })), porEntrar.titulo, porEntrar.color, undefined, porEntrar.veta, filas.length === porEntrar.filas.length ? porEntrar.empezadas : [])
+      meteMueble(filas.map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, e: ['c1', 'c2', 'l1', 'l2'].map((k) => x.cantos[k as 'c1'] || '-').join('') as Edges, ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true as const }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })), porEntrar.titulo, porEntrar.color, undefined, porEntrar.veta, filas.length === porEntrar.filas.length ? porEntrar.empezadas : [], porEntrar.falta)
       say(`Se agregaron ${filas.reduce((s, x) => s + x.q, 0)} piezas de «${porEntrar.titulo}».`)
     } else entra(filas)
     if (porEntrar.obra) setObraId(porEntrar.obra)
@@ -350,7 +350,7 @@ export default function CutPlanner({ business }: { business: Business }) {
     const veta = x.veta ?? (tablerosDe(x.pieces).length > 1 ? undefined : [false, true].find((v) => { const idx = x.pieces.flatMap((y, i) => (!y.mdf && y.q > 0 ? [i] : [])); return !!lectorPlan(x.pieces, idx, { l: cfg.hojaL, a: cfg.hojaA, sierra: cfg.sierra, refile: cfg.refile }, { veta: v }).guardado(x.plan) }) ?? false)
     const habia = p.pieces.length > 0
     void suelta()
-    meteMueble(x.pieces, x.title, x.color, { veta, ...(x.plan && { sheetPlan: x.plan }), ...(x.volver && { vuelta: { a: x.volver, pieces: x.pieces, ...(veta !== undefined && { veta }) } }), ...(x.obra && { obra: x.obra.id }) }, undefined, x.empezadas)
+    meteMueble(x.pieces, x.title, x.color, { veta, ...(x.plan && { sheetPlan: x.plan }), ...(x.volver && { vuelta: { a: x.volver, pieces: x.pieces, ...(veta !== undefined && { veta }) } }), ...(x.obra && { obra: x.obra.id }) }, undefined, x.empezadas, x.falta)
     if (habia) say(`Aquí está ${x.title.trim() ? `«${x.title}»` : 'el despiece'}. Lo que tenías antes está en «Mis despieces».`)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -379,8 +379,8 @@ export default function CutPlanner({ business }: { business: Business }) {
   }
   function fromJob(id: string) {
     const j = jobs?.find((x) => x.id === id), x = j?.quote ?? quotes?.find((y) => y.id === id)
-    if (j) { const data = shopData(x, business, j.job, j.title), { pieces } = data, conf = cutPlan(x, business, j.job, j.title); propone(pieces, nombreObra(j), { obra: j.id, color: x?.color, empezadas: hojasEmpezadas(j.job, data), ...((tablerosDe(pieces).length < 2 || j.job.rotate != null) && { veta: conf.veta }) }) }
-    else if (x) propone(shopData(x, business).pieces, x.title || `Cotización ${x.number}`, { color: x.color })
+    if (j) { const data = shopData(x, business, j.job, j.title), { pieces } = data, conf = cutPlan(x, business, j.job, j.title); propone(pieces, nombreObra(j), { obra: j.id, falta: data.source === 'guardado' ? '' : avisoPuertas(x?.quoter), color: x?.color, empezadas: hojasEmpezadas(j.job, data), ...((tablerosDe(pieces).length < 2 || j.job.rotate != null) && { veta: conf.veta }) }) }
+    else if (x) propone(shopData(x, business).pieces, x.title || `Cotización ${x.number}`, { color: x.color, falta: avisoPuertas(x.quoter) })
   }
 
   // ── Hojas ya cortadas ──
@@ -557,6 +557,8 @@ export default function CutPlanner({ business }: { business: Business }) {
         <input aria-label="Nombre del despiece" value={p.name} placeholder={titulo} onChange={(e) => setP({ ...p, name: e.target.value })} />
         <small className={sinGuardar ? 'despiece-error' : 'muted'} role="status">{sinGuardar ? 'No se pudo guardar en este teléfono. Se intenta otra vez con el siguiente cambio.' : ligada ? <>Es de la obra <Link to={`/taller/${ligada.id}`}>{nombreObra(ligada)}</Link>. Lo que cambies aquí pasa allá con «Guardar en la obra».</> : p.obra ? 'Se guarda solo.' : 'Se guarda solo en «Mis despieces». No necesita obra.'}</small>
       </div>}
+
+      {p.falta && <p className="note-box warn" role="note">{p.falta} <button type="button" className="link-btn" onClick={() => setP({ ...p, falta: undefined })}>Ya quedó</button></p>}
 
       <div className="cortes-fijo" role="status" aria-label="Resumen del corte">
         {vacia ? <span className="muted">Agrega piezas y aquí salen tus hojas.</span> : <>

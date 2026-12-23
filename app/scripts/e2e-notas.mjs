@@ -61,6 +61,15 @@ async function run({ width, height, scheme }) {
   const medir = p.getByRole('link', { name: 'Voy a medir' }), comprar = p.getByRole('link', { name: 'Por comprar', exact: true })
   for (const [l, n] of [[medir, 'Voy a medir'], [comprar, 'Por comprar']]) { const b = await l.boundingBox(); check(!!b && b.y + b.height <= height, `Inicio: «${n}» se ve sin deslizar`, b && Math.round(b.y + b.height)) }
 
+  // Lo de registrar se ve completo arriba de la barra, también con letra grande.
+  const registrar = async (como) => {
+    const barra = (await p.locator('nav').last().boundingBox()).y
+    for (const n of ['Registrar venta', 'Registrar gasto']) { const b = await p.locator('.acts').getByRole('link', { name: n }).boundingBox(); check(!!b && b.y + b.height <= barra, `Inicio${como}: «${n}» no queda bajo la barra`, b && `${Math.round(b.y + b.height)} de ${Math.round(barra)}`) }
+  }
+  const letra = (px) => p.evaluate((x) => { document.documentElement.style.fontSize = x; if (x) document.documentElement.dataset.big = '1'; else delete document.documentElement.dataset.big }, px)
+  await registrar(''); await letra('18.5px'); await p.waitForTimeout(300); await registrar(' con letra grande'); await letra('')
+  check(!(await p.locator('main a[href="/material-necesario"]').count()), 'Inicio: la lista de compras sale una sola vez')
+
   // ── Medir: un toque y a escribir ──
   await medir.tap()
   await p.getByLabel('Escribe o dicta las medidas').waitFor()
@@ -181,6 +190,9 @@ async function run({ width, height, scheme }) {
   const q = (await docs('note')).find((x) => x.id === mia.id)?.quoteId ?? (await p.waitForTimeout(700), (await docs('note')).find((x) => x.id === mia.id)?.quoteId)
   await go(`/cotizaciones/${q}`)
   await p.getByRole('heading', { name: 'Hoja de visita' }).waitFor()
+  const abre = await p.getByRole('link', { name: 'Abrir la nota de medidas' }).boundingBox(), quita = await p.locator('section', { has: p.getByRole('heading', { name: 'Hoja de visita' }) }).getByRole('button', { name: 'Quitar' }).boundingBox()
+  check(quita.x - (abre.x + abre.width) >= 8 || quita.y - (abre.y + abre.height) >= 8, '«Quitar» no está pegado a «Abrir la nota de medidas»')
+  await look('visita')
   await p.getByRole('link', { name: 'Abrir la nota de medidas' }).tap(); await p.waitForTimeout(400)
   check((await path()) === `/notas/${mia.id}`, 'la nota se ve en la cotización y se abre desde ahí')
 
@@ -210,6 +222,8 @@ async function run({ width, height, scheme }) {
   await go('/'); await comprar.tap()
   const box = p.getByLabel('Apuntar algo por comprar'); await box.waitFor(); await p.waitForTimeout(300)
   check((await focus()) === 'Apuntar algo por comprar', '1 toque desde Inicio: cursor listo en la lista', await focus())
+  await letra('18.5px'); await p.waitForTimeout(200)
+  check(await box.evaluate((e) => e.scrollHeight <= e.clientHeight + 1), 'con letra grande el ejemplo de la caja se lee completo'); await letra('')
   for (const t of ['10 pijas 2 pulgadas', '2 hojas blanco 15', 'resistol']) { await p.keyboard.type(t); await p.keyboard.press('Enter') }
   await p.waitForTimeout(500)
   check((await docs('compra')).length === 3, 'tres renglones con puro Enter')

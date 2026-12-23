@@ -8,7 +8,7 @@ import { db as appDb, type AppDB } from '../data/db'
 import type { Doc } from '../data/docs'
 import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
-import { forgetBase, mergeDocRow, mergesDoc } from '../data/noteMerge'
+import { mergesDoc, receiveDoc, stampDoc } from '../data/noteMerge'
 import { juntaRetacera } from '../data/offcuts'
 import { roundQty } from '../data/quantity'
 import { settlePairs, stockWatchKey } from '../data/salePair'
@@ -138,6 +138,15 @@ interface Unit {
 
 const unitOf = (changes: Change[], seqs: number[] = []): Unit => ({ changes, seqs, size: JSON.stringify(changes).length })
 
+/** Las notas y la lista por comprar viajan con la marca de lo que este teléfono ya vio (ver noteMerge.ts). Se guarda antes de mandar. */
+async function stampUnits(db: AppDB, units: Unit[]) {
+  const rows = units.flatMap((u) => u.changes).flatMap((c) => ('row' in c && c.tbl === 'doc' && mergesDoc(c.row.kind) ? [c] : []))
+  if (!rows.length) return
+  await db.transaction('rw', db.syncState, async () => {
+    for (const c of rows) c.row = { ...c.row, vv: await stampDoc(db.syncState, c.row as never) }
+  })
+}
+
 /** Parte las filas en envíos de hasta `PUSH_MAX_CHARS`; una fila más pesada que eso viaja sola. */
 function byWeight(units: Unit[]): Unit[][] {
   const groups: Unit[][] = []
@@ -212,6 +221,7 @@ export async function push(db: AppDB, transport: SyncTransport, businessId: stri
       return { units: [...byRow.values()], gone }
     })
     if (gone.length) await applyAssigned(db, [], gone)
+    await stampUnits(db, units)
     for (const group of byWeight(units)) {
       step(`push:enviar-${group.length}`)
       for (const u of group) for (const c of u.changes) if ('row' in c && typeof c.row.updatedAt === 'string') sent.set(`${c.tbl}:${String(c.row.id)}`, c.row.updatedAt)
@@ -343,19 +353,25 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
           continue
         }
       }
+      if (r.tbl === 'doc' && r.data && mergesDoc(r.data.kind)) {
+        // Notas y lista por comprar: se junta lo de los dos teléfonos, aunque lo de aquí ya se hubiera subido y lo pisaran.
+        const local = await db.doc.get(r.id)
+        const restored = local?.deletedAt ? await db.doc.where({ businessId, kind: local.kind }).filter((d) => d.restoredFrom === r.id && !d.deletedAt).first() : undefined
+        const at = r.data.updatedAt
+        const m = await receiveDoc<Doc>(db.syncState, local, r.data as never, pending.has(rowKey), !!at && at === sent.get(rowKey), restored)
+        await table.put(m.row)
+        if (m.copy) await table.put(m.copy)
+        // A mano: aquí nada se encola solo.
+        for (const rowId of [...(m.up ? [r.id] : []), ...(m.copy ? [m.copy.id] : [])]) await db.outbox.add({ tbl: 'doc', rowId })
+        if (m.up) pending.add(rowKey)
+        if (m.lost) noteClash('doc', r.id, m.row as never, false, { both: true })
+        continue
+      }
       if (pending.has(rowKey)) {
         // Otra persona cambió esto mismo mientras aquí había un cambio sin subir: gana el de este teléfono, pero se avisa.
         const local = (await table.get(r.id)) as Data | undefined
         const remoteAt = r.data?.updatedAt as string | undefined
         const two = r.tbl === 'quote' || r.tbl === 'txn' ? r.tbl : undefined
-        if (local && r.data && r.tbl === 'doc' && mergesDoc(local.kind)) {
-          // Notas y lista por comprar: se junta lo de los dos teléfonos.
-          const m = await mergeDocRow(db.syncState, local as never, r.data as never, !!remoteAt && remoteAt === sent.get(rowKey))
-          await table.put(m.row)
-          if (m.copy) { const c = m.copy as { id: string }; await table.put(c); await db.outbox.add({ tbl: 'doc', rowId: c.id }) } // a mano: aquí nada se encola solo
-          if (m.lost) noteClash('doc', r.id, m.row as never, false, { both: true })
-          continue
-        }
         if (local && r.data && r.tbl === 'business') {
           // Los retazos que cada teléfono guardó solo al cortar se juntan. Si aquí no falta subir nada más, lo demás es lo de allá.
           const mine = local as unknown as Business, theirs = r.data as unknown as Business, solo = !!mine.retazosAt && mine.retazosAt === mine.updatedAt
@@ -404,7 +420,6 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         if (cambia) await db.outbox.add({ tbl: 'business', rowId: r.id })
       }
       await table.put(data)
-      if (r.tbl === 'doc' && mergesDoc(data?.kind)) await forgetBase(db.syncState, r.id)
       if (r.tbl === 'product') touched.add(r.id)
       if (r.tbl === 'productVariant' || r.tbl === 'stockMovement') touched.add((data as { productId: string }).productId)
     }
@@ -556,6 +571,7 @@ export async function uploadAll(db: AppDB, transport: SyncTransport, businessId:
       if (mine.length) {
         const units: Unit[] = []
         for (const r of mine) units.push(unitOf(await buildChanges(db, businessId, [{ tbl, rowId: r.id as string }])))
+        await stampUnits(db, units)
         for (const group of byWeight(units)) {
           const failed = await sendUnits(transport, businessId, group, async () => undefined)
           if (failed !== undefined) throw failed

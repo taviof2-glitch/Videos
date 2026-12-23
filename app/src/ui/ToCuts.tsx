@@ -10,6 +10,7 @@ export type CutInbox = {
   /** El acomodo que ya se vio: si las piezas son las mismas, la Lista de cortes no busca otro. */ plan?: SavedPlan
   /** A dónde regresar (`/cotizador…`): allá dice «Regresar a la cotización» y devuelve el acomodo. */ volver?: string
   /** Las piezas no se giran (el material va con veta). */ veta?: boolean
+  /** Algo de la cotización que no trae piezas: allá se dice. */ falta?: string
   /** La obra de donde salen, para guardar ahí lo corregido. */ obra?: { id: string; title: string }
   /** Las hojas que la obra ya empezó a cortar: allá salen quietas. */ empezadas?: HojaEmpezada[]
 }

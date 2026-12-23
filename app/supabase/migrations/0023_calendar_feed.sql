@@ -36,7 +36,7 @@ declare
   money boolean;
   -- Lo que se protege se escribe con otros «dígitos» y al final regresa a ser número.
   mark constant text := E'\uE000\uE001\uE002\uE003\uE004\uE005\uE006\uE007\uE008\uE009';
-  word constant text := '\m(?:cobr(?:ar\w*|os?|an?|ó|é|anzas?|ando)|pag(?:ar\w*|os?|an?|ó|ué|ando)|abon(?:ar\w*|os?|an?|ó|é)|anticip\w*|adeud\w*|deb(?:en?|o|es|emos|er|ido|[ií]an?)|sald(?:os?|ar\w*)|rest(?:o|an?|antes?|ar[ií]an?)|total(?:es)?|precios?|falt(?:an?|antes?|ar[ií]an?|ar[aá]n?)|liquid\w*|cuestan?|cost(?:os?|ar\w*|ó)|enganches?|deposit(?:ar\w*|a|ó|é|en?)|transfer\w*|transfiere\w*|pendientes?|importes?|montos?|presupuestos?|vale|valen|sueldos?|prest(?:ar\w*|amos?|ó|é))\M';
+  word constant text := '\m(?:cobr(?:ar\w*|os?|an?|ó|é|anzas?|ando)|pag(?:ar\w*|os?|an?|ó|ué|ando)|abon(?:ar\w*|os?|an?|ó|é)|anticip\w*|adeud\w*|deb(?:en?|o|es|emos|er|ido|[ií]an?)|sald(?:os?|ar\w*)|rest(?:o|an?|antes?|ar[ií]an?)|total(?:es)?|precios?|falt(?:an?|antes?|ar[ií]an?|ar[aá]n?)|liquid\w*|cuestan?|cost(?:os?|ar\w*|ó)|enganches?|deposit(?:ar\w*|a|ó|é|en?)|transfer\w*|transfiere\w*|pendientes?|importes?|montos?|presupuestos?|vale|valen|cheques?|qued(?:ó|a|amos|aron|ar[ií]a)\s+en(?=\s+\$?\s?\d)(?!\s+\d{1,2}\s+de\s+[a-záéíóú]{4,})|sueldos?|prest(?:ar\w*|amos?|ó|é))\M';
   -- Una cantidad, también con espacio en los miles («12 500»), y lo que la acompaña.
   num constant text := '(?:\d{1,3}(?:[ .,'']\d{3})+(?:[.,]\d{1,2})?(?!\d)|\d(?:[\d.,]*\d)?)';
   unit constant text := '(?:\s*(?:mil(?:\s+pesos|\s+\d{1,3})?|mill[oó]n(?:es)?|pesos|pesitos|varos|mxn|usd|d[oó]lares|dlls)\M)';
@@ -56,6 +56,9 @@ begin
     exit when m is null or m !~ '\d';
     v := replace(regexp_replace(v, pat, E'\uE00A', 'i'), E'\uE00A', translate(m, '0123456789', mark));
   end loop;
+
+  -- «378*123*4567»: con asteriscos también es un teléfono, no una medida.
+  v := regexp_replace(v, '(?<![\d*])(\d{3})\*(\d{3})\*(\d{4}|\d{2}\*\d{2})(?![\d*]|\s*(?:cm|mm)\M)|(?<![\d*])(\d{2})\*(\d{4})\*(\d{4})(?![\d*]|\s*(?:cm|mm)\M)', ' ', 'g');
 
   -- Teléfonos. Los grupos tienen que ser los de un teléfono: juntar números sueltos se llevaba el de la casa con el código postal.
   v := regexp_replace(v, '(\m(?:tel(?:s|[eé]fonos?|[eé]f)?|cel(?:s|ular(?:es)?)?|whats(?:app)?|wsp|m[oó]vil)\M[\s.:#,]{0,4})\+?[\d .\-/]*(?:\(\s*\d{2,3}\s*\))?[ .\-/]*\d[\d .\-/]*', '\1 ', 'gi');
@@ -82,6 +85,13 @@ begin
     v := regexp_replace(v, spoken, ' ', 'gi');
     if money then v := regexp_replace(v, '\d+(?:[.,]\d+)?|\m' || ten || '(?:\s+y\s+' || one || ')?\M', ' ', 'gi'); end if;
   else
+    -- «Privada del Pago 120», «Calle de los Abonos 14»: la calle se llama así y el número es de la casa.
+    loop
+      pat := '(\m(?:calles?|privada|priv|pvda|cerrada|avenida|av|andador|callej[oó]n|camino|boulevard|blvd|bulevar|calzada|circuito|retorno|paseo|prolongaci[oó]n|glorieta|plaza|colonia|col|fraccionamiento|fracc)\M\.?\s+del?\s+(?:(?:la|las|los|el)\s+)?' || word || '\s*,?\s*(?:#|n[uú]m(?:ero)?\.?|no\.?)?\s*\d{1,4}(?!\d|[.,]\d|' || unit || '|\s*k\M))';
+      m := (regexp_match(v, pat, 'i'))[1];
+      exit when m is null or m !~ '\d';
+      v := replace(regexp_replace(v, pat, E'\uE00A', 'i'), E'\uE00A', translate(m, '0123456789', mark));
+    end loop;
     if money then
       -- «500 de anticipo», y «…, 500 anticipo» solo al empezar un pedazo: «Hidalgo 12 saldo» no es un monto.
       v := regexp_replace(v, num || '(?:' || unit || '|\s*k\M)?\s+(?:de|del|por|como|es)\s+(?:(?:el|la|los|su)\s+)?(' || word || ')(?![^\d,;]{0,40}\d)', ' \1', 'gi');

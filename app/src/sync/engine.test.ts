@@ -10,7 +10,7 @@ import type { HousePlan } from '../data/houseplan'
 import { listOffcuts, removeOffcut, saveOffcuts } from '../data/offcuts'
 import { createQuote, setQuoteStatus } from '../data/quotes'
 import { listNotes, newNote, newPiece, saveNote, type Note } from '../data/notes'
-import { addShop, changeShop, tickShop, type ShopLine } from '../data/shoppingNotes'
+import { addShop, changeShop, listShop, removeShop, restoreShop, tickShop, type ShopLine } from '../data/shoppingNotes'
 import { CLASH_KEY } from './clash'
 import { type Change, type PullRow, pull, type SyncTransport, syncData, UPLOAD_ORDER, uploadAll, uploadPending } from './engine'
 import { LEDGER_TABLES, ROW_TABLES } from './tables'
@@ -170,6 +170,134 @@ describe('la misma nota en dos teléfonos sin señal', () => {
     const live = await listNotes(B)
     expect(live.map((x) => x.text)).toEqual(['uno\ndos'])
     expect(s.rows.has(`doc:${live[0].id}`)).toBe(true)
+  })
+})
+
+/** Dos teléfonos de verdad sobre la misma base: cada uno con sus notas, su cola y lo que ha visto. */
+describe('dos teléfonos que suben casi al mismo tiempo', () => {
+  type Phone = { doc: unknown[]; outbox: unknown[]; syncState: unknown[] }
+  const TABLES = ['doc', 'outbox', 'syncState'] as const
+  const phones: Record<string, Phone> = {}
+  let now = ''
+  const save = async () => { if (now) phones[now] = Object.fromEntries(await Promise.all(TABLES.map(async (t) => [t, await db.table(t).toArray()]))) as Phone }
+  const enTelefono = async (name: string) => {
+    await save()
+    now = name
+    for (const t of TABLES) await db.table(t).clear()
+    await db.doc.bulkPut((phones[name]?.doc ?? []) as never[])
+    await db.outbox.clear()
+    await db.outbox.bulkPut((phones[name]?.outbox ?? []) as never[])
+    await db.syncState.bulkPut((phones[name]?.syncState ?? []) as never[])
+  }
+  const start = async (make: () => Promise<unknown>) => {
+    const s = fakeServer(), store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) })
+    for (const k of Object.keys(phones)) delete phones[k]
+    now = 'A'
+    for (const t of TABLES) await db.table(t).clear()
+    await make()
+    await syncData(db, s.transport, B)
+    await enTelefono('B')
+    await syncData(db, s.transport, B)
+    const clash = () => store.get(CLASH_KEY)
+    /** Baja lo de la nube y, antes de subir, corre `mid` (el otro teléfono sube en ese momento). */
+    const race = async (other: string, mid: () => Promise<unknown>) => {
+      const me = now
+      let done = false
+      await syncData(db, { ...s.transport, push: async (b, c, sig) => {
+        if (!done) { done = true; await enTelefono(other); await mid(); await enTelefono(me) }
+        return s.transport.push(b, c, sig)
+      } }, B)
+    }
+    const settle = async () => { for (const p of ['A', 'B', 'A', 'B']) { await enTelefono(p); await syncData(db, s.transport, B) } }
+    return { s, race, settle, clash }
+  }
+  const note = async (id: string) => (await listNotes(B)).find((x) => x.id === id)!
+  const edit = async (id: string, f: (n: Note) => Partial<Note>) => { const n = await note(id); await saveNote(B, { ...n, ...f(n) }, n) }
+  const same = async (id: string, look: (n: Note) => unknown, want: unknown) => { for (const p of ['A', 'B']) { await enTelefono(p); expect(look(await note(id))).toEqual(want) } }
+  const p = { ...newPiece('puerta'), id: 'p' }
+
+  it('B sube sin haber visto lo de A: queda lo de los dos, sin avisos falsos', async () => {
+    const n = { ...newNote('medidas'), pieces: [p] }, { s, race, settle, clash } = await start(() => saveNote(B, n))
+    await enTelefono('A'); await edit(n.id, () => ({ pieces: [{ ...p, mm: { ancho: 800 } }] }))
+    await enTelefono('B'); await edit(n.id, () => ({ pieces: [{ ...p, mm: { alto: 2100 } }] }))
+    await race('A', () => syncData(db, s.transport, B))
+    await settle()
+    await same(n.id, (x) => [x.pieces[0].mm, x.pieces[0].own], [{ ancho: 800, alto: 2100 }, []])
+    expect(clash()).toBeUndefined()
+    const calls = s.calls.length
+    await settle()
+    expect(s.calls.slice(calls)).not.toContain('push') // ya nadie tiene qué subir
+  })
+  it('una nota libre no pierde sus renglones ni su foto; el cliente tampoco', async () => {
+    const n = { ...newNote('libre'), text: 'uno' }, { s, race, settle } = await start(() => saveNote(B, n))
+    await enTelefono('A'); await edit(n.id, () => ({ text: 'uno\nde A', photos: ['f1'], customer: 'Ana' }))
+    await enTelefono('B'); await edit(n.id, () => ({ text: 'uno\nde B' }))
+    await race('A', () => syncData(db, s.transport, B))
+    await settle()
+    await same(n.id, (x) => [x.text.split('\n').sort(), x.photos, x.customer], [['de A', 'de B', 'uno'], ['f1'], 'Ana'])
+  })
+  it('lo que el otro quitó después de verlo sí se quita', async () => {
+    const n = { ...newNote('medidas'), pieces: [p] }, { s, settle } = await start(() => saveNote(B, n))
+    await enTelefono('A'); await edit(n.id, () => ({ pieces: [{ ...p, mm: { ancho: 800, alto: 2100 } }] })); await syncData(db, s.transport, B)
+    await enTelefono('B'); await syncData(db, s.transport, B); await edit(n.id, () => ({ pieces: [{ ...p, mm: { alto: 2100 } }] }))
+    await settle()
+    await same(n.id, (x) => x.pieces[0].mm, { alto: 2100 })
+  })
+  it('los dos cambiaron el mismo dato: se quedan los dos a la vista y no se repiten', async () => {
+    const n = { ...newNote('medidas'), pieces: [p] }, { s, race, settle } = await start(() => saveNote(B, n))
+    await enTelefono('A'); await edit(n.id, () => ({ pieces: [{ ...p, mm: { ancho: 800 } }] }))
+    await enTelefono('B'); await edit(n.id, () => ({ pieces: [{ ...p, mm: { ancho: 900 } }] }))
+    await race('A', () => syncData(db, s.transport, B))
+    await settle(); await settle()
+    await same(n.id, (x) => [x.pieces[0].mm.ancho, x.pieces[0].own.map((o) => o.mm)], [800, [900]])
+  })
+  it('el renglón corregido en uno y palomeado en el otro', async () => {
+    let id = ''
+    const { s, race, settle } = await start(async () => { [id] = await addShop(B, ['pijas']) })
+    await enTelefono('A'); await changeShop([id], { text: 'pijas negras 200 pz' })
+    await enTelefono('B'); await tickShop([id], true)
+    await race('A', () => syncData(db, s.transport, B))
+    await settle()
+    for (const x of ['A', 'B']) { await enTelefono(x); expect(await listShop(B)).toMatchObject([{ text: 'pijas negras 200 pz', done: expect.any(String) }]) }
+  })
+  it('se perdió la respuesta de la subida y se cerró la app: la nota no se junta consigo misma', async () => {
+    const n = { ...newNote('medidas'), text: 'x', pieces: [p] }, { s, clash } = await start(() => saveNote(B, n))
+    await enTelefono('A')
+    const cut: SyncTransport = { ...s.transport, push: async (b, c) => { await s.transport.push(b, c); throw new TypeError('Failed to fetch') } }
+    await edit(n.id, () => ({ text: 'lleva lu', pieces: [{ ...p, mm: { ancho: 80 } }] }))
+    await expect(syncData(db, cut, B)).rejects.toThrow('Failed to fetch')
+    await edit(n.id, () => ({ text: 'lleva luz led', pieces: [{ ...p, mm: { ancho: 800 } }] }))
+    // Abrir la app de nuevo: el módulo empieza sin memoria.
+    vi.resetModules()
+    const fresh = await import('./engine')
+    await fresh.syncData(db, s.transport, B)
+    const x = await note(n.id)
+    expect([x.text, x.pieces[0].mm, x.pieces[0].own]).toEqual(['lleva luz led', { ancho: 800 }, []])
+    expect(clash()).toBeUndefined()
+  })
+  it('allá se quitó un renglón que aquí se corrigió: la corrección queda; si solo se palomeó, se quita', async () => {
+    let ids: string[] = []
+    const { s } = await start(async () => { ids = await addShop(B, ['pijas', 'cola']) })
+    await enTelefono('B'); await removeShop(ids); await syncData(db, s.transport, B)
+    await enTelefono('A'); await changeShop([ids[0]], { text: 'pijas negras 200' }); await tickShop([ids[1]], true)
+    await syncData(db, s.transport, B)
+    expect((await listShop(B)).map((l) => l.text)).toEqual(['pijas negras 200'])
+    await enTelefono('B'); await syncData(db, s.transport, B)
+    expect((await listShop(B)).map((l) => l.text)).toEqual(['pijas negras 200'])
+  })
+  it('quitado y recuperado aquí mientras allá se corregía: trae lo de allá', async () => {
+    for (const first of [true, false]) {
+      let ids: string[] = []
+      const { s, settle } = await start(async () => { ids = await addShop(B, ['cola']) })
+      await enTelefono('B'); await changeShop(ids, { text: 'cola 4 L' }); await syncData(db, s.transport, B)
+      await enTelefono('A'); await removeShop(ids)
+      if (first) await restoreShop(B, ids)
+      await syncData(db, s.transport, B)
+      if (!first) await restoreShop(B, ids)
+      await settle()
+      for (const x of ['A', 'B']) { await enTelefono(x); expect((await listShop(B)).map((l) => l.text)).toEqual(['cola 4 L']) }
+    }
   })
 })
 

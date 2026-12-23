@@ -4,7 +4,7 @@ import { edgeText, type BPiece } from '../data/bases'
 import type { JobItem } from '../data/jobs'
 import { readPieces, type ReadPiece } from '../data/piecesReader'
 import type { Business } from '../data/types'
-import { dejarPiezas, hasMarks, obraAvisos, saveJobPieces, usarPiezas, type ShopData } from '../data/workshop'
+import { avisoPuertas, dejarPiezas, hasMarks, obraAvisos, saveJobPieces, usarPiezas, type ShopData } from '../data/workshop'
 import { explicar } from './forms'
 
 type Row = { n: string; l: string; a: string; q: string; e: string; mdf: boolean; rest: Partial<BPiece> }
@@ -42,14 +42,16 @@ export function PiecesSource({ item, business, data, onEdit }: { item: JobItem; 
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const run = (p: Promise<unknown>) => { setBusy(true); setErr(''); void p.catch((e) => setErr(explicar(e, 'cambiar las piezas'))).finally(() => setBusy(false)) }
+  // Lo corregido a mano ya trae lo que el dueño quiso: ahí no se repite.
+  const puerta = data.source === 'guardado' ? '' : avisoPuertas(item.quote?.quoter as Parameters<typeof avisoPuertas>[0])
   const text = data.source === 'guardado' ? 'Despiece guardado por ti.'
     : data.source === 'propuesto' ? `Despiece propuesto con medidas normales (${data.from}). Revísalo: si algo no es así, corrígelo y guárdalo.`
     : data.source === 'medidas' ? 'Despiece sacado de las medidas de la cotización.'
-    : 'Esta obra no trae despiece: no se supo qué mueble es. Agrega sus piezas y queda guardado.'
+    : puerta ? puerta : 'Esta obra no trae despiece: no se supo qué mueble es. Agrega sus piezas y queda guardado.'
   return (
     <>
-      <p className={`note-box ${data.source === 'propuesto' || data.source === 'vacio' ? 'warn' : ''}`}>
-        {text} <button type="button" className="link-btn" onClick={onEdit}>{data.source === 'vacio' ? 'Agregar piezas' : 'Corregir despiece'}</button>
+      <p className={`note-box ${data.source === 'propuesto' || data.source === 'vacio' || puerta ? 'warn' : ''}`}>
+        {text}{puerta && puerta !== text && ` ${puerta}`} <button type="button" className="link-btn" onClick={onEdit}>{data.source === 'vacio' ? 'Agregar piezas' : 'Corregir despiece'}</button>
       </p>
       {avisos.cambio && (
         <div className="note-box warn aviso-obra" role="status">

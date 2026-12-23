@@ -17,13 +17,20 @@ export default async function handler(req: Req, res: Res) {
   const deadline = Date.now() + 45_000
   const secret = process.env.CRON_SECRET
   if (!secret || String(req.headers.authorization ?? '') !== `Bearer ${secret}`) return res.status(401).json({ message: 'sin_permiso' })
+  const digest = await sendDigest().catch(() => ({ status: 502, body: { message: 'No se pudo mandar el resumen' } }))
+  // Al final: los calendarios de Google se ponen al día con lo que ningún teléfono alcanzó a pedir. No dependen de que los avisos estén configurados ni de que hayan salido.
+  const calendars = await repairAll(deadline, warnReconnect).catch(() => -1)
+  return res.status(digest.status).json({ ...digest.body, calendars })
+}
+
+async function sendDigest(): Promise<{ status: number; body: Record<string, unknown> }> {
   const pub = process.env.VAPID_PUBLIC_KEY
   const priv = process.env.VAPID_PRIVATE_KEY
-  if (!pub || !priv || !process.env.DIGEST_KEY) return res.status(503).json({ message: 'Falta configurar los avisos' })
+  if (!pub || !priv || !process.env.DIGEST_KEY) return { status: 503, body: { message: 'Falta configurar los avisos' } }
 
   const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, 'Content-Type': 'application/json' }
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/push_digest_data`, { method: 'POST', headers, body: JSON.stringify({ p_key: process.env.DIGEST_KEY }) })
-  if (!r.ok) return res.status(502).json({ message: 'No se pudieron leer los datos' })
+  if (!r.ok) return { status: 502, body: { message: 'No se pudieron leer los datos' } }
   const list = (await r.json()) as Biz[]
   // Respaldo semanal en la nube (el servidor hace uno cada 6 días como mínimo y guarda los últimos 8).
   const backups: number = await fetch(`${SUPABASE_URL}/rest/v1/rpc/make_weekly_backups`, { method: 'POST', headers, body: JSON.stringify({ p_key: process.env.DIGEST_KEY }) }).then((x) => (x.ok ? (x.json() as Promise<number>) : -1), () => -1)
@@ -54,7 +61,5 @@ export default async function handler(req: Req, res: Res) {
       }
     })))
   }
-  // Al final: los calendarios de Google se ponen al día con lo que ningún teléfono alcanzó a pedir. Si falla, el resumen ya salió.
-  const calendars = await repairAll(deadline, warnReconnect).catch(() => -1)
-  return res.json({ businesses: list.length, sent, backups, calendars })
+  return { status: 200, body: { businesses: list.length, sent, backups } }
 }

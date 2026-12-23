@@ -127,25 +127,87 @@ export async function rememberBase(id: string, data: unknown): Promise<void> {
 type Row = { id: string; kind?: string; data?: unknown; deletedAt?: string; updatedAt?: string }
 type Kv = { get: (k: string) => Promise<{ value: unknown } | undefined>; put: (r: { key: string; value: unknown }) => Promise<unknown>; delete: (k: string) => Promise<void> }
 export const mergesDoc = (kind: unknown): boolean => kind === 'note' || kind === 'compra'
-export const forgetBase = (state: Kv, id: string) => state.delete(BASE(id))
 
+// ---------- Qué ha visto cada teléfono ----------
+// La nube guarda la última fila que le llega, aunque quien la subió no haya visto la anterior. Por eso cada fila viaja con `vv`:
+// cuántas veces la ha subido cada teléfono que ya venía junto en ella. Si llega una que no trae lo que este teléfono subió, lo
+// pisó sin verlo: se vuelve a juntar y se sube otra vez. Se guarda aquí, así que cerrar la app no lo borra.
+
+type Vv = Record<string, number>
+type Version = { vv: Vv; data: unknown; gone?: boolean }
+type Seen = { vv: Vv; /** Las últimas que vio o subió, la más nueva al final: de aquí sale de dónde partió el otro. */ hist: Version[] }
+const SEEN = (id: string) => `visto:${id}`
+const DEVICE = 'equipo'
+const KEEP = 6
+const within = (a: Vv, b: Vv) => Object.entries(a).every(([k, n]) => (b[k] ?? 0) >= n)
+const equal = (a: Vv, b: Vv) => within(a, b) && within(b, a)
+const join = (a: Vv, b: Vv): Vv => { const out = { ...a }; for (const [k, n] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, n); return out }
+const seenOf = async (state: Kv, id: string): Promise<Seen> => ((await state.get(SEEN(id)))?.value as Seen | undefined) ?? { vv: {}, hist: [] }
+const saveSeen = (state: Kv, id: string, vv: Vv, hist: Version[]) => state.put({ key: SEEN(id), value: { vv, hist: hist.slice(-KEEP) } })
+
+/** Justo antes de subir una nota o un renglón: anota aquí lo que se va a mandar y regresa la marca con la que viaja. */
+export async function stampDoc(state: Kv, row: Row): Promise<Vv> {
+  let device = (await state.get(DEVICE))?.value as string | undefined
+  if (!device) await state.put({ key: DEVICE, value: (device = crypto.randomUUID().slice(0, 8)) })
+  const seen = await seenOf(state, row.id), hist = [...seen.hist], last = hist[hist.length - 1]
+  // Otro intento de lo mismo (se perdió la respuesta): no es otra versión.
+  if (last && equal(last.vv, seen.vv) && (last.vv[device] ?? 0) > 0 && !last.gone === !row.deletedAt && same(last.data, row.data)) return seen.vv
+  const base = hist.length ? undefined : (await state.get(BASE(row.id)))?.value
+  if (base !== undefined) hist.push({ vv: seen.vv, data: base })
+  const vv = { ...seen.vv, [device]: (seen.vv[device] ?? 0) + 1 }
+  await saveSeen(state, row.id, vv, [...hist, { vv, data: row.data, ...(row.deletedAt && { gone: true }) }])
+  return vv
+}
+
+/** Lo que cuenta de un renglón que se borró allá: haberlo corregido, no palomearlo. */
+const shopSign = (l: unknown) => canon({ ...(l as object), done: undefined, order: undefined, other: undefined, noExpense: undefined, expenseId: undefined })
+
+export type Received<T> = { row: T; /** Se guarda además: lo que se escribió aquí de algo que allá se borró, o lo recuperado con «Deshacer». */ copy?: T; lost: boolean; /** Hay que volver a subirla. */ up: boolean }
 /**
- * Llegó de la nube una fila que aquí también cambió y no se ha subido. Regresa qué guardar en su lugar y, si allá se borró la
- * nota, la copia con lo que se escribió aquí (`copy`): una fila borrada ya no revive en la nube.
+ * Llegó de la nube una nota o un renglón. `pending`: aquí tiene un cambio sin subir. `own`: solo para filas sin marca, es lo que
+ * este teléfono acaba de subir. `restored`: la copia viva de una que aquí se borró y se recuperó.
  */
-export async function mergeDocRow<T extends Row>(state: Kv, local: T, remote: T, own: boolean): Promise<{ row: T; copy?: T; lost: boolean }> {
-  const base = (await state.get(BASE(local.id)))?.value
-  if (local.deletedAt) return { row: local, lost: false }
-  if (remote.deletedAt) {
-    const changed = local.kind === 'note' && (!base || noteSign(base as Note) !== noteSign(local.data as Note))
-    if (!changed) return { row: remote, lost: false }
-    const id = crypto.randomUUID()
-    return { row: remote, copy: { ...local, id, data: { ...(local.data as object), id }, restoredFrom: local.id }, lost: false }
+export async function receiveDoc<T extends Row>(state: Kv, local: T | undefined, incoming: T & { vv?: Vv }, pending: boolean, own: boolean, restored?: T): Promise<Received<T>> {
+  const { vv, ...rest } = incoming, remote = rest as unknown as T, id = remote.id
+  const seen = await seenOf(state, id)
+  const take = async (): Promise<Received<T>> => {
+    // Lo que había aquí antes también se recuerda: otro teléfono pudo haber partido de ahí.
+    const was: Version[] = seen.hist.length || !local || !vv ? seen.hist : [{ vv: seen.vv, data: local.data }]
+    if (vv) await saveSeen(state, id, vv, local ? [...was.filter((h) => !equal(h.vv, vv)), { vv, data: remote.data, ...(remote.deletedAt && { gone: true }) }] : [])
+    else await state.delete(SEEN(id))
+    await state.delete(BASE(id))
+    return { row: remote, lost: false, up: false }
   }
-  await state.put({ key: BASE(local.id), value: remote.data })
-  // Es lo que este mismo teléfono acaba de subir: aquí ya va más adelante.
-  if (own) return { row: local, lost: false }
-  if (local.kind === 'compra') { const r = mergeShop(base as ShopLine | undefined, local.data as ShopLine, remote.data as ShopLine); return { row: { ...local, data: r.line }, lost: r.lost } }
-  const r = mergeNote(base as Note | undefined, local.data as Note, remote.data as Note)
-  return { row: { ...local, data: r.note }, lost: r.lost.length > 0 }
+  if (!local || (local.deletedAt && remote.deletedAt) || (!pending && (!vv || within(seen.vv, vv)))) return take()
+
+  const before = (await state.get(BASE(id)))?.value
+  let base = before
+  if (vv) {
+    const from = [...seen.hist].reverse().find((h) => within(h.vv, vv))
+    base = from ? from.data : within(seen.vv, vv) ? before : undefined
+    // Ya la conocía: es lo que este teléfono subió (o algo más viejo) y aquí va más adelante.
+    const twin = seen.hist.find((h) => equal(h.vv, vv)) ?? (seen.hist.length ? undefined : { data: before, gone: false })
+    own = within(vv, seen.vv) && !!remote.deletedAt === !!twin?.gone && (twin?.data === undefined || same(twin.data, remote.data))
+    if (own) return { row: local, lost: false, up: !pending }
+    await saveSeen(state, id, join(seen.vv, vv), [...seen.hist.filter((h) => !equal(h.vv, vv)), { vv, data: remote.data, ...(remote.deletedAt && { gone: true }) }])
+  }
+  if (remote.deletedAt) {
+    const sign = local.kind === 'note' ? (x: unknown) => noteSign(x as Note) : shopSign
+    if (base !== undefined && sign(base) === sign(local.data)) return { row: remote, lost: false, up: false }
+    // Una fila borrada ya no revive en la nube: lo que se escribió aquí queda en una copia.
+    const copy = crypto.randomUUID()
+    return { row: remote, copy: { ...local, id: copy, data: { ...(local.data as object), id: copy }, restoredFrom: local.id }, lost: false, up: false }
+  }
+  await state.put({ key: BASE(id), value: remote.data })
+  if (own) return { row: local, lost: false, up: false }
+  const mix = (mine: unknown): { data: unknown; lost: boolean } => {
+    if (local.kind === 'compra') { const r = mergeShop(base as ShopLine | undefined, mine as ShopLine, remote.data as ShopLine); return { data: r.line, lost: r.lost } }
+    const r = mergeNote(base as Note | undefined, mine as Note, remote.data as Note)
+    return { data: r.note, lost: r.lost.length > 0 }
+  }
+  const m = mix(local.data), row = { ...local, data: m.data }
+  // Aquí se borró: se queda borrada, pero «Deshacer» trae también lo que cambió allá.
+  if (local.deletedAt) return { row, ...(restored && { copy: { ...restored, data: { ...(mix({ ...(restored.data as object), id }).data as object), id: restored.id } } }), lost: false, up: !pending }
+  if (!pending && same(m.data, remote.data)) return { row: remote, lost: false, up: false }
+  return { row, lost: m.lost, up: !pending }
 }

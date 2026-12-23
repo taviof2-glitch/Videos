@@ -48,7 +48,7 @@ export function slotsDeGrupos(grupos: (Grupo & { mat: CutMaterial })[], plan?: S
 /** Una hoja ya cortada: `ids` dice qué pieza de la lista es cada lugar, para que no se pierda al agregar o quitar otras. */
 export type HojaCortada = { n: number; sheet: Sheet; ids: string[]; /** La obra ya la tenía empezada: no se suelta desde aquí. */ deObra?: true; /** Todavía le faltan piezas por cortar. */ parte?: true; /** Si va a medias, los lugares de `sheet` que ya se cortaron. */ hechas?: number[]; /** Los que ya traía cortados la obra: esos no se sueltan aquí. */ deAlla?: number[]; /** El número con que se veía al empezarla («Hoja 2»): es suyo aunque cambien las demás. */ num?: number }
 /** El despiece con lo de esta pantalla: el acomodo de cada material, las hojas ya cortadas y de dónde vino. */
-export type Lista = Despiece & { planes?: Record<string, Slot>; cortadas?: Record<string, HojaCortada[]>; vuelta?: { a: string; pieces: BPiece[]; veta?: boolean } }
+export type Lista = Despiece & { planes?: Record<string, Slot>; cortadas?: Record<string, HojaCortada[]>; /** Algo de la cotización que no trajo piezas (una puerta): se dice hasta que se quita. */ falta?: string; vuelta?: { a: string; pieces: BPiece[]; veta?: boolean } }
 
 /** La clave de una hoja empezada, para saber qué sobrantes dejó. Con dos del mismo número, la segunda lleva una letra. */
 export function claveDe(materialId: string, hs: HojaCortada[], at: number, fondo: boolean): string {

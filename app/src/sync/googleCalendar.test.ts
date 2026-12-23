@@ -1,5 +1,6 @@
 // Calendario de Google (api/_google.ts por /api/push?google=…) contra un Google falso y una base simulada.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import daily from '../../api/daily'
 import push from '../../api/push'
 import { googleEvent, repairAll, seal, syncBusiness, unseal, type WorkRow } from '../../api/_google'
 
@@ -218,6 +219,18 @@ describe('poner al día', () => {
     w.calendars.clear()
     await repairAll(Date.now() + 5000)
     expect(w.events.size).toBe(2)
+  })
+
+  it('la revisión diaria corre aunque falten las llaves de los avisos', async () => {
+    vi.stubEnv('CRON_SECRET', 'cron')
+    vi.stubEnv('VAPID_PUBLIC_KEY', '')
+    vi.stubEnv('VAPID_PRIVATE_KEY', '')
+    w.rows = [cita(1)]
+    const out: { code: number; body?: unknown } = { code: 200 }
+    const res = { status: (n: number) => { out.code = n; return res }, json: (b: unknown) => { out.body = b } }
+    await daily({ headers: { authorization: 'Bearer cron' } }, res)
+    expect(out).toEqual({ code: 503, body: { message: 'Falta configurar los avisos', calendars: 1 } })
+    expect(w.events.size).toBe(1)
   })
 
   it('permiso quitado: marca «vuelve a conectar», avisa una vez y ya no insiste', async () => {

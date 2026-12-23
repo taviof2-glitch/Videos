@@ -240,7 +240,14 @@ export async function saveNote(businessId: string, n: Note, base?: Note): Promis
     return { note: { ...note, id }, lost }
   })
 }
-export const removeNote = async (businessId: string, id: string): Promise<void> => { dropDraft(businessId, id); await removeDoc((await liveDoc(businessId, 'note', id))?.id ?? id) }
+export async function removeNote(businessId: string, id: string): Promise<void> {
+  dropDraft(businessId, id)
+  await db.transaction('rw', db.doc, db.outbox, db.syncState, async () => {
+    const row = await liveDoc(businessId, 'note', id)
+    if (row) await rememberBase(row.id, row.data)
+    await removeDoc(row?.id ?? id)
+  })
+}
 export const restoreNote = (businessId: string, id: string): Promise<void> => restoreDoc(businessId, id)
 
 /** Lo guardado puede venir de otro teléfono con otra versión: lo que falte se completa. */

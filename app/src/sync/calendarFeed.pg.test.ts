@@ -64,6 +64,8 @@ describe.skipIf(!PG_URL)('enlace del calendario (0023)', () => {
     ['treinta y cinco mil de saldo', 'de saldo'], ['Cobrar 1’500', 'Cobrar'], ['Marta 378\u00a0123\u00a04567', 'Marta'], ['casa 120 debe 450', 'casa debe'], ['Mesas 2 x 1500', 'Mesas 2 x'],
     ['closet 240x60x220', 'closet 240x60x220'], ['Closet 240 x 60 cm, cobrar 500', 'Closet 240 x 60 cm, cobrar'], ['Closet 90 cm, 3 puertas y cobrar', 'Closet 90 cm, 3 puertas y cobrar'],
     ['Depto 304, medir a las 10:30', 'Depto 304, medir a las 10:30'], ['Restaurar 3 sillas', 'Restaurar 3 sillas'],
+    ['Llamar al 378*123*4567', 'Llamar al'], ['Beto 33*1234*5678', 'Beto'], ['Closet 240*60*90', 'Closet 240*60*90'], ['Mueble 600*450*1800 mm', 'Mueble 600*450*1800 mm'],
+    ['Recoger cheque por 80', 'Recoger cheque por'], ['Quedó en 80', 'Quedó en'], ['La puerta quedó en 80 cm', 'La puerta quedó en 80 cm'],
   ])('título «%s»', async (from, to) => expect(await text(from)).toBe(to))
 
   it.each([
@@ -75,6 +77,8 @@ describe.skipIf(!PG_URL)('enlace del calendario (0023)', () => {
     ['cobrar en Hidalgo 12', 'cobrar en Hidalgo 12'], ['Mil Cumbres 45', 'Mil Cumbres 45'], ['20 de Noviembre 300 int 4', '20 de Noviembre 300 int 4'], ['Calle 60 #123 x 45 y 47, 97000 Mérida', 'Calle 60 #123 x 45 y 47, 97000 Mérida'],
     ['https://maps.google.com/?q=20.8169123,-102.7635123', 'https://maps.google.com/?q=20.8169123,-102.7635123'], ['https://maps.app.goo.gl/AbC123456789x', 'https://maps.app.goo.gl/AbC123456789x'],
     ['https://maps.google.com/?q=Hidalgo+12+3781234567', 'https://maps.google.com/?q=Hidalgo+12'],
+    ['Privada del Pago 120', 'Privada del Pago 120'], ['Calle de los Abonos #14, anticipo 500', 'Calle de los Abonos #14, anticipo'], ['Calle del Pago 120, 4500 pesos', 'Calle del Pago 120'],
+    ['Hidalgo 12 quedó en 4500', 'Hidalgo 12 quedó en'], ['Hidalgo 12, quedamos en $4,500', 'Hidalgo 12, quedamos en'], ['La casa queda en 12 de Octubre 45', 'La casa queda en 12 de Octubre 45'], ['La obra quedó en Hidalgo 12', 'La obra quedó en Hidalgo 12'], ['Hidalgo 12, cheque por 800', 'Hidalgo 12, cheque por'],
   ])('dirección «%s»', async (from, to) => expect(await text(from, 10)).toBe(to))
 
   it('recordatorio, borrada, hecha y fuera de rango', async () => {

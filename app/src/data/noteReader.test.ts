@@ -170,3 +170,115 @@ describe('lee medidas escritas o dictadas', () => {
     expect(leerNota('calle 5 de mayo 120')).toEqual([])
   })
 })
+
+/** Encontradas al revisar la junta: cada una ponía una medida en otro campo sin decirlo. */
+describe('medidas que se iban a otro campo', () => {
+  it.each([
+    ['closet 2.40 de ancho por 2.50', ['closet anchoMed=2400 altoIzq=2500']],
+    ['closet 1.80 de ancho por 2.40', ['closet anchoMed=1800 altoIzq=2400']],
+    ['closet dos metros de ancho por dos cuarenta', ['closet anchoMed=2000 altoIzq=2400']],
+    ['closet ancho 2.40 por 2.50', ['closet anchoMed=2400 altoIzq=2500']],
+    ['closet tres metros de largo por dos cincuenta', ['closet anchoMed=3000 altoIzq=2500']],
+    ['closet 1.80 de ancho x 2.40 x 60', ['closet anchoMed=1800 altoIzq=2400 fondo=600']],
+    ['closet ancho 1.80 2.40 60', ['closet anchoMed=1800 altoIzq=2400 fondo=600']],
+    ['closet 2.40 de alto por 1.80', ['closet altoIzq=2400 anchoMed=1800']],
+    ['closet 2.40 de ancho, 2.50', ['closet anchoMed=2400 altoIzq=2500']],
+    ['closet 240 de ancho, 239, 238', ['closet anchoArr=2400 anchoMed=2390 anchoAba=2380']],
+    ['cocina 3 metros de largo por 2 metros', ['cocina largo1=3000 largo2=2000']],
+    ['muro 3.20 de largo por 2.40', ['muro largo=3200 alto=2400']],
+    ['closet 2.40 arriba 2.38 abajo 2.50 de alto', ['closet anchoArr=2400 anchoAba=2380 altoIzq=2500']],
+    ['closet 2.38 abajo 2.40 arriba 2.52 de alto', ['closet anchoArr=2400 anchoAba=2380 altoIzq=2520']],
+    ['closet 2.40 abajo 2.38 en medio 2.41 arriba 2.50 de alto', ['closet anchoAba=2400 anchoMed=2380 anchoArr=2410 altoIzq=2500']],
+    ['closet 2.40 arriba 2.38 abajo 60 de fondo', ['closet anchoArr=2400 anchoAba=2380 fondo=600']],
+    ['closet 2.40 arriba 2.38 abajo alto 2.50', ['closet anchoArr=2400 anchoAba=2380 altoIzq=2500']],
+    ['closet 2.40 arriba 2.38 abajo 2.50', ['closet anchoArr=2400 anchoAba=2380 altoIzq=2500']],
+    ['closet 2.40 arriba 2.38 abajo 2.50 alto 60 fondo', ['closet anchoArr=2400 anchoAba=2380 altoIzq=2500 fondo=600']],
+    ['closet 2.40 izquierda 2.50 derecha 2.49', ['closet anchoMed=2400 altoIzq=2500 altoDer=2490']],
+    ['closet ancho 240 izquierda 250 derecha 249 fondo 60', ['closet anchoMed=2400 altoIzq=2500 altoDer=2490 fondo=600']],
+    ['ventana 1.50 ancho 1.20 alto 90 del piso', ['ventana ancho=1500 alto=1200 antepecho=900']],
+    ['ventana 1.50 ancho 1.20 alto 90', ['ventana ancho=1500 alto=1200 antepecho=900']],
+    ['ventana 1.50 ancho 1.20 alto del piso 90', ['ventana ancho=1500 alto=1200 antepecho=900']],
+    ['puerta 80 ancho 210 alto muro 15', ['puerta ancho=800 alto=2100 grueso=150']],
+    ['puerta 80 ancho 210 alto 15', ['puerta ancho=800 alto=2100 grueso=150']],
+    ['puerta 80 ancho 210 alto 15 de grueso', ['puerta ancho=800 alto=2100 grueso=150']],
+    ['puerta 2.10 ancho 80', ['puerta ancho=800 alto=2100']],
+    ['puerta 80 alto 210 muro 15', ['puerta ancho=800 alto=2100 grueso=150']],
+    ['closet alto 250 249 ancho 240', ['closet altoIzq=2500 altoDer=2490 anchoMed=2400']],
+    ['recepción 2 metros por 60 retorno 1.20', ['recepcion largo=2000 fondo=600 retorno=1200']],
+    ['cuarto 3 4', ['muro(Cuarto) largo=3000 largo2=4000']],
+    ['cocina 3.20 agua 1 metro gas 2 metros', ['cocina largo1=3200 agua=1000 gas=2000']],
+  ])('%s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)) })
+
+  it('con el clóset ya abierto, igual', () => {
+    expect(orden(di('2.40 de ancho por 2.50', 'closet'))).toEqual(orden(['- anchoMed=2400 altoIzq=2500']))
+    // Dos anchos seguidos sin más: puede ser el alto, así que se dice.
+    expect(leerNota('closet ancho 2.40 2.50')[0].avisos.join()).toContain('Si es el alto')
+  })
+
+  it.each([
+    ['dos ocho', 2080], ['2 08', 2080], ['dos siete', 2070], ['2 07', 2070], ['2 7', 2070], ['dos nueve', 2090], ['dos cinco', 2050], ['dos cero ocho', 2080], ['2 metros 8', 2080],
+  ])('«puerta 80 por %s»', (t, mm) => {
+    expect(orden(di(`puerta 80 por ${t}`))).toEqual(orden([`puerta ancho=800 alto=${mm}`]))
+    expect(orden(di(`puerta 80 por ${t} muro 15`))).toEqual(orden([`puerta ancho=800 alto=${mm} grueso=150`]))
+  })
+  it('«tres cinco» es 3.05 y se pregunta; «2 08» no tiene duda', () => {
+    expect(di('cocina tres cinco')).toEqual(['cocina largo1=3050'])
+    expect(leerNota('cocina tres cinco')[0].medidas[0].otra).toBe(3500)
+    expect(leerNota('puerta 80 por 2 08')[0].medidas.some((m) => m.aviso || m.otra)).toBe(false)
+  })
+
+  it.each([
+    ['2 burós de 45 x 50 x 40', ['general*2(Buró) ancho=450 alto=500 fondo=400']],
+    ['dos escritorios de 1.20 x 75 x 60', ['general*2(Escritorio) ancho=1200 alto=750 fondo=600']],
+    ['2 mesas de 1.20 por 80', ['general*2(Mesa) ancho=1200 alto=800']],
+    ['dos libreros de 80 x 1.80 x 30', ['tv*2(Librero) ancho=800 alto=1800 fondo=300']],
+    ['2 cocinas de 3 metros por 2', ['cocina*2 largo1=3000 largo2=2000']],
+    ['2 baños de 90 x 50 x 85', ['bano*2 ancho=900 fondo=500 alto=850']],
+    ['2 roperos de 1.80 por 2.40', ['closet*2 anchoMed=1800 altoIzq=2400']],
+    ['dos vestidores de 1.80 por 2.40', ['closet*2 anchoMed=1800 altoIzq=2400']],
+    ['2 cabeceras de 1.60 por 1.20', ['general*2(Cabecera) ancho=1600 alto=1200']],
+    ['3 burós 45 x 50 x 40', ['general*3(Buró) ancho=450 alto=500 fondo=400']],
+    ['closet 2.40 por 2.50 y 2 burós de 45 x 50 x 40', ['closet anchoMed=2400 altoIzq=2500', 'general*2(Buró) ancho=450 alto=500 fondo=400']],
+    ['casa con 2 baños y 3 recámaras, puerta 80 por 2.10', ['puerta ancho=800 alto=2100']],
+    ['puerta 80 por 2.10 con 2 vidrios', ['puerta ancho=800 alto=2100']],
+    ['closet 2.40 por 2.50 con 2 nichos de 40', ['closet anchoMed=2400 altoIzq=2500 +Nichos=400']],
+  ])('varios iguales: %s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)) })
+
+  it.each([
+    'puerta 80 por 2.10 el 24', 'puerta 80 por 2.10 número 24', 'puerta 80 por 2.10 # 24', 'puerta 80 por 2.10 num. 24', 'puerta 80 por 2.10 son 12 en total', 'puerta 80 por 2.10 son 12', 'puerta 80 por 2.10, 12 en total', 'puerta 80 por 2.10 casa 24', 'puerta 80 por 2.10 el 24 de diciembre', 'puerta 80 por 2.10 para el 24', 'puerta 80 por 2.10 la del 24',
+  ])('no es medida: %s', (t) => { expect(di(t)).toEqual(['puerta ancho=800 alto=2100']) })
+  it('pero lo que sí es medida se queda', () => {
+    expect(orden(di('puerta 80 por 2.10 el muro 15'))).toEqual(orden(['puerta ancho=800 alto=2100 grueso=150']))
+    expect(orden(di('puerta número 2: 80 por 2.10'))).toEqual(orden(['puerta#2 ancho=800 alto=2100']))
+    expect(orden(di('puerta 80 por 2.10 el grueso son 12'))).toEqual(orden(['puerta ancho=800 alto=2100 grueso=120']))
+    expect(orden(di('puerta son 80 por 2.10'))).toEqual(orden(['puerta ancho=800 alto=2100']))
+  })
+
+  it.each([
+    ['closet con 2 puertas 1.80 por 2.40', ['closet anchoMed=1800 altoIzq=2400']],
+    ['closet con puertas 1.80 por 2.40', ['closet anchoMed=1800 altoIzq=2400']],
+    ['closet de pared a pared 2.95 por 2.45 de alto', ['closet anchoMed=2950 altoIzq=2450']],
+    ['closet entre muros 2.80 por 2.50', ['closet anchoMed=2800 altoIzq=2500']],
+    ['closet en muro de 2.80 por 2.50', ['closet anchoMed=2800 altoIzq=2500']],
+    ['closet junto a la puerta 1.80 por 2.40', ['closet anchoMed=1800 altoIzq=2400']],
+    ['puertas: baño 70x210, recámara 80x210, entrada 100x240', ['puerta(Baño) ancho=700 alto=2100', 'puerta(Recámara) ancho=800 alto=2100', 'puerta(Entrada) ancho=1000 alto=2400']],
+    ['3 puertas: baño 70x210, recámara 80x210, entrada 100x240', ['puerta(Baño) ancho=700 alto=2100', 'puerta(Recámara) ancho=800 alto=2100', 'puerta(Entrada) ancho=1000 alto=2400']],
+    ['puertas\nbaño 70x210\nrecámara 80x210', ['puerta(Baño) ancho=700 alto=2100', 'puerta(Recámara) ancho=800 alto=2100']],
+    ['2 puertas de 80x210, cocina 3 metros x 2 metros', ['puerta*2 ancho=800 alto=2100', 'cocina largo1=3000 largo2=2000']],
+    ['puerta del clóset 60 por 2.10', ['puerta(Clóset) ancho=600 alto=2100']],
+    ['muro 3.20 por 2.40 con 2 puertas de 80 por 2.10', ['muro largo=3200 alto=2400', 'puerta*2 ancho=800 alto=2100']],
+    ['tele de 65 mueble 2.20', ['tv ancho=2200 tele=65']],
+    ['closet 2.40 x 60', ['closet anchoMed=2400 fondo=600']],
+    ['tv 65 mueble 2.20 x 40', ['tv ancho=2200 fondo=400 tele=65']],
+    ['cocina ventana de 1.20 de ancho a 1.10 del piso', ['cocina +Ventana ancho=1200 ventana=1100']],
+    ['cocina ventana de 1.20 a 1.10 del piso', ['cocina +Ventana ancho=1200 ventana=1100']],
+    ['cocina 3.20 ventana 1.10 del piso agua 1 metro', ['cocina largo1=3200 ventana=1100 agua=1000']],
+    ['closet entre 2 muros 1.80 por 2.40', ['closet anchoMed=1800 altoIzq=2400']],
+    ['closet con puertas corredizas 1.80 por 2.40', ['closet anchoMed=1800 altoIzq=2400']],
+    ['puerta del vestidor 70 por 2.10', ['puerta(Vestidor) ancho=700 alto=2100']],
+    ['puertas recámara 80x210 baño 70x210 entrada 100x240', ['puerta(Recámara) ancho=800 alto=2100', 'puerta(Baño) ancho=700 alto=2100', 'puerta(Entrada) ancho=1000 alto=2400']],
+    ['cocina isla de 1.80 por 90', ['cocina +Isla=1800 +Isla=900']],
+    ['cocina con isla de 1.80 por 90 muro 3.20', ['cocina +Isla=1800 +Isla=900 largo1=3200']],
+    ['centro de entretenimiento 2.40 por 2.40 por 40', ['tv ancho=2400 alto=2400 fondo=400']],
+  ])('otra palabra de mueble en la frase: %s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)) })
+})

@@ -46,6 +46,7 @@ Los botones de Google pueden cambiar un poco de nombre. Si algo no aparece, usa 
 | `CAL_TOKEN_KEY` | Una contraseña inventada de 40 letras y números o más. Usa un generador de contraseñas. No la uses en otro lado ni la cambies después: si cambia, hay que volver a conectar |
 
 3. Ve a **Deployments**, abre el menú **⋯** del primero y toca **Redeploy**. Sin esto no se activan.
+   Además usa `DIGEST_KEY` y `CRON_SECRET`, que ya están puestas. Sin `CRON_SECRET` no corre la revisión diaria de las 8:00, que manda al calendario lo que ningún teléfono alcanzó a mandar. Las `VAPID_*` son de los avisos de la app: si faltan, el calendario sigue funcionando, pero no llega el aviso «Vuelve a conectar tu calendario».
 4. Avisa por chat solo: «ya quedaron las tres claves». Sin las claves.
 
 ## Parte 3: en tu Android

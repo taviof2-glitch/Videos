@@ -171,6 +171,7 @@ async function android(size, tema) {
   nube.google = null; nube.feeds = null
   await p.reload(); await p.getByRole('heading', { name: 'Por ahora, cita por cita' }).waitFor()
   rec(`${name}: sin llaves no enseña el botón de Google`, !(await p.getByRole('button', { name: /Conectar Google/ }).count())); await shot('7-sin-llaves')
+  rec(`${name}: sin calendario conectado, dice que la prueba se agrega a mano`, await p.getByText('la agregas tú con el botón').isVisible() && !(await p.getByText('Sale en todos los calendarios').count()))
   rec(`${name}: sin llaves no dice que llegan solas`, !(await p.getByText(/llegan? solas|lleguen solas/).count()))
   await go('/agenda'); await p.reload(); await p.getByRole('heading', { name: 'Agenda' }).waitFor(); await p.waitForTimeout(1500)
   rec(`${name}: sin llaves la Agenda no ofrece lo automático y sigue la alarma a mano`, !(await p.locator('.cal-entry').count()) && await alarma(p).first().isVisible()); await shot('8-agenda-sin-llaves')

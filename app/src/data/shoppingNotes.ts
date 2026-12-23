@@ -41,7 +41,7 @@ const UNIT = new Map(UNITS.flatMap(([many, one, more]) => [many, one, ...more].m
 /** «Dos docenas de bisagras» son 24 piezas. */
 const PACK: Record<string, number> = { docena: 12, docenas: 12, ciento: 100, cientos: 100, millar: 1000, millares: 1000 }
 /** Después del número: es una medida, no cuántos («15 mm blanco», «2 x 4 de pino», «1/2 pulgada»). */
-const SIZE = /^(mm|cm|pulgadas?|pulg|plg|in|["'”’%°×]|x\s*\d|por\s+\d|m2|m²|watts?|w|volts?|v|grados?|milimetros?|centimetros?)(?![a-z])/
+const SIZE = /^(mm|cm|pulgadas?|pulg|plg|in|["'”’%°×]|x\s*\d|por\s+\d|m2|m²|(?:mts?|metros?)\s?(?:2|²|cuadrados?)|watts?|w|volts?|v|grados?|milimetros?|centimetros?)(?![a-z])/
 
 const WORDS: Record<string, number> = {
   un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15,
@@ -56,7 +56,7 @@ function spokenNumber(p: string, from?: number): { n: number; end: number } | un
   for (;;) {
     const m = /^( y)?( ?)([a-z]+)(?= |$)/.exec(p.slice(end)), w = m?.[3] ?? '', v = WORDS[w]
     if (!m || !v || v < 1 || (end > 0 && !m[2]) || full) break
-    if (m[1]) { if (!(cur % 100 >= 30 && cur % 10 === 0 && v < 10) || !p[end + m[0].length]) break; cur += v }
+    if (m[1]) { if (!(cur % 100 >= (v > 5 ? 10 : 20) && cur % 10 === 0 && v < 10) || !p[end + m[0].length]) break; cur += v }
     else if (v === 1000) { if (thousands) break; total = (cur || 1) * 1000; cur = 0; thousands = true }
     else if (from !== undefined && !thousands) break
     // «Un ciento de pijas» es un paquete de cien; «ciento veinte», un número.
@@ -77,8 +77,11 @@ export type ShopRead = { /** Cuántos; no viene si no se dijo o no es seguro. */
 
 /** El número con el que empieza el texto y dónde acaba. `part`: es una fracción suelta. `dot`: «1.500», que puede ser mil quinientos. */
 function leadingNumber(p: string): { n: number; end: number; part?: boolean; dot?: boolean } | undefined {
-  const quarter = /^(un )?cuarto de (?=(litro|kilo|galon)\b)/.exec(p)
-  if (quarter) return { n: 0.25, end: quarter[0].length }
+  const quarter = /^(?:(un )?cuarto|(tres cuartos|3\/4|¾)|(medio|1\/2|½)) de (?=(litro|kilo|galon)\b)/.exec(p)
+  if (quarter) return { n: quarter[2] ? 0.75 : quarter[3] ? 0.5 : 0.25, end: quarter[0].length }
+  // «2 y media hojas», «una y media hojas».
+  const andHalf = /^(\d{1,3}|[a-z]+) y medi[oa](?= [a-z])/.exec(p), whole = andHalf ? Number(andHalf[1]) || WORDS[andHalf[1]] || 0 : 0
+  if (andHalf && whole >= 1) return { n: whole + 0.5, end: andHalf[0].length }
   const frac = /^(?:(\d+)\s+)?(\d+)\/(\d+)(?![\d/])/.exec(p)
   if (frac && Number(frac[3])) return { n: round(Number(frac[1] ?? 0) + Number(frac[2]) / Number(frac[3])), end: frac[0].length, part: !frac[1] }
   const digits = /^(\d[\d.,]*\d|\d)\s*([½¼¾])?/.exec(p)
@@ -165,12 +168,17 @@ export function splitLines(text: string): string[] {
 /** Después de la «y» sigue otra cosa de la misma: su color, cómo es. «Jaladera blanca y negra» es un renglón. */
 const SAME_THING = /^(medi[oa]|blanc[oa]s?|negr[oa]s?|gris(es)?|cafes?|nogal|natural(es)?|encino|roble|maple|cromad[oa]s?|dorad[oa]s?|platead[oa]s?|satinad[oa]s?|mate|brillantes?|larg[oa]s?|cort[oa]s?|chic[oa]s?|grandes?|grues[oa]s?|delgad[oa]s?|cerrar|hembras?|machos?|derech[oa]s?|izquierd[oa]s?|roj[oa]s?|azul(es)?|verdes?|amarill[oa]s?)$/
 const apart = (before: string, next: string) => !SAME_THING.test(next) && !/ (con|para|entre) /.test(` ${before} `)
+/** Lo que se pide contado: donde empieza otra cantidad de una de estas, empieza otro renglón. */
+const COUNTED = /^(bisagras|correderas|extensiones|jaladeras|manijas|tiradores|rieles|tubos|soportes|pistones|patas|niveladores|pijas|tornillos|clavos|taquetes|chapas|cerraduras|candados|brocas|lijas|brochas|rodillos|escuadras|ruedas|rodajas|llantas|lamparas|focos|contactos|apagadores|repisas|puertas)$/
 /** Sin pausa entre una cosa y otra: «diez pijas de dos pulgadas dos hojas de blanco» son dos renglones. */
 function splitCounted(s: string): string[] {
   const p = plain(s)
-  for (const m of p.matchAll(/ (?=(\S+) ([a-z]+))/g)) {
+  for (const m of p.matchAll(/ (?=(\S+) ([a-z]+)(?: ([a-z]+))?)/g)) {
     const before = p.slice(0, m.index), prev = before.split(' ').pop()!, read = readShop(before)
-    if (!(/^\d/.test(m[1]) || (WORDS[m[1]] ?? 0) >= 1) || !UNIT.has(m[2]) || !read.qty || read.name === before || UNIT.has(plain(read.name))) continue
+    if (!(/^\d/.test(m[1]) || (WORDS[m[1]] ?? 0) >= 1) || !read.qty || read.name === before || UNIT.has(plain(read.name))) continue
+    // «Tres hojas de blanco dos de nogal»: el dos son hojas; «blanco quince de Arauco» es el grueso.
+    const n = Number(m[1]) || WORDS[m[1]], more = m[2] === 'de' && !!m[3] && !WORDS[m[3]] && !SIZE.test(m[3]) && read.unit === 'hojas' && n <= 50 && ![5.5, 6, 9, 12, 15, 16, 18, 19, 25, ...(/\b(fondos?|mdf|triplay)\b/.test(before) ? [3] : [])].includes(n)
+    if (!UNIT.has(m[2]) && !COUNTED.test(m[2]) && !more) continue
     // «Blanco quince tres litros»: el quince es el grueso de la hoja. En lo demás, dos números seguidos son uno solo.
     if (/^(de|del|por|x|a|con|y|entre|cada)$/.test(prev) || ((WORDS[prev] || /\d$/.test(prev)) && read.unit !== 'hojas')) continue
     return [s.slice(0, m.index), ...splitCounted(s.slice(m.index + 1))]
@@ -316,7 +324,14 @@ export const tickShop = (ids: string[], done: boolean) => changeShop(ids, done ?
 /** Quita renglones (quedan borrados también en el otro teléfono). */
 export async function removeShop(ids: string[]): Promise<void> {
   const now = nowIso()
-  await db.transaction('rw', db.doc, async () => { for (const id of ids) await db.doc.update(id, { deletedAt: now, updatedAt: now }) })
+  await db.transaction('rw', db.doc, db.outbox, db.syncState, async () => {
+    for (const id of ids) {
+      const d = await db.doc.get(id)
+      if (!d || d.deletedAt) continue
+      await rememberBase(id, d.data)
+      await db.doc.update(id, { deletedAt: now, updatedAt: now })
+    }
+  })
 }
 
 /** «Deshacer» de quitar: vuelven en su mismo lugar. */

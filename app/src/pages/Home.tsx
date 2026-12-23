@@ -37,7 +37,8 @@ import { type LucideIcon, Banknote, MessageCircle, CalendarDays, ArrowDown, Arro
 
 // Lo que sale en «Lo que más usas» mientras no haya uso guardado. Cotizador y Obras no: ya tienen su botón arriba.
 const FIRST_USED = ['/notas', '/material-necesario', '/cotizaciones', '/cortes', '/plan', '/agenda', '/clientes', '/modo-taller', '/herramientas', '/inventario']
-const HAS_BUTTON = ['/cotizador', '/obras']
+// «Por comprar» abre la misma pantalla que «Qué comprar», así que no se repite abajo. «Notas» sí sale: es la lista de lo ya medido.
+const HAS_BUTTON = ['/cotizador', '/obras', '/material-necesario']
 
 /** De aquí se abre el formulario: su flecha regresa a Inicio. */
 const HERE = { from: '/' }

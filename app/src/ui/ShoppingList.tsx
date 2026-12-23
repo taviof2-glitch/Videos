@@ -99,7 +99,7 @@ export default function ShoppingList({ business, calc, autoFocus = false }: { bu
         <form className="shop-add" onSubmit={(e) => { e.preventDefault(); add(splitLines(text), text) }}>
           <textarea
             ref={input} rows={1} value={text} readOnly={voice.listening} enterKeyHint="enter" autoCapitalize="sentences" autoComplete="off"
-            aria-label="Apuntar algo por comprar" placeholder={voice.listening ? 'Te escucho…' : 'Ej. 10 pijas 2 pulgadas'}
+            aria-label="Apuntar algo por comprar" placeholder={voice.listening ? 'Te escucho…' : 'Ej. 10 pijas'}
             onChange={(e) => { voice.clearError(); typed(e.target.value) }}
             // Enter a media palabra agrega el renglón completo, no lo parte. Mientras el teclado propone una palabra, no se toca.
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(splitLines(text), text) } }}

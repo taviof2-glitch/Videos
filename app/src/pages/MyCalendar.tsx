@@ -340,7 +340,7 @@ function Try({ business, busy, run }: { business: Business; busy: string; run: P
       <h2>Haz una prueba</h2>
       {!test ? (
         <>
-          <p>Hace una cita para dentro de 10 minutos, con aviso 5 minutos antes. Sale en todos los calendarios conectados.</p>
+          <p>Hace una cita para dentro de 10 minutos, con aviso 5 minutos antes. {linkWorks(link) ? 'Sale en todos los calendarios conectados.' : 'Este teléfono todavía no tiene un calendario conectado: la prueba no llega sola, la agregas tú con el botón que sale aquí.'}</p>
           <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void run('test', async () => { await testAppointment(business.id, business.timezone); return send('Ya se mandó la prueba a tu calendario.') })}><BellRing aria-hidden /> Hacer cita de prueba</button>
         </>
       ) : (
