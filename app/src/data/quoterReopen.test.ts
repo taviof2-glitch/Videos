@@ -10,11 +10,13 @@ import { getQuoteItems, createQuote, updateQuote } from './quotes'
 import { chooseOption, optionsToApply, saveOptions } from './quoteOptions'
 import { DEFAULT_CONFIG as cfg, DEFAULT_DESK, DEFAULT_RECEPTION, DEFAULT_SIMPLE, SIMPLE_KEY, DEFAULT_TYPES as types, DESK_KEY, TAPIZ_KEY, calcQuote, itemKey, lineOf, linesWithKm, localToUpload, mergeLocalExtras, projectExtras, projectLines, fillSpecs, heldKeyOf, ANUNCIO_KEY, NIDO_KEY, PICNIC_KEY, RECEPTION_KEY, TARIMA_KEY, quoterSettings, saveQuoterQuote, saveQuoterExtras, saveQuoterSettings, savedPrice, todayBase, todayParts, type QuoterForm } from './quoter'
 import { DEFAULT_PICNIC, PICNIC_PRICES } from './picnic'
+import { DEFAULT_DESIGN, DESIGN_KEY } from './design'
+import { DEFAULT_KITCHEN } from './kitchen'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES } from './tapiz'
 import { DEFAULT_TARIMA, TARIMA_PRICES } from './tarima'
 import { DEFAULT_BASE, DEFAULT_NIDO } from './nido'
 import { stableKey } from './stableKey'
-import { sellar } from './carpentry'
+import { sellar, sellarBase } from './carpentry'
 import { shopData } from './workshop'
 import { pick, startSpec } from '../ui/quoterDraft'
 import type { Business, Quote } from './types'
@@ -238,5 +240,19 @@ describe('piezas corregidas: lo guardado se abre como estaba', () => {
     expect(again.totalCents).toBe(q.totalCents)
     expect(await piezas(q.id)).toEqual(antes)
     expect((await saveQuoterQuote(biz, med, { ...x, lines: lines.map((l) => ({ ...l, form: sellar(l.form) })), soloLineas: true })).quoter!.tv).toBe(2)
+  })
+})
+
+describe('la cocina y el diseño 3D guardados, y su acomodo', () => {
+  it('reabrir y actualizar con el acomodo guardado deja el mismo total y las mismas hojas', async () => {
+    const cocina: BaseState = { ...state('cocina'), kitchen: structuredClone(DEFAULT_KITCHEN) }
+    const diseno: BaseState = { ...state(DESIGN_KEY), design: structuredClone(DEFAULT_DESIGN), values: { ancho: 1800, alto: 2400, fondo: 600 } }
+    for (const b of [sellarBase(cocina, 3), sellarBase(diseno, 3)]) {
+      const sheetPlan = { at: '2026-01-01T00:00:00.000Z' }, q = await saveQuoterQuote(biz, { ...formOf(b), tv: 3 }, { ...x, sheetPlan })
+      const otra = await reopen(q)
+      expect(otra.totalCents, b.key).toBe(q.totalCents)
+      const conPlan = await saveQuoterQuote((await getCurrentBusiness())!, { ...formOf(b), tv: 3 }, { ...x, quoteId: q.id, sheetPlan })
+      expect([conPlan.totalCents, conPlan.quoter?.sheetPlan]).toEqual([q.totalCents, sheetPlan])
+    }
   })
 })

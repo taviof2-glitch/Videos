@@ -12,7 +12,7 @@ export type Service = { key: string; name: string; desc: string; /** Siempre sal
 /** Encendidos y precios propios de cada servicio (se guardan con el negocio). */
 export type ServConfig = { on?: string[]; p?: Record<string, Record<string, number>> }
 export type ServState = { key: string; values: Record<string, number> }
-/** Una partida de una cotización que junta varios trabajos (un mueble de Bases o un servicio). */
+/** Una partida de una cotización que junta varios trabajos (un mueble o un servicio). */
 export type Part = { id: string; name: string; material: number; hours: number; base?: import('./bases').BaseState; serv?: ServState }
 
 const up = Math.ceil
@@ -204,7 +204,7 @@ export const SERVICES: Service[] = [
       if (m2 > 0) lines.push(line('Melamina o madera de repisas', m2 * 1.1, 'm²', cfg.hoja / PLACA_M2))
       if (v.pintar && area > 0) lines.push(line('Pintura para metal', Math.max(0.25, (area / 9) * 1.1), 'L', p.pintura))
       lines.push(line('Soldadura', metros, 'm', p.soldadura), line('Discos de corte y desbaste', metros, 'm', p.discos), line('Tornillos', up(v.tornillos * 1.1), 'pzas', p.tornillo))
-      return { lines, hours: metros * 0.4 + v.repisas * 0.5, notes: m2 > 0 ? ['Las repisas también las puedes armar en Bases para acomodarlas en hojas.'] : [] }
+      return { lines, hours: metros * 0.4 + v.repisas * 0.5, notes: m2 > 0 ? ['Las repisas también las puedes armar en el Cotizador para acomodarlas en hojas.'] : [] }
     },
   },
   {
@@ -297,7 +297,7 @@ export const SERVICES: Service[] = [
     calc: (v, p, cfg) => ({
       lines: [line('Flete', v.km, 'km', p.flete)].filter((l) => l.qty > 0),
       hours: v.piezas * cfg.hInst + (v.retirar ? p.retiro : 0),
-      notes: ['Las horas de instalación por mueble salen de Mis costos → Bases.'],
+      notes: ['Las horas de instalación por mueble salen de Mis costos → Muebles con despiece exacto.'],
     }),
   },
 ]

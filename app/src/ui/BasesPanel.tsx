@@ -12,7 +12,7 @@ import OffcutTools from './OffcutTools'
 import { usableRests } from '../data/offcuts'
 import { removeFavorite, saveFavorite } from '../data/favorites'
 import { labelsPdf } from '../data/labels'
-import { MAX_IGUALES, MDF_SHEET, STD_NOTE, clampCount, fieldCount, fieldIssues, fieldMm, fieldShown, fieldWide, APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState } from '../data/bases'
+import { MAX_IGUALES, MDF_SHEET, STD_NOTE, clampCount, fieldCount, fieldIssues, fieldMm, fieldShown, fieldWide, APOYO_LABEL, type Apoyo, TABLERO_LABEL, type Tablero, sketchCutFile, baseTitle, conTablero, piezasDe, calcBase, cubPrice, CUBIERTA_LABEL, type CubiertaTipo, cutCsv, cutText, defaultValues, edgeText, GROUPS, hardwareList, templateOf, TEMPLATES, type BaseResult, type BaseState } from '../data/bases'
 import { releaseModule, setModuleWidth } from '../data/kitchen3d'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modulesOf, STD, walls, type KitchenState, type KKind, type KModule, type Pared, type Spot } from '../data/kitchen'
 import { formatMoney } from '../data/money'
@@ -226,11 +226,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         <div className="two">
           <label className="wide">
             Material del tablero
-            <select value={state.opts.tablero ?? 'melamina'} onChange={(e) => {
-              const v = e.target.value as Tablero
-              // La madera tiene veta: las piezas no se giran. MDF y melamina lisa sí se pueden girar.
-              onChange({ ...state, opts: { ...state.opts, tablero: v, veta: v === 'madera' ? true : v === 'mdf' ? false : state.opts.veta, esp: v === 'madera' && state.opts.esp < 18 ? 18 : state.opts.esp } })
-            }}>
+            <select value={state.opts.tablero ?? 'melamina'} onChange={(e) => onChange({ ...state, opts: conTablero(state.opts, e.target.value as Tablero) })}>
               {(Object.keys(TABLERO_LABEL) as Tablero[]).map((k) => <option key={k} value={k}>{TABLERO_LABEL[k]}</option>)}
             </select>
           </label>
@@ -371,7 +367,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
           <button type="button" className="btn ghost" onClick={() => void copy()}>Copiar despiece</button>
           <a className="btn sale" href={whatsappLink(text, '', business.country)} target="_blank" rel="noopener noreferrer">Enviar despiece por WhatsApp</a>
         </div>
-        <ToCutsButton pieces={r.built.pieces} title={baseTitle(state)} />
+        <ToCutsButton pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={baseTitle(state)} />
         <button type="button" className="btn ghost" onClick={() => void sct('board')}>Descargar para SketchCut PRO (.sct)</button>
         {r.mdf.sheets.length > 0 && <button type="button" className="btn ghost" onClick={() => void sct('mdf')}>Fondos de 3 mm para SketchCut (.sct)</button>}
         <button type="button" className="btn ghost" onClick={() => void csv()}>Descargar CSV (para optimizador o maderería)</button>

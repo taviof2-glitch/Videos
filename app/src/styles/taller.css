@@ -27,17 +27,83 @@
 .payroll-rows .quick .btn { min-width: 0; padding-inline: var(--sp-2); }
 .period-nav + .payroll-rows { margin-top: var(--sp-3); }
 
-/* Corte paso a paso en tableta. De pie: todo en columna, con la medida y el botón más grandes.
-   Acostada: la hoja a la izquierda; medida y botón a la derecha, a la vista sin deslizar. */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .cut-step .cut-size { font-size: 4rem; }
-  .cut-step .big-btn { min-height: 72px; font-size: var(--fs-lg); }
-}
-@media (min-width: 1024px) {
-  .cut-step { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--sp-3) var(--sp-6); align-items: start; grid-auto-flow: row dense; }
-  .cut-step > * { grid-column: 2; min-width: 0; }
-  .cut-step > .row-between, .cut-step > .note-box { grid-column: 1 / -1; margin-top: 0; }
-  .cut-step > .sheet-map { grid-column: 1; grid-row: span 6; margin: 0; }
-  .cut-step .cut-size { font-size: clamp(3.4rem, 5vw, 4.2rem); white-space: nowrap; }
-  .cut-step .big-btn { min-height: 76px; font-size: var(--fs-xl); }
+/* Hojas del taller. Siguen el tema: la letra lleva orilla del color de su pieza para que se lea en las tiras flacas. */
+.shop-map .sm-sheet { fill: var(--gold-soft); stroke: var(--muted); stroke-width: 6; }
+.shop-map .sm-piece { fill: var(--card); stroke: var(--muted); stroke-width: 4; }
+.shop-map .sm-piece.ok { fill: var(--sale-soft); }
+.shop-map .sm-piece.soft { fill: var(--warn-soft); }
+.shop-map .sm-piece.now { fill: var(--gold); }
+.shop-map .sm-codes text { fill: var(--ink); stroke: var(--card); paint-order: stroke; text-anchor: middle; dominant-baseline: central; font-weight: 800; }
+.shop-map .sm-codes .ok text { fill: var(--ok-ink); stroke: var(--sale-soft); }
+.shop-map .sm-codes .soft text { fill: var(--warn-ink); stroke: var(--warn-soft); }
+.shop-map .sm-codes .now text { fill: var(--on-gold); stroke: var(--gold); }
+.shop-map .sm-dim { fill: var(--card); opacity: .72; }
+.shop-map .sm-guide { stroke: var(--info-ink); stroke-width: 26; }
+.shop-map .sm-blade { fill: none; stroke: var(--expense); stroke-width: 18; stroke-dasharray: 60 24; }
+.shop-map .sm-section { fill: var(--mark-b); opacity: .55; font-weight: 800; pointer-events: none; }
+.shop-map .sm-cut line { stroke: var(--mark-a); }
+.shop-map .sm-cut.one line { stroke: var(--mark-b); }
+.shop-map .sm-cut circle { fill: var(--mark-a); }
+.shop-map .sm-cut.one circle { fill: var(--mark-b); }
+.shop-map .sm-cut text { fill: var(--on-solid); text-anchor: middle; dominant-baseline: central; font-weight: 800; }
+
+/* Las hojas de la obra en la pestaña Corte. */
+.hojas-taller { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: var(--sp-6) var(--sp-4); }
+.hojas-taller > li { display: grid; gap: var(--sp-1); align-content: start; min-width: 0; }
+.hojas-taller .sheet-map { margin: 0; }
+.hoja-fija { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ok-ink); font-weight: 600; }
+.guiado-abre { width: 100%; margin: var(--sp-2) 0; }
+
+/* Avisos de la obra: qué cambió y qué se puede hacer. */
+.aviso-obra p { margin: var(--sp-1) 0; font-weight: 400; }
+.aviso-obra small { display: block; margin-top: var(--sp-2); }
+.aviso-obra > .btn { margin-top: var(--sp-2); }
+.aviso-lista { margin: var(--sp-1) 0; padding-left: 1.1rem; font-weight: 400; }
+.aviso-botones { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+.aviso-botones .btn { flex: 1 1 auto; min-width: 0; }
+
+/* Pegar o dictar piezas. */
+.pz-pega { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--inset); }
+.pz-pega label { display: grid; gap: var(--sp-1); }
+.pz-pega textarea { width: 100%; font-size: var(--fs-base); }
+.pz-leidas { list-style: none; margin: 0; padding: 0; display: grid; }
+.pz-leidas li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-2); padding: var(--sp-2); border-top: 1px solid var(--line); }
+.pz-leidas b { font-variant-numeric: tabular-nums; }
+.pz-leidas small, .pz-leidas em { grid-column: 1 / -1; font-size: var(--fs-sm); font-style: normal; color: var(--muted); }
+.pz-leidas li.duda { background: var(--warn-soft); border-radius: var(--r-sm); }
+.pz-leidas li.duda, .pz-leidas li.duda small, .pz-leidas li.duda em { color: var(--warn-ink); }
+
+/* Cortes guiados: una pantalla completa que no se desliza. Si faltan renglones, solo se desliza la lista de lo que sale. */
+.guiado { position: fixed; inset: 0; z-index: var(--z-full); display: flex; flex-direction: column; gap: var(--sp-2); background: var(--bg); color: var(--ink); padding: max(var(--sp-2), env(safe-area-inset-top)) var(--sp-4) max(var(--sp-3), env(safe-area-inset-bottom)); }
+.guiado > * { flex: none; margin: 0; }
+.guiado header { display: flex; align-items: center; gap: var(--sp-1); }
+.guiado header > div { flex: 1; min-width: 0; display: grid; }
+.guiado header small, .guiado-guia > small, .guiado-sale > small { color: var(--muted); font-size: var(--fs-sm); }
+.guiado header .icon-btn.on { background: var(--sale-solid); color: var(--on-solid); }
+.guiado-map { display: grid; place-items: center; }
+.guiado-map .sheet-map { margin: 0; max-height: 34dvh; }
+.guiado-guia { text-align: center; }
+.guiado-guia > small { font-size: var(--fs-md); font-weight: 600; }
+.guiado .cut-size { font-size: clamp(3rem, 19vw, 5.5rem); }
+.guiado .cut-size small { font-size: var(--fs-xl); }
+.guiado-guia p { margin: var(--sp-1) auto 0; max-width: 34rem; font-size: var(--fs-base); }
+.guiado-sale { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+.guiado-sale ul { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: var(--sp-1); }
+.guiado-sale li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); padding: var(--sp-2); border-radius: var(--r-md); background: var(--card); }
+.guiado-sale li span { display: grid; min-width: 0; font-weight: 600; }
+.guiado-sale li small { color: var(--muted); font-weight: 400; font-size: var(--fs-sm); }
+.guiado-sale li b { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guiado footer { display: grid; grid-auto-flow: column; grid-template-columns: auto 1fr auto; gap: var(--sp-2); }
+.guiado footer .big-btn:only-child { grid-column: 1 / -1; }
+.guiado-fin { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--sp-2); text-align: center; }
+.guiado-fin strong { font-size: var(--fs-2xl); }
+.guiado-fin svg { color: var(--sale); width: 3rem; height: 3rem; }
+/* Acostado: el dibujo a la izquierda y lo demás a la derecha. */
+@media (orientation: landscape) and (min-width: 640px) {
+  .guiado { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; column-gap: var(--sp-6); }
+  .guiado > * { grid-column: 2; }
+  .guiado > header, .guiado > .wm-bar, .guiado > .guiado-fin { grid-column: 1 / -1; }
+  .guiado > .guiado-map { grid-column: 1; grid-row: 3 / span 4; }
+  .guiado-map .sheet-map { max-height: 74dvh; }
+  .guiado .cut-size { font-size: clamp(3rem, 7vw, 6rem); }
 }

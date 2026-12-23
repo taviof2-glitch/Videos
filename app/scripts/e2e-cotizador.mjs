@@ -66,7 +66,14 @@ async function session() {
     form: () => p.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('houselite-cotizador-') && !/buzon|apartado/.test(x)); return k && JSON.parse(localStorage.getItem(k)).form }),
     buzon: () => p.evaluate(() => Object.keys(localStorage).filter((x) => x.startsWith('houselite-cotizador-buzon')).length),
     shot: async (n) => { const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); rec(`${n}: nada se sale de lado`, w[0] <= w[1], w.join('/')); if (shots) await p.screenshot({ path: `${shots}/${n}.png` }) },
-    save: async () => { await p.getByRole('button', { name: /^(Guardar|Actualizar) cotización/ }).filter({ visible: true }).first().click(); await p.waitForTimeout(1200) },
+    // Guardar espera el mejor acomodo de cortes: se espera a que la cotización quede escrita, no un tiempo fijo.
+    save: async () => {
+      const antes = JSON.stringify(await quotes(h))
+      await p.getByRole('button', { name: /^(Guardar|Actualizar) cotización/ }).filter({ visible: true }).first().click()
+      for (let i = 0; i < 100 && JSON.stringify(await quotes(h)) === antes; i++) await p.waitForTimeout(150)
+      await p.getByText(/Cotización (guardada en Cotizaciones|actualizada)|Guardada en Cotizaciones/).filter({ visible: true }).first().waitFor({ timeout: 15000 })
+      await p.waitForTimeout(300)
+    },
     photo: async (g) => {
       await h.go('/cotizador'); S.furn = g
       const box = p.getByPlaceholder(/closet de 2.40/).filter({ visible: true }).first()
@@ -251,6 +258,25 @@ await run('7-biblioteca', async (h) => {
   await modulo(1)
   rec('Biblioteca: el segundo se suma sin quitar el primero ni el cliente', (await h.client()) === 'Ana' && /agregué/.test(await h.tira()) && (await h.p.locator('main').innerText()).includes(uno.split(' (')[0]), `${await h.what()} · ${await h.price()} · ${await h.tira()}`)
   await h.shot('7-biblioteca')
+})
+await run('15-fondos', async (h) => {
+  for (const [n, texto, van] of [
+    ['traseras de cajón y laterales en el tablero', 'Fondo\n1 pza 900x720\n4 lados de cajón 450x120\n2 traseras de cajón 400x120\n2 laterales con ranura para fondo 720x560', { 3: ['Fondo'], 15: ['Lados de cajón', 'Traseras de cajón', 'Laterales con ranura para fondo'] }],
+    ['«Fondo mdf» es de 3 mm', 'Fondo mdf\n1 pza 900x720\n2 lados 720x560', { 3: ['Fondo'], 15: ['Lados'] }],
+    ['«Fondos» de cada mueble', 'Fondos\ncloset 900x700 1\nburó 500x400 2\ncajones 400x350 4', { 3: ['Closet', 'Buró', 'Cajones'] }],
+  ]) {
+    // Cada una empieza en una lista nueva.
+    await h.go('/inicio')
+    await h.p.evaluate(() => { for (const [k, v] of Object.entries(localStorage)) if (/"materials":\[/.test(v)) localStorage.removeItem(k) })
+    await h.go('/cortes')
+    await h.p.getByLabel('Pega, dicta o escribe tus piezas').fill(texto)
+    await h.p.getByRole('button', { name: /^Agregar \d+ pieza/ }).click(); await h.p.waitForTimeout(1500)
+    const hay = await h.p.evaluate(() => { for (const v of Object.values(localStorage)) { try { const x = JSON.parse(v), y = x?.materials ? x : x?.p; if (y?.materials && y?.pieces) return y } catch { /* otro dato */ } } })
+    const de = {}
+    for (const x of hay?.pieces ?? []) (de[hay.materials.find((m) => m.id === x.materialId).esp] ??= []).push(x.name)
+    rec(`15 ${n}`, JSON.stringify(de) === JSON.stringify(van), JSON.stringify(de))
+    await h.shot(`15-${n.split(' ')[0].replace(/[«»]/g, '')}`)
+  }
 })
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })

@@ -1,7 +1,7 @@
 // Plano del cuarto: se dibuja el cuarto (recto o en L) con puertas y ventanas, se acomodan muebles propios (con precio)
 // y de referencia (cama, sofá, refri…) en la vista de arriba, y sale el 3D, los avisos de espacio y lo que se cobra.
 // Medidas en mm. x crece a la derecha y z hacia abajo en el plano (hacia quien mira en el 3D).
-import type { BaseState } from './bases'
+import { conVetaDeMadera, type BaseState } from './bases'
 import { layoutDesign, DEFAULT_DESIGN, type Box } from './design'
 import { layoutKitchen } from './kitchen3d'
 import { DEFAULT_KITCHEN } from './kitchen'
@@ -450,8 +450,8 @@ export function fromDesign(name: string, state: BaseState, room: RoomState, manu
     const solid = k.boxes.filter((b) => b.role !== 'pared')
     const W = Math.round(Math.max(...solid.map((b) => b.x + b.w)) - Math.min(...solid.map((b) => b.x)))
     const D = Math.round(Math.max(...solid.map((b) => b.z + b.d)) - Math.min(...solid.map((b) => b.z)))
-    return newItem('cocina', room, { name, w: W, d: D, h: 2100, mine: true, type: 'otro', manualCents, src: state })
+    return newItem('cocina', room, { name, w: W, d: D, h: 2100, mine: true, type: 'otro', manualCents, src: conVetaDeMadera(state) })
   }
   const v = state.values
-  return newItem('diseno', room, { name, w: v.ancho || 1000, d: v.fondo || 600, h: v.alto || 2000, mine: true, type: 'otro', manualCents, src: { ...state, design: state.design ?? DEFAULT_DESIGN } })
+  return newItem('diseno', room, { name, w: v.ancho || 1000, d: v.fondo || 600, h: v.alto || 2000, mine: true, type: 'otro', manualCents, src: { ...conVetaDeMadera(state), design: state.design ?? DEFAULT_DESIGN } })
 }

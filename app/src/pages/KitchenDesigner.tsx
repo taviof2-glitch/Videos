@@ -1,10 +1,11 @@
+import { huella3D, resumenMueble } from '../data/resumenMueble'
 import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Copy, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
-import { calcBase, CUBIERTA_LABEL, edgeText, type BaseState, type CubiertaTipo } from '../data/bases'
+import { calcBase, conVetaDeMadera, CUBIERTA_LABEL, edgeText, piezasDe, type BaseState, type CubiertaTipo } from '../data/bases'
 import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, MAX_WALL, MIN_WALL, modDoors, modDrawers, modHeight, safeKitchen, STD, wallLen, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
 import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, releaseModule, resizeWall, setModuleWidth, wallFit, withExtras } from '../data/kitchen3d'
 import { droppedNote, removeDoc, restoreDoc, saveDoc } from '../data/docs'
@@ -59,9 +60,11 @@ const DRAFT = (b: Business) => `houselite-cocina3d-${b.id}`
 export default function KitchenDesigner({ business }: { business: Business }) {
   const navigate = useNavigate()
   const { cfg } = quoterSettings(business)
-  const draft = (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string } | null } catch { return null } })()
-  const [state, setState] = useState<BaseState>(draft?.state ? { ...draft.state, ...(draft.state.kitchen && { kitchen: safeKitchen(draft.state.kitchen) }) } : { key: 'cocina', values: {}, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: true, cubiertaTipo: 'post', iguales: 1, fondo: 'embutido', estilo: 'A' }, kitchen: DEFAULT_KITCHEN })
+  const draft = (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string } | null } catch { return null } })()
+  const [state, setState] = useState<BaseState>(draft?.state ? { ...conVetaDeMadera(draft.state), ...(draft.state.kitchen && { kitchen: safeKitchen(draft.state.kitchen) }) } : { key: 'cocina', values: {}, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: true, cubiertaTipo: 'post', iguales: 1, fondo: 'embutido', estilo: 'A' }, kitchen: DEFAULT_KITCHEN })
   const [color, setColor] = useState(draft?.color ?? 'Blanco')
+  // Lo último que se pasó al Cotizador: si no se ha movido nada, se puede cambiar por otro sin preguntar.
+  const [enviado] = useState(draft?.enviado && draft.enviado === huella3D(draft.state, draft.color) ? huella3D(state, color) : draft?.enviado)
   const [sel, setSel] = useState<string>()
   const [open, setOpen] = useState(false)
   const [history, setHistory] = useState<BaseState[]>([])
@@ -95,7 +98,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const setWidth = (id: string, ancho: number) => setMods(setModuleWidth(k, mods, id, ancho))
   const add = (p: Preset) => { const r = addPreset(mods, p, toWall, sel); setMods(r.list); setSel(r.id) }
 
-  useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color })) } catch { /* sin espacio */ } }, [business, state, color])
+  useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado })) } catch { /* sin espacio */ } }, [business, state, color, enviado])
 
   const change = (next: BaseState) => { setHistory([...history.slice(-30), state]); setState(next) }
   const setK = (patch: Partial<KitchenState>) => change({ ...state, kitchen: { ...k, ...patch } })
@@ -138,7 +141,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     const gone = await saveDoc(business.id, 'design', { id: same?.id ?? crypto.randomUUID(), name: n, state: { ...state, kitchen: { ...k, modules: mods } }, color })
     setName(''); say(`Cocina «${n}» guardada.${droppedNote(gone)}`)
   }
-  const openSaved = (x: Saved) => { change({ ...x.state, ...(x.state.kitchen && { kitchen: safeKitchen(x.state.kitchen) }) }); setColor(x.color); setSel(undefined); say(`Abriste «${x.name}».`) }
+  const openSaved = (x: Saved) => { change({ ...conVetaDeMadera(x.state), ...(x.state.kitchen && { kitchen: safeKitchen(x.state.kitchen) }) }); setColor(x.color); setSel(undefined); say(`Abriste «${x.name}».`) }
   async function removeSaved(x: Saved) {
     await removeDoc(x.id)
     say(`Se quitó «${x.name}».`, () => void restoreDoc(business.id, x.id))
@@ -166,13 +169,13 @@ export default function KitchenDesigner({ business }: { business: Business }) {
     } finally { setBusy(false) }
   }
   const formDe = (): QuoterForm => ({ type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: sellarBase({ ...state, kitchen: { ...k, modules: mods } }, 3), tv: 3 })
-  const descripcion = () => `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`
+  const descripcion = () => `${resumenMueble(state)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`
   /** Lo abre en el Cotizador con el precio que se ve aquí (sin flete). */
   function toCotizador() {
     setErr('')
     const quien = { ...(customer.trim() && { nombre: customer.trim() }), ...(phone.trim() && { telefono: phone.trim() }) }
     const ok = putQuoteInbox(business.id, { accion: 'auto', origen: 'cocina3d', items: [{ kind: 'form', form: formDe(), label: kitchenTitle(k) }], entendi: kitchenTitle(k), desc: descripcion(), precioVistoCents: price.priceCents, client: quien, avisos: [{ mueble: 0, nivel: 'info', texto: 'Va sin flete: si la obra está lejos, pon los kilómetros.' }] })
-    if (ok) navigate('/cotizador')
+    if (ok) { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado: huella3D(state, color) })) } catch { /* sin espacio */ } navigate('/cotizador') }
     else setErr('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.')
   }
   async function toQuote() {
@@ -308,7 +311,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         </div>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))}{state.opts.cubierta ? ' con cubierta' : ''} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {r.built.puertas} puertas · {r.built.cajones} cajones.</small></details>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
-        <ToCutsButton pieces={r.built.pieces} title={kitchenTitle(k)} className="btn ghost small" />
+        <ToCutsButton pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={kitchenTitle(k)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
         <div className="two">
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>

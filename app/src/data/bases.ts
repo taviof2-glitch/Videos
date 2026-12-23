@@ -14,6 +14,8 @@ import { standardWarnings } from './standards'
 /** Canto de cada pieza en 4 letras: largo 1, largo 2, ancho 1, ancho 2. D = delgado, G = grueso (2 mm), - = sin canto. */
 export type Edges = string
 
+/** De qué tablero sale una pieza. `t`: melamina, mdf, madera… o el nombre que le puso el dueño en la Lista de cortes. */
+export type Tabla = { t: string; esp: number; veta?: boolean; /** Lleva veta y en la misma lista hay otro liso igual: son dos colores, cada uno en sus hojas (ver `apartaVeta`). */ aparte?: boolean }
 export type BPiece = {
   n: string
   /** Largo y ancho en mm (el largo siempre es el lado mayor). */
@@ -27,6 +29,10 @@ export type BPiece = {
   ranura?: boolean
   /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */
   fiel?: true
+  /** Su tablero. Piezas de tableros distintos nunca van en la misma hoja. Falta en lo guardado de antes. */
+  mat?: Tabla
+  /** Cómo va en la hoja, si se escogió en la Lista de cortes. Manda sobre la veta. */
+  giro?: import('./cutOptimizer').Turn
 }
 
 export type Hardware = {
@@ -84,6 +90,16 @@ export type BaseOpts = {
 }
 
 export type Tablero = 'melamina' | 'mdf' | 'madera'
+/**
+ * Cambia de qué es el tablero, igual en todas las pantallas. La madera tiene veta (las piezas no se giran) y va de 18 mm para
+ * arriba; el MDF se gira; la melamina siempre es de 15 mm. Escoger el que ya tenía no cambia nada.
+ */
+export function conTablero(o: BaseOpts, v: Tablero): BaseOpts {
+  if ((o.tablero ?? 'melamina') === v) return o
+  return { ...o, tablero: v, veta: v === 'madera' || (v !== 'mdf' && o.veta), esp: v === 'madera' ? Math.max(18, o.esp) : v === 'melamina' ? 15 : o.esp }
+}
+/** Mueble 3D dejaba la madera sin veta: a lo que se hizo ahí se le pone al abrirlo. Las medidas y el grueso no se tocan. */
+export const conVetaDeMadera = (s: BaseState): BaseState => (s.opts.tablero === 'madera' && !s.opts.veta ? { ...s, opts: { ...s.opts, veta: true } } : s)
 export const TABLERO_LABEL: Record<Tablero, string> = { melamina: 'Melamina', mdf: 'MDF para pintar (laca o pintura)', madera: 'Madera (barniz o tinta)' }
 /** Lo que se ve del mueble por pieza: frentes por las dos caras, el resto por una. */
 const FRONT_RE = /^(Puerta|Tapa|Frente|Hoja|Cabecera|Panel|Costado)/
@@ -534,7 +550,7 @@ export const TEMPLATES: Template[] = [
     key: 'buro', name: 'Buró / mesa de noche', group: 'Recámaras y burós', fondo: 'sobrepuesto', piso: true,
     fields: [f('ancho', 'Ancho', 450, 300, 800), f('alto', 'Alto', 500, 300, 900), f('fondo', 'Fondo', 400, 250, 600), f('cajones', 'Cajones', 2, 1, 4)],
     tips: ['El techo vuela 20 mm al frente y lleva canto grueso en los 4 lados.', 'Altura cómoda: a ras del colchón o 5 cm arriba.'],
-    presets: [[585, 400, 420, 1], [600, 400, 400, 2], [600, 400, 350, 2], [500, 500, 380, 2], [600, 500, 380, 2]].map(([alto, ancho, fondo, cajones]) => ({ name: `${alto}×${ancho}×${fondo} · ${cajones} cajón${cajones === 1 ? '' : 'es'}`, v: { alto, ancho, fondo, cajones } })),
+    presets: [[585, 400, 420, 1], [600, 400, 400, 2], [600, 400, 350, 2], [500, 500, 380, 2], [600, 500, 380, 2]].map(([alto, ancho, fondo, cajones]) => ({ name: `${alto}×${ancho}×${fondo} · ${cajones} ${cajones === 1 ? 'cajón' : 'cajones'}`, v: { alto, ancho, fondo, cajones } })),
     dims: WHD,
     build: (v, o) => dresser({ ...v, columnas: 1, porColumna: v.cajones }, o, 50),
   },
@@ -929,7 +945,7 @@ export const TEMPLATES: Template[] = [
     key: 'consola', name: 'Consola / mesa de recibidor', group: 'Mesas, sillas y bancos', fondo: 'sobrepuesto', piso: true,
     fields: [f('ancho', 'Largo', 1100, 600, 1800), f('alto', 'Alto', 800, 600, 1000), f('fondo', 'Fondo', 400, 250, 550), f('cajones', 'Cajones (uno junto al otro)', 2, 0, 3), f('frente', 'Alto del frente de cajón', 160, 100, 250), f('repisa', 'Repisa de abajo: altura desde el piso (0 = sin repisa)', 200, 0, 400), { k: 'vidrio', label: 'Vidrio encima', def: 0, choices: [[0, 'No'], [1, 'Sí']] }],
     tips: ['Los dos costados llegan al piso y la cubierta va encima, con canto grueso en los 4 lados.', 'Los cajones cuelgan de la cubierta: entre cajón y cajón va una división para las correderas.', 'La repisa de abajo y el amarre trasero le dan rigidez; no la dejes sin los dos.'],
-    presets: [[800, 1000, 350, 2], [800, 1200, 400, 2], [850, 1400, 400, 3], [750, 900, 350, 1]].map(([alto, ancho, fondo, cajones]) => ({ name: `${ancho}×${alto}×${fondo} · ${cajones} cajón${cajones === 1 ? '' : 'es'}`, v: { alto, ancho, fondo, cajones } })),
+    presets: [[800, 1000, 350, 2], [800, 1200, 400, 2], [850, 1400, 400, 3], [750, 900, 350, 1]].map(([alto, ancho, fondo, cajones]) => ({ name: `${ancho}×${alto}×${fondo} · ${cajones} ${cajones === 1 ? 'cajón' : 'cajones'}`, v: { alto, ancho, fondo, cajones } })),
     dims: WHD,
     build: (v, o) => {
       const e = o.esp
@@ -2331,7 +2347,7 @@ export const TEMPLATES: Template[] = [
     key: 'buro_flotante', name: 'Buró flotante', group: 'Recámaras y burós', fondo: 'sobrepuesto',
     fields: [f('ancho', 'Ancho', 450, 300, 700), f('alto', 'Alto', 250, 150, 450), f('fondo', 'Fondo', 350, 280, 450), f('cajones', 'Cajones', 1, 1, 2)],
     tips: ['Se cuelga con la tapa a ras del colchón o 5 cm arriba.', 'Laterales completos a la vista con canto en 3 lados.'],
-    presets: [[450, 250, 350, 1], [500, 350, 400, 2], [400, 200, 350, 1]].map(([ancho, alto, fondo, cajones]) => ({ name: `${ancho / 10} × ${alto / 10} cm · ${cajones} cajón${cajones === 1 ? '' : 'es'}`, v: { ancho, alto, fondo, cajones } })),
+    presets: [[450, 250, 350, 1], [500, 350, 400, 2], [400, 200, 350, 1]].map(([ancho, alto, fondo, cajones]) => ({ name: `${ancho / 10} × ${alto / 10} cm · ${cajones} ${cajones === 1 ? 'cajón' : 'cajones'}`, v: { ancho, alto, fondo, cajones } })),
     dims: WHD,
     build: (v, o) => {
       const e = o.esp
@@ -2937,6 +2953,39 @@ export function planesDe(pieces: BPiece[], cfg: Pick<QuoterConfig, 'hojaL' | 'ho
   const boardIdx = pieces.flatMap((p, i) => (p.mdf ? [] : [i])), mdfIdx = pieces.flatMap((p, i) => (p.mdf ? [i] : []))
   return { board: lectorPlan(pieces, boardIdx, sheetOf(cfg), { veta }), mdf: lectorPlan(pieces, mdfIdx, mdfSheet(cfg), { veta: false }), boardIdx, mdfIdx }
 }
+/** Dos piezas con la misma llave salen de la misma hoja. */
+export const tablaKey = (m?: Tabla): string => (m ? `${tablaBase(m)}${m.aparte ? '|veta' : ''}` : '')
+/** Material y grueso, sin fijarse en la veta. */
+export const tablaBase = (m?: Tabla): string => (m ? `${m.t.trim().toLowerCase()}|${m.esp}` : '')
+/** «melamina 15», «melamina 15 con veta», «MDF 15», «madera 18». */
+export const tablaNombre = (m?: Tabla): string => (m ? `${m.t.toLowerCase() === 'mdf' ? 'MDF' : m.t} ${m.esp}${m.aparte ? ' con veta' : ''}` : 'tablero')
+/** Anota en cada pieza de qué tablero sale (los fondos de 3 mm van aparte). */
+export const conTabla = (ps: BPiece[], t: string, esp: number, veta = false): BPiece[] => ps.map((p) => (p.mdf ? p : { ...p, mat: { t, esp, ...(veta && { veta }) } }))
+/** Las piezas de un mueble para la Lista de cortes: cada una dice su tablero («madera 18»), para que llegue con su nombre y su grueso. */
+export const piezasDe = (s: BaseState, ps: BPiece[]): BPiece[] => conTabla(ps, s.opts.tablero ?? 'melamina', s.opts.esp, s.opts.veta)
+/** Los tableros que en la lista van con veta y también lisos. */
+const enLosDos = (ps: BPiece[]): Set<string> => { const de = (veta: boolean) => new Set(ps.filter((p) => !p.mdf && p.mat && !!p.mat.veta === veta).map((p) => tablaBase(p.mat))), lisos = de(false); return new Set([...de(true)].filter((k) => lisos.has(k))) }
+/** Si un mueble con veta y otro liso comparten material y grueso. */
+export const mezclaVeta = (ps: BPiece[]): boolean => enLosDos(ps).size > 0
+/** Con veta y liso del mismo material y grueso son dos colores: los de veta quedan en su propio tablero. */
+export function apartaVeta(ps: BPiece[]): BPiece[] {
+  const dos = enLosDos(ps)
+  return dos.size ? ps.map((p) => (!p.mdf && p.mat?.veta && dos.has(tablaBase(p.mat)) ? { ...p, mat: { ...p.mat, aparte: true } } : p)) : ps
+}
+/** Un tablero de la lista con sus piezas (`idx`: su lugar en ella). */
+export type GrupoTablero = { key: string; nombre: string; mat?: Tabla; veta: boolean; idx: number[] }
+/** Los tableros distintos de una lista de piezas, sin los fondos. Las que no dicen de cuál son van con el primero. */
+export function tablerosDe(pieces: BPiece[]): GrupoTablero[] {
+  const primera = pieces.find((p) => !p.mdf && p.mat)?.mat, por = new Map<string, GrupoTablero>()
+  pieces.forEach((p, i) => {
+    if (p.mdf) return
+    const mat = p.mat ?? primera, key = tablaKey(mat), g = por.get(key)
+    if (g) { g.idx.push(i); g.veta ||= !!p.mat?.veta } else por.set(key, { key, nombre: tablaNombre(mat), ...(mat && { mat }), veta: !!p.mat?.veta, idx: [i] })
+  })
+  return [...por.values()]
+}
+/** «1 hoja de melamina 15 + 1 de madera 18»; con un solo tablero, «2 hojas de tablero». */
+export const hojasTexto = (l: { nombre: string; hojas: number }[]): string => (l.length > 1 ? l : l.map((x) => ({ ...x, nombre: 'tablero' }))).map((x, i) => `${x.hojas}${i ? '' : x.hojas === 1 ? ' hoja' : ' hojas'} de ${x.nombre}`).join(' + ')
 /** Agrega `board` y `mdf` como propiedades que se calculan al leerlas. */
 export function conAcomodo<T extends object>(r: T, p: { board: LectorPlan; mdf: LectorPlan }): T & { board: SheetPlan; mdf: SheetPlan } {
   return Object.defineProperties(r, { board: { enumerable: true, get: () => p.board() }, mdf: { enumerable: true, get: () => p.mdf() } }) as T & { board: SheetPlan; mdf: SheetPlan }
@@ -3228,10 +3277,11 @@ export function cutText(s: BaseState, r: BaseResult, cfg: Pick<QuoterConfig, 'ho
 }
 
 export function cutCsv(r: BaseResult, veta: boolean): string {
+  const varios = tablerosDe(r.built.pieces).length > 1
   const cell = (c: string) => (c === '-' ? '' : c)
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s)
-  const rows = r.built.pieces.map((p) => [esc(p.mdf ? `${p.n} (MDF 3 mm)` : p.n), p.l, p.a, p.q, ...p.e.padEnd(4, '-').split('').map(cell), veta && !p.mdf ? 'Sí' : 'No'].join(','))
-  return ['Pieza,Largo,Ancho,Cantidad,CantoL1,CantoL2,CantoA1,CantoA2,Veta', ...rows].join('\n')
+  const rows = r.built.pieces.map((p) => [esc(p.mdf ? `${p.n} (MDF 3 mm)` : p.n), p.l, p.a, p.q, ...p.e.padEnd(4, '-').split('').map(cell), (varios ? p.mat?.veta : veta) && !p.mdf ? 'Sí' : 'No', ...(varios ? [esc(p.mdf ? 'MDF 3' : tablaNombre(p.mat))] : [])].join(','))
+  return ['Pieza,Largo,Ancho,Cantidad,CantoL1,CantoL2,CantoA1,CantoA2,Veta' + (varios ? ',Material' : ''), ...rows].join('\n')
 }
 
 /** Medidas de hoja que se usan en las madererías. */

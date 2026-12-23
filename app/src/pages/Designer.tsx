@@ -1,11 +1,12 @@
+import { huella3D, resumenMueble } from '../data/resumenMueble'
 import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
-import { baseTitle, calcBase, edgeText, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
-import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
+import { baseTitle, calcBase, conTablero, conVetaDeMadera, edgeText, piezasDe, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
+import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { deliveryNow } from '../data/deliveryNow'
@@ -73,9 +74,11 @@ const combos = COMBOS.map((c) => { const root = c.make(); return { ...c, root, f
 export default function Designer({ business }: { business: Business }) {
   const navigate = useNavigate()
   const { cfg } = quoterSettings(business)
-  const draft = (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string } | null } catch { return null } })()
-  const [state, setState] = useState<BaseState>(draft?.state ?? { key: DESIGN_KEY, values: { ancho: 1800, alto: 2400, fondo: 600 }, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto', estilo: 'A' }, design: DEFAULT_DESIGN })
+  const draft = (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string } | null } catch { return null } })()
+  const [state, setState] = useState<BaseState>(draft?.state ? conVetaDeMadera(draft.state) : { key: DESIGN_KEY, values: { ancho: 1800, alto: 2400, fondo: 600 }, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto', estilo: 'A' }, design: DEFAULT_DESIGN })
   const [color, setColor] = useState(draft?.color ?? 'Blanco')
+  // Lo último que se pasó al Cotizador: si no se ha movido nada, se puede cambiar por otro sin preguntar.
+  const [enviado] = useState(draft?.enviado && draft.enviado === huella3D(draft.state, draft.color) ? huella3D(state, color) : draft?.enviado)
   const [sel, setSel] = useState<string>()
   const [open, setOpen] = useState(false)
   const [history, setHistory] = useState<BaseState[]>([])
@@ -108,11 +111,18 @@ export default function Designer({ business }: { business: Business }) {
   const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen || state.opts.gola ? 'ninguna' : state.opts.jaladera ?? 'barra'
   const [allModels, setAllModels] = useState(false)
 
-  useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color })) } catch { /* sin espacio */ } }, [business, state, color])
+  useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado })) } catch { /* sin espacio */ } }, [business, state, color, enviado])
 
   const change = (next: BaseState) => { setHistory([...history.slice(-30), state]); setState(next) }
   const setDesign = (d: Design) => change({ ...state, design: d })
   const setVal = (k: string, v: number) => change({ ...state, values: { ...state.values, [k]: v } })
+  // Aquí no se escoge la veta de la melamina: al volver de madera o MDF regresa la que traía.
+  const vetaMelamina = useRef(!state.opts.tablero || state.opts.tablero === 'melamina' ? state.opts.veta : false)
+  const setTablero = (v: Tablero) => {
+    if ((state.opts.tablero ?? 'melamina') === 'melamina') vetaMelamina.current = state.opts.veta
+    const opts = conTablero(state.opts, v)
+    change({ ...state, opts: v === 'melamina' ? { ...opts, veta: vetaMelamina.current } : opts })
+  }
   // Arrastrar divisiones y repisas fijas directo en el 3D; un toque elige el espacio.
   const dragBase = useRef<{ state: BaseState; sizes: number[]; saved: boolean }>(undefined)
   const [hud, setHud] = useState<string>()
@@ -174,13 +184,13 @@ export default function Designer({ business }: { business: Business }) {
     } finally { setBusy(false) }
   }
   const formDe = (): QuoterForm => ({ type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: sellarBase(state, 3), tv: 3 })
-  const descripcion = () => `Diseño ${W}×${H}×${D} mm: ${designSummary(design)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`
+  const descripcion = () => `${resumenMueble(state)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`
   /** Lo abre en el Cotizador con el precio que se ve aquí (sin flete). */
   function toCotizador() {
     setErr('')
     const quien = { ...(customer.trim() && { nombre: customer.trim() }), ...(phone.trim() && { telefono: phone.trim() }) }
     const ok = putQuoteInbox(business.id, { accion: 'auto', origen: 'disenador', items: [{ kind: 'form', form: formDe(), label: baseTitle(state) }], entendi: baseTitle(state), desc: descripcion(), precioVistoCents: price.priceCents, client: quien, avisos: [{ mueble: 0, nivel: 'info', texto: 'Va sin flete: si la obra está lejos, pon los kilómetros.' }] })
-    if (ok) navigate('/cotizador')
+    if (ok) { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado: huella3D(state, color) })) } catch { /* sin espacio */ } navigate('/cotizador') }
     else setErr('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.')
   }
   async function toQuote() {
@@ -199,7 +209,7 @@ export default function Designer({ business }: { business: Business }) {
     const gone = await saveDoc(business.id, 'design', { id: same?.id ?? crypto.randomUUID(), name: n, state, color })
     setName(''); say(`Diseño «${n}» guardado.${droppedNote(gone)}`)
   }
-  const openSaved = (x: Saved) => { change(x.state); setColor(x.color); setSel(undefined) }
+  const openSaved = (x: Saved) => { change(conVetaDeMadera(x.state)); setColor(x.color); setSel(undefined) }
   async function removeSaved(x: Saved) {
     await removeDoc(x.id)
     say(`Se quitó «${x.name}».`, () => void restoreDoc(business.id, x.id))
@@ -234,7 +244,7 @@ export default function Designer({ business }: { business: Business }) {
         <div className="house-nums">
           <label>Zoclo (mm)<NumField value={design.zoclo} min={0} max={300} unit="mm" onCommit={(n) => setDesign({ ...design, zoclo: n })} /></label>
           <label>Grosor (mm)<NumField value={state.opts.esp} min={9} max={40} unit="mm" onCommit={(n) => change({ ...state, opts: { ...state.opts, esp: n } })} /></label>
-          <label>Tablero<select value={state.opts.tablero ?? 'melamina'} onChange={(e) => change({ ...state, opts: { ...state.opts, tablero: e.target.value as Tablero } })}>{(Object.keys(TABLERO_LABEL) as Tablero[]).map((t) => <option key={t} value={t}>{t === 'melamina' ? 'Melamina' : t === 'mdf' ? 'MDF' : 'Madera'}</option>)}</select></label>
+          <label>Tablero<select value={state.opts.tablero ?? 'melamina'} onChange={(e) => setTablero(e.target.value as Tablero)}>{(Object.keys(TABLERO_LABEL) as Tablero[]).map((t) => <option key={t} value={t}>{t === 'melamina' ? 'Melamina' : t === 'mdf' ? 'MDF' : 'Madera'}</option>)}</select></label>
         </div>
         <div className="row-between">
           <label className="check"><input type="checkbox" checked={design.fondo} onChange={(e) => setDesign({ ...design, fondo: e.target.checked })} /><span>Con fondo</span></label>
@@ -337,7 +347,7 @@ export default function Designer({ business }: { business: Business }) {
         </div>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {layout.puertas} puertas · {layout.cajones} cajones. Con tus costos de «Mis costos».</small></details>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
-        <ToCutsButton pieces={r.built.pieces} title={name.trim() || baseTitle(state)} className="btn ghost small" />
+        <ToCutsButton pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={name.trim() || baseTitle(state)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
         <div className="two">
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>

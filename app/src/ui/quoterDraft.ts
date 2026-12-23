@@ -1,18 +1,30 @@
 // Borrador del Cotizador: lo que llevas se guarda en este teléfono para que no se pierda
 // al cambiar de pestaña, cerrar la app o que el teléfono la saque de memoria.
-import { calcBase, templateOf, type BaseState } from '../data/bases'
-import { nuevo as nuevoForm, sellar } from '../data/carpentry'
-import { DEFAULT_SPECS, type CutSpec } from '../data/cutlist'
-import { aplicarCambios, type FichaAviso, type FichaCambio, type Pregunta } from '../data/ficha'
+import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, planesDe, sheetOf, tablaKey, tablerosDe, TEMPLATES, templateOf, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
+import { CON_MODULOS, descDe, huella3D } from '../data/resumenMueble'
+import { nuevo as nuevoForm, sellar, sellarBase, sinTvBase } from '../data/carpentry'
+import { DEFAULT_SPECS, lectorPlan, planGuardado, type CutSpec, type LectorPlan } from '../data/cutlist'
+import { aplicarCambios, formDeBase, type FichaAviso, type FichaCambio, type Pregunta } from '../data/ficha'
 import {
-  ANUNCIO_KEY, BOARD_KEY, BUILTIN_MEASURED, DEFAULT_DESK, DEFAULT_FORM, DEFAULT_SIMPLE, DESK_KEY, DOOR_KEY, conId, fillSpecs, itemKey, lineOf, MEASURED_KIND, NIDO_KEY, PICNIC_KEY, quoterSettings, RECEPTION_KEY, SIMPLE_KEY, TABLAS_KEY, TAPIZ_KEY, TARIMA_KEY,
-  type JobType, type Mat, type QLine, type QuoterConfig, type QuoterForm,
+  abrirGuardada, ANUNCIO_KEY, BOARD_KEY, BUILTIN_MEASURED, calcQuote, costsFor, DEFAULT_BOARD, DEFAULT_DESK, DEFAULT_FORM, DEFAULT_RECEPTION, DEFAULT_SIMPLE, DEFAULT_TABLAS, DESK_KEY, displayName, DOOR_KEY, conId, doorFijo, kmSiguiente, pricesTouched, projectLines, fillSpecs, formCut, heldKeyOf, itemKey, jobOf, lineOf, linesWithKm, MEASURED_KIND, NIDO_KEY, PICNIC_KEY, projectExtras, quoterSettings, RECEPTION_KEY, savedPrice, SIMPLE_KEY, sinCobrado, sinNombrePropio, suggestAdvance, sumaCostos, TABLAS_KEY, TAPIZ_KEY, TARIMA_KEY, todayBase, todayParts, withMyPrice,
+  type BoardSpec, type JobType, type Mat, type QLine, type QuoterConfig, type QuoterExtras, type QuoterForm, type ReceptionSpec, type TablasSpec,
 } from '../data/quoter'
+import { DEFAULT_ANUNCIO, type AnuncioSpec } from '../data/anuncio'
 import { formatMoney } from '../data/money'
+import { DESIGN_KEY } from '../data/design'
+import { DEFAULT_KITCHEN } from '../data/kitchen'
+import { DEFAULT_BASE, type NidoSpec } from '../data/nido'
+import { DEFAULT_PICNIC, type PicnicSpec } from '../data/picnic'
+import { learnKey, type Suggestion } from '../data/priceLearning'
+import { DEFAULT_TAPIZ, type TapizSpec } from '../data/tapiz'
+import { DEFAULT_TARIMA, type TarimaSpec } from '../data/tarima'
+import type { PlanSlot, SavedPlan, SheetPlan } from '../data/sheetPlan'
+import { stableKey } from '../data/stableKey'
+import { formPieces, quoteBases, vaJunta, type ShopData } from '../data/workshop'
 import { esOtroCliente, llano, type QuoteInbox, type Sobre } from '../data/quoteInbox'
 import { readNumber } from '../data/number'
-import { calcService, type Part, type ServConfig, type ServState } from '../data/services'
-import type { Business, Product } from '../data/types'
+import { calcService, isOn, serviceDefaults, serviceTitle, SERVICES, type Part, type ServConfig, type ServState } from '../data/services'
+import type { Business, Contact, Product, Quote, QuoteItem } from '../data/types'
 import { medForm, medSpec, type MedForm } from './MedFields'
 
 const KEY = (businessId: string) => `houselite-cotizador-${businessId}`
@@ -81,7 +93,7 @@ export function clearLocalPrices(): void {
 // ---------------------------------------------------------------------------------------------------------------------
 // Del borrador (lo escrito en pantalla) al trabajo que se cotiza, y de un trabajo ya armado a la pantalla.
 
-const num = (s: string) => Math.max(0, readNumber(s) ?? (parseFloat(s) || 0))
+export const num = (s: string) => Math.max(0, readNumber(s) ?? (parseFloat(s) || 0))
 type Textos<T> = Record<keyof T, string>
 export const SIMPLE_0 = Object.fromEntries(Object.entries(DEFAULT_SIMPLE).map(([k, v]) => [k, String(v)])) as Textos<typeof DEFAULT_SIMPLE>
 export const deskForm = (d: { largo: number; fondo: number; alto: number; cajones: number; retorno?: number }) => ({ largo: String(d.largo), fondo: String(d.fondo), alto: String(d.alto), cajones: String(d.cajones), enL: !!d.retorno, retorno: String(d.retorno || 120) })
@@ -162,7 +174,8 @@ export function draftDeForm(form: QuoterForm): QuoterDraft {
     door: m.door ? { ancho: m.door.ancho ? String(m.door.ancho) : '', alto: m.door.alto ? String(m.door.alto) : '' } : DOOR_0,
     ...(m.board && { board: m.board }), ...(m.tablas && { tablas: m.tablas }), ...(m.recep && { recep: m.recep }), ...(m.picnic && { picnic: m.picnic }), ...(m.nido && { nido: m.nido }), ...(m.tapiz && { tapiz: m.tapiz }), ...(m.tarima && { tarima: m.tarima }), ...(m.anuncio && { anuncio: m.anuncio }),
     tv: m.tv, propio: undefined,
-    baseSnap: m.base, ...(m.base && { base: m.base }), servSnap: m.serv, ...(m.serv && { serv: m.serv }), partsSnap: m.parts, ...(m.parts && { parts: m.parts }),
+    // `base` y `parts` siempre iguales a lo que se cotiza: si se quedaran los del mueble anterior, se ofrecerían como «sin pasar».
+    baseSnap: m.base, base: m.base, servSnap: m.serv, ...(m.serv && { serv: m.serv }), partsSnap: m.parts, parts: m.parts ?? [],
     // Es otro mueble: ni el precio guardado, ni la lista de cortes, ni «Mi precio» del anterior.
     soloKey: null, soloMoved: undefined, held: undefined, cutPrefs: undefined, withSketch: false,
   }
@@ -316,7 +329,11 @@ export function entrar(x: QuoteInbox, hoy: Hoy, business: Business, products: Pr
   if (c?.nombre && !llano(draft.customer)) draft.customer = c.nombre
   if (c?.telefono && !llano(draft.phone) && (!c.nombre || llano(draft.customer) === llano(c.nombre))) draft.phone = c.telefono
   if (c?.fecha && draft.autoDel !== false) { draft.delivery = fechaTexto(c.fecha); draft.autoDel = false }
-  draft.desc = junta(junta(modo === 'nueva' ? '' : draft.desc, x.desc), c?.cuando && !c.fecha ? `Lo quiere: ${c.cuando}` : undefined)
+  // El resumen de la cocina o del diseño 3D dice siempre lo que lleva ahora; lo que escribió el dueño se queda.
+  const b0 = hoy.form.base, b1 = first?.base, suResumen = modo === 'cambiado' && renglon < 0 && !!b1 && CON_MODULOS.includes(b1.key)
+  const de3D = suResumen && (x.origen === 'disenador' || x.origen === 'cocina3d')
+  if (suResumen) draft.desc = descDe(b0, b1, typeof draft.desc === 'string' ? draft.desc : '', de3D ? x.desc : undefined)
+  draft.desc = junta(junta(modo === 'nueva' ? '' : draft.desc, de3D ? undefined : x.desc), c?.cuando && !c.fecha ? `Lo quiere: ${c.cuando}` : undefined)
   draft.tab = 'cotizar'
   return {
     draft,
@@ -346,3 +363,353 @@ export function loadApartado(businessId: string): Apartado | undefined {
 export function saveApartado(businessId: string, x: Apartado | undefined): void {
   try { if (x) localStorage.setItem(APARTADO(businessId), JSON.stringify({ ...x, v: 1 })); else localStorage.removeItem(APARTADO(businessId)) } catch { /* sin espacio: se queda en memoria */ }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// El estado del Cotizador: todo lo que hay en pantalla en un solo objeto, y sus cuentas
+
+export const IVA_RATE = 16
+// Los que se arman con módulos no llevan los campos de una plantilla.
+export { CON_MODULOS, descDe }
+export type CutPrefs = { grosor: number; girar: boolean; more?: CutSpec[] }
+/** Lo que un borrador de antes traía armado en Bases o en Servicios sin haberlo pasado a la cotización: se ofrece, no se cobra solo. */
+export type SinPasar = { base?: BaseState; parts?: Part[] }
+export type Estado = {
+  f: QuoterF; simple: typeof SIMPLE_0; desk: typeof DESK_0; door: typeof DOOR_0
+  /** Cocina, clóset y mueble de TV se cotizan por medidas (o por metro lineal, como antes). */
+  byMed: boolean; med: MedForm
+  /** Grosor y veta del despiece guardado con la cotización, y los demás muebles del proyecto. */
+  cutPrefs?: CutPrefs; withSketch: boolean
+  /** Material elegido ('' = el de siempre) y si los demás muebles del proyecto se suman al precio. */
+  mat: string; sumMore: boolean
+  /** Otros productos ya armados en esta misma cotización (el que se está armando es uno más). */
+  lines: QLine[]
+  /** La cotización lleva solo lo ya agregado mientras el formulario siga igual que cuando se agregó (su huella); '*' = tomar la huella al pintar. */
+  soloKey: string | null
+  /** Mover un precio después de «Agregar otro producto» es armar otro mueble; si se regresa como estaba, vuelve a ser el mismo. */
+  soloMoved?: { k: keyof QuoterExtras; from: object }
+  /** Precio con que está guardada la cotización abierta: se respeta mientras no cambie nada de lo cotizado (su huella). */
+  held?: { key: string; cents: number }
+  customer: string; phone: string; desc: string; delivery: string
+  /** La entrega se pone sola según el trabajo del taller hasta que el dueño la escribe a mano. */
+  autoDel: boolean; iva: boolean; quoteId?: string
+  board: BoardSpec; tablas: TablasSpec; recep: ReceptionSpec; picnic: PicnicSpec; nido: NidoSpec; tapiz: TapizSpec; tarima: TarimaSpec; anuncio: AnuncioSpec
+  /** El mueble con despiece que se cotiza: uno solo. */
+  baseSnap?: BaseState
+  /** El servicio que se está calculando en su pestaña y el que se cotiza. */
+  serv: ServState; servSnap?: ServState
+  /** Partidas con un solo total, como se guardaban antes. */
+  partsSnap?: Part[]
+  sinPasar?: SinPasar
+  /** «Mi precio»: lo que el dueño cobraría, y el sugerido de ese momento para avisar si cambia. */
+  mine?: { key: string; cents: number; extras: Suggestion[]; sugCents?: number }
+  sinFondo: boolean
+  /** Piezas corregidas (2 o 3) o como siempre; y el material y horas que ya son del mueble, para enseñar aparte lo extra. */
+  tv?: 2 | 3; propio?: Propio
+  /** La distancia de la obra antes de un mueble de precio fijo (sin flete). */
+  kmAntes?: string
+  /** Se fue a editar a su diseñador 3D: lo que regrese es este mismo mueble. */
+  en3D?: boolean
+  /** El acomodo en hojas que se ve en pantalla. No cuenta como cambio de la cotización. */
+  plan?: SavedPlan
+  /** Una guardada de antes: su mueble con veta y el liso siguen en las mismas hojas. */
+  juntas?: boolean
+}
+export type Conf = ReturnType<typeof quoterSettings>
+
+/** ¿Lo que trae el borrador usa las piezas corregidas? Lo de antes no lo dice y se queda como estaba; recién abierto, sí. */
+const tvDe = (d: QuoterDraft): 2 | 3 | undefined => (!d.f ? 3 : d.tv === 2 || d.tv === 3 ? d.tv : undefined)
+
+/** Antes el mueble de Bases y el cotizado eran dos. Si no eran el mismo, manda el cotizado y el otro se ofrece. */
+function sinPasarDe(d: QuoterDraft, cfg: QuoterConfig): SinPasar | undefined {
+  const ya = pick<SinPasar | undefined>(d, 'sinPasar', undefined)
+  if (ya) return ya
+  const base = d.base as BaseState | undefined, snap = d.baseSnap as BaseState | undefined, parts = pick<Part[]>(d, 'parts', [])
+  const clave = (b?: BaseState) => (b ? stableKey(sinTvBase(b)) : '')
+  const otra = !!base?.key && !!base.values && !!base.opts && clave(base) !== clave(snap) && clave(base) !== clave(initialBase(cfg))
+  const sueltas = parts.length > 0 && stableKey(parts) !== stableKey((d.partsSnap as Part[] | undefined) ?? [])
+  return otra || sueltas ? { ...(otra && { base }), ...(sueltas && { parts }) } : undefined
+}
+
+/** Un borrador (de hoy o de antes) como estado: lo que no trae queda como recién abierto. `px`: los precios de hoy del negocio. */
+export function leerBorrador(d: QuoterDraft, k: Conf, px: QuoterExtras = {}, servAhora?: ServState): Estado {
+  const f = pick<QuoterF>(d, 'f', { ...F0, type: DEFAULT_FORM.type, km: String(DEFAULT_FORM.km) })
+  const uno = SERVICES.find((x) => isOn(x.key, k.serv)) ?? SERVICES[0], sv = pick<ServState | undefined>(d, 'serv', servAhora)
+  const solo = pick<string | null>(d, 'soloKey', null)
+  const e: Estado = {
+    f, simple: pick(d, 'simple', SIMPLE_0), desk: pick(d, 'desk', DESK_0), door: pick(d, 'door', DOOR_0), byMed: pick(d, 'byMed', true), med: d.med ? (d.med as MedForm) : MED_0(),
+    cutPrefs: pick<CutPrefs | undefined>(d, 'cutPrefs', undefined), withSketch: pick(d, 'withSketch', false), mat: pick(d, 'mat', ''), sumMore: pick(d, 'sumMore', true), lines: pick<QLine[]>(d, 'lines', []),
+    soloKey: (() => { try { return solo?.startsWith('{') ? itemKey(JSON.parse(solo) as QuoterForm) : solo } catch { return null } })(), soloMoved: pick<Estado['soloMoved']>(d, 'soloMoved', undefined), held: pick<Estado['held']>(d, 'held', undefined),
+    customer: pick(d, 'customer', ''), phone: pick(d, 'phone', ''), desc: pick(d, 'desc', ''), delivery: pick(d, 'delivery', '2 a 3 semanas'), autoDel: pick(d, 'autoDel', true), iva: pick(d, 'iva', false), quoteId: pick<string | undefined>(d, 'quoteId', undefined),
+    board: pick(d, 'board', DEFAULT_BOARD), tablas: pick(d, 'tablas', DEFAULT_TABLAS), recep: pick(d, 'recep', DEFAULT_RECEPTION), nido: pick(d, 'nido', DEFAULT_BASE),
+    picnic: startSpec(d, 'picnic', DEFAULT_PICNIC, px.picnic), tapiz: startSpec(d, 'tapiz', DEFAULT_TAPIZ, px.tapiz), tarima: startSpec(d, 'tarima', DEFAULT_TARIMA, px.tarima), anuncio: startSpec(d, 'anuncio', DEFAULT_ANUNCIO, px.anuncio),
+    baseSnap: pick<BaseState | undefined>(d, 'baseSnap', undefined), serv: sv && SERVICES.some((x) => x.key === sv.key) ? sv : { key: uno.key, values: serviceDefaults(uno) }, servSnap: pick<ServState | undefined>(d, 'servSnap', undefined), partsSnap: pick<Part[] | undefined>(d, 'partsSnap', undefined),
+    sinPasar: sinPasarDe(d, k.cfg), mine: pick<Estado['mine']>(d, 'mine', undefined), sinFondo: pick(d, 'sinFondo', false), tv: tvDe(d), propio: pick<Propio | undefined>(d, 'propio', undefined), kmAntes: pick<string | undefined>(d, 'kmAntes', undefined), plan: pick<SavedPlan | undefined>(d, 'plan', undefined), en3D: pick<boolean | undefined>(d, 'en3D', undefined), ...(d.juntas === true && d.quoteId ? { juntas: true } : {}),
+  }
+  // Los de antes no guardaban el material del puro mueble: se saca de sus piezas.
+  if (!e.propio && d.f) e.propio = propioDe({ type: f.type, xmat: num(f.xmat), xhrs: num(f.xhrs), base: e.baseSnap, serv: e.servSnap, parts: e.partsSnap }, k.cfg, k.serv)
+  return e
+}
+/** El estado como se guarda, con los mismos nombres de siempre. `base` y `parts` van iguales a lo que se cotiza. */
+export const borradorDe = (e: Estado): QuoterDraft => ({ ...e, base: e.baseSnap, parts: e.partsSnap ?? [] })
+/** Lo que cuenta como cambio de la cotización: la entrega que se pone sola y el acomodo en hojas se mueven sin que nadie los toque. */
+export const huellaDe = (e: Estado): string => stableKey({ ...borradorDe(e), plan: undefined, en3D: undefined, ...(e.autoDel && { delivery: '' }) })
+
+/** Una cotización guardada como borrador, con lo que se le cambió a mano. `descuentoCents`: lo que ya trae descontado. */
+export function draftDeGuardada(business: Business, q: Quote, items: QuoteItem[], c?: Pick<Contact, 'name' | 'phone'>): { draft: QuoterDraft; descuentoCents: number } | undefined {
+  const s = q.quoter
+  if (!s) return undefined
+  const { cfg, over, serv } = quoterSettings(business), g = abrirGuardada(business, q, items)
+  // Material y horas del mueble como salen hoy (más sus extras); el precio guardado se respeta aparte (`held`).
+  const now = s.base ? { ...todayBase(cfg, { ...s, base: s.base }, over), parts: undefined } : s.parts?.length ? todayParts(cfg, { ...s, parts: s.parts }, over) : { xmat: s.xmat, xhrs: s.xhrs, parts: undefined }
+  const was = g.sinPantalla ? undefined : savedPrice(business, q, g.lines, g.more)
+  // La de puras líneas trae el flete en sus productos: se enseña la distancia con que se hicieron.
+  const km = g.sinPantalla ? Math.max(s.km, ...g.lines.map((l) => l.form.km || 0)) : s.km
+  const draft: QuoterDraft = {
+    ...draftDeForm({ ...(s as QuoterForm), km, xmat: now.xmat, xhrs: now.xhrs, parts: now.parts }),
+    kmAntes: s.kmAntes === undefined ? undefined : String(s.kmAntes),
+    propio: s.serv && s.std ? s.std : propioDe({ type: s.type, base: s.base, serv: s.serv, parts: now.parts, xmat: now.xmat, xhrs: now.xhrs }, costsFor(cfg, over, 'otro'), serv),
+    mine: s.mine ? { key: learnKey(s), cents: was?.mainCents ?? s.mine.cents, extras: s.mine.extras ?? [], sugCents: s.mine.sugCents } : undefined,
+    withSketch: !!s.sketch, sumMore: s.sumMore !== false, lines: g.lines, cutPrefs: s.cut ? { grosor: s.cut.spec.grosor, girar: s.cut.girar, more: g.more } : undefined,
+    customer: c && !sinNombrePropio(c.name) ? c.name : '', phone: c?.phone ?? '', desc: s.desc, delivery: s.delivery,
+    // Si la entrega se puso sola, sigue al día con la carga del taller; si la escribió el dueño, se respeta.
+    autoDel: !!s.deliveryAuto, iva: q.taxRate > 0, quoteId: q.id, soloKey: g.sinPantalla ? '*' : null,
+    // Con «Mi precio» el total ya es el del dueño: lo que se respeta es el sugerido de entonces.
+    held: !was ? undefined : !s.mine ? { key: '*', cents: was.cents } : s.mine.sugCents ? { key: '*', cents: s.mine.sugCents + was.projectCents } : undefined,
+    plan: s.sheetPlan, ...(vaJunta(q, business) && { juntas: true }),
+  }
+  return { draft, descuentoCents: g.descuentoCents }
+}
+
+const suma = (l: ReturnType<typeof projectExtras>) => l.reduce((a, e) => a + e.result.priceCents, 0)
+/** Todas las cuentas de lo que hay en pantalla. No guarda nada: el mismo estado da siempre lo mismo. */
+export function calcular(e: Estado, k: Conf) {
+  const { cfg, types, mats, over } = k, { f, tv, lines, cutPrefs, sumMore, quoteId } = e
+  const own = (key: string) => f.type === key && !(key in types)
+  // Librero y mueble de baño siempre están (por medidas); los demás, si el negocio tiene ese trabajo.
+  const builtin = f.type in BUILTIN_MEASURED && !(f.type in types), medKind = f.type in types || builtin ? MEASURED_KIND[f.type] : undefined, isMed = !!medKind && (e.byMed || builtin)
+  const form = formDeBorrador(e, types, mats), d = form.desk, isDesk = own(DESK_KEY)
+  const cutSpec: CutSpec | undefined = isDesk && d ? { kind: 'escritorio', largo: d.largo, alto: d.alto, fondo: d.fondo, cajones: d.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(d.retorno && { retorno: d.retorno }), ...(e.sinFondo && { sinFondo: true }), ...(tv && { tv }) }
+    : isMed && medKind ? { ...medSpec(medKind, e.med), ...(e.sinFondo && { sinFondo: true }), ...(tv && { tv }) } : undefined
+  const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
+  const rToday = calcQuote(cfg, types, form, mats, over)
+  // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
+  const moreSpecs = cutSpec ? (cutPrefs?.more ?? []) : [], project = sumMore ? projectExtras(cfg, types, form, moreSpecs, mats, over) : []
+  // Una cotización guardada conserva su precio aunque hayan cambiado los costos, hasta que se cambie el mueble o se pida el de hoy.
+  const heldKey = heldKeyOf(form, sumMore, moreSpecs)
+  const heldCents = quoteId && e.held && (e.held.key === '*' || e.held.key === heldKey) ? e.held.cents - suma(project) : undefined
+  const r0 = withMyPrice(rToday, form.q, heldCents), myKey = learnKey(form), my = e.mine?.key === myKey ? e.mine : undefined, r = withMyPrice(r0, form.q, my?.cents)
+  const soloNow = itemKey(form), solo = lines.length > 0 && !e.soloMoved && (e.soloKey === '*' || e.soloKey === soloNow)
+  // Falta un dato de lo que se está armando: el precio no vale, y no se guarda ni se manda hasta ponerlo.
+  // En los muebles con despiece, una medida vacía o mucho más chica de lo normal tampoco se cotiza (la cocina y el diseño 3D llevan las suyas).
+  const issues = form.base && !CON_MODULOS.includes(form.base.key) ? fieldIssues(form.base) : {}
+  const miss = solo ? undefined : Object.values(issues).find((x) => x.level === 'error')?.text ?? r0.error
+  // El formulario sigue como recién abierto: nadie pidió ese mueble (un paquete agregado así va solo).
+  const pristine = !quoteId && !my && f.type === DEFAULT_FORM.type && e.byMed && !e.sinFondo && !e.mat && !cutPrefs?.more?.length && (Object.keys(F0) as (keyof typeof F0)[]).every((x) => f[x] === F0[x]) && stableKey(e.med) === stableKey(MED_0())
+  // Lo respetado contra lo de hoy, con los demás muebles del proyecto: ellos también conservan lo que ya se cobró.
+  const precioDado = r0.priceCents + suma(project)
+  const precioHoy = rToday.priceCents + (moreSpecs.some((s) => s.cobrado) && sumMore ? suma(projectExtras(cfg, types, form, sinCobrado(moreSpecs), mats, over)) : suma(project))
+  const price = (solo ? 0 : r.priceCents + suma(project)) + lines.reduce((a, l) => a + l.priceCents, 0), total = e.iva ? Math.round(price * (1 + IVA_RATE / 100)) : price
+  const costos = sumaCostos(r, { project, lines, soloLineas: solo })
+  // «Mi precio» se puso para otra cantidad o medidas: se avisa junto al precio (ajustado en proporción, a $50 cerrados).
+  const drift = !solo && !!my?.sugCents && my.sugCents !== r0.priceCents
+  return {
+    form, type, builtin, medKind, isMed, isDesk, cutSpec, moreSpecs, project, heldKey, heldCents, r0, r, myKey, my, soloNow, solo, issues, miss, pristine, precioDado, precioHoy, price, total, costos, drift,
+    fijo: form.door ? doorFijo(form.door) : undefined, extra: extrasDe(f, e.propio), shownName: displayName(types, form, cfg),
+    driftCents: my?.sugCents ? Math.max(5000, Math.round((my.cents * r0.priceCents) / my.sugCents / 5000) * 5000) : 0,
+    hours: (solo ? 0 : r.hours + project.reduce((a, x) => a + x.result.hours, 0)) + lines.reduce((a, l) => a + l.hours, 0),
+    varios: solo || lines.length > 0 || project.length > 0, adv: suggestAdvance(total, cfg.anticipo, costos.materialCents),
+  }
+}
+export type Cuentas = ReturnType<typeof calcular>
+
+/** Las piezas de toda la cotización con sus hojas: los mismos renglones, la misma veta y la misma hoja con que las acomoda la obra. */
+export type Acomodo = { shop: ShopData; rows: BPiece[]; veta: boolean; planes: ReturnType<typeof planesDe>; /** Un acomodo por tablero distinto: la melamina de 15 no sale de la misma hoja que la madera de 18. */ tableros: (GrupoTablero & { lector: LectorPlan })[] }
+export function acomodoDe(business: Business, e: Pick<Estado, 'lines' | 'cutPrefs' | 'juntas'>, form: QuoterForm, solo: boolean, title: string): Acomodo {
+  const { cfg, types } = quoterSettings(business), prefs = solo ? undefined : e.cutPrefs
+  const f: QuoterForm = solo ? { ...DEFAULT_FORM, type: 'otro', q: 1, km: 0, cub: false } : form
+  const shop = formPieces(business, f, e.lines, prefs, solo ? e.lines[0].name : title, e.juntas)
+  const at = new Map<string, BPiece>()
+  for (const p of shop.pieces) { const x = [p.n, p.l, p.a, p.e, p.mdf ? 1 : 0, p.ranura ? 1 : 0, tablaKey(p.mat)].join('|'), y = at.get(x); if (y) y.q += p.q; else at.set(x, { ...p }) }
+  const veta = quoteBases({ quoter: { ...f, lines: e.lines } } as unknown as Quote, cfg).some((b) => b.opts.veta) || formCut(types, f, prefs)?.girar === false
+  const rows = [...at.values()], planes = planesDe(rows, cfg, veta), tabs = tablerosDe(rows)
+  return { shop, rows, veta, planes, tableros: tabs.map((t) => (tabs.length > 1 ? { ...t, lector: lectorPlan(rows, t.idx, sheetOf(cfg), { veta: t.veta }) } : { ...t, veta, lector: planes.board })) }
+}
+export type HojasTablero = GrupoTablero & { plan: SheetPlan }
+/** Lo que se dibuja con el acomodo guardado, y si ya no hace falta buscar otro mejor. `board`: las hojas de todos los tableros seguidas. */
+export function hojasDe(a: Acomodo, plan?: SavedPlan): { board: SheetPlan; mdf: SheetPlan; tableros: HojasTablero[]; listo: boolean } {
+  const mdf = a.planes.mdf(plan), ok = (p: SheetPlan) => !p.sheets.length || p.optimo || p.terminado
+  const tableros = a.tableros.map(({ lector, ...t }) => ({ ...t, plan: lector(plan) })), [uno] = tableros
+  const board = tableros.length > 1 ? { ...uno.plan, sheets: tableros.flatMap((t) => t.plan.sheets), cuts: tableros.flatMap((t) => t.plan.cuts), tooBig: tableros.flatMap((t) => t.plan.tooBig) } : uno?.plan ?? a.planes.board(plan)
+  return { board, mdf, tableros, listo: tableros.every((t) => ok(t.plan)) && ok(mdf) }
+}
+/** Busca un acomodo mejor en segundo plano y lo devuelve como se guarda. */
+export async function mejorAcomodo(a: Acomodo, plan?: SavedPlan, signal?: AbortSignal): Promise<SavedPlan | undefined> {
+  const h = hojasDe(a, plan), varios = a.tableros.length > 1, slots: PlanSlot[] = []
+  for (const [i, t] of a.tableros.entries()) { const p = await t.lector.mejora(h.tableros[i].plan, signal); if (p.sheets.length) slots.push({ ...t.lector.paraGuardar(p), ...(varios && { mat: t.key }) }) }
+  const mdf = await a.planes.mdf.mejora(h.mdf, signal)
+  if (signal?.aborted) return undefined
+  const [tablero, ...otros] = slots
+  return { at: new Date().toISOString(), ...(tablero && { tablero }), ...(mdf.sheets.length && { fondo: a.planes.mdf.paraGuardar(mdf) }), ...(otros.length && { otros }) }
+}
+/** El acomodo que se está viendo, para guardarlo con la cotización. */
+export const planDe = (a: Acomodo, plan?: SavedPlan): SavedPlan | undefined => { const p = planGuardado({ ...a.planes, tableros: a.tableros }, plan); return p.tablero || p.fondo ? p : undefined }
+
+/** Una partida que se quedó sin pasar, como trabajo suelto. */
+export const formDeParte = (p: Part, km: number, suave = true): QuoterForm => ({ type: 'otro', q: 1, km, suave: p.base?.opts.suave ?? suave, pint: false, cub: false, xmat: p.material, xhrs: p.hours, ...(p.base && { base: p.base }), ...(!p.base && p.serv && { serv: p.serv }) })
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Lo que se hace en pantalla: cada acción da solo lo que cambia del estado (y su aviso)
+
+export type Cambio = { pon: Partial<Estado>; msg?: string }
+/** Un trabajo suelto para la lista; `nombre` si no trae mueble ni servicio que lo diga. */
+export type Trabajo = { form: QuoterForm; nombre?: string }
+const NUEVO = { sinFondo: false, soloKey: null, soloMoved: undefined } as const
+
+/** Lo de pantalla como productos: el mueble con su precio y, en su mismo grupo, los demás de su proyecto. */
+export function enPantalla(c: Cuentas, { cfg, types, mats, over }: Conf): QLine[] {
+  const main = conId({ ...lineOf(cfg, types, c.form, mats, over), priceCents: c.r.priceCents })
+  return [main, ...projectLines(cfg, types, c.form, c.project, mats, over).map((l) => conId(l, main.id))]
+}
+/** Los productos que suma el precio de ahora, con el que está en pantalla al final. */
+export const todoDe = (e: Estado, c: Cuentas, k: Conf): QLine[] => (c.solo || (c.pristine && !e.lines.length) ? e.lines : [...e.lines, ...enPantalla(c, k)])
+/** La distancia de la obra: si un mueble de precio fijo la quitó y nadie la movió, vuelve la que estaba. */
+export function kmObra(e: Estado, c: Cuentas): string {
+  const x = kmSiguiente({ km: num(e.f.km), kmAntes: e.kmAntes === undefined ? undefined : num(e.kmAntes), base: c.solo ? undefined : e.baseSnap, soloLineas: c.solo }, e.lines)
+  return x === undefined ? e.f.km : String(x)
+}
+/** Desde dónde se movió un precio después de «Agregar otro producto» (vacío si quedó como estaba). */
+export function movidoDe(e: Estado, que: keyof QuoterExtras, prev: object, next: object): Estado['soloMoved'] {
+  if (!e.soloKey || !Object.keys(pricesTouched(que, prev, next)).length) return e.soloMoved
+  const from = e.soloMoved?.k === que ? e.soloMoved.from : prev
+  return Object.keys(pricesTouched(que, from, next)).length ? { k: que, from } : undefined
+}
+
+/** Pone o cambia el mueble con despiece que se cotiza. Uno nuevo lleva las piezas corregidas y empieza sin extras; al que ya estaba se le respetan los dos. */
+export function conMueble(e: Estado, c: Cuentas, { cfg }: Conf, st0: BaseState, nuevo = false): Partial<Estado> {
+  const st = nuevo ? sellarBase(st0, 3) : e.tv ? sellarBase(st0, e.tv) : sinTvBase(st0)
+  const br = calcBase(st, cfg), suyo = { mat: br.material, hrs: br.hours }
+  return {
+    ...NUEVO, ...(nuevo && { tv: 3 as const, mat: '' }), propio: suyo, baseSnap: st, servSnap: undefined, partsSnap: undefined, desc: nuevo ? '' : descDe(e.baseSnap, st, e.desc),
+    f: { ...e.f, type: 'otro', q: '1', ...conExtras(suyo, nuevo ? { mat: 0, hrs: 0 } : c.extra), pint: false, cub: false, suave: st.opts.suave },
+  }
+}
+/** Pone un servicio como el trabajo que se cotiza. El mismo servicio conserva lo extra. */
+export const conServicio = (e: Estado, c: Cuentas, s: ServState, mat: number, hrs: number): Cambio => ({
+  pon: { ...NUEVO, tv: 3, propio: { mat, hrs }, mat: '', desc: '', servSnap: s, baseSnap: undefined, partsSnap: undefined, f: { ...e.f, type: 'otro', q: '1', ...conExtras({ mat, hrs }, e.f.type === 'otro' && e.servSnap?.key === s.key ? c.extra : { mat: 0, hrs: 0 }), pint: false, cub: false } },
+  msg: `Listo: ${serviceTitle(s)} en el cotizador. Escribe el cliente y guárdala.`,
+})
+/** Lo que se eligió en el buscador, recién abierto: nada del anterior (cubierta, pintado, fondo, extras, cantidad) se arrastra. */
+export function conElegido(e: Estado, c: Cuentas, k: Conf, v: string): Cambio | undefined {
+  const km = kmObra(e, c)
+  // La barra / desayunador se cotiza con su despiece (cubierta de 60, base a elegir y repisero).
+  const t = TEMPLATES.find((x) => x.key === (v === 'barra' ? v : v.startsWith('base:') ? v.slice(5) : ''))
+  if (t) {
+    const modulos = CON_MODULOS.includes(t.key), sinFlete = !modulos && !!t.ref
+    const pon = conMueble(e, c, k, { ...initialBase(k.cfg), key: t.key, values: defaultValues(t), opts: { ...defaultOpts(k.cfg, t), ...(modulos && { cubierta: t.key === 'cocina' }) }, ...(t.key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }, true)
+    return {
+      pon: { ...pon, f: { ...pon.f!, km: sinFlete ? '0' : km }, kmAntes: !sinFlete ? undefined : num(e.f.km) > 0 ? e.f.km : e.kmAntes },
+      msg: modulos ? `Listo: «${t.name}» ya tiene precio con las medidas normales. Ábrela para acomodar sus módulos.` : t.ref ? `Listo: «${t.name}» con tu precio de referencia ($${t.ref.pesos.toLocaleString('es-MX')}), sin flete. Cambia medidas o cajones y el precio se ajusta en proporción.` : `Listo: «${t.name}» ya tiene precio. Cambia las medidas si hace falta, escribe el cliente y guárdala.`,
+    }
+  }
+  if (v.startsWith('base:')) return undefined
+  const kind = MEASURED_KIND[v], habia = e.baseSnap || e.servSnap || e.partsSnap
+  return { pon: { ...NUEVO, f: nextF({ ...e.f, km }, v), kmAntes: undefined, tv: 3, propio: undefined, mat: '', ...(habia && { baseSnap: undefined, servSnap: undefined, partsSnap: undefined, desc: '' }), ...(kind && { med: medForm(DEFAULT_SPECS[kind]) }) } }
+}
+/** Lo guardado de antes se arma como siempre hasta que el dueño pide las piezas corregidas. El precio no se mueve. */
+export function conCorregidas(e: Estado, c: Cuentas): Cambio {
+  const g = sellar(c.form)
+  return { pon: { tv: 2, ...(g.base && { baseSnap: g.base }), ...(g.parts && { partsSnap: g.parts }), lines: e.lines.map((l) => ({ ...l, form: sellar(l.form) })) }, msg: 'Listo: ya usa las piezas corregidas. El precio es el mismo; guárdala para que se queden.' }
+}
+/** Trabajos sueltos (servicios, partidas de antes) como productos, cada uno con su precio. El flete se cobra una sola vez. */
+export function lineasDe(e: Estado, c: Cuentas, { cfg, types, mats, over }: Conf, forms: Trabajo[]): QLine[] {
+  const ya = e.lines.some((l) => l.form.km > 0) || (!c.solo && !(c.pristine && !e.lines.length) && c.form.km > 0), km = num(kmObra(e, c))
+  return forms.map(({ form, nombre }, i) => { const l = lineOf(cfg, types, sellar({ ...form, km: ya || i ? 0 : km }, 3), mats, over); return conId(nombre ? { ...l, name: nombre } : l) })
+}
+/** Otro igual a uno de la lista, sin volver a cobrar el flete. */
+export function copiaDe(l: QLine, { cfg, types, mats, over }: Conf): QLine {
+  const { mano: _m, grupo: _g, ...otra } = l, precio = (km: number) => lineOf(cfg, types, { ...l.form, km }, mats, over)
+  // Solo se le quita el flete si su precio es el de hoy: uno puesto a mano se copia tal cual.
+  const sin = l.form.km > 0 && precio(l.form.km).priceCents === l.priceCents ? precio(0) : undefined
+  return { ...otra, ...(sin && { priceCents: sin.priceCents, costCents: sin.costCents, materialCents: sin.materialCents, hours: sin.hours, form: sin.form }), id: crypto.randomUUID() }
+}
+/** Un mueble de precio fijo (el carrito) va sin flete. */
+const esFijo = (b?: BaseState) => !!b && !!templateOf(b.key).ref
+/** Quita un producto. Si era el que llevaba el flete, el flete pasa a lo que queda: la obra sigue igual de lejos. A uno de precio fijo no se le carga: la distancia espera al siguiente. */
+export function sinLinea(e: Estado, c: Cuentas, { cfg, types, mats, over }: Conf, i: number): Partial<Estado> {
+  const lines = e.lines.filter((_, j) => j !== i), km = e.lines[i].form.km
+  if (!(km > 0) || lines.some((l) => l.form.km > 0)) return { lines }
+  if (c.solo) {
+    const con = linesWithKm(cfg, types, lines.filter((l) => !esFijo(l.form.base)), km, mats, over)
+    return con.some((l) => l.form.km > 0) ? { lines: lines.map((l) => (esFijo(l.form.base) ? l : con.shift()!)) } : { lines, ...(lines.length > 0 && { kmAntes: String(km) }) }
+  }
+  if (c.form.km > 0) return { lines }
+  if (esFijo(c.form.base)) return { lines, kmAntes: String(km) }
+  // Con un precio ya dado o puesto a mano, lo de pantalla no se mueve.
+  return e.held || e.mine ? { lines } : { lines, f: { ...e.f, km: String(km) } }
+}
+/** Quitar un producto y avisarlo; si su flete pasó a otro, se dice a cuál. */
+export function quitarDe(e: Estado, c: Cuentas, k: Conf, i: number): Cambio {
+  const pon = sinLinea(e, c, k, i), con = pon.f ? c.shownName : pon.lines!.find((l) => l.form.km > 0 && !e.lines.some((y, j) => j !== i && y.id === l.id && y.form.km > 0))?.name
+  return { pon, msg: `Quitaste ${e.lines[i].name.toLowerCase()} de la cotización.${con ? ` El flete que llevaba pasó a ${con.toLowerCase()}.` : ''}` }
+}
+/** Un renglón de la lista trae mueble que se pueda volver a armar (un producto del inventario, no). */
+export const seEdita = (l: QLine) => !(l.form.type === 'otro' && !l.form.base && !l.form.serv && !l.form.parts?.length && !(l.form.xmat > 0) && !(l.form.xhrs > 0))
+/** Regresa un producto de la lista a la pantalla para cambiarlo; el que estaba en pantalla toma su lugar y su precio no se mueve. */
+export function conLineaEnPantalla(e: Estado, c: Cuentas, k: Conf, i: number): QuoterDraft {
+  const l = e.lines[i], aqui = c.solo || (c.pristine && !e.lines.length) ? [] : enPantalla(c, k), sale = lineOf(k.cfg, k.types, l.form, k.mats, k.over).priceCents
+  return { ...borradorDe(e), ...draftDeForm(l.form), lines: [...e.lines.slice(0, i), ...aqui, ...e.lines.slice(i + 1)], mine: sale !== l.priceCents ? { key: learnKey(l.form), cents: l.priceCents, extras: [], sugCents: sale } : undefined }
+}
+/** Lo que un borrador de antes traía sin pasar: el mismo mueble toma esos cambios; otro mueble o las partidas entran como productos. */
+export function conSinPasar(e: Estado, c: Cuentas, k: Conf, business: Pick<Business, 'quoter'>): Cambio {
+  const b = e.sinPasar?.base, parts = e.sinPasar?.parts ?? [], limpio = c.pristine && !e.lines.length
+  const mismo = !!b && (c.form.base?.key === b.key || (limpio && !parts.length))
+  const sueltos: Trabajo[] = [...(b && !mismo ? [{ form: formDeBase(sellarBase(b, 3), business, 0) }] : []), ...parts.map((p) => ({ form: formDeParte(p, 0), ...(!p.base && !p.serv && { nombre: p.name }) }))]
+  return {
+    pon: { ...(b && mismo && conMueble(e, c, k, b, c.form.base?.key !== b.key)), ...(sueltos.length && { lines: [...e.lines, ...lineasDe(e, c, k, sueltos)], ...((c.solo || limpio) && { soloKey: c.soloNow, soloMoved: undefined }) }), sinPasar: undefined },
+    msg: sueltos.length ? `Listo: ${sueltos.length === 1 ? 'quedó como un producto' : `quedaron ${sueltos.length} productos`} en la cotización.` : 'Listo: el mueble ya lleva esos cambios.',
+  }
+}
+
+/**
+ * Lo que se abre al entrar. Una cotización ya guardada y sin cambios no se vuelve a abrir sola: así no se le encima otra sin
+ * querer. Si viene algo en camino (asistente), sí se abre tal cual: lo que llega puede ser para cambiarla o sumarle.
+ */
+export function borradorInicial(businessId: string, llega: boolean, abre: boolean): QuoterDraft {
+  if (llega) return loadQuoterDraft(businessId)
+  const d = abre ? {} : loadQuoterDraft(businessId)
+  return d.quoteId && d.clean ? {} : d
+}
+/** Lo apartado al entrar. Si la guardada que estaba en pantalla ya no se abrió sola, lo que decía de ella tampoco: solo queda lo que siga a medias. */
+export function apartadoInicial(businessId: string, llega: boolean, abre: boolean, d0: QuoterDraft): { tira: Tira; sig?: string } | undefined {
+  const a = loadApartado(businessId)
+  if (abre && !llega) {
+    // Se entró directo a una guardada: lo que había quedado a medias se aparta, no se encima.
+    const p = loadQuoterDraft(businessId), t = soloApartadas([...(p.f && p.form && aMedias(p) ? [p] : []), ...apartadasDe(a?.tira)], a?.tira.origen)
+    return t && { tira: t }
+  }
+  if (!a || d0.f || llega) return a
+  const t = soloApartadas(apartadasDe(a.tira), a.tira.origen)
+  return t && { tira: t, sig: '-' }
+}
+
+/** Deja el mueble de pantalla abierto en su diseñador 3D (con el color que ya tenía ahí). Si ahí hay otro que no se ha pasado al Cotizador, antes pregunta. */
+export function llevarA3D(businessId: string, state: BaseState, pregunta: () => boolean): boolean {
+  const key = `${state.key === DESIGN_KEY ? 'houselite-diseno' : 'houselite-cocina3d'}-${businessId}`
+  try {
+    const hay = JSON.parse(localStorage.getItem(key) ?? 'null') as { color?: string; state?: BaseState; enviado?: string } | null
+    const color = hay?.color ?? 'Blanco'
+    const igual = (b: BaseState) => stableKey({ ...sinTvBase(b), key: undefined })
+    if (hay?.state && hay.enviado !== huella3D(hay.state, color) && igual(hay.state) !== igual(state) && !pregunta()) return false
+    localStorage.setItem(key, JSON.stringify({ state, color, enviado: huella3D(state, color) }))
+  } catch { return false }
+  return true
+}
+/** Lo que regresa del diseñador 3D después de «Editar en 3D» cambia ese mismo mueble: ni otra cotización ni otro flete. */
+export function deVuelta(x: QuoteInbox, e: Estado, form: QuoterForm): QuoteInbox {
+  const i = x.items[0]
+  if (!e.en3D || !['disenador', 'cocina3d'].includes(x.origen) || i?.kind !== 'form' || i.form.base?.key !== form.base?.key) return x
+  return { ...x, accion: 'cambiar', items: [{ ...i, form: { ...i.form, km: form.km } }], avisos: undefined }
+}
+/** Con una medida mal, las piezas de antes ya no son de este mueble: mejor no enseñar nada que se pueda cortar. */
+export const medidasMal = (c: { solo: boolean; issues: Record<string, { level: string }>; miss?: unknown; form: { base?: unknown }; cutSpec?: unknown }) =>
+  !c.solo && (Object.values(c.issues).some((x) => x.level === 'error') || (!!c.miss && (!!c.form.base || !!c.cutSpec)))

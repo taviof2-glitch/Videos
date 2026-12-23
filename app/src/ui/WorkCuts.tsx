@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Lock, Mic, Scissors, X } from 'lucide-react'
 import type { JobItem } from '../data/jobs'
 import type { Business } from '../data/types'
 import { updateJob } from '../data/jobs'
-import { cutPlan, cutText, drillPlans, jobSketchCut, measurePlan, type MeasurePlan, setPieceState, shopData, stateOf, type CutSheet, type CutStep, type DrillPlan } from '../data/workshop'
+import { hojasTexto } from '../data/bases'
+import { cutPlan, cutText, drillPlans, jobSketchCut, measurePlan, type Corte, type MeasurePlan, setPieceState, setPieceStates, shopData, stateOf, tipoDeHoja, voiceCommand, type CutSheet, type CutStep, type DrillPlan, type ShopData } from '../data/workshop'
 import SheetMap from './SheetMap'
 import { downloadBlob } from './share'
 import JobOffcuts from './JobOffcuts'
 import { explicar } from './forms'
+import { useOverlay } from './useOverlay'
 
 type Filter = 'faltan' | 'hechas' | 'todas'
 
@@ -30,6 +32,152 @@ function detail(s: CutStep, d: DrillPlan | undefined, offcut: boolean) {
 }
 
 const mm = (n: number) => Math.round(n)
+
+/** Cómo se llama la hoja en pantalla: «Tablero · hoja 2» o «Retazo 60 × 40 cm». */
+export const sheetName = (s: CutSheet) => (s.offcut ? `Retazo ${Math.round(s.l) / 10} × ${Math.round(s.a) / 10} cm · ${tipoDeHoja(s)}` : `${tipoDeHoja(s)} · hoja ${s.index}`)
+type Rec = { start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; lang: string; continuous: boolean }
+const recognizer = () => { const w = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec }; return w.SpeechRecognition ?? w.webkitSpeechRecognition }
+
+/** Dónde se quedó en la hoja. Es una comodidad de este teléfono: el avance de verdad son las piezas marcadas. */
+const lugarKey = (id: string) => `houselite.corte.${id}`
+const huella = (s: CutSheet) => (s.saw ?? []).map((c) => `${c.guia}:${c.nos.join(',')}`).join('|')
+function leeLugar(id: string, sheet: CutSheet): number {
+  try { const v = JSON.parse(localStorage.getItem(lugarKey(id)) ?? 'null') as { h?: string; n?: number } | null; return v?.h === huella(sheet) ? v.n ?? 0 : 0 } catch { return 0 }
+}
+function guardaLugar(id: string, sheet: CutSheet, n: number) { try { localStorage.setItem(lugarKey(id), JSON.stringify({ h: huella(sheet), n })) } catch { /* sin memoria: se calcula con las marcas */ } }
+
+/** En qué corte seguir una hoja: después del último que ya dejó piezas terminadas. */
+function sigue(id: string, sheet: CutSheet, isCut: (no: number) => boolean): number {
+  const saw = sheet.saw ?? [], falta = saw.findIndex((c) => c.salen.some((no) => !isCut(no)))
+  if (falta < 0) return 0
+  let n = falta
+  while (n > 0 && !saw[n - 1].salen.length) n--
+  return Math.max(n, Math.min(falta, leeLugar(id, sheet)))
+}
+
+/** Qué se hace en este corte, sin palabras de más. */
+function dice(c: Corte): string {
+  if (c.tipo === 'refila') return c.guia > 0 ? 'Quítale esto a cada una de las 4 orillas de la hoja, para que quede derecha.' : c.texto
+  const t = c.trozo, v = c.sentido === 'ancho', corta = c.tipo === 'ajuste' ? 'rebaja la orilla' : v ? 'corta atravesado' : 'corta a lo largo'
+  return `${c.circular ? 'Con la sierra circular' : 'En la sierra de mesa'}: toma el pedazo de ${mm(t.w)} × ${mm(t.h)} mm y ${corta}, por la línea roja.`
+}
+
+/**
+ * Cortes guiados a pantalla completa: uno por uno, desde el refilado, con la medida de la guía en grande. «Listo» marca las
+ * piezas que salen con ese corte. Todo cabe en un teléfono sin deslizar.
+ */
+export function CortesGuiados({ item, data, sheets, start, onClose }: { item: JobItem; data: ShopData; sheets: CutSheet[]; /** Hoja con la que se abre. */ start?: number; onClose: () => void }) {
+  const { job } = item
+  const isCut = (no: number) => stateOf(job, no) >= 1
+  const [at, setAt] = useState(() => {
+    const s = start ?? Math.max(0, sheets.findIndex((x) => x.steps.some((p) => !isCut(p.no))))
+    return { s, n: sheets[s] ? sigue(item.id, sheets[s], isCut) : 0 }
+  })
+  const [undo, setUndo] = useState<{ nos: number[]; at: typeof at }>()
+  const [fin, setFin] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [voice, setVoice] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useOverlay(true, onClose, box)
+  useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(undefined), 6000); return () => clearTimeout(t) }, [undo])
+  const sheet = sheets[Math.min(at.s, sheets.length - 1)], saw = sheet?.saw ?? [], n = Math.min(at.n, Math.max(0, saw.length - 1)), c = saw[n]
+  const go = (s: number, k: number) => { setFin(false); setAt({ s, n: k }); if (sheets[s]) guardaLugar(item.id, sheets[s], k) }
+  const back = () => { if (n > 0) go(at.s, n - 1); else if (at.s > 0) go(at.s - 1, Math.max(0, (sheets[at.s - 1].saw?.length ?? 1) - 1)) }
+  const next = (hechas: number[] = []) => {
+    if (n < saw.length - 1) return go(at.s, n + 1)
+    const ya = (no: number) => isCut(no) || hechas.includes(no)
+    const libre = (s: CutSheet) => s.steps.some((p) => !ya(p.no))
+    const after = sheets.findIndex((s, i) => i > at.s && libre(s)), otra = after >= 0 ? after : sheets.findIndex(libre)
+    if (otra < 0) return setFin(true)
+    go(otra, sigue(item.id, sheets[otra], ya))
+  }
+  const listo = async () => {
+    if (!c || busy) return
+    const nos = c.salen.filter((no) => !isCut(no))
+    setBusy(true); setErr('')
+    try {
+      await setPieceStates(item.id, nos, 1, data)
+      setUndo(nos.length ? { nos, at } : undefined)
+      next(nos)
+    } catch (e) { setErr(explicar(e, 'guardar el corte')) } finally { setBusy(false) }
+  }
+  const deshacer = async () => {
+    if (!undo) return
+    try { await setPieceStates(item.id, undo.nos, 0, data); go(undo.at.s, undo.at.n); setUndo(undefined) } catch (e) { setErr(explicar(e, 'deshacer')) }
+  }
+  const cmds = useRef({ listo, back })
+  useEffect(() => { cmds.current = { listo, back } })
+  useEffect(() => {
+    const Ctor = voice ? recognizer() : undefined
+    if (!Ctor) return
+    const r = new Ctor()
+    r.lang = 'es-MX'
+    r.continuous = true
+    let alive = true
+    r.onresult = (e) => { const cmd = voiceCommand(e.results[e.results.length - 1]?.[0]?.transcript ?? ''); if (cmd === 'listo') void cmds.current.listo(); else if (cmd === 'atras') cmds.current.back() }
+    r.onend = () => { if (alive) try { r.start() } catch { /* ya estaba escuchando */ } }
+    try { r.start() } catch { /* sin micrófono */ }
+    return () => { alive = false; r.onend = null; try { r.stop() } catch { /* nada */ } }
+  }, [voice])
+  if (!sheet || !c) return null
+  const salen = c.salen.map((no) => sheet.steps.find((s) => s.no === no)!).filter(Boolean)
+  const ya = c.salen.length > 0 && c.salen.every(isCut)
+  const total = sheets.reduce((t, s) => t + s.steps.length, 0), made = sheets.reduce((t, s) => t + s.steps.filter((p) => isCut(p.no)).length, 0)
+  return (
+    <div className="guiado" role="dialog" aria-modal="true" aria-label="Cortar paso a paso" ref={box} tabIndex={-1}>
+      <header>
+        <div><strong>{sheetName(sheet)}</strong><small>{fin ? `${made} de ${total} piezas` : `Corte ${n + 1} de ${saw.length} · ${made} de ${total} piezas`}</small></div>
+        {recognizer() && <button type="button" className={`icon-btn ${voice ? 'on' : ''}`} aria-pressed={voice} aria-label="Manos libres: di «listo» o «atrás»" onClick={() => setVoice(!voice)}><Mic aria-hidden /></button>}
+        <button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose}><X aria-hidden /></button>
+      </header>
+      <div className="wm-bar" aria-hidden><i style={{ width: `${total ? (made / total) * 100 : 0}%` }} /></div>
+      {fin ? (
+        <div className="guiado-fin"><Check aria-hidden /><strong>Todo cortado</strong><p>Ya puedes pasar la obra a armado.</p></div>
+      ) : (
+        <>
+          <div className="guiado-map"><SheetMap sheet={sheet} corte={c} done={isCut} /></div>
+          <div className="guiado-guia" aria-live="polite">
+            <small>{c.guia <= 0 ? 'Esta hoja' : c.tipo === 'refila' ? 'Refila las 4 orillas' : c.misma ? 'La guía se queda en' : c.circular ? 'Mide desde la orilla azul' : 'Pon la guía a'}</small>
+            <div className="cut-size">{c.guia > 0 ? <>{c.guia} <small>mm</small></> : 'Completa'}</div>
+            <p>{dice(c)}</p>
+          </div>
+          <div className="guiado-sale">
+            {salen.length ? <>
+              <small>{ya ? 'Ya cortadas' : salen.length === 1 ? 'Con este corte sale' : `Con este corte salen ${salen.length}`}</small>
+              <ul>{salen.map((s) => <li key={s.no}><strong className="piece-code">{s.code}</strong><span>{s.name}<small>#{s.no} · {s.edges === 'Sin canto' || s.edges === 'Fondo 3 mm' ? s.edges : `Canto: ${s.edges}`}</small></span><b>{s.l} × {s.a}</b></li>)}</ul>
+            </> : <small>Todavía no sale ninguna pieza: el pedazo se sigue cortando.</small>}
+          </div>
+        </>
+      )}
+      {err && <p className="error" role="alert">{err}</p>}
+      {undo && !fin && <p className="notice ok cut-undo" role="status"><span>Marcada{undo.nos.length > 1 ? 's' : ''} {undo.nos.map((x) => `#${x}`).join(', ')}</span><button type="button" className="btn ghost small" onClick={() => void deshacer()}>Deshacer</button></p>}
+      <footer>
+        {fin ? <button type="button" className="btn primary big-btn" onClick={onClose}>Terminar</button> : <>
+          <button type="button" className="btn ghost" aria-label="Corte anterior" disabled={at.s === 0 && n === 0} onClick={back}><ChevronLeft aria-hidden /></button>
+          <button type="button" className="btn primary big-btn" disabled={busy} onClick={() => void listo()}><Check size={20} aria-hidden /> {ya ? 'Siguiente' : 'Listo'}</button>
+          <button type="button" className="btn ghost" aria-label="Saltar este corte" onClick={() => next()}><ChevronRight aria-hidden /></button>
+        </>}
+      </footer>
+    </div>
+  )
+}
+
+/** El botón grande para cortar paso a paso, y su pantalla. */
+export function EmpezarCorte({ item, data, sheets }: { item: JobItem; data: ShopData; sheets: CutSheet[] }) {
+  const [open, setOpen] = useState(false)
+  const nos = sheets.flatMap((s) => s.steps.map((p) => p.no)), made = nos.filter((no) => stateOf(item.job, no) >= 1).length
+  if (!nos.length || (made === nos.length && !open)) return null
+  return (
+    <>
+      <button type="button" className="btn primary big-btn guiado-abre" onClick={() => setOpen(true)}><Scissors size={20} aria-hidden /> {made ? 'Seguir cortando' : 'Empezar a cortar'}</button>
+      {open && <CortesGuiados item={item} data={data} sheets={sheets} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+/** Letrero de una hoja que ya se empezó: lo que se cambie después no la mueve. */
+export const HojaFija = ({ toda }: { toda: boolean }) => <small className="hoja-fija"><Lock size={14} aria-hidden /> {toda ? 'Ya está cortada' : 'Ya se empezó'}: esta hoja no se mueve</small>
 
 /** Todo el trabajo por medida de guía: se pone la guía una vez y se corta todo lo que lleve esa medida. */
 function MeasureOrder({ plan }: { plan: MeasurePlan }) {
@@ -114,9 +262,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
     onError('')
     void setPieceState(item.id, no, st ? 0 : 1, data).catch((e) => onError(explicar(e, 'guardar el corte')))
   }
-  const sheetAll = (nos: number[]) => void (async () => {
-    for (const no of nos) if (stateOf(job, no) < 1) await setPieceState(item.id, no, 1, data)
-  })().catch((e) => onError(explicar(e, 'guardar el corte')))
+  const sheetAll = (nos: number[]) => void setPieceStates(item.id, nos.filter((no) => !isCut(no)), 1, data).catch((e) => onError(explicar(e, 'guardar el corte')))
   const [sent, setSent] = useState('')
   // El archivo se arma antes, para que al tocar el botón el menú de compartir abra al instante (si tarda, el teléfono lo bloquea).
   const base = (item.title || 'obra').normalize('NFD').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'obra'
@@ -150,17 +296,19 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
   }
   const whole = plan.sheets.filter((s) => !s.offcut)
   const offs = plan.sheets.filter((s) => s.offcut)
-  const kinds = { Tablero: whole.filter((s) => s.kind === 'Tablero').length, 'Fondo 3 mm': whole.filter((s) => s.kind === 'Fondo 3 mm').length }
+  const cuantas = (t: string) => whole.filter((s) => tipoDeHoja(s) === t).length, tableros = [...new Set(whole.filter((s) => s.kind === 'Tablero').map(tipoDeHoja))]
+  const fondos = cuantas('Fondo 3 mm'), dicho = hojasTexto(tableros.length ? tableros.map((t) => ({ nombre: t === 'Tablero' || /^MDF/.test(t) ? t : t.toLowerCase(), hojas: cuantas(t) })) : [{ nombre: 'tablero', hojas: 0 }])
   return (
     <div className="wm-cuts">
       <div className="row-between"><strong>Lista de cortes</strong><strong>{made} de {all.length} cortadas</strong></div>
       <div className="wm-bar" aria-hidden><i style={{ width: `${all.length ? (made / all.length) * 100 : 0}%` }} /></div>
+      <EmpezarCorte item={item} data={data} sheets={plan.sheets} />
       <small className="muted">
-        {kinds.Tablero} {kinds.Tablero === 1 ? 'hoja' : 'hojas'} de tablero{kinds['Fondo 3 mm'] ? ` y ${kinds['Fondo 3 mm']} de fondo` : ''}{offs.length ? `, más ${offs.length} ${offs.length === 1 ? 'retazo' : 'retazos'}` : ''}. Toca una pieza cuando la cortes; toca el renglón de abajo para ver cómo va.
+        {dicho}{fondos ? ` y ${fondos} de fondo` : ''}{offs.length ? `, más ${offs.length} ${offs.length === 1 ? 'retazo' : 'retazos'}` : ''}. Toca una pieza cuando la cortes; toca el renglón de abajo para ver cómo va.
       </small>
       <div className="wm-sct">
         <button type="button" className="btn ghost small" onClick={() => void sendSct(false)}>Mandar a SketchCut (.sct)</button>
-        {kinds['Fondo 3 mm'] > 0 && <button type="button" className="btn ghost small" onClick={() => void sendSct(true)}>Fondos a SketchCut (.sct)</button>}
+        {fondos > 0 && <button type="button" className="btn ghost small" onClick={() => void sendSct(true)}>Fondos a SketchCut (.sct)</button>}
         <small className="muted">Va el despiece completo tal como está aquí (con tus correcciones), para acomodarlo en SketchCut PRO.{offs.length ? ' Cada retazo escogido va en su propio archivo, con sus piezas.' : ''}</small>
         {sent && <p className="wm-sct-msg" role="status">{sent}</p>}
       </div>
@@ -195,11 +343,12 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
         const left = sh.steps.filter((s) => !isCut(s.no))
         if (!steps.length) return null
         return (
-          <section key={`${sh.kind}${sh.offcut ? 'r' : ''}${sh.index}`} className="wm-sheet">
+          <section key={`${tipoDeHoja(sh)}${sh.offcut ? 'r' : ''}${sh.index}`} className="wm-sheet">
             <div className="row-between">
-              <h3>{sh.offcut ? `Retazo ${Math.round(sh.l) / 10} × ${Math.round(sh.a) / 10} cm · ${sh.kind}` : `${sh.kind} · hoja ${sh.index} de ${kinds[sh.kind]}`}</h3>
+              <h3>{sh.offcut ? `Retazo ${Math.round(sh.l) / 10} × ${Math.round(sh.a) / 10} cm · ${tipoDeHoja(sh)}` : `${tipoDeHoja(sh)} · hoja ${sh.index} de ${Math.max(sh.index, cuantas(tipoDeHoja(sh)))}`}</h3>
               <small className="muted">{left.length ? `faltan ${left.length}` : 'completa'} · se usa {Math.round(sh.usedPct)} %</small>
             </div>
+            {left.length < sh.steps.length && <HojaFija toda={!left.length} />}
             <SheetMap sheet={sh} current={open ?? undefined} done={isCut} onPick={pickMap} order={order && (how === 'hoja' || !sh.roots || 'lines')} />
             {fromMap && (() => {
               const s = sh.steps.find((x) => x.no === open)
@@ -212,7 +361,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
                     <button type="button" className="wm-check" role="checkbox" aria-checked={cut} aria-label={`Pieza ${s.no} ${s.name}: ${cut ? 'cortada' : 'por cortar'}`} onClick={() => toggle(s.no)}>{cut && <Check aria-hidden />}</button>
                     <div>
                       <small>Esta es la pieza</small>
-                      <strong>#{s.no} {s.name}</strong>
+                      <strong><span className="piece-code">{s.code}</span> #{s.no} {s.name}</strong>
                     </div>
                     <button type="button" className="icon-btn" aria-label="Cerrar" onClick={() => setOpen(null)}><X aria-hidden /></button>
                   </div>
@@ -231,7 +380,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
                   <li key={s.no} className={`${cut ? 'done' : ''} ${open === s.no ? 'open' : ''}`}>
                     <button type="button" className="wm-check" role="checkbox" aria-checked={cut} aria-label={`Pieza ${s.no} ${s.name}: ${cut ? 'cortada' : 'por cortar'}`} onClick={() => toggle(s.no)}>{cut && <Check aria-hidden />}</button>
                     <button type="button" className="wm-cutrow" aria-expanded={open === s.no && !fromMap} onClick={() => pickList(s.no)}>
-                      <span><b>#{s.no}</b> {s.name}</span>
+                      <span><strong className="piece-code">{s.code}</strong> <b>#{s.no}</b> {s.name}</span>
                       <strong>{s.l} × {s.a} mm</strong>
                       <small>{carries(s.edges, d?.holes.length ?? 0)}</small>
                     </button>

@@ -3,9 +3,9 @@ import { calcBase, defaultOpts, defaultValues, templateOf, type BaseState } from
 import { nuevo, sellar } from '../data/carpentry'
 import { DEFAULT_SPECS } from '../data/cutlist'
 import type { QuoteInbox } from '../data/quoteInbox'
-import { calcQuote, DEFAULT_CONFIG, DEFAULT_FORM, DEFAULT_TYPES, type QLine, type QuoterForm } from '../data/quoter'
+import { calcQuote, DEFAULT_CONFIG, DEFAULT_FORM, DEFAULT_TYPES, quoterSettings, type QLine, type QuoterForm } from '../data/quoter'
 import type { Business, Product } from '../data/types'
-import { conExtras, DESK_0, DOOR_0, draftDeForm, draftDePlantilla, entrar, extrasDe, F0, formDeBorrador, MED_0, nextF, propioDe, SIMPLE_0, wholeQty, type Hoy, type Pantalla, type QuoterDraft, type QuoterF } from './quoterDraft'
+import { borradorDe, conExtras, DESK_0, DOOR_0, draftDeForm, draftDePlantilla, entrar, extrasDe, F0, formDeBorrador, huellaDe, leerBorrador, MED_0, nextF, propioDe, SIMPLE_0, wholeQty, type Hoy, type Pantalla, type QuoterDraft, type QuoterF } from './quoterDraft'
 
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
 /** Lo mismo que hace la pantalla con las opciones escritas. */
@@ -100,5 +100,21 @@ describe('«Mis muebles de siempre»', () => {
     const f = aForm(draftDePlantilla({ form, byMed: true }, cfg, '5'))
     expect(calcQuote(cfg, DEFAULT_TYPES, f).priceCents).toBe(calcQuote(cfg, DEFAULT_TYPES, nuevo(form)).priceCents)
     expect(f.xmat).toBe(200)
+  })
+})
+
+describe('un solo mueble en el borrador', () => {
+  const k = quoterSettings({} as Business), st = (key: string): BaseState => { const t = templateOf(key); return { key, values: defaultValues(t), opts: defaultOpts(DEFAULT_CONFIG, t) } }
+  it('si Bases traía otro mueble, manda el que se cobraba y el otro se ofrece; si era el mismo, no hay nada que ofrecer', () => {
+    const d = { f: { ...F0, type: 'otro', km: '5' }, baseSnap: st('buro') }
+    expect(leerBorrador({ ...d, base: st('comoda') }, k).baseSnap?.key).toBe('buro')
+    expect(leerBorrador({ ...d, base: st('comoda') }, k).sinPasar?.base?.key).toBe('comoda')
+    expect(leerBorrador({ ...d, base: st('buro') }, k).sinPasar).toBeUndefined()
+  })
+  it('el acomodo de las hojas no cuenta como un cambio de la cotización', () => {
+    const e = leerBorrador({ f: { ...F0, type: 'otro', km: '5' }, baseSnap: st('buro') }, k)
+    expect(huellaDe({ ...e, plan: { at: 'x' } })).toBe(huellaDe(e))
+    expect(huellaDe({ ...e, desc: 'nogal' })).not.toBe(huellaDe(e))
+    expect(leerBorrador(borradorDe({ ...e, plan: { at: 'x' } }), k).plan).toEqual({ at: 'x' })
   })
 })

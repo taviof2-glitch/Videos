@@ -79,31 +79,50 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 95e35c6 Remate de la etapa 2: el taller conserva todas las piezas al marcar la primera, y Casa completa respeta regalos, nombres y centavos
+- 0364129 Cierre de la etapa 2: Casa completa y obras empezadas conservan lo cobrado al actualizar, y mejor lectura de puertas y búsquedas
 - 9967a0f Etapa 2 del Cotizador: precios por metro del dueño, mismo acomodo de hojas en todas las pantallas y todo entra directo al Cotizador
 - 69f00f5 «Me la aceptaron»: regresa la opción «Sin anticipo» para pasar la cotización a obra sin cobrar nada
 - ac301f3 Del asistente, la foto y la Biblioteca directo al Cotizador armado con su precio, y un motor de acomodo de cortes nuevo
-- a3152d6 Mapa al día: migraciones 0020 y 0021 aplicadas y funciones con IA limitadas al negocio
-- 3cd8443 Revisión completa de Houselite: 261 hallazgos atendidos, un solo diseño en toda la app y datos más seguros entre teléfonos
 
-**In-progress files (13):**
+**In-progress files (80):**
 - CLAUDE.md
+- app/scripts/e2e-cotizador.mjs
+- app/src/data/bases.ts
+- app/src/data/cutProject.ts
+- app/src/data/cutlist.ts
+- app/src/data/design.ts
+- app/src/data/ficha.test.ts
 - app/src/data/ficha.ts
-- app/src/data/house.ts
-- app/src/data/house2.ts
-- app/src/data/quoteInbox.ts
+- app/src/data/labels.ts
+- app/src/data/library.ts
+- app/src/data/materialUse.ts
+- app/src/data/piecesReader.test.ts
+- app/src/data/piecesReader.ts
+- app/src/data/priceLearning.ts
+- app/src/data/priceLock.json
 - app/src/data/quoter.ts
-- app/src/data/search.ts
+- app/src/data/quoterReopen.test.ts
+- app/src/data/repeatJob.ts
+- app/src/data/room.ts
+- app/src/data/services.ts
+- app/src/data/sheetPlan.ts
+- app/src/data/standards.test.ts
+- app/src/data/standards.ts
+- app/src/data/taller.test.ts
 - app/src/data/types.ts
-- app/src/pages/House.tsx
-- app/src/pages/OrderDetail.tsx
-- app/src/pages/Quoter.tsx
-- app/src/ui/quoterDraft.ts
-- app/src/data/ola5.test.ts
+- app/src/data/workshop.ts
+- app/src/index.css
+- app/src/main.tsx
+- app/src/pages/CutPlanner.tsx
+- app/src/pages/Designer.tsx
+- app/src/pages/KitchenDesigner.tsx
+- [truncated — 49 more files]
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-23 01:04:15 UTC
+**Hook generated:** 2026-12-23 06:32:02 UTC
 <!-- post-compact-recovery-end -->

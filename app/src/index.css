@@ -764,6 +764,7 @@ textarea { resize: vertical; line-height: 1.45; }
 /* Bases */
 .scroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
 .scroll .cut-table td:nth-child(2) { min-width: 8.5rem; }
+.cut-table.con-canto td small { display: block; font-size: var(--fs-xs); line-height: 1.25; }
 .card:has(> .scroll) { min-width: 0; }
 
 .kitchen-spot { border: 1px solid var(--line); border-radius: var(--radius-ctl); padding: .5rem .75rem .75rem; margin: 0; }
@@ -771,6 +772,17 @@ textarea { resize: vertical; line-height: 1.45; }
 .kitchen-mods { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--sp-2); }
 .kitchen-mods li { display: grid; grid-template-columns: auto minmax(0, 1fr) 4.6rem auto 44px; gap: var(--sp-1); align-items: center; }
 .kitchen-mods select { padding-left: .6rem; padding-right: 1.6rem; }
+@media (max-width: 520px) {
+  /* El tipo y el ancho completos en un renglón; «fija» baja a otro solo si la lleva. */
+  .kitchen-mods li:not(.part-row) { grid-template-columns: auto minmax(0, 1fr) 4rem 44px; }
+  .kitchen-mods li:not(.part-row) > .btn { grid-area: 1 / 4; }
+  .kitchen-mods li:not(.part-row) > .chip { grid-area: 2 / 2; justify-self: start; }
+  .kitchen-mods li:not(.part-row) > span:empty { display: none; }
+  .kitchen-mods select { padding-left: .5rem; padding-right: 1.4rem; }
+  /* La flechita de sugerencias tapaba el último número; al escribir siguen saliendo. */
+  .kitchen-mods input::-webkit-calendar-picker-indicator { width: 0; margin: 0; padding: 0; }
+}
+.kitchen-mods input { padding-left: .5rem; padding-right: .5rem; }
 .guide ul { padding-left: 1.1rem; margin: .5rem 0 0; display: grid; gap: var(--sp-2); }
 .kitchen-mods .btn.small { min-width: 44px; padding: 0; }
 .serv-conf { border-top: 1px solid var(--line); padding-top: .5rem; display: grid; gap: var(--sp-2); }
@@ -880,7 +892,6 @@ button.danger-link, a.danger-link, .danger-link { color: var(--expense); justify
 .bar { height: 8px; background: var(--fill); border-radius: var(--r-pill); overflow: hidden; margin-top: .6rem; }
 .bar span { display: block; height: 100%; background: var(--brand); border-radius: var(--r-pill); transition: width var(--t-base) ease; }
 .sheet-map { width: 100%; height: auto; border-radius: var(--r-sm); margin: .5rem 0; }
-.cut-now { text-align: center; padding: .4rem 0 .7rem; }
 .cut-size { font-size: var(--fs-figure); font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .cut-size small { font-size: var(--fs-base); font-weight: 600; }
 .big-btn { min-height: 60px; font-size: var(--fs-lg); }
@@ -900,8 +911,6 @@ button.danger-link, a.danger-link, .danger-link { color: var(--expense); justify
 .warn-list li { border-radius: var(--r-md); padding: .5rem .7rem; font-size: var(--fs-md); background: var(--fill); color: var(--ink-2); }
 .warn-list .error { background: var(--expense-soft); color: var(--bad-ink); font-weight: 600; }
 .warn-list .aviso, .warn-list .warn { background: var(--warn-soft); color: var(--warn-ink); }
-.cut-nav { display: grid; grid-template-columns: auto 1fr auto; gap: var(--sp-2); margin: .5rem 0; }
-.cut-step > .btn.small { display: flex; width: 100%; margin-bottom: .5rem; }
 .edge-row { display: grid; grid-template-columns: repeat(5, 1fr) auto; gap: var(--sp-2); align-items: end; }
 .edge-row label { font-weight: 400; }
 .edge-row input { padding-inline: .4rem; }
@@ -1695,6 +1704,8 @@ button.link, a.link { padding-block: .6rem; }
 .chips.scroll-x > * { flex: none; }
 /* Las pestañas que no caben se asoman con un desvanecido, para que se note que hay más a la derecha. */
 .tabs-5 { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 22px; }
+.plain-list.con-boton { gap: var(--sp-3); }
+.plain-list.con-boton li { display: grid; gap: var(--sp-1); justify-items: start; }
 .plain-list { list-style: none; padding: 0; margin: .3rem 0 0; display: grid; gap: var(--sp-1); }
 /* Ayudas largas: quedan detrás de «¿Cómo funciona?» para no alargar la pantalla. */
 .mini-fold.tip > summary { font-weight: 400; font-size: var(--fs-md); color: var(--muted); text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -1875,7 +1886,6 @@ div.lib-draw { display: grid; place-items: center; }
 
 /* Taller: letra de cada pieza, dónde va, mapa de piezas y conteo de material. */
 .piece-code { display: inline-grid; place-items: center; min-width: 1.7rem; padding: .05rem .35rem; border-radius: var(--r-sm); background: var(--ink); color: var(--card); font-weight: 700; font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
-.cut-where { margin: .55rem auto 0; max-width: 34rem; text-align: left; background: var(--fill); border-radius: var(--r-md); padding: .55rem .75rem; font-size: var(--fs-md); }
 .piece-map { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
 .piece-map th, .piece-map td { text-align: left; vertical-align: top; padding: .45rem .5rem .45rem 0; border-bottom: 1px solid var(--line); }
 .piece-map th { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; }
@@ -1953,8 +1963,8 @@ details[open] > summary::after { transform: translateY(.3rem) rotate(225deg); }
   .shell { max-width: none; margin: 0; padding-left: var(--rail); }
   .topbar { padding-left: 2rem; padding-right: 2rem; }
   .content { width: 100%; max-width: var(--read); margin: 0 auto; padding: 1.5rem 2rem 4rem; }
-  .content:has(.board), .content:has(.split-view), .content:has(.quoter-cols), .content:has(.cut-step), .content:has(.grid.even .module) { max-width: 1100px; }
-  .content:has(.board, .split-view, .quoter-cols, .cut-step, .grid.even .module) ~ .fab { --col: 1100px; }
+  .content:has(.board), .content:has(.split-view), .content:has(.quoter-cols), .content:has(.grid.even .module) { max-width: 1100px; }
+  .content:has(.board, .split-view, .quoter-cols, .grid.even .module) ~ .fab { --col: 1100px; }
   /* Editor y vista lado a lado (diseñador, cocina, plano): los controles van a la izquierda y la vista (.split-stage) se
      queda fija a la derecha mientras cambias medidas. Si la vista es más alta que la pantalla, se desliza por dentro. */
   .split-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); column-gap: var(--sp-5); align-items: start; }

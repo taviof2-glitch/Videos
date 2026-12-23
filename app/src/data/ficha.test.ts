@@ -173,6 +173,10 @@ describe('el precio sale del motor', () => {
     const m = ficha('cot_closet'); m.muebles[0].material = 'MDF'
     expect(forma(m).mat).toBe('MDF para pintar')
   })
+  it('pedido en madera: con veta y de 18, como al escogerla en el Cotizador', () => {
+    const m = ficha('librero'); m.muebles[0].material = 'madera'
+    expect(forma(m).base!.opts).toMatchObject({ tablero: 'madera', veta: true, esp: 18 })
+  })
 })
 
 describe('el mismo pero…', () => {

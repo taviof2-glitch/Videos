@@ -363,9 +363,13 @@ export function planSig(pieces: BPiece[], idx: number[], sheet: SheetSpec, o: Pl
     stock, stock.length ? o.stockRefile ?? sheet.refile : 0, (o.fijas ?? []).map(sheetKey),
   ]))
 }
-export type SavedPlan = { at: string; tablero?: { sig: string; plan: SheetPlan }; fondo?: { sig: string; plan: SheetPlan } }
+/** Un acomodo guardado. `mat`: de qué tablero es, cuando hay más de uno. `hoja`: su hoja y su disco, si no son los de «Mis costos». */
+export type PlanSlot = { sig: string; plan: SheetPlan; mat?: string; hoja?: SheetSpec }
+/** `otros`: los demás tableros, cuando la lista lleva más de uno. */
+export type SavedPlan = { at: string; tablero?: PlanSlot; fondo?: PlanSlot; otros?: PlanSlot[] }
+export const slotsDe = (g?: SavedPlan): (PlanSlot | undefined)[] => [g?.tablero, g?.fondo, ...(g?.otros ?? [])]
 /** El único camino para decidir qué se dibuja: guardado con la misma huella → ya mejorado en esta sesión → rápido. */
 export function mejorPlan(sig: string, guardado?: SavedPlan, rapido?: () => SheetPlan): SheetPlan {
-  for (const s of [guardado?.tablero, guardado?.fondo]) if (s?.sig === sig && Array.isArray(s.plan?.sheets)) return s.plan
+  for (const s of slotsDe(guardado)) if (s?.sig === sig && Array.isArray(s.plan?.sheets)) return s.plan
   return session.get(sig) ?? rapido?.() ?? { sheets: [], tooBig: [], cuts: [], tried: 0, cutM: 0, cutCount: 0, mode: 'mixto', bound: 0, optimo: false, ajustes: 0, refilados: 0, motor: 2, terminado: false }
 }

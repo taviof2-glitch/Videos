@@ -15,6 +15,7 @@ import './styles/obras.css'
 import './styles/taller.css'
 import './styles/diseno3d.css'
 import './styles/varios.css'
+import './styles/cortes.css'
 import './styles/servidor.css'
 import { initTheme } from './ui/theme'
 

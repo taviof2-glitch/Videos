@@ -15,7 +15,7 @@ export default function QuoterAddOns(props: { cfg: QuoterConfig; types: Record<s
     <details className="card form fold-card">
       <summary><h2>Paquetes y electrodomésticos</h2></summary>
       <p className="muted">Un paquete mete varios muebles de un jalón, con descuento. Luego puedes quitar el que no quieras.</p>
-      <ul className="plain-list">
+      <ul className="plain-list con-boton">
         {PACKAGES.map((pk) => {
           const lines = packageLines(cfg, types, pk, mats, over)
           const total = lines.reduce((a, l) => a + l.priceCents, 0)

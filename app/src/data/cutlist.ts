@@ -5,7 +5,7 @@ import type { BPiece, SheetSpec } from './bases'
 import type { OptLayout } from './cutOptimizer'
 import { hojaCorrediza, type ReglaCorrediza } from './corredizas'
 import { PIEZA } from './pieceNames'
-import { improvePlan, mejorPlan, planSheets, planSig, sawSteps, type PlanOpts, type SavedPlan, type SheetPlan } from './sheetPlan'
+import { improvePlan, mejorPlan, planSheets, planSig, sawSteps, slotsDe, type PlanOpts, type PlanSlot, type SavedPlan, type SheetPlan } from './sheetPlan'
 
 export const SHEET = { largo: 244, ancho: 122 }
 /** La hoja si no se dicen los costos del taller (mm): sin refilar y con disco de 2 mm. */
@@ -451,7 +451,7 @@ export function lectorPlan(pieces: BPiece[], idx: number[], sheet: SheetSpec, o:
   const guardado = (g?: SavedPlan) => {
     if (!g) return undefined
     const { suya, toda } = huellas()
-    for (const s of [g.tablero, g.fondo]) if (s && Array.isArray(s.plan?.sheets)) { if (s.sig === suya) return suelto(s.plan); if (s.sig === toda) return s.plan }
+    for (const s of slotsDe(g)) if (s && Array.isArray(s.plan?.sheets)) { if (s.sig === suya) return suelto(s.plan); if (s.sig === toda) return s.plan }
     return undefined
   }
   const visto = (g?: SavedPlan) => {
@@ -481,10 +481,11 @@ export function lectorPlan(pieces: BPiece[], idx: number[], sheet: SheetSpec, o:
 }
 
 /** El acomodo del tablero y del fondo como se guarda con la cotización, la obra o la lista de cortes. */
-export function planGuardado(p: { board?: LectorPlan; mdf?: LectorPlan }, antes?: SavedPlan): SavedPlan {
+export function planGuardado(p: { board?: LectorPlan; mdf?: LectorPlan; /** Los tableros, cuando son más de uno (en lugar de `board`). */ tableros?: { key: string; lector: LectorPlan }[] }, antes?: SavedPlan): SavedPlan {
   const uno = (l?: LectorPlan) => { const x = l?.paraGuardar(l(antes)); return x && (x.plan.sheets.length || x.plan.tooBig.length) ? x : undefined }
-  const tablero = uno(p.board), fondo = uno(p.mdf)
-  return { at: new Date().toISOString(), ...(tablero && { tablero }), ...(fondo && { fondo }) }
+  const varios = (p.tableros?.length ?? 0) > 1 ? p.tableros!.flatMap((t) => { const x = uno(t.lector); return x ? [{ ...x, mat: t.key }] : [] }) : undefined
+  const [tablero, ...otros] = varios ?? [uno(p.board)], fondo = uno(p.mdf)
+  return { at: new Date().toISOString(), ...(tablero && { tablero }), ...(fondo && { fondo }), ...(varios && otros.length && { otros: otros as PlanSlot[] }) }
 }
 
 export type Placed = { name: string; x: number; y: number; w: number; h: number }

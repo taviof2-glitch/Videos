@@ -1,7 +1,7 @@
 // La ficha: lo que el asistente entendió de una frase («clóset de 2.40 con 6 cajones»). El modelo solo dice qué mueble es y
 // qué se dijo; aquí se convierten las unidades, se reparten cajones y puertas, se revisan los rangos y sale el precio.
 import { nuevo, sellar } from './carpentry'
-import { calcBase, clampCounts, defaultOpts, defaultValues, fieldIssues, closetDe, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, TEMPLATES, templateOf, type BaseState } from './bases'
+import { calcBase, clampCounts, defaultOpts, defaultValues, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, TEMPLATES, templateOf, type BaseState } from './bases'
 import { closetLayout, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
 import { DEFAULT_KITCHEN, MAX_WALL, MIN_WALL, walls, type Forma, type KitchenState } from './kitchen'
 import { DEFAULT_BASE } from './nido'
@@ -554,7 +554,7 @@ function ponerAcabado(form: QuoterForm, color: string, material: string, busines
   if (m) {
     const tablero = /mdf|laca|pintad/.test(m) ? 'mdf' : /madera|solid|triplay/.test(m) ? 'madera' : /melamin/.test(m) ? 'melamina' : undefined
     const lista = tablero && tablero !== 'melamina' ? mats.find((x) => llano(x.n).includes(tablero)) : mats.find((x) => llano(x.n).includes(m))
-    if (f.base && tablero && f.base.key !== 'disenador') f = { ...f, ...formDeBase({ ...f.base, opts: { ...f.base.opts, tablero } }, business, f.km), km: f.km }
+    if (f.base && tablero && f.base.key !== 'disenador') f = { ...f, ...formDeBase({ ...f.base, opts: conTablero(f.base.opts, tablero) }, business, f.km), km: f.km }
     else if (f.med && lista) f = { ...f, mat: lista.n, ...(tablero === 'mdf' && { pint: true }) }
     else if (tablero !== 'melamina') nota.push(`Material: ${material}`)
   }

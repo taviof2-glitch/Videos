@@ -3,23 +3,24 @@ import ToCutsButton from '../ui/ToCuts'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Mic, Printer, QrCode } from 'lucide-react'
-import { edgeText } from '../data/bases'
+import { Check, ChevronLeft, Printer, QrCode } from 'lucide-react'
+import { edgeText, tablerosDe } from '../data/bases'
 import { getContact } from '../data/contacts'
 import { findJob, listJobs, type JobItem } from '../data/jobs'
 import { qrSvg } from '../data/qr'
 import type { Business } from '../data/types'
-import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, voiceCommand, type CutSheet, type DrillPlan, type ShopData } from '../data/workshop'
+import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, type CutSheet, type DrillPlan, type ShopData } from '../data/workshop'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
+import { CortesGuiados, EmpezarCorte, HojaFija, sheetName } from '../ui/WorkCuts'
 import PiecesEditor, { PiecesSource } from '../ui/PiecesEditor'
 import { quoterSettings } from '../data/quoter'
-import { baseName, materialCount, pieceCodes, pieceRole, shopStandards } from '../data/standards'
+import { baseName, materialCount, pieceRole, shopStandards } from '../data/standards'
+import { pieceCodes } from '../data/sheetPlan'
 
 type Tab = 'corte' | 'piezas' | 'perforar' | 'armado' | 'material'
 const TABS: [Tab, string][] = [['corte', 'Corte'], ['piezas', 'Piezas'], ['perforar', 'Perforar'], ['armado', 'Armado'], ['material', 'Material']]
-type Code = ReturnType<typeof pieceCodes>
 
 /** Taller de la obra: modo corte paso a paso, avance de cada pieza (con QR), plano de perforaciones y hoja de armado. */
 export default function Shop({ business }: { business: Business }) {
@@ -35,8 +36,6 @@ export default function Shop({ business }: { business: Business }) {
   const data = useMemo(() => shopData(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
   const units = useMemo(() => shopUnits(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
   const plan = useMemo(() => cutPlan(item?.quote, business, item?.job, item?.hint ?? item?.title), [item?.quote, business, item?.job, item?.hint ?? item?.title])
-
-  const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
   const steps = useMemo(() => assemblySteps(data).length, [data])
 
   // Al escanear el QR de una pieza llega con ?p=<número>: esa pieza avanza un paso.
@@ -67,8 +66,8 @@ export default function Shop({ business }: { business: Business }) {
       {customer && <p className="muted">{customer} · {item.folio}</p>}
       <RefPhotoField id={item.id} r={refs.get(item.id)} readOnly />
       {units.length > 0 && (() => { const w = furnitureWeight(data.pieces, quoterSettings(business).cfg.esp, item.quote?.quoter?.base?.opts.tablero ?? 'melamina'); return <p className="muted">Pesa unos <strong>{w.kg} kg</strong> ya armado: {w.people === 1 ? 'lo carga una persona' : w.people >= 4 ? 'llévalo desarmado o entre 4' : `se carga entre ${w.people}`}.</p> })()}
-      <ToCutsButton pieces={data.pieces} title={item.title} color={item.quote?.color} className="btn ghost small" />
-      {editing ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing(false)} /></section> : <PiecesSource data={data} onEdit={() => setEditing(true)} />}
+      <ToCutsButton pieces={data.pieces} title={item.title} color={item.quote?.color} plan={item.job.sheetPlan ?? item.quote?.quoter?.sheetPlan} {...((tablerosDe(data.pieces).length < 2 || item.job.rotate != null) && { veta: plan.veta })} obra={{ id: item.id, title: item.title }} className="btn ghost small" />
+      {editing ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing(false)} /></section> : <PiecesSource item={item} business={business} data={data} onEdit={() => setEditing(true)} />}
       {editing || units.length === 0 ? null : (
         <>
           <section className="card">
@@ -82,8 +81,8 @@ export default function Shop({ business }: { business: Business }) {
           </section>
           <div className="tabs tabs-tight" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab-btn ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
           {msg && <p className="success" role="status">{msg}</p>}
-          {tab === 'corte' && <CutMode item={item} data={data} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} code={code} />}
-          {tab === 'piezas' && <Pieces item={item} data={data} units={units} title={title} code={code} />}
+          {tab === 'corte' && <CutMode item={item} data={data} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} />}
+          {tab === 'piezas' && <Pieces item={item} data={data} units={units} sheets={plan.sheets} title={title} />}
           {tab === 'perforar' && <Drilling plans={drillPlans(data.pieces)} />}
           {tab === 'armado' && <Assembly item={item} business={business} />}
           {tab === 'material' && <Material item={item} business={business} sheets={plan.sheets} title={title} />}
@@ -93,102 +92,39 @@ export default function Shop({ business }: { business: Business }) {
   )
 }
 
-type Rec = { start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; lang: string; continuous: boolean }
-
-/** Modo corte: una pieza a la vez, en grande. «Listo» la marca cortada y pasa a la siguiente; también por voz. */
-function CutMode({ item, data, sheets, tooBig, code }: { item: JobItem; data: ShopData; sheets: CutSheet[]; tooBig: string[]; code: Code }) {
-  const flat = useMemo(() => sheets.flatMap((s, si) => s.steps.map((st) => ({ si, st }))), [sheets])
-  const firstPending = Math.max(0, flat.findIndex((f) => stateOf(item.job, f.st.no) < 1))
-  const [at, setAt] = useState(firstPending)
-  const [voice, setVoice] = useState(false)
-  const cur = flat[Math.min(at, flat.length - 1)]
-  const allDone = flat.every((f) => stateOf(item.job, f.st.no) >= 1)
-  const jobRef = useRef(item)
-  jobRef.current = item
-  const atRef = useRef(at)
-  atRef.current = at
-
-  // Lo último que se marcó por voz: se puede deshacer durante unos segundos, por si el micrófono oyó otra cosa.
-  const [heard, setHeard] = useState<{ no: number; at: number }>()
-  useEffect(() => {
-    if (!heard) return
-    const id = setTimeout(() => setHeard(undefined), 5000)
-    return () => clearTimeout(id)
-  }, [heard])
-
-  const done = async (byVoice = false) => {
-    const i = atRef.current
-    const f = flat[i]
-    if (!f) return
-    if (stateOf(jobRef.current.job, f.st.no) < 1) {
-      await setPieceState(jobRef.current.id, f.st.no, 1, data)
-      if (byVoice) setHeard({ no: f.st.no, at: i })
-    }
-    setAt((a) => Math.min(flat.length - 1, a + 1))
-  }
-  const undoHeard = async () => {
-    if (!heard) return
-    await setPieceState(item.id, heard.no, 0)
-    setAt(heard.at)
-    setHeard(undefined)
-  }
-  const doneRef = useRef(done)
-  doneRef.current = done
-
-  useEffect(() => {
-    if (!voice) return
-    const W = window as unknown as { SpeechRecognition?: new () => Rec; webkitSpeechRecognition?: new () => Rec }
-    const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition
-    if (!Ctor) { setVoice(false); return }
-    const r = new Ctor()
-    r.lang = 'es-MX'
-    r.continuous = true
-    let alive = true
-    r.onresult = (e) => {
-      const cmd = voiceCommand(e.results[e.results.length - 1]?.[0]?.transcript ?? '')
-      if (cmd === 'listo') void doneRef.current(true)
-      else if (cmd === 'atras') setAt((a) => Math.max(0, a - 1))
-    }
-    r.onend = () => { if (alive) try { r.start() } catch { /* ya estaba escuchando */ } }
-    try { r.start() } catch { /* sin micrófono */ }
-    return () => { alive = false; r.onend = null; try { r.stop() } catch { /* nada */ } }
-  }, [voice])
-
-  if (!cur) return <p className="empty-line">No hay piezas que cortar.</p>
-  const sheet = sheets[cur.si]
-  const st = cur.st
-  const isDone = stateOf(item.job, st.no) >= 1
-  const canVoice = typeof window !== 'undefined' && ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)
-  const role = pieceRole(st.name)
+/** Corte: el botón para cortar paso a paso y las hojas de la obra, cada una con lo que le falta. */
+function CutMode({ item, data, sheets, tooBig }: { item: JobItem; data: ShopData; sheets: CutSheet[]; tooBig: string[] }) {
+  const [open, setOpen] = useState<number>()
+  const isCut = (no: number) => stateOf(item.job, no) >= 1
+  if (!sheets.length) return <p className="empty-line">No hay piezas que cortar.</p>
   return (
-    <section className="card cut-step">
-      {allDone && <p className="note-box ok"><Check className="i-inline" aria-hidden /> Todas las piezas están cortadas.</p>}
-      <div className="row-between"><strong>{sheet.offcut ? `Retazo ${Math.round(sheet.l) / 10} × ${Math.round(sheet.a) / 10} cm · ${sheet.kind}` : `${sheet.kind} · hoja ${sheet.index}`}</strong><small className="muted">Corte {at + 1} de {flat.length}</small></div>
-      <SheetMap sheet={sheet} current={st.no} done={(no) => stateOf(item.job, no) >= 1} />
-      <div className="cut-now">
-        <small className="muted">Pieza #{st.no} · letra <strong className="piece-code">{code(st.name, st.l, st.a)}</strong></small>
-        <div className="cut-size">{st.l} × {st.a} <small>mm</small></div>
-        <div><strong>{st.name}</strong></div>
-        <small className="muted">Cantos: {st.edges}</small>
-        <p className="cut-where"><strong>Dónde va:</strong> {role.where}.{role.how && <> {role.how}</>}</p>
-      </div>
-      {heard && <p className="notice ok cut-undo" role="status"><span>Marcada #{heard.no}</span><button type="button" className="btn ghost small" onClick={() => void undoHeard()}>Deshacer</button></p>}
-      <div className="cut-nav">
-        <button type="button" className="btn ghost" disabled={at === 0} onClick={() => setAt(at - 1)} aria-label="Anterior"><ChevronLeft size={20} aria-hidden /></button>
-        <button type="button" className="btn primary grow big-btn" onClick={() => void done()}>{isDone ? 'Siguiente' : <><Check size={20} aria-hidden /> Listo, cortada</>}</button>
-        <button type="button" className="btn ghost" disabled={at >= flat.length - 1} onClick={() => setAt(at + 1)} aria-label="Siguiente"><ChevronRight size={20} aria-hidden /></button>
-      </div>
-      {canVoice && <button type="button" className={`btn small ${voice ? 'sale' : 'ghost'}`} onClick={() => setVoice(!voice)}><Mic size={16} aria-hidden /> {voice ? 'Escuchando: di «listo» o «atrás»' : 'Manos libres (por voz)'}</button>}
+    <section className="card">
+      {sheets.every((s) => s.steps.every((p) => isCut(p.no))) && <p className="note-box ok"><Check className="i-inline" aria-hidden /> Todas las piezas están cortadas.</p>}
+      <EmpezarCorte item={item} data={data} sheets={sheets} />
       {tooBig.length > 0 && <p className="note-box bad">No caben en una hoja: {tooBig.join(', ')}.</p>}
-      <small className="muted">Va de la pieza más grande a la más chica en cada hoja. Aprovechamiento de esta hoja: {Math.round(sheet.usedPct)} %.</small>
+      <ul className="hojas-taller">
+        {sheets.map((s, i) => {
+          const left = s.steps.filter((p) => !isCut(p.no)).length
+          return (
+            <li key={i}>
+              <div className="row-between"><strong>{sheetName(s)}</strong><small className="muted">{left ? `Faltan ${left} de ${s.steps.length}` : 'Completa'}</small></div>
+              {left < s.steps.length && <HojaFija toda={!left} />}
+              <SheetMap sheet={s} done={isCut} />
+              <button type="button" className="btn ghost" onClick={() => setOpen(i)}>{left ? 'Cortar esta hoja' : 'Ver sus cortes'}</button>
+            </li>
+          )
+        })}
+      </ul>
+      {open !== undefined && <CortesGuiados item={item} data={data} sheets={sheets} start={open} onClose={() => setOpen(undefined)} />}
     </section>
   )
 }
 
-function Pieces({ item, data, units, title, code }: { item: JobItem; data: ShopData; units: ReturnType<typeof shopUnits>; title: string; code: Code }) {
+function Pieces({ item, data, units, sheets, title }: { item: JobItem; data: ShopData; units: ReturnType<typeof shopUnits>; sheets: CutSheet[]; title: string }) {
+  const hoja = useMemo(() => new Map(sheets.flatMap((s) => s.steps.map((p) => [p.no, sheetName(s)] as const))), [sheets])
   const [filter, setFilter] = useState(-1)
   const shown = units.filter((u) => filter < 0 || stateOf(item.job, u.no) === filter)
-  const print = () => void openPrint(`Etiquetas · ${title}`, `<div class="grid">${units.map((u) => `<div class="lab">${qrSvg(`${location.origin}/taller/${item.id}?p=${u.no}`, 78)}<div><b>${escHtml(code(u.name, u.l, u.a))} · #${u.no}/${u.total}</b><br>${escHtml(u.name)}<br>${u.l} × ${u.a} mm<br><small>${escHtml(u.edges)}</small><br><small>Va: ${escHtml(pieceRole(u.name).where)}</small></div></div>`).join('')}</div>`)
+  const print = () => void openPrint(`Etiquetas · ${title}`, `<div class="grid">${units.map((u) => `<div class="lab">${qrSvg(`${location.origin}/taller/${item.id}?p=${u.no}`, 78)}<div><b>${escHtml(u.code)} · #${u.no}/${u.total}</b><br>${escHtml(u.name)}<br>${u.l} × ${u.a} mm<br>${hoja.has(u.no) ? `<small>${escHtml(hoja.get(u.no)!)}</small><br>` : ''}<small>${escHtml(u.edges)}</small><br><small>Va: ${escHtml(pieceRole(u.name).where)}</small></div></div>`).join('')}</div>`)
   return (
     <section className="card">
       <div className="chips wrap" role="group" aria-label="Filtrar">
@@ -199,7 +135,7 @@ function Pieces({ item, data, units, title, code }: { item: JobItem; data: ShopD
           const s = stateOf(item.job, u.no)
           return (
             <li key={u.no}>
-              <span><strong className="piece-code">{code(u.name, u.l, u.a)}</strong> <strong>#{u.no}</strong> {u.name}<br /><small className="muted">{u.l} × {u.a} mm · {u.edges}</small><br /><small className="muted">Va: {pieceRole(u.name).where}</small></span>
+              <span><strong className="piece-code">{u.code}</strong> <strong>#{u.no}</strong> {u.name}<br /><small className="muted">{u.l} × {u.a} mm · {u.edges}</small><br /><small className="muted">Va: {pieceRole(u.name).where}</small></span>
               <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, u.no, s >= 3 ? 0 : nextState(s, u.mdf), data)}>{PIECE_STATES[s]}</button>
             </li>
           )
@@ -274,7 +210,7 @@ function Assembly({ item, business }: { item: JobItem; business: Business }) {
       <div className="table-scroll">
         <table className="piece-map">
           <thead><tr><th>Letra</th><th>Cuántas</th><th>Pieza y medida</th><th>Dónde va</th></tr></thead>
-          <tbody>{data.pieces.map((p, i) => <tr key={i}><td><strong className="piece-code">{code(p.n, p.l, p.a)}</strong></td><td>{p.q}</td><td>{baseName(p.n)}<br /><small className="muted">{p.l} × {p.a} mm</small></td><td>{pieceRole(p.n).where}</td></tr>)}</tbody>
+          <tbody>{data.pieces.map((p, i) => <tr key={i}><td><strong className="piece-code">{code[i]}</strong></td><td>{p.q}</td><td>{baseName(p.n)}<br /><small className="muted">{p.l} × {p.a} mm</small></td><td>{pieceRole(p.n).where}</td></tr>)}</tbody>
         </table>
       </div>
     </section>
@@ -310,7 +246,7 @@ function Material({ item, business, sheets, title }: { item: JobItem; business: 
   const boardLine = (b: (typeof m.boards)[number]) => `${b.hojas} hoja${b.hojas === 1 ? '' : 's'} entera${b.hojas === 1 ? '' : 's'}${b.retazos ? ` y ${b.retazos} retazo${b.retazos === 1 ? '' : 's'} del taller` : ''}`
   const print = () => void openPrint(`Hoja de taller · ${title}`, [
     '<h2>Piezas</h2><table><thead><tr><th>Letra</th><th>Cant.</th><th>Pieza</th><th>Medida (mm)</th><th>Cantos</th><th>Dónde va</th></tr></thead><tbody>',
-    ...data.pieces.map((p) => `<tr><td><b>${escHtml(code(p.n, p.l, p.a))}</b></td><td>${p.q}</td><td>${escHtml(p.n)}</td><td>${p.l} × ${p.a}</td><td>${escHtml(p.mdf ? 'Fondo 3 mm' : edgeText(p.e) || 'Sin canto')}</td><td>${escHtml(pieceRole(p.n).where)}</td></tr>`),
+    ...data.pieces.map((p, i) => `<tr><td><b>${escHtml(code[i])}</b></td><td>${p.q}</td><td>${escHtml(p.n)}</td><td>${p.l} × ${p.a}</td><td>${escHtml(p.mdf ? 'Fondo 3 mm' : edgeText(p.e) || 'Sin canto')}</td><td>${escHtml(pieceRole(p.n).where)}</td></tr>`),
     '</tbody></table><h2>Material</h2><ul>',
     ...m.boards.map((b) => `<li><b>${b.kind}:</b> ${boardLine(b)}. Piezas ${b.m2Piezas} m², sobra ${b.m2Sobra} m².${b.guardar.length ? ` Guardar: ${b.guardar.slice(0, 8).map(cmText).join(', ')}.` : ''}</li>`),
     `<li>Canto delgado ${m.canto.d} m · canto grueso ${m.canto.g} m</li>`,

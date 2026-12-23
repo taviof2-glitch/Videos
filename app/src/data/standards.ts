@@ -4,7 +4,7 @@ import { shelfWarning, usableSheet, type ShelfUse } from './carpentry'
 import { edgeLength, fasteners, hardwareList, MDF_SHEET, type BPiece, type Hardware } from './bases'
 import { BOTTOM_RE } from './pieceNames'
 import type { QuoterConfig } from './quoter'
-import type { CutSheet } from './workshop'
+import { tipoDeHoja, type CutSheet } from './workshop'
 
 // ── Dónde va cada pieza ─────────────────────────────────────────────────────────────────────────────────────────────
 export type Role = { where: string; how: string }
@@ -49,15 +49,6 @@ export function pieceRole(name: string): Role {
 
 /** Nombre sin el «(1 de 2)» de las etiquetas. */
 export const baseName = (name: string) => name.replace(/ \(\d+ de \d+\)$/, '')
-const keyOf = (n: string, l: number, a: number) => `${baseName(n)}|${l}|${a}`
-const letter = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : letter(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)))
-
-/** Una letra por cada pieza distinta (mismo nombre y medida), en el orden del despiece: A, B, C… */
-export function pieceCodes(pieces: Pick<BPiece, 'n' | 'l' | 'a'>[]): (name: string, l: number, a: number) => string {
-  const map = new Map<string, string>()
-  for (const p of pieces) { const k = keyOf(p.n, p.l, p.a); if (!map.has(k)) map.set(k, letter(map.size)) }
-  return (name, l, a) => map.get(keyOf(name, l, a)) ?? '?'
-}
 
 // ── Avisos cuando el mueble se sale del estándar ────────────────────────────────────────────────────────────────────
 export const MAX_DOOR = 600
@@ -142,7 +133,8 @@ export function shopStandards(cfg: Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' 
 
 // ── Conteo exacto de material de una obra ───────────────────────────────────────────────────────────────────────────
 export type BoardCount = {
-  kind: CutSheet['kind']
+  /** «Tablero», «Fondo 3 mm» o, si la obra lleva varios, el tablero: «Madera 18». */
+  kind: string
   /** Hojas enteras que se abren. */
   hojas: number
   /** Retazos del taller que se aprovechan. */
@@ -162,8 +154,8 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 
 /** Cuánto se ocupa y cuánto sobra: hojas, m², retazos para guardar, metros de canto (con 10 % de merma) y herrajes. */
 export function materialCount(sheets: CutSheet[], pieces: BPiece[], hw: Hardware, suave = false): MaterialCount {
-  const boards: BoardCount[] = (['Tablero', 'Fondo 3 mm'] as const).flatMap((kind) => {
-    const list = sheets.filter((s) => s.kind === kind)
+  const boards: BoardCount[] = [...new Set((['Tablero', 'Fondo 3 mm'] as const).flatMap((k) => sheets.filter((s) => s.kind === k).map(tipoDeHoja)))].flatMap((kind) => {
+    const list = sheets.filter((s) => tipoDeHoja(s) === kind)
     if (!list.length) return []
     const m2Piezas = list.reduce((a, s) => a + s.steps.reduce((b, p) => b + p.w * p.h, 0), 0) / 1e6
     const m2Abierto = list.reduce((a, s) => a + s.l * s.a, 0) / 1e6

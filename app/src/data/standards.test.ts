@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calcBase, defaultOpts, defaultValues, templateOf, TEMPLATES } from './bases'
 import { DEFAULT_CONFIG as cfg } from './quoter'
-import { materialCount, pieceCodes, pieceRole, shopStandards, standardWarnings } from './standards'
+import { materialCount, pieceRole, shopStandards, standardWarnings } from './standards'
 import { assemblySteps, type CutSheet, type ShopData } from './workshop'
 
 const calc = (key: string, v: Record<string, number> = {}) => { const t = templateOf(key); return calcBase({ key, values: { ...defaultValues(t), ...v }, opts: defaultOpts(cfg, t) }, cfg) }
@@ -19,16 +19,6 @@ describe('estándar del taller', () => {
     expect(pieceRole('Lateral').where).toMatch(/Costado del mueble/)
     expect(pieceRole('Fondo de cajón').where).toBe('Piso del cajón')
     expect(pieceRole('Fondo').where).toBe('Atrás del mueble')
-  })
-
-  it('da una letra a cada pieza distinta y la misma a las iguales', () => {
-    const code = pieceCodes([{ n: 'Lateral', l: 700, a: 500 }, { n: 'Base', l: 570, a: 500 }, { n: 'Lateral', l: 700, a: 500 }, { n: 'Lateral', l: 600, a: 500 }])
-    expect(code('Lateral', 700, 500)).toBe('A')
-    expect(code('Lateral (2 de 2)', 700, 500)).toBe('A')
-    expect(code('Base', 570, 500)).toBe('B')
-    expect(code('Lateral', 600, 500)).toBe('C')
-    const many = pieceCodes(Array.from({ length: 30 }, (_, i) => ({ n: `P${i}`, l: 100, a: 50 })))
-    expect(many('P26', 100, 50)).toBe('AA')
   })
 
   it('avisa de puertas anchas, repisas largas y piezas que no caben', () => {

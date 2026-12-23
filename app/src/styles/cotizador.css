@@ -18,3 +18,12 @@
 /* La fila de electrodomésticos se desliza dentro de su tarjeta en vez de ensanchar toda la pantalla. */
 .quoter-main > *, .quoter-main .chips.scroll-x { min-width: 0; }
 .quoter-main > details { grid-template-columns: minmax(0, 1fr); }
+/* Botones de cada producto: en un renglón propio, para que quepan en el teléfono. */
+.quoter-lines li:has(> .linea-btns) { flex-wrap: wrap; }
+.linea-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); flex-basis: 100%; justify-content: flex-end; }
+/* «Piezas y hojas»: cada plegado acomoda lo suyo sin salirse de la tarjeta. */
+.cot-taller { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.cot-taller .mini-fold { min-width: 0; }
+.cot-mandar { display: grid; gap: var(--sp-2); }
+.cot-mandar .btn { white-space: normal; }
+.cot-guia { padding-left: var(--sp-4); }

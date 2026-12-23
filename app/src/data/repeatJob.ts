@@ -11,7 +11,7 @@ export async function repeatQuote(quoteId: string, contactId: string, today: str
     productId: i.productId, variantId: i.variantId, name: i.name, unit: i.unit, quantity: i.quantity, unitPriceCents: i.unitPriceCents,
     ...(i.width && i.height ? { width: i.width, height: i.height } : {}),
   }))
-  const made = await createQuote(q.businessId, { title: q.title, contactId, validUntil: addDays(today, DEFAULT_VALIDITY_DAYS), taxRate: q.taxRate, notes: q.notes, items, quoter: q.quoter })
+  const made = await createQuote(q.businessId, { title: q.title, contactId, validUntil: addDays(today, DEFAULT_VALIDITY_DAYS), taxRate: q.taxRate, notes: q.notes, items, ...(q.quoter && { quoter: { ...q.quoter, vetaAparte: true as const } }) })
   const extra = { ...(q.color && { color: q.color }) }
   if (Object.keys(extra).length) await db.quote.update(made.id, extra)
   return { ...made, ...extra }

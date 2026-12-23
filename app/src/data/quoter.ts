@@ -1257,7 +1257,7 @@ export function withMyPrice(r: QuoterResult, q: number, mine?: number): QuoterRe
   return { ...r, priceCents: mine, perUnitCents: Math.round(mine / Math.max(1, q)), profitCents: r.profitCents + (mine - r.priceCents) }
 }
 
-export type SaveExtras = MessageExtras & { phone: string; /** Material y horas del puro servicio, sin los extras del dueño. */ propio?: { mat: number; hrs: number }; quoteId?: string; /** Grosor y veta elegidos en el despiece. */ cutPrefs?: { grosor: number; girar: boolean; more?: CutSpec[] }; /** Incluir el boceto en la cotización del cliente. */ sketch?: boolean; /** Precio del dueño para el producto que se arma (sin IVA); reemplaza al sugerido. */ myPriceCents?: number; /** Lo que eligió agregar de las sugerencias. */ myExtras?: { t: string; cents: number }[]; /** Precio con que ya estaba guardado el producto (sin IVA) y que se respeta porque no se cambió nada. */ heldCents?: number; /** false = los demás muebles del proyecto no se suman al precio. */ sumMore?: boolean; /** La distancia de la obra que quitó un mueble de precio fijo (km). */ kmAntes?: number; /** La entrega se puso sola por la carga del taller: su rango (AAAA-MM-DD). */ deliveryWin?: { from: string; to: string }; /** Se guarda aunque no tenga nombre del cliente (ver `clienteDe`). */ sinNombre?: boolean }
+export type SaveExtras = MessageExtras & { phone: string; /** Material y horas del puro servicio, sin los extras del dueño. */ propio?: { mat: number; hrs: number }; quoteId?: string; /** Grosor y veta elegidos en el despiece. */ cutPrefs?: { grosor: number; girar: boolean; more?: CutSpec[] }; /** Incluir el boceto en la cotización del cliente. */ sketch?: boolean; /** Precio del dueño para el producto que se arma (sin IVA); reemplaza al sugerido. */ myPriceCents?: number; /** Lo que eligió agregar de las sugerencias. */ myExtras?: { t: string; cents: number }[]; /** Precio con que ya estaba guardado el producto (sin IVA) y que se respeta porque no se cambió nada. */ heldCents?: number; /** false = los demás muebles del proyecto no se suman al precio. */ sumMore?: boolean; /** La distancia de la obra que quitó un mueble de precio fijo (km). */ kmAntes?: number; /** La entrega se puso sola por la carga del taller: su rango (AAAA-MM-DD). */ deliveryWin?: { from: string; to: string }; /** Se guarda aunque no tenga nombre del cliente (ver `clienteDe`). */ sinNombre?: boolean; /** El acomodo en hojas que se vio al cotizar. */ sheetPlan?: QuoterSnapshot['sheetPlan']; /** Una de antes con el mueble con veta y el liso en las mismas hojas: así se queda. */ juntas?: boolean }
 
 /** Las medidas para el despiece de lo que se cotiza (solo muebles cotizados por medidas). */
 export function cutSpecOf(types: Record<string, JobType>, f: QuoterForm, grosor = 15): CutSpec | undefined {
@@ -1294,7 +1294,18 @@ export async function setQuoteSketch(quoteId: string, on: boolean): Promise<void
 export async function saveQuoteCut(quoteId: string, specs: CutSpec | CutSpec[], girar: boolean): Promise<void> {
   const q = await db.quote.get(quoteId)
   if (!q?.quoter) throw new Error('Esa cotización no salió del cotizador rápido')
+  const business = q.job && (await db.business.get(q.businessId))
+  if (business) await (await import('./workshop')).fijaPiezas(q, business)
   await db.quote.update(quoteId, { quoter: { ...q.quoter, cut: buildCut(Array.isArray(specs) ? specs : [specs], girar) }, updatedAt: new Date().toISOString() })
+}
+
+/** Le pone a una cotización recién guardada el acomodo que se terminó de buscar después. Una obra que ya tiene el suyo no se toca. */
+export async function guardarAcomodo(quoteId: string, sheetPlan: NonNullable<QuoterSnapshot['sheetPlan']>): Promise<void> {
+  await db.transaction('rw', db.quote, async () => {
+    const q = await db.quote.get(quoteId)
+    if (!q?.quoter || q.deletedAt || q.job) return
+    await db.quote.update(quoteId, { quoter: { ...q.quoter, sheetPlan }, updatedAt: new Date().toISOString() })
+  })
 }
 
 /** Así empieza el renglón de la entrega en las notas de una cotización. */
@@ -1355,10 +1366,11 @@ export async function ponerNombre(business: Business, quoteId: string, name: str
  */
 export async function saveQuoterQuote(business: Business, f0: QuoterForm, x: SaveExtras): Promise<Quote> {
   if (!x.sinNombre && !x.customer.trim()) throw new Error('Escribe el nombre del cliente para guardar la cotización')
-  const nuevo = armar(business, f0, x)
   const old = x.quoteId ? await db.quote.get(x.quoteId) : undefined
+  const nuevo = armar(business, f0, { ...x, juntas: !!old && (await import('./workshop')).vaJunta(old, business) })
   const input = old && !old.deletedAt ? conLoDeMano(business, old, await getQuoteItems(old.id), nuevo) : nuevo
   const contactId = (await clienteDe(business, x)).id
+  if (old?.job) await (await import('./workshop')).fijaPiezas(old, business)
   return x.quoteId ? updateQuote(x.quoteId, { ...input, contactId }) : createQuote(business.id, { ...input, contactId })
 }
 
@@ -1471,7 +1483,7 @@ function armar(business: Pick<Business, 'quoter' | 'timezone'>, f0: QuoterForm, 
   if (x.soloLineas && x.lines?.length) {
     const ls = x.lines
     const total = Math.round(ls.reduce((a, l) => a + l.priceCents, 0) * (1 + taxRate / 100))
-    const snapshot: QuoterSnapshot = { type: 'otro', q: 1, suave: false, pint: false, cub: false, km: 0, xmat: 0, xhrs: 0, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: ls.reduce((a, l) => a + l.costCents, 0), lines: ls, soloLineas: true, ...(x.kmAntes !== undefined && !ls.some((l) => l.form.km > 0) && { kmAntes: x.kmAntes }), ...(ls.every((l) => l.form.tv) && { tv: 2 }) }
+    const snapshot: QuoterSnapshot = { type: 'otro', q: 1, suave: false, pint: false, cub: false, km: 0, xmat: 0, xhrs: 0, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: ls.reduce((a, l) => a + l.costCents, 0), lines: ls, soloLineas: true, ...(x.kmAntes !== undefined && !ls.some((l) => l.form.km > 0) && { kmAntes: x.kmAntes }), ...(ls.every((l) => l.form.tv) && { tv: 2 }), ...(x.sheetPlan && { sheetPlan: x.sheetPlan }), ...(!x.juntas && { vetaAparte: true }) }
     const input = {
       title: ls.length === 1 ? ls[0].name : `${ls[0].name} y ${ls.length === 2 ? ls[1].name.toLowerCase() : `${ls.length - 1} productos más`}`,
       validUntil, taxRate, advanceCents: suggestAdvance(total, cfg.anticipo, sumaCostos({ costCents: 0, materialCents: 0 }, x).materialCents).cents, notes,
@@ -1495,7 +1507,7 @@ function armar(business: Pick<Business, 'quoter' | 'timezone'>, f0: QuoterForm, 
   const lines = x.lines ?? []
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, ...(!(f.km > 0) && x.kmAntes !== undefined && { kmAntes: x.kmAntes }), xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.tv && { tv: f.tv }), ...(f.base && { base: f.base }), ...(std ? { std: { mat: std.material, hrs: std.hours } } : f.serv && x.propio && { std: x.propio }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...moreOf(f, x.cutPrefs?.more)], x.cutPrefs?.girar ?? true) }) }
+  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, ...(!(f.km > 0) && x.kmAntes !== undefined && { kmAntes: x.kmAntes }), xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.tv && { tv: f.tv }), ...(f.base && { base: f.base }), ...(std ? { std: { mat: std.material, hrs: std.hours } } : f.serv && x.propio && { std: x.propio }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...moreOf(f, x.cutPrefs?.more)], x.cutPrefs?.girar ?? true) }), ...(x.sheetPlan && { sheetPlan: x.sheetPlan }), ...(!x.juntas && { vetaAparte: true }) }
   // Un mueble de Bases se llama como el mueble (Buró, Cómoda…), no «Otro a la medida».
   // El artículo lleva las mismas medidas y opciones que el mensaje (sale de la misma función).
   const sum = jobSummary(types, f).replace(/^medidas /, '')

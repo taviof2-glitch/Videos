@@ -1,5 +1,5 @@
 import ToCutsButton from './ToCuts'
-import { edgeText } from '../data/bases'
+import { conTabla, edgeText } from '../data/bases'
 import Sketch from './Sketch'
 import { hasIndividual, nido, nidoSketch, nidoSummary, NIDO_MATERIAL, NIDO_SIZES, type NidoMaterial, type NidoSpec } from '../data/nido'
 import type { QuoterConfig } from '../data/quoter'
@@ -33,7 +33,8 @@ export default function NidoFields({ spec: s, onChange, cfg }: { spec: NidoSpec;
           <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida (mm)</th><th>Cantos</th></tr></thead><tbody>
             {r.piezas.map((p) => <tr key={p.n}><td>{p.n}{r.solidas.includes(p) ? ' (madera sólida)' : ''}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{edgeText(p.e)}</td></tr>)}
           </tbody></table>
-          <ToCutsButton pieces={r.piezas.filter((p) => !r.solidas.includes(p))} title={`Base de cama · ${nidoSummary(s)}`} className="btn ghost small" />
+          {/* Las hojas de la base se cuentan girando las piezas: así llegan también a la lista. */}
+          <ToCutsButton veta={false} pieces={conTabla(r.piezas.filter((p) => !r.solidas.includes(p)), s.material === 'madera' ? 'triplay' : s.material ?? 'melamina', cfg.esp || 15)} title={`Base de cama · ${nidoSummary(s)}`} className="btn ghost small" />
         </details>
       </>)}
       <details className="mini-fold"><summary>Medidas a mano</summary>

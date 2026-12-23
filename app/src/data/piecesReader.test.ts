@@ -159,3 +159,120 @@ describe('readPieces: lo que se revisó en la ola 2', () => {
     expect(got.piezas.map((p) => [p.l, p.a, p.q, p.e, !!p.lock])).toEqual(r.built.pieces.map((p) => [Math.round(p.l * 10) / 10, Math.round(p.a * 10) / 10, p.q, p.e.padEnd(4, '-'), !p.mdf]))
   })
 })
+
+describe('readPieces: títulos de grupo', () => {
+  const mats = ['Melamina blanca', 'Parota'], o: ReadOpts = { unidad: 'mm', materiales: mats, actual: 'Melamina blanca' }
+  const de = (t: string) => readPieces(t, o).piezas.map((p) => `${p.q} ${p.n} ${p.l}x${p.a} ${p.material ?? '-'}`)
+  it('«Fondo» vale hasta el siguiente título; ahí vuelve el material de antes y los títulos nombran sus piezas', () => {
+    expect(de('Melamina nogal\n2 700x400 lateral\nFondo\n1 868x720\nPuertas\n2 715x397\nFrentes:\n3 397x180\nCajones\n6 400x120')).toEqual(['2 Lateral 700x400 Melamina nogal', '1 Fondo 868x720 Fondo', '2 Puerta 715x397 Melamina nogal', '3 Frente 397x180 Melamina nogal', '6 Cajón 400x120 Melamina nogal'])
+    expect(readPieces('Fondo\n1 868x720\nPuertas\n2 715x397', o).malas).toEqual([])
+    expect(de('Fondo\nMDF 3 mm\n1 868x720\nPuertas\n2 715x397')).toEqual(['1 Fondo 868x720 MDF 3 mm', '2 Puerta 715x397 -'])
+  })
+  it('un renglón que trae su nombre se queda con el suyo', () => expect(de('Puertas\n2 715x397 frente falso\n1 700x300')).toEqual(['2 Frente falso 715x397 -', '1 Puerta 700x300 -']))
+  it.each([['MDF 18', 'MDF 18 mm'], ['Fondo triplay 6 mm', 'Triplay 6 mm'], ['parota', 'Parota'], ['MELAMINA BLANCA:', 'Melamina blanca'], ['Blanca', 'Melamina blanca'], ['Melamina blanca 18', 'Melamina blanca 18 mm'], ['Triplay de pino 18 mm', 'Triplay de pino 18 mm']])('«%s» es título de material', (t, m) => {
+    const r = readPieces(`${t}\n1 700x400`, o)
+    expect([r.piezas.map((p) => p.material), r.malas]).toEqual([[m], []])
+  })
+  it('un renglón que no se entiende dice en qué material van las piezas de abajo', () => {
+    const r = readPieces('Parota\n1 700x400\nPara el baño\n1 600x300\nMueble 2\n1 500x300', o)
+    expect(r.malas.map((m) => [m.texto, m.abajo])).toEqual([['Para el baño', 'Parota'], ['Mueble 2', 'Parota']])
+    expect(readPieces('Para el baño\n1 600x300', o).malas[0].abajo).toBe('Melamina blanca')
+    expect(readPieces('Puertas 18 mm\n1 600x300', o).malas[0].abajo).toBe('Melamina blanca')
+    // Sin piezas abajo no hay nada que decir.
+    expect(readPieces('1 600x300\nGracias', o).malas[0].abajo).toBeUndefined()
+  })
+  it('el nombre de una pieza no se toma como material', () => {
+    for (const t of ['Puertas', 'Respaldo de cama', 'Tapa', 'Base', 'Puertas blancas']) expect(readPieces(`${t}\n1 700x400`, o).piezas[0].material, t).toBeUndefined()
+    expect(readPieces('Melamina que me sobró\n1 700x400', o).piezas[0].material).toBeUndefined()
+    expect(readPieces('2 puerta parota 700x400', o).piezas[0].n).toBe('Puerta parota')
+  })
+  it.each(['Puertas x2', 'Puertas (2)', '2 puertas', 'Puertas - 2 pzas', 'Puertas 2 pz', 'PUERTAS (2)', '1. Puertas', '2) Puertas'])('«%s» cierra el fondo y nombra las de abajo', (t) => {
+    const r = readPieces(`Fondo\n1 pza 900 x 720\n${t}\n2 pzas 715 x 397`, o)
+    expect([r.piezas.map((p) => [p.n, p.material, p.fondo, p.duda]), r.malas]).toEqual([[['Fondo', 'Fondo', true, undefined], ['Puerta', undefined, undefined, undefined]], []])
+  })
+  it.each([['18 mm MDF', 'MDF 18 mm'], ['Melamina blanca (15 mm)', 'Melamina blanca 15 mm'], ['MDF18', 'MDF 18 mm'], ['1) MDF 18', 'MDF 18 mm']])('«%s» cierra el fondo y dice el material', (t, m) => {
+    const r = readPieces(`Fondo\n1 pza 900 x 720\n${t}\n2 pzas 715 x 397`, o)
+    expect([r.piezas.map((p) => p.material), r.malas]).toEqual([['Fondo', m], []])
+  })
+  it.each(['Puertas 40 cm', 'Módulo A1', 'MDF 3/4', '15 mm', 'Puertas 18 mm', 'Para la recámara 3', 'Puertas dos'])('«%s» no se entiende: cierra el fondo y dice a dónde van las de abajo', (t) => {
+    const r = readPieces(`Fondo\n1 pza 900 x 720\n${t}\n2 pzas 715 x 397`, o)
+    expect([r.piezas[1].material, r.malas.map((m) => [m.texto, m.abajo])]).toEqual([undefined, [[t, 'Melamina blanca']]])
+  })
+  it('una medida mal escrita no cierra el fondo; otro mueble sí', () => {
+    for (const t of ['72O x 560 x 2', '800 x']) expect(readPieces(`Fondo\n${t}\n1 pza 700 x 400`, o).piezas[0].material, t).toBe('Fondo')
+    expect(readPieces('Fondo\n1 pza 900x720\nBuró 50 x 60 x 40 cm\n2 pzas 715x397', o).piezas[2].material).toBeUndefined()
+  })
+  it('la cantidad del título se revisa y, si no trae medidas, no se pierde', () => {
+    expect(readPieces('2 puertas\n715x397', o).piezas[0].duda).toMatch(/dice 2/)
+    expect(readPieces('2 puertas\n3 cajones', o).malas.map((m) => m.texto)).toEqual(['2 puertas', '3 cajones'])
+  })
+  it('bajo «Fondo», lo que dice ser otra parte va en el material de antes', () => {
+    expect(de('Parota\nFondo\n1 pza 900x720\n2 puertas 715x397\n4 frentes 397x180\n1 trasera 500x400\n1 pza 300x200')).toEqual(['1 Fondo 900x720 Fondo', '2 Puertas 715x397 Parota', '4 Frentes 397x180 Parota', '1 Trasera 500x400 Fondo', '1 Pieza 5 300x200 Parota'])
+    expect(de('Fondos de cajón\n4 cajón 400x300')).toEqual(['4 Cajón 400x300 Fondos'])
+  })
+  it.each([
+    ['Fondo\n1 pza 900x720\n2 laterales 720x560\n3 pzas 868x540', ['1 Fondo 900x720 Fondo', '2 Laterales 720x560 Parota', '3 Pieza 3 868x540 Parota']],
+    ['Fondo\n1 pza 900x720\nLaterales: 2 pzas 720x560\n3 pzas 868x540', ['1 Fondo 900x720 Fondo', '2 Laterales 720x560 Parota', '3 Pieza 3 868x540 Parota']],
+    ['Fondo\n900 x 720 1\nPuerta 715 x 397 2\n720 x 560 2', ['1 Fondo 900x720 Fondo', '2 Puerta 715x397 Parota', '2 Pieza 3 720x560 Parota']],
+  ])('bajo «Fondo», otra parte lo cierra: las de después sin nombre van en el material de antes (%#)', (t, van) => {
+    const r = readPieces(`Parota\n${t}`, o)
+    expect([de(`Parota\n${t}`), r.piezas.map((p) => !!p.fondo), r.piezas.map((p) => p.duda), r.malas]).toEqual([van, [true, false, false], [undefined, undefined, undefined], []])
+    // Sin material antes, quedan en el escogido.
+    expect(readPieces(t, o).piezas.map((p) => p.material)).toEqual(['Fondo', undefined, undefined])
+  })
+  it('después de cerrarse, lo que dice fondo, trasera o respaldo sigue en el material del fondo, hasta otro título o mueble', () => {
+    expect(de('Parota\nFondo triplay 6 mm\n1 pza 900x720\n2 laterales 720x560\n1 fondo 800x700\n1 trasera 500x400\n1 respaldo 600x400\n2 pzas 300x200')).toEqual(['1 Fondo 900x720 Triplay 6 mm', '2 Laterales 720x560 Parota', '1 Fondo 800x700 Triplay 6 mm', '1 Trasera 500x400 Triplay 6 mm', '1 Respaldo 600x400 Triplay 6 mm', '2 Pieza 6 300x200 Parota'])
+    expect(readPieces('Fondo\n1 pza 900x720\n2 laterales 720x560\nPuertas\n1 respaldo 600x400', o).piezas[2].material).toBeUndefined()
+    expect(readPieces('Fondo\n1 pza 900x720\n2 laterales 720x560\nBuró 50 x 60 x 40 cm\n1 respaldo 600x400', o).piezas.at(-1)!.material).toBeUndefined()
+  })
+  it('bajo «Fondo», cualquier pieza con nombre propio es otra parte, esté o no en la lista de nombres', () => {
+    expect(de('Fondo\n1 pza 900x720\n2 lados 720x560\n3 pzas 868x540')).toEqual(['1 Fondo 900x720 Fondo', '2 Lados 720x560 -', '3 Pieza 3 868x540 -'])
+    expect(de('Melamina blanca\n2 costados 720x560\nFondo\n1 pza 900x720\n2 divisores 720x560\n2 tiras 868x80')).toEqual(['2 Costados 720x560 Melamina blanca', '1 Fondo 900x720 Fondo', '2 Divisores 720x560 Melamina blanca', '2 Tiras 868x80 Melamina blanca'])
+    for (const n of ['soleras', 'puertitas', 'repisitas', 'charolas', 'lat', 'pta', 'lado izquierdo', 'gaveta grande', 'hoja corrediza', 'panel A']) {
+      const r = readPieces(`Parota\nFondo\n1 pza 900x720\n2 ${n} 700x500\n1 pza 868x540`, o)
+      expect(r.piezas.map((p) => [p.material, !!p.fondo]), n).toEqual([['Fondo', true], ['Parota', false], ['Parota', false]])
+    }
+  })
+  it.each(['chico', 'grandes', 'izquierdo', 'de abajo', 'superior derecho', 'de en medio', 'A', 'B2', 'no 3', 'blanco', 'nogal', 'parota', 'mdf', 'pieza grande', 'con ranura', 'respaldito', 'de atrás', 'panel trasero', 'espalda', 'base de cajón'])('bajo «Fondo», «%s» solo dice cómo es: sigue siendo fondo', (n) => {
+    const r = readPieces(`Fondo\n1 pza 900x720\n2 ${n} 700x500\n1 pza 868x540`, o)
+    expect(r.piezas.map((p) => !!p.fondo)).toEqual([true, true, true])
+  })
+  it('la que repite el título es de esos fondos', () => {
+    const f = (t: string) => readPieces(t, o).piezas.map((p) => !!p.fondo)
+    expect(f('Fondos de cajón\n4 cajón grande 400x300\n2 chicos 300x200\n2 frente de cajón 400x180')).toEqual([true, true, false])
+    expect(f('Fondo de closet\n1 closet 900x700\n1 pza 800x700')).toEqual([true, true])
+  })
+  const van = (t: string) => readPieces(t, o).piezas.map((p) => [!!p.fondo, !!p.duda])
+  it.each(['traseras de cajón', 'laterales con ranura para fondo', 'amarre trasero', 'refuerzos traseros', 'zoclo trasero', 'travesaños de atrás', 'tiras traseras', 'tiras para el fondo', 'puertas traseras', 'entrepaño del fondo', 'división de fondo', 'lado del fondo', 'marco del respaldo', 'respaldos de cajón', 'panel trasero de cajón', 'respaldo de cama'])('«%s» va en el tablero, antes y después de cerrarse el fondo', (n) => {
+    expect(van(`Fondo\n1 pza 900x720\n2 ${n} 700x500`)).toEqual([[true, false], [false, false]])
+    expect(van(`Fondo\n1 pza 900x720\n2 lados 720x560\n2 ${n} 700x500`)).toEqual([[true, false], [false, false], [false, false]])
+  })
+  it('bajo «Fondos de cajones» la trasera va en el tablero; «tapa trasera» y «base de cajón» son fondo', () => {
+    expect(van('Fondos de cajones\n4 cajones 400x300\n4 traseras 400x120')).toEqual([[true, false], [false, false]])
+    for (const n of ['tapa trasera', 'panel trasero', 'panel del fondo', 'base de cajón', 'fondo de cajón']) expect(van(`Fondo\n1 pza 900x720\n2 lados 720x560\n2 ${n} 700x500`)[2], n).toEqual([true, false])
+    expect(van('Fondo\n1 pza 900x720\n4 lados de cajón 450x120\n2 traseras 400x120')[2]).toEqual([false, true])
+  })
+  it.each(['Fondos\ncloset 900x700 1\nburó 500x400 2\ncajones 400x350 4', 'Fondos\n1 del closet 900x700\n2 del cajón 400x350\n1 para María 500x400', 'Fondos mdf 3 mm\n1 900x720 mueble\n4 400x300 cajon\n1 pza 500x400', 'Fondos\nCloset 1 900 720\nCajón 4 400 350\nHorno 1 600 560', 'Fondo mdf 3 mm\nmódulo 1 900x700\ntorre izquierda 900x700\nbajo tarja 800x700', 'Fondos\ncloset 900 x 700 x 1\nburó 500 x 400 x 2\nsala 600 x 400 x 1'])('bajo «Fondos», un mueble o un lugar dice de quién es el fondo (%#)', (t) => {
+    expect(van(t).map((x) => x[0])).toEqual(van(t).map(() => true))
+  })
+  it('un nombre que no se conoce, o un mueble bajo «Fondo» a secas, va en el tablero con duda, y los de abajo sin nombre también', () => {
+    expect(van('Fondos\n1 zafiro 900x700\n1 pza 500x400')).toEqual([[false, true], [false, true]])
+    expect(van('Fondo\n1 pza 900x720\ncloset 900x700 1')).toEqual([[true, false], [false, true]])
+    expect(readPieces('Fondos\n1 zafiro 900x700', o).piezas[0].duda).toMatch(/fondo de 3 mm o en el tablero/)
+    // Con tres medidas ya es otro mueble.
+    expect(van('Fondos\n1 pza 900x720\nBuró 50 x 60 x 40 cm\n2 pzas 715x397').at(-1)).toEqual([false, false])
+  })
+  it.each(['Fdo', 'Fdos', 'Fondito', 'Espalda', 'Espalda blanca'])('«%s» abre un grupo de fondo', (t) => {
+    const r = readPieces(`Melamina nogal\n2 lados 720x560\n${t}\n1 900x720`, o)
+    expect([r.piezas[1].fondo, /^Fondos?\b/.test(r.piezas[1].material!), r.malas]).toEqual([true, true, []])
+  })
+  it('«Traseras» puede ser del mueble o de cajón: tablero con duda; «Traseras de cajón», tablero y ya', () => {
+    for (const t of ['Traseras', 'Trasera', 'Tapa trasera', 'Respaldo de closet', 'Traseras mdf']) expect(van(`${t}\n2 pzas 700x500`), t).toEqual([[false, true]])
+    for (const t of ['Traseras de cajón', 'Respaldo de cama', 'Traseras mdf 3 mm']) expect(van(`${t}\n2 pzas 700x500`), t).toEqual([[false, false]])
+  })
+  it('«MDF fondos» solo vale para los fondos', () => expect(de('Parota\nMDF fondos\n1 pza 900x720\n2 lados 720x560')).toEqual(['1 Fondo 900x720 MDF', '2 Lados 720x560 Parota']))
+  it('el renglón que se llama Fondo y dice mdf, sin grueso, es de fondo', () => {
+    expect(van('1 fondo 900x720 mdf\n2 laterales 720x560 mdf\n1 fondo 900x720 mdf 18 mm\n4 fondos de cajón triplay 400x300').map((x) => x[0])).toEqual([true, false, false, true])
+  })
+  it('el nombre exacto de la lista se usa tal cual', () => expect(readPieces('MDF 18\n1 700x400', { ...o, materiales: [...mats, 'MDF 18'] }).piezas[0].material).toBe('MDF 18'))
+})

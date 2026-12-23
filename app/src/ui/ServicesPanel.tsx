@@ -1,29 +1,28 @@
 import { useState } from 'react'
 import { formatMoney } from '../data/money'
 import { readNumber } from '../data/number'
-import { priceFromCost, standardOf, type QuoterConfig } from '../data/quoter'
+import { priceFromCost, type QuoterConfig } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
-import { calcService, isOn, materialText, serviceDefaults, serviceOf, serviceTitle, SERVICES, type Part, type ServConfig, type ServResult, type ServState } from '../data/services'
+import { calcService, isOn, materialText, serviceDefaults, serviceOf, serviceTitle, SERVICES, type ServConfig, type ServResult, type ServState } from '../data/services'
 import type { Business } from '../data/types'
 import PriceCard from './PriceCard'
 import { fieldWide } from '../data/bases'
 
-/** Servicios extra: drywall, resina, pintura, herrería… con su lista de material, horas y precio. También junta varias partidas en un solo total. */
-export default function ServicesPanel({ business, cfg, conf, km, state, onChange, parts, onAdd, onRemove, onClear, onPass, onPassParts, onGoCosts, showCosts }: {
+/** Servicios extra: drywall, resina, pintura, herrería… con su lista de material, horas y precio. */
+export default function ServicesPanel({ business, cfg, conf, km, state, onChange, onAdd, onPass, onGoCosts, showCosts, cambia }: {
   business: Business
   cfg: QuoterConfig
   conf: ServConfig
   km: number
   state: ServState
   onChange: (s: ServState) => void
-  parts: Part[]
-  onAdd: (p: Part) => void
-  onRemove: (id: string) => void
-  onClear: () => void
+  /** Lo suma como un producto más de la cotización. */
+  onAdd: (s: ServState, name: string) => void
   onPass: (s: ServState, r: ServResult) => void
-  onPassParts: () => void
   onGoCosts?: () => void
   showCosts: boolean
+  /** Se vino a cambiar el que ya está en la cotización: un solo botón, para no cobrarlo dos veces. */
+  cambia?: boolean
 }) {
   const enabled = SERVICES.filter((s) => isOn(s.key, conf))
   const current = enabled.find((s) => s.key === state.key) ?? enabled[0]
@@ -34,9 +33,6 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
   const money = (c: number) => formatMoney(c, business.currency)
   const pesos = (p: number) => money(Math.round(p * 100))
   const price = r ? priceFromCost(cfg, r.material, r.hours, km) : undefined
-  const partsMat = parts.reduce((a, p) => a + p.material, 0)
-  const partsHrs = parts.reduce((a, p) => a + p.hours, 0)
-  const partsPrice = parts.length ? priceFromCost(cfg, partsMat, partsHrs, km, true, standardOf(cfg, { parts })) : undefined
 
   // Lo que quedó vacío o con letras: no se cotiza como 0 sin avisar.
   const unread = (current?.fields ?? []).filter((fd) => !fd.choices && raw[fd.k] !== undefined && readNumber(raw[fd.k]) === null)
@@ -60,9 +56,6 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
       setMsg({ ok: false, text: 'No se pudo copiar. Usa el botón de WhatsApp.' })
     }
   }
-  const partsText = partsPrice
-    ? [`Hola, te comparto la cotización de ${business.name}:`, '', ...parts.map((p) => `• ${p.name}`), '', `Total: *${money(partsPrice.priceCents)}*`, 'Incluye material, mano de obra e instalación.'].join('\n')
-    : ''
 
   return (
     <>
@@ -113,8 +106,8 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
             {r!.notes.length > 0 && <ul className="fixed-paid">{r!.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
           </section>
           <section className="card form">
-            <button type="button" className="btn primary" disabled={!!firstError} onClick={() => onPass(st, r!)}>Pasar al cotizador</button>
-            <button type="button" className="btn ghost" disabled={!!firstError} onClick={() => { onAdd({ id: crypto.randomUUID(), name: serviceTitle(st), material: r!.material, hours: r!.hours, serv: st }); setMsg({ ok: true, text: 'Agregado a la cotización (abajo).' }) }}>Agregar a la cotización</button>
+            <button type="button" className="btn primary" disabled={!!firstError} onClick={() => onPass(st, r!)}>{cambia ? 'Guardar el cambio' : 'Pasar al cotizador'}</button>
+            {!cambia && <button type="button" className="btn ghost" disabled={!!firstError} onClick={() => { onAdd(st, serviceTitle(st)); setMsg({ ok: true, text: 'Agregado como un producto más: lo ves en «Cotizar».' }) }}>Agregar a la cotización</button>}
             <div className="quick">
               <button type="button" className="btn ghost" onClick={() => void copy(materialText(st, r!))}>Copiar lista de material</button>
               <a className="btn sale" href={whatsappLink(materialText(st, r!), '', business.country)} target="_blank" rel="noopener noreferrer">Material por WhatsApp</a>
@@ -123,26 +116,6 @@ export default function ServicesPanel({ business, cfg, conf, km, state, onChange
           </section>
           <p className="muted center">Los precios de material son estimados: cámbialos por los tuyos en Mis costos → Servicios.</p>
         </>
-      )}
-
-      {parts.length > 0 && partsPrice && (
-        <section className="card form">
-          <h2>Cotización con varias partidas</h2>
-          <ul className="kitchen-mods">
-            {parts.map((p) => (
-              <li key={p.id} className="part-row">
-                <span className="grow">{p.name}<small className="muted">{showCosts ? ` · material ${pesos(p.material)}` : ''} · {Math.round(p.hours * 10) / 10} h</small></span>
-                <button type="button" className="btn small ghost" aria-label={`Quitar ${p.name}`} onClick={() => onRemove(p.id)}>✕</button>
-              </li>
-            ))}
-          </ul>
-          <p className="total-line">Total <strong>{money(partsPrice.priceCents)}</strong></p>
-          <button type="button" className="btn primary" onClick={onPassParts}>Pasar todo al cotizador</button>
-          <div className="quick">
-            <a className="btn sale" href={whatsappLink(partsText, '', business.country)} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
-            <button type="button" className="btn ghost" onClick={onClear}>Vaciar</button>
-          </div>
-        </section>
       )}
     </>
   )

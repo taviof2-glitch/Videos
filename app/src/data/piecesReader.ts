@@ -3,11 +3,11 @@
 // El orden escrito se respeta: lo primero es el largo, y el largo va con la veta. Todo sale en mm.
 import type { Edges } from './bases'
 
-export type ReadPiece = { l: number; a: number; q: number; n: string; e: Edges; material?: string; lock?: boolean; fiel: true; duda?: string; /** Renglón del texto (el primero es 1). */ fila: number }
-export type BadRow = { fila: number; texto: string; motivo: string }
+export type ReadPiece = { l: number; a: number; q: number; n: string; e: Edges; material?: string; lock?: boolean; fiel: true; duda?: string; /** Venía bajo un título de fondo («Fondo», «Fondo triplay 6 mm»). */ fondo?: true; /** Renglón del texto (el primero es 1). */ fila: number }
+export type BadRow = { fila: number; texto: string; motivo: string; /** Un renglón sin medidas que no se entendió: en qué material quedan las piezas de abajo. */ abajo?: string }
 type Unit = 'mm' | 'cm' | 'm' | 'pulgada'
-/** `unidad`: en la que está la pantalla; si no se dice, se saca de la lista y se avisa cuando no es seguro. `veta`: el material tiene veta y las piezas no se giran. */
-export type ReadOpts = { unidad?: 'mm' | 'cm' | 'pulgada'; veta?: boolean }
+/** `unidad`: en la que está la pantalla; si no se dice, se saca de la lista y se avisa cuando no es seguro. `veta`: el material tiene veta y las piezas no se giran. `materiales`: cómo se llaman los que ya hay; un renglón que dice uno es su título. `actual`: el que lleva lo que no dice el suyo. */
+export type ReadOpts = { unidad?: 'mm' | 'cm' | 'pulgada'; veta?: boolean; materiales?: string[]; actual?: string }
 
 const F: Record<Unit, number> = { mm: 1, cm: 10, m: 1000, pulgada: 25.4 }
 const UNIT_NAME: Record<Unit, string> = { mm: 'mm', cm: 'cm', m: 'm', pulgada: 'pulgadas' }
@@ -240,7 +240,9 @@ function group(ts: Tok[]): Tok[] {
     const t = out[i], isLab = (x?: Tok): Lab | undefined => (x?.t === 'w' && /^(largo|ancho|alto|fondo)$/.test(x.s) ? (x.s as Lab) : undefined)
     if (t.t === 'n' && !t.pza) {
       const a = out[i + 1], lab = isLab(a) ?? (a?.t === 'w' && a.s === 'de' ? isLab(out[i + 2]) : undefined)
-      if (lab && !t.lab) { res.push({ ...t, lab }); i += isLab(a) ? 1 : 2; continue }
+      // «1 fondo 700x500»: las medidas ya vienen con la x, así que es una pieza que se llama Fondo.
+      const esNombre = lab === 'fondo' && isLab(a) && !t.u && t.v <= 99 && out[i - 1]?.t !== 'x' && out.some((x) => x.t === 'x')
+      if (lab && !t.lab && !esNombre) { res.push({ ...t, lab }); i += isLab(a) ? 1 : 2; continue }
     }
     const short = t.t === 'w' && /^[la]$/.test(t.s) && out[i + 1]?.t === 'p' && /[:=]/.test(out[i + 1].raw), lab = isLab(t) ?? (short ? (t.t === 'w' && t.s === 'l' ? 'largo' : 'ancho') : undefined)
     if (lab) {
@@ -391,7 +393,7 @@ const PLURAL = /[aeiou]s$|(?:es)$/
 
 // ── Un renglón ──
 
-type Ctx = { base: Unit; /** La unidad la puso la app, no la persona. */ suelta: boolean; veta?: boolean; voto?: Order; material?: string }
+type Ctx = { base: Unit; /** La unidad la puso la app, no la persona. */ suelta: boolean; veta?: boolean; voto?: Order }
 type Out = { piezas: ReadPiece[]; motivo?: string; orden?: Order; no?: number }
 
 function finish(d: Dims, rest: { name: string; es: Extract<Tok, { t: 'e' }>[]; material?: string; lock?: boolean; dudas: (string | undefined)[] }, c: Ctx, fila: number): ReadPiece | string {
@@ -411,7 +413,7 @@ function finish(d: Dims, rest: { name: string; es: Extract<Tok, { t: 'e' }>[]; m
   if (free && c.suelta && (c.base === 'cm' || big <= 244)) dudas.push(c.base === 'cm' ? 'Lo tomé en centímetros.' : `¿Son ${d.l.raw} × ${d.a.raw} mm o cm?`)
   else if (free && c.base === 'mm' && big <= 150) dudas.push(`¿Son ${d.l.raw} × ${d.a.raw} mm o cm?`)
   if (big >= HOJA_L - 40 && small >= HOJA_A - 20) dudas.push('Mide lo que una hoja completa.')
-  const cantos = edges(rest.es, l.mm, a.mm), lock = rest.lock ?? (c.veta || undefined), material = rest.material ?? c.material
+  const cantos = edges(rest.es, l.mm, a.mm), lock = rest.lock ?? (c.veta || undefined), material = rest.material
   dudas.push(cantos.duda)
   const duda = [...new Set(dudas.filter(Boolean))].join(' ')
   return { l: l.mm, a: a.mm, q, n: rest.name, e: cantos.e, ...(material && { material }), ...(lock !== undefined && { lock }), fiel: true, ...(duda && { duda }), fila }
@@ -736,12 +738,147 @@ function tableRow(line: string, c: Ctx, fila: number): Out | undefined {
 const unitLine = (s: string): Unit | undefined => { const m = plain(s).match(/^(?:todo |todas |las |medidas |vienen |van |estan |son |en |:|\s)*(mm|milimetros|cms?|centimetros|metros|pulgadas)[\s.:]*$/); return m ? unitOf(m[1]) : undefined }
 /** Títulos de columnas que no dicen largo y ancho aparte: «Pieza, Medidas, Cantidad». */
 const soloTitulos = (s: string) => { const c = s.split(/[\t;|,]|\s{2,}/).filter((x) => x.trim()); return c.length > 1 && c.every((x) => colOf(x) || /^\s*(medidas?|dimensiones|tamano)\s*$/.test(plain(x))) }
-/** Título de un grupo: «Melamina blanca:». */
-const materialLine = (s: string): string | undefined => { const t = group(tokens(s.replace(/[:.\s]+$/, ''))); return t.length === 1 && t[0].t === 'm' ? t[0].s : undefined }
+
+// ── Títulos: renglones sin medidas que dicen de qué son las piezas de abajo ──
+
+/** `material`: el tablero de las piezas de abajo. `hasta`: vale solo hasta el siguiente título (los fondos). `nombre`: cómo se llaman las de abajo. `duda`: nombra las piezas, pero trae un color que no está en la lista. */
+type Titulo = { material?: string; hasta?: true; nombre?: string; duda?: true; /** Es de fondos: lo de abajo que diga ser otra parte (una puerta) no lo es. */ fondo?: true; /** «Fondos», en plural: cada renglón puede decir de qué mueble es el suyo. */ varios?: true; /** Cuántas dice que son: «Puertas x2». */ cuantas?: number }
+/** Con qué palabra empieza el título de unas piezas: «Puertas», «Cajones de abajo». */
+const DE_PIEZA = /^(lateral|costado|puerta|frente|contrafrente|cajon|entrepano|repisa|base|tapa|techo|piso|division|vertical|zoclo|zocalo|trasera|amarre|refuerzo|travesano|cubierta|liston|faldon|larguero|maletero|estante|anaquel|separador)(e?s)?$/
+const DE_FONDO = /^(fondo|respaldo|fdo|fondito|espalda)s?$/, ATRAS = /^(fond(o|ito)s?|fdos?|respald(o|ito)s?|espald(a|illa)s?|espaldar(es)?|traser[oa]?s?|posterior(es)?|atras)$/, UNEN = /^(de|del|en|con|para|el|la|los|las|y)$/
+/** Palabras de material que solo se toman así en un título: en un renglón con medidas pueden ser parte del nombre. */
+const TABLERO = /^(melamina|mdf|triplay|aglomerado|fibracel|macocel|osb|formaica|madera|macopan)$/
+/** «Puertas corredizas» → «Puerta corrediza»; «Cajones» → «Cajón». */
+function enUno(ws: string[]): string {
+  const corte = ws.findIndex((w) => UNEN.test(plain(w))), uno = (w: string) => (/ones$/i.test(w) ? w.slice(0, -4) + 'ón' : /(al|el|or)es$/i.test(w) ? w.slice(0, -2) : w.replace(/([aeiouáéíóú])s$/i, '$1'))
+  const s = ws.map((w, i) => (corte < 0 || i < corte ? uno(w.toLowerCase()) : w.toLowerCase())).join(' ')
+  return (s[0].toUpperCase() + s.slice(1)).slice(0, 60)
+}
+const sinMelamina = (s: string) => plain(s).replace(/[()]/g, ' ').trim().replace(/^melamina\s+/, '').replace(/\s+/g, ' ').trim()
+/** Lee un renglón como título. `undefined`: no lo es, o no se entiende. `lista`: cómo se llaman los materiales que ya hay. */
+function tituloDe(linea: string, lista: string[]): Titulo | undefined {
+  const limpia = (t: string) => t.replace(/^[\s*•#·–-]+|[\s*:;.,|–-]+$/g, '').replace(/\s+/g, ' ')
+  let s = limpia(linea)
+  if (!s) return undefined
+  const deFondo = (nombre: string) => DE_FONDO.test(plain(nombre).split(' ')[0])
+  const igual = lista.find((n) => plain(n).trim() === plain(s))
+  if (igual) return { material: igual, ...(deFondo(igual) && { hasta: true, fondo: true, nombre: enUno([igual.split(' ')[0]]) }) }
+  // «1. Puertas», «2) Puertas»: el número es del renglón. «MDF18» es «MDF 18».
+  s = limpia(s.replace(/^\d{1,2}\s*(?:[.)]\s*-?|-\s)\s*(?=\p{L})/u, '')).replace(/(?<!\p{L})(melamina|mdf|triplay|aglomerado|osb|madera|macopan)(?=\d)/giu, '$1 ')
+  if ((s.match(/\d+(?:[.,]\d+)?/g) ?? []).length > 2) return undefined
+  // Cuántas son: «Puertas x2», «Frentes (4)», «2 puertas», «Puertas - 2 pzas». «Melamina (15)» es el grueso.
+  const tablero = s.split(/[^\p{L}]+/u).some((w) => TABLERO.test(plain(w)))
+  const c = s.match(/\(\s*x?\s?(\d{1,3})\s*\)/i) ?? s.match(/\(?(?<![\p{L}\d])x\s?(\d{1,2})(?![\p{L}\d.,]|\s*(?:mm|cms?|m)(?!\p{L}))\)?/iu) ?? s.match(/\(?(?<![\d.,])(\d{1,3})\s*(?:pzas?|pzs?|piezas?|uds?|unidad(?:es)?)(?!\p{L})\.?\)?/iu)
+    ?? (DE_PIEZA.test(plain(s.match(/^\d{1,3}\s?x?\s+(\p{L}+)/iu)?.[1] ?? '')) || DE_FONDO.test(plain(s.match(/^\d{1,3}\s?x?\s+(\p{L}+)/iu)?.[1] ?? '')) ? s.match(/^(\d{1,3})\s?x?\s+/i) : null)
+  const n = c ? Number(c[1]) : 0, cuenta = !!c && qtyOk(n) && !(tablero && /^\(\s*\d/.test(c[0]) && !/p|u/i.test(c[0]) && [...GRUESOS, ...DELGADOS].includes(n))
+  const t = tituloSolo(cuenta ? limpia(s.replace(c![0], ' ')) : s, lista)
+  return t && { ...t, ...(cuenta && { cuantas: n }), ...(t.hasta && t.nombre && deFondo(t.nombre) && { fondo: true as const, ...(palabras(s).some((w) => DE_FONDO.test(w) && w.endsWith('s')) && { varios: true as const }) }) }
+}
+function tituloSolo(s: string, lista: string[]): Titulo | undefined {
+  if (!s) return undefined
+  // El grueso: «MDF 18», «Melamina de 15 mm blanca». Con más números ya no es un título.
+  const nums = s.match(/\d+(?:[.,]\d+)?/g) ?? [], g = s.match(/(?:^|[\s(])(?:de\s+)?(\d+(?:[.,]\d+)?)(?:\s*(mm|mil[ií]metros))?(?=[\s)]|$)/i), mm = g ? Number(g[1].replace(',', '.')) : 0
+  const esp = g && nums.length === 1 && mm >= (g[2] ? 2 : 2.5) && mm <= 40 ? `${g[1]} mm` : ''
+  const sin = esp ? s.replace(g![0], ' ').replace(/\(\s*\)|^\s*\)|\)\s*$/g, ' ').replace(/\s+/g, ' ').trim() : s, con = (t: string) => (esp ? `${t} ${esp}` : t)
+  const suyo = nums.length && !esp ? undefined : lista.find((n) => sinMelamina(n) === sinMelamina(sin))
+  if (suyo) return { material: con(suyo).replace(/( \d+(?:[.,]\d+)? mm) \d.*$/, '$1'), ...(DE_FONDO.test(plain(suyo).split(' ')[0]) && { hasta: true, nombre: enUno([suyo.split(' ')[0]]) }) }
+  if ((nums.length && !esp) || /[^\p{L}\s()]/u.test(sin)) return undefined
+  let ws = sin.replace(/[()]/g, ' ').split(/\s+/).filter(Boolean)
+  while (ws.length && UNEN.test(plain(ws[0]))) ws = ws.slice(1)
+  // «Puertas dos», «repisa de uno veinte»: trae cuántas son o una medida, no es un título.
+  if (!ws.length || ws.length > 6 || ws.some((w) => plain(w) in WORDS || UNIT_RE.test(w))) return undefined
+  const ps = ws.map(plain), at = ps.findIndex((w) => TABLERO.test(w)), recorta = (l: string[]) => { let a = 0, b = l.length; while (a < b && UNEN.test(plain(l[a]))) a++; while (b > a && UNEN.test(plain(l[b - 1]))) b--; return l.slice(a, b) }
+  const dilo = (l: string[]) => { const t = recorta(l).join(' '), k = plain(t); return con(/^(mdf|osb)\b/.test(k) ? t.slice(0, 3).toUpperCase() + t.slice(3) : t[0].toUpperCase() + t.slice(1)) }
+  if (DE_FONDO.test(ps[0])) {
+    // «Fdo», «Fondito» y «Espalda» van en el mismo material que «Fondo».
+    if (/^(fdo|fondito)/.test(ps[0])) { ws = [/s$/.test(ps[0]) ? 'Fondos' : 'Fondo', ...ws.slice(1)]; ps[0] = plain(ws[0]) }
+    const nombre = enUno([ws[0]]), resto = recorta(ws.slice(1)), kr = resto.map(plain), suyo = /^espalda/.test(ps[0]) ? 'Fondo' : ws[0]
+    if (!resto.length) return { material: con(suyo), hasta: true, nombre }
+    if (at > 0) return { material: dilo(ws.slice(at)), hasta: true, nombre: at > 1 && recorta(ws.slice(1, at)).length ? enUno(recorta(ws.slice(0, at))) : nombre }
+    if (kr.every((w) => COLOR.has(w))) return { material: con([suyo, ...ws.slice(1)].join(' ')), hasta: true, nombre }
+    // El fondo de un cajón o de un mueble es del delgado; el respaldo de una cama, no.
+    return /^fondo/.test(ps[0]) ? { material: con(ws[0]), hasta: true, nombre: enUno(ws) } : esp ? undefined : { nombre: enUno(ws) }
+  }
+  const pieza = ps.findIndex((w) => DE_PIEZA.test(w))
+  if (at === 0) {
+    // «MDF fondos»: es de fondos, y vale hasta el siguiente título.
+    const fo = ps.findIndex((w) => DE_FONDO.test(w))
+    if (fo > 0 && pieza < 0 && !ps.includes('para')) return { material: dilo(ws.slice(0, fo)), hasta: true, nombre: enUno(ws.slice(fo)) }
+    if (pieza > 0) return { material: dilo(ws.slice(0, pieza)), hasta: true, nombre: enUno(recorta(ws.slice(pieza))) }
+    // Pocas palabras y ninguna de plática: «Melamina nogal tzalam», no «melamina que me dejó el cliente».
+    return ws.length <= 4 && !ps.slice(1).some((w) => /^(que|para|con|sin|y|no|me|mi|su|es|va|van|la|el|los|las|falta|faltan)$/.test(w)) ? { material: dilo(ws) } : undefined
+  }
+  if (pieza !== 0) return undefined
+  if (at > 0) return { material: dilo(ws.slice(at)), hasta: true, nombre: enUno(recorta(ws.slice(0, at))) }
+  if (esp) return undefined
+  return { nombre: enUno(ws), ...(ps.slice(1).some((w) => COLOR.has(w)) && { duda: true }) }
+}
+
+/** Palabras que solo dicen cómo o dónde es una pieza, no cuál es: tamaño, lugar, orden y acabado; o nada más que es una pieza. */
+const TAL_CUAL = new RegExp(`^(${[
+  '(chic|pequen|grand|median|larg|cort|anch|angost|delgad|grues|alt|baj)(o|a|e|it[oa])?s?',
+  'izquierd[oa]s?|izq|derech[oa]s?|der|arriba|abajo|encima|centr(o|al|ales)|en|medi[oa]s?|enmedio|(super|infer|inter|exter)ior(es)?|sup|inf|int|ext',
+  '(primer|segund|tercer|cuart|ultim|unic)[oa]?s?|no|num|numero|igual(es)?|doble|sencill[oa]s?|complet[oa]s?|enter[oa]s?|extra|opcional(es)?',
+  'lis[oa]s?|ranura|ranurad[oa]s?|redond[oa]s?|cuadrad[oa]s?|rect[oa]s?|curv[oa]s?|sin|cantos?',
+  'pza?s?|piezas?|partes?|hojas?|tableros?|laminas?|recortes?|cortes?|tramos?', '[a-z]|[ivx]+',
+].join('|')})$`)
+const palabras = (s: string) => plain(s).split(/[^a-z\d]+/).filter(Boolean)
+const enTitulo = (w: string, titulo = '') => { const uno = (x: string) => x.replace(/(e?s)$/, ''); return palabras(titulo).some((x) => uno(x) === uno(w)) }
+/** Nombres de piezas que van en el tablero, aunque después digan «trasero» o «para el fondo». */
+const DE_TABLERO = /^((lateral|costado|puerta|frente|contrafrente|contrapuerta|entrepano|repisa|base|tapa|techo|piso|division|divisor|divisorio|vertical|zoclo|zocalo|amarre|refuerzo|travesano|cubierta|liston|faldon|larguero|maletero|estante|anaquel|separador|lado|tira|marco|costilla|solera|bastidor|charola|parche|cenefa|copete)(e?s)?|(puert|repis|lad|tir)it[oa]s?|(lat|pta)s?|laterale?s?)$/
+/** Un mueble, un cajón o un lugar de la casa: bajo «Fondos» dice de quién es el fondo. */
+const LUGAR = /^(mueble|modulo|gabinete|buro|comoda|closet|cocina|alacena|ropero|librero|cajonera|escritorio|cama|despensa|vanity|tocador|zapatera|credenza|torre|cajon|gaveta|bano|sala|tele|television|tv|horno|microondas|tarja|estufa|campana|refri|refrigerador|lavabo|lavadora|recamara|cuarto|comedor|estudio|oficina|pasillo|entrada|vestidor|isla|esquinero|consola|bufet|bufetera|vitrina|trinchador|archivero|mostrador|locker|columna|nicho|mesa|bar)(e?s)?$/
+/** «Tapa trasera», «panel del fondo»: una cara que, si dice ser de atrás, es el fondo. */
+const CARA = /^(tapa|panel|placa|lamina|chapa|cara|tabla|forro)(e?s)?$/
+const ES_CAJON = /^(cajon(es|cito|citos)?|gavetas?)$/, FONDO_SI = /^(fond(o|ito)s?|fdos?)$/, TRASERA = /^(respald(o|ito)s?|espald(a|illa)s?|espaldar(es)?|traser[oa]?s?)$/
+/**
+ * Qué dice ser una pieza que va bajo un título de fondo. Manda la primera palabra que dice qué es: «amarre trasero» es un amarre.
+ * `fondo` y `trasera`: dice ser el fondo. `describe`: no trae nombre, repite el título («cajón grande» en «Fondos de cajón») o solo
+ * se describe («chico», «A», «nogal»). `lugar`: solo dice un mueble o un lugar; `suyo`: con «del» o «para», de quién es.
+ * `otra`: es otra parte y va en el tablero. `nose`: un nombre que no se conoce; va en el tablero, pero con duda.
+ */
+function queEs(nombre: string, titulo = '', lista: string[] = [], renglon = ''): 'fondo' | 'trasera' | 'describe' | 'lugar' | 'suyo' | 'otra' | 'nose' {
+  const ws = palabras(nombre), hay = (re: RegExp) => ws.some((w) => re.test(w)), delTitulo = palabras(titulo)
+  const que = ws.find((w) => ATRAS.test(w) || DE_TABLERO.test(w) || (!/\d/.test(w) && !UNEN.test(w) && !TAL_CUAL.test(w) && !COLOR.has(w) && !TABLERO.test(w) && !lista.some((n) => palabras(n).includes(w))))
+  if (!que) return 'describe'
+  // La trasera de un cajón va de tablero; su fondo, no.
+  const cajon = hay(ES_CAJON), deCajon = cajon || delTitulo.some((w) => ES_CAJON.test(w)), atras = (): 'fondo' | 'trasera' | 'otra' => (hay(FONDO_SI) || !hay(TRASERA) ? 'fondo' : deCajon ? 'otra' : 'trasera')
+  const base = /^(base|piso)s?$/
+  // «1 del closet 900x700», «900x700 para María».
+  const de = plain(renglon).match(/(?:^|[^a-z\s]|(?:\d|\b(?:mm|cms?|m|pzas?|pzs?|piezas?))\s)\s*(?:del|de la|de las|de los|para el|para la|para)\s+([a-z\d]+(?:\s+[a-z\d]+)?)/)?.[1].split(' ').includes(que)
+  if (LUGAR.test(que)) {
+    if (ws.some((w) => w !== que && DE_TABLERO.test(w) && !(cajon && base.test(w)))) return 'otra'
+    if (hay(FONDO_SI) || hay(TRASERA)) return atras()
+    if (cajon && hay(base)) return 'fondo'
+    return enTitulo(que, titulo) ? 'describe' : de ? 'suyo' : 'lugar'
+  }
+  if (FONDO_SI.test(que)) return 'fondo'
+  if (ATRAS.test(que)) return TRASERA.test(que) && hay(/^(cama|silla|sillon|banca|sofa|cabecera)s?$/) ? 'otra' : atras()
+  if (CARA.test(que) && hay(ATRAS)) return atras()
+  if (base.test(que) && deCajon) return 'fondo'
+  if (DE_TABLERO.test(que)) return enTitulo(que, titulo) && !delTitulo.includes('y') ? 'describe' : de || /^bases?$/.test(que) ? 'nose' : 'otra'
+  return enTitulo(que, titulo) ? 'describe' : de ? 'suyo' : 'nose'
+}
+/** «Fondos mdf 3 mm»: el título ya dice que es del delgado. */
+const esDelgado = (material = '') => { const mm = Number(material.match(/(\d+(?:[.,]\d+)?)\s*mm/i)?.[1].replace(',', '.')); return mm > 0 && mm <= 6 }
+/** Tableros que en un fondo, sin decir el grueso, son del delgado. */
+const DELGADO_SIN_MM = /\b(mdf|triplay|fibracel|macocel|macopan)\b/
+/** Largo, alto y fondo: «50 x 60 x 40». */
+const TRES = /\d\D{0,5}[x×*]\s*\d+\D{0,5}[x×*]\s*\d/i
+/** Largo, alto y fondo de un mueble. En «900 x 700 x 2» el último dice cuántas son. */
+function deBulto(t: string): boolean {
+  const m = t.replace(/(\d),(?=\d)/g, '$1.').match(/(\d*\.?\d+)\D{0,5}[x×*]\s*(\d*\.?\d+)\D{0,5}[x×*]\s*(\d*\.?\d+)/i)
+  return !!m && Number(m[3]) >= 0.25 * Math.min(Number(m[1]), Number(m[2]))
+}
+/** Un renglón que quiso ser una pieza: «720 x», «72O x 560 x 2», «720;0;2». «Buró 50 x 60 x 40 cm» es el nombre de un mueble. */
+function esMedida(t: string): boolean {
+  if (/^\s*\p{L}/u.test(t) && TRES.test(t) && !ATRAS.test(plain(t).trim().split(/\s+/)[0])) return false
+  return /\d\s*(?:mm|cms?|m|")?\s*[a-z]?\s*[x×✕*](?:\s|\d|$)/i.test(t) || (t.match(/\d[\d.,]*/g) ?? []).filter((n) => Number(n.replace(/[.,].*/, '')) >= 10).length > 1
+}
 
 /**
  * Lee una lista de piezas. Nada se pierde callado: cada renglón con algo escrito sale en `piezas` o en `malas`, salvo los
- * encabezados, las rayas y los que solo dicen la unidad o el material.
+ * encabezados, las rayas y los que solo dicen la unidad, el material o cómo se llaman las piezas de abajo («Puertas»).
  */
 export function readPieces(texto: string, o: ReadOpts = {}): { piezas: ReadPiece[]; malas: BadRow[] } {
   const lines = texto.replace(/^\uFEFF/, '').replace(/[\u00a0\u2007\u202f]/g, ' ').split(/\r\n|\r|\n/).map((t, i) => ({ t: t.trim() ? t.replace(/ +$/, '') : '', fila: i + 1 })).filter((x) => x.t)
@@ -755,6 +892,15 @@ export function readPieces(texto: string, o: ReadOpts = {}): { piezas: ReadPiece
   const run = (voto?: Order) => {
     const piezas: ReadPiece[] = [], malas: BadRow[] = [], votes = { primero: 0, ultimo: 0 }, nos: { no: number; p: ReadPiece }[] = []
     let head: Head | undefined, material: string | undefined, unit: Unit | undefined, lastNo = 0
+    // El título de ahora: su material (si vale solo para él) y cómo se llaman sus piezas. `sinUsar`: todavía no trae ninguna.
+    let grupo: { material?: string; nombre?: string; sinUsar?: boolean; fondo?: true; /** El material del fondo que ya cerró otra parte: solo para las que digan ser fondo. */ delFondo?: string; /** Cómo se llamaba ese título. */ titulo?: string; varios?: true; /** Lo cerró una pieza que quizá sí era fondo: las de abajo salen con duda. */ dudoso?: boolean; /** La última otra parte era de un cajón: la trasera que sigue puede ser de él. */ cajon?: boolean; /** «Traseras»: pueden ser del mueble o de cajón. */ revisa?: boolean; cuantas?: number; fila?: BadRow; /** Las piezas que se llaman como él. */ suyas?: ReadPiece[] } = {}, sueltos: BadRow[] = []
+    /** Un título que dice cuántas son: si no traía piezas, faltan sus medidas; si no son esas, se avisa. */
+    const cierra = () => {
+      const { cuantas, fila, suyas = [], sinUsar } = grupo, van = suyas.reduce((s, p) => s + p.q, 0)
+      if (cuantas && fila && sinUsar) malas.push(fila)
+      else if (cuantas && van && van !== cuantas) for (const p of suyas) p.duda = [p.duda, `El título dice ${cuantas} y aquí ${van === 1 ? 'va' : 'van'} ${van}.`].filter(Boolean).join(' ')
+      grupo = {}
+    }
     for (const { t, fila } of lines) {
       if (/^[\s|:+=_-]+$/.test(t)) continue
       const h = header(t)
@@ -762,9 +908,25 @@ export function readPieces(texto: string, o: ReadOpts = {}): { piezas: ReadPiece
       if (!/\d/.test(t) && soloTitulos(t)) continue
       const u = unitLine(t)
       if (u) { unit = u; continue }
-      const mat = materialLine(t)
-      if (mat) { material = mat; continue }
-      const c: Ctx = { base: unit ?? base, suelta: !unit && !o.unidad, veta: o.veta, voto, material }
+      // «Fondo» y abajo «3 mm»: es el grueso de ese fondo.
+      const delgado = grupo.sinUsar && grupo.fondo ? t.match(/^\s*\(?\s*(?:de\s+)?([2-6](?:[.,]\d)?)\s*mm\s*\)?[\s.:]*$/i) : null
+      if (delgado) { grupo.material = `${grupo.material} ${delgado[1]} mm`; continue }
+      const ti = tituloDe(t, o.materiales ?? [])
+      if (ti && !ti.duda) sueltos = []
+      if (ti) {
+        // «Fondo» vale hasta el siguiente título; ahí vuelve el material de antes.
+        const abre = (g: typeof grupo) => { cierra(); grupo = { ...g, sinUsar: true, ...(ti.cuantas && { cuantas: ti.cuantas, fila: { fila, texto: t.trim(), motivo: 'No trae medidas.' } }) } }
+        if (ti.hasta) abre({ material: ti.material, nombre: ti.nombre, ...(ti.fondo ? { fondo: true, ...(ti.varios && { varios: true }) } : { revisa: DELGADO_SIN_MM.test(plain(ti.material ?? '')) && !/\d/.test(ti.material ?? '') && ['fondo', 'trasera'].includes(queEs(ti.nombre ?? '')) }) })
+        else if (ti.material) {
+          // «Fondo» y abajo «MDF 3 mm»: es el material de ese fondo.
+          if (grupo.sinUsar && grupo.material) grupo.material = ti.material
+          else { material = ti.material; if (!grupo.sinUsar) cierra() }
+        } else abre({ nombre: ti.nombre, revisa: ['fondo', 'trasera'].includes(queEs(ti.nombre ?? '')) })
+        if (ti.cuantas && ti.material && !ti.hasta) malas.push({ fila, texto: t.trim(), motivo: `Lo tomé como material; el ${ti.cuantas} no se usó.` })
+        if (ti.duda) { const m = { fila, texto: t.trim(), motivo: 'Lo tomé como nombre de las piezas, no como material.' }; malas.push(m); sueltos.push(m) }
+        continue
+      }
+      const c: Ctx = { base: unit ?? base, suelta: !unit && !o.unidad, veta: o.veta, voto }
       const no = Number(t.match(/^\s*(\d{1,3})\s*[.)-]/)?.[1] ?? NaN), seguido = no === lastNo + 1
       if (no) lastNo = no
       let r: Out | undefined
@@ -772,9 +934,43 @@ export function readPieces(texto: string, o: ReadOpts = {}): { piezas: ReadPiece
       r ??= tableRow(t, c, fila) ?? freeRow(t, c, fila, seguido)
       if (r.orden) votes[r.orden]++
       if (r.no !== undefined && r.piezas[0]) nos.push({ no: r.no, p: r.piezas[0] })
-      if (r.motivo) malas.push({ fila, texto: t.trim(), motivo: r.motivo })
+      if (r.motivo) {
+        const m: BadRow = { fila, texto: t.trim(), motivo: r.motivo }
+        malas.push(m)
+        // «Mueble 2», «Puertas 18 mm», «Módulo A1»: otro título que no se entiende. Cierra el anterior y se dice a dónde van las de abajo.
+        // Una pieza con una medida mal escrita no lo cierra.
+        if (!esMedida(t)) { sueltos.push(m); if (!grupo.sinUsar || grupo.material || grupo.cuantas) cierra() }
+      }
+      if (r.piezas.length) {
+        // «Buró 50 x 60 x 40 cm»: empieza otro mueble.
+        if ((grupo.fondo || grupo.delFondo) && deBulto(t) && LUGAR.test(palabras(r.piezas[0].n)[0] ?? '')) cierra()
+        grupo.sinUsar = false
+        for (const p of r.piezas) {
+          const que = queEs(p.n, grupo.titulo ?? grupo.nombre, o.materiales, t), quiza = que === 'trasera' && !!grupo.cajon
+          // «Fondos» y abajo «closet 900x700»: dice de quién es. Bajo «Fondo», a secas, puede ser otra parte.
+          const sigue = !quiza && (['fondo', 'trasera', 'describe', 'suyo'].includes(que) || (que === 'lugar' && (!!grupo.varios || esDelgado(grupo.material))))
+          let duda = false
+          // «2 puertas 715x397» bajo «Fondo» no son fondos, y las de después sin nombre tampoco: ahí se acaba.
+          if (grupo.fondo && !sigue) { const { material: delFondo, nombre, varios } = grupo; cierra(); grupo = { delFondo, titulo: nombre, varios: varios || esDelgado(delFondo) || undefined, dudoso: que !== 'otra' } }
+          const atras = !!grupo.delFondo && !quiza && (que === 'fondo' || que === 'trasera')
+          if (grupo.delFondo && !atras) {
+            if (que === 'otra') { grupo.dudoso = false; grupo.cajon = palabras(p.n).some((w) => ES_CAJON.test(w)) }
+            duda = quiza || !!grupo.dudoso || (!!grupo.varios && (que === 'lugar' || que === 'suyo'))
+          } else if (grupo.revisa) duda = ['fondo', 'trasera', 'describe', 'suyo', 'lugar'].includes(que) && !palabras(p.n).some((w) => ES_CAJON.test(w)) && !esDelgado(grupo.material ?? material)
+          const suyo = (atras ? grupo.delFondo : grupo.material) ?? material
+          // «1 fondo 900x720 mdf»: también es de fondo, aunque no venga bajo un título.
+          if (grupo.fondo || atras || (que === 'fondo' && p.material && !/\d/.test(p.material) && DELGADO_SIN_MM.test(plain(p.material)))) p.fondo = true
+          if (duda && !p.material) p.duda = [p.duda, `Venía bajo «${grupo.titulo ?? grupo.nombre}»: ¿va en el fondo de 3 mm o en el tablero? Quedó en el tablero.`].filter(Boolean).join(' ')
+          if (!p.material && suyo) p.material = suyo
+          if (!p.n && grupo.nombre) { p.n = grupo.nombre; (grupo.suyas ??= []).push(p) }
+        }
+        for (const m of sueltos) m.abajo = r.piezas[0].material ?? o.actual ?? 'el material escogido'
+        sueltos = []
+      }
       piezas.push(...r.piezas)
     }
+    cierra()
+    malas.sort((x, y) => x.fila - y.fila)
     return { piezas, malas, votes, nos }
   }
   let r = run()

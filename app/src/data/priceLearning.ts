@@ -174,7 +174,7 @@ export function readSct(text: string): SctRead | undefined {
       continue
     }
     if (!cur) continue
-    if (line === '00') out.fixed += cur.q
+    if (line === '00') { out.fixed += cur.q; cur.giro = 'largo' }
     const pos = line.match(/^1([01])(\d+)_/)
     if (pos) { if (pos[1] === '1') out.rotated++; used.add(pos[2]) }
   }
@@ -247,4 +247,10 @@ export function forgetPrompt(o: { name: string; detail: string; pieces: { n: str
     'Dime qué puede estar faltando en esta cotización que un carpintero suele olvidar (piezas, herrajes, consumibles, tiempo, traslados, instalación, imprevistos). Solo lo que NO esté ya contado arriba y que aplique a este mueble.',
     'Contesta ÚNICAMENTE con una lista de 3 a 6 renglones, cada uno con este formato exacto: «- qué es y por qué | pesos» (pesos = cuánto sumarle al precio, número sin signo ni comas). Sin introducción ni cierre.',
   ].filter(Boolean).join('\n')
+}
+
+/** Si ninguna pieza se gira, el tablero va con veta; si son algunas, cada una lleva la suya. `mueble`: la veta de lo que se cotiza, cuando el archivo no la dice. */
+export function conSuVeta(pieces: BPiece[], mueble?: boolean): { pieces: BPiece[]; veta: boolean } {
+  const veta = !!mueble || pieces.every((p) => p.giro === 'largo')
+  return { pieces: veta ? pieces.map(({ giro: _g, ...p }) => p) : pieces, veta }
 }

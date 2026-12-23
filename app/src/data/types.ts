@@ -525,8 +525,10 @@ export interface QuoteJob {
   pieces?: import('./bases').BPiece[]
   /** Las `pieces` las guardó la app al marcar la primera pieza de un despiece propuesto (para que los números no se muevan): no es un despiece corregido por el dueño. */
   piecesAuto?: boolean
+  /** Huella de la cotización con que se fijaron sus piezas, para avisar si cambia. */
+  piezasDe?: string
   /** Retazos que se van a usar para cortar esta obra (mm): las piezas se acomodan primero ahí y lo demás en hojas enteras. `id` = el de la retacera, si salió de ahí; `taken` = ya se quitó de la retacera. */
-  useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean }[]
+  useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean; /** De qué tablero es, si la obra lleva más de uno. */ mat?: string }[]
   /** Sentido de los cortes de la obra: tiras a lo largo de la hoja, a lo ancho, o mixto (lo que más convenga). */
   cutDir?: 'auto' | 'largo' | 'ancho'
   /** Si las piezas se pueden girar en la hoja y en los retazos (si no se dice: sí, salvo color con veta). */
@@ -676,6 +678,8 @@ export interface QuoterSnapshot {
   parts?: import('./services').Part[]
   /** El acomodo en hojas que se vio al cotizar (ver `sheetPlan.ts`): lo usan la lista de cortes, la obra, el .sct y la impresión si las piezas siguen iguales. */
   sheetPlan?: import('./sheetPlan').SavedPlan
+  /** Un mueble con veta y otro liso del mismo material y grueso van en hojas aparte. Sin esto (las de antes), siguen juntos. */
+  vetaAparte?: true
   cut?: { spec: import('./cutlist').CutSpec; /** Los demás muebles del proyecto, acomodados en las mismas hojas. */ more?: import('./cutlist').CutSpec[]; girar: boolean; pieces: import('./cutlist').Piece[] }
 }
 

@@ -1,7 +1,8 @@
 // Biblioteca de módulos: los muebles de Bases agrupados en colecciones, listos para ajustar, sumar a un proyecto y
 // sacar el despiece de todo junto. Los nombres, textos y dibujos son nuestros.
 import { sellarBase } from './carpentry'
-import { baseTitle, calcBaseOnce, combineBuilt, defaultOpts, defaultValues, conAcomodo, edgeLength, golaFits, planesDe, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type Template } from './bases'
+import { apartaVeta, baseTitle, calcBaseOnce, combineBuilt, conTabla, hojasTexto, sheetOf, tablerosDe, defaultOpts, defaultValues, conAcomodo, edgeLength, golaFits, planesDe, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type BPiece, type Template } from './bases'
+import { lectorPlan } from './cutlist'
 import { DESIGN_KEY } from './design'
 import { lineOf, type JobOverrides, type JobType, type Mat, type QLine, type QuoterConfig } from './quoter'
 
@@ -98,6 +99,10 @@ export type ProjTotals = {
   edge: { d: number; g: number }
   modules: number
   notes: string[]
+  /** Lo que se manda a la Lista de cortes: con varios tableros, cada pieza dice el suyo; con uno, `veta` dice si se gira. */
+  cortes: { pieces: BPiece[]; veta?: boolean }
+  /** «2 hojas de tablero» o, con varios, «1 hoja de melamina 15 con veta + 1 de melamina 15». */
+  hojas: string
 }
 
 /** Todo el proyecto junto: precio por módulo, un solo despiece y las hojas que pide acomodando todas las piezas juntas. */
@@ -106,10 +111,13 @@ export function projectTotals(mods: ProjMod[], cfg: QuoterConfig, types: Record<
   const lines = mods.map((m) => moduleLine(m.state, cfg, types, mats, over))
   const built = combineBuilt(results.map((r) => r.built))
   const veta = mods.some((m) => m.state.opts.veta)
+  const suyas = apartaVeta(mods.flatMap((m, i) => conTabla(results[i].built.pieces, m.state.opts.tablero ?? 'melamina', m.state.opts.esp, m.state.opts.veta))), tabs = tablerosDe(suyas), planes = planesDe(built.pieces, cfg, veta)
   const raw = edgeLength(built.pieces)
   const priceCents = lines.reduce((a, l) => a + l.priceCents, 0)
   const fleteCents = km > 0 && mods.length ? Math.max(0, moduleLine(mods[0].state, cfg, types, mats, over, km).priceCents - lines[0].priceCents) : 0
   return conAcomodo({
+    cortes: tabs.length > 1 ? { pieces: suyas } : { pieces: tabs[0]?.mat ? conTabla(built.pieces, tabs[0].mat.t, tabs[0].mat.esp, veta) : built.pieces, veta },
+    hojas: hojasTexto(tabs.length > 1 ? tabs.map((t) => ({ nombre: t.nombre, hojas: lectorPlan(suyas, t.idx, sheetOf(cfg), { veta: t.veta })().sheets.length })) : [{ nombre: 'tablero', hojas: planes.board().sheets.length }]),
     lines,
     priceCents,
     fleteCents,
@@ -119,7 +127,7 @@ export function projectTotals(mods: ProjMod[], cfg: QuoterConfig, types: Record<
     edge: { d: raw.d * 1.1, g: raw.g * 1.1 },
     modules: mods.reduce((a, m) => a + Math.max(1, Math.round(m.state.opts.iguales || 1)), 0),
     notes: [...new Set(results.flatMap((r) => r.built.notes).filter((n) => !n.startsWith('Precio amarrado')))],
-  }, planesDe(built.pieces, cfg, veta))
+  }, planes)
 }
 
 const KEY = (businessId: string) => `houselite-biblioteca-${businessId}`

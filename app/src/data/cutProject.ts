@@ -10,7 +10,7 @@ import type { QuoterConfig } from './quoter'
 import type { SavedPlan } from './sheetPlan'
 
 export type Edge = '' | 'D' | 'G'
-export type CutMaterial = { id: string; name: string; esp: number; l: number; a: number; /** Precio de la hoja ($). */ price: number; /** Con veta: las piezas no se giran. */ veta: boolean; /** Retazos u hojas que ya tienes de este material (mm): se usan primero y no se cobran. */ stock?: StockSheet[] }
+export type CutMaterial = { id: string; name: string; /** De qué es, como lo dicen las piezas de la obra (madera, mdf…). */ tabla?: string; esp: number; l: number; a: number; /** Precio de la hoja ($). */ price: number; /** Con veta: las piezas no se giran. */ veta: boolean; /** El mueble trae otro igual, liso (ver `Tabla.aparte`). */ aparte?: boolean; /** Retazos u hojas que ya tienes de este material (mm): se usan primero y no se cobran. */ stock?: StockSheet[] }
 export type StockSheet = { l: number; a: number; q: number }
 export type Unit = 'mm' | 'cm' | 'in'
 export type CutPiece = {
@@ -79,7 +79,7 @@ const edgeStr = (p: CutPiece) => `${p.c1 || '-'}${p.c2 || '-'}${p.l1 || '-'}${p.
 const bisagras = (alto: number) => (alto <= 900 ? 2 : alto <= 1500 ? 3 : alto <= 2000 ? 4 : 5)
 /** Piezas de Bases (las de un mueble u obra) a piezas del despiece; los fondos de 3 mm van en su propio material. */
 export function fromBases(pieces: BPiece[], board: CutMaterial, back: CutMaterial): CutPiece[] {
-  return pieces.filter((p) => p.q > 0).map((p) => newPiece(p.mdf ? back.id : board.id, { name: p.n, l: p.l, a: p.a, qty: p.q, ...(p.fiel && { fiel: true as const }), ...edgesOf(p.mdf ? '----' : p.e), groove: !!p.ranura, drills35: /^Puerta/i.test(p.n) ? bisagras(Math.max(p.l, p.a)) : 0 }))
+  return pieces.filter((p) => p.q > 0).map((p) => newPiece(p.mdf ? back.id : board.id, { name: p.n, l: p.l, a: p.a, qty: p.q, ...(p.fiel && { fiel: true as const }), ...(p.giro && { giro: p.giro }), ...edgesOf(p.mdf ? '----' : p.e), groove: !!p.ranura, drills35: /^Puerta/i.test(p.n) ? bisagras(Math.max(p.l, p.a)) : 0 }))
 }
 
 /** Lo más que se puede pedir de una misma pieza en un renglón. */
@@ -200,7 +200,7 @@ export function orderText(p: CutProject, quote: CutQuote, business: string): str
  * Rojo = corte de las piezas, azul = número y medida (grabado), negro = orilla de la hoja (para ubicar; se apaga la capa).
  * `only` deja una sola hoja (índice de plan y de hoja), por si la cama del láser es chica.
  */
-export function planLightburn(quote: CutQuote, numOf: (planIdx: number, pieceIdx: number) => number, only?: { plan: number; sheet: number }): string {
+export function planLightburn(quote: CutQuote, numOf: (planIdx: number, pieceIdx: number) => string | number, only?: { plan: number; sheet: number }): string {
   const out: string[] = []
   let ox = 0, maxH = 0
   quote.plans.forEach((pl, pi) => pl.layout.sheets.forEach((s, si) => {
@@ -223,7 +223,7 @@ export function planLightburn(quote: CutQuote, numOf: (planIdx: number, pieceIdx
  * Plan de corte en DXF (para abrirlo en AutoCAD, en un programa de CNC o mandarlo al proveedor): las hojas una junto a
  * otra, cada pieza como rectángulo con su número. Medidas en mm; capas HOJA, PIEZA y TEXTO.
  */
-export function planDxf(quote: CutQuote, numOf: (planIdx: number, pieceIdx: number) => number): string {
+export function planDxf(quote: CutQuote, numOf: (planIdx: number, pieceIdx: number) => string | number): string {
   const out: string[] = ['0', 'SECTION', '2', 'ENTITIES']
   const line = (layer: string, x1: number, y1: number, x2: number, y2: number) => out.push('0', 'LINE', '8', layer, '10', String(x1), '20', String(y1), '11', String(x2), '21', String(y2))
   const rect = (layer: string, x: number, y: number, w: number, h: number) => { line(layer, x, y, x + w, y); line(layer, x + w, y, x + w, y + h); line(layer, x + w, y + h, x, y + h); line(layer, x, y + h, x, y) }

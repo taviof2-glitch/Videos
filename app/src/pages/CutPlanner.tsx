@@ -1,390 +1,585 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Copy, Plus, Undo2, X } from 'lucide-react'
-import { calcBase, defaultOpts, defaultValues, edgeText, TEMPLATES, writeSct, type BPiece } from '../data/bases'
-import { cutList, DEFAULT_SPECS, KIND_LABEL, type FurnitureKind } from '../data/cutlist'
+import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowLeft, ChevronDown, Copy, Lock, Plus, Undo2, X } from 'lucide-react'
+import { calcBase, defaultOpts, defaultValues, edgeText, TEMPLATES, tablerosDe, writeSct, type BPiece, type Edges, type Sheet } from '../data/bases'
+import { cutList, DEFAULT_SPECS, KIND_LABEL, lectorPlan, type FurnitureKind } from '../data/cutlist'
 import { fromCutPieces } from '../data/labels'
 import { listQuotes } from '../data/quotes'
-import { takeCutInbox } from '../ui/ToCuts'
 import { readSct } from '../data/priceLearning'
-import { cutSize, fmtLen, planDxf, planLightburn, toMm, UNIT_LABEL, type StockSheet, type Unit } from '../data/cutProject'
+import { readPieces } from '../data/piecesReader'
+import { pieceCodes, sawSteps, slotsDe, type PlanSlot, type SavedPlan } from '../data/sheetPlan'
+import { cortecloudJson, cutSize, edgesOf, fmtLen, ladosDe, MAX_QTY, newMaterial, newPiece, newProject, orderText, planDxf, planLightburn, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, toMm, UNIT_LABEL, type CutMaterial, type CutPiece, type CutPrices, type CutProject, type CutQuote, type StockSheet, type Unit } from '../data/cutProject'
 import { droppedNote } from '../data/docs'
 import { listOffcuts, saveOffcuts } from '../data/offcuts'
-import { cortecloudJson, fromBases, MAX_QTY, newMaterial, newPiece, newProject, orderText, parsePieces, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, type CutPiece, type CutPrices, type CutProject, type Edge } from '../data/cutProject'
 import { listJobs } from '../data/jobs'
 import { bestPrice, listMaterials } from '../data/materials'
 import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
-import NumField from '../ui/NumField'
-import { useToast } from '../ui/Toast'
-import { useDocs } from '../ui/useDocs'
 import type { Business } from '../data/types'
-import { shopData } from '../data/workshop'
+import { cutPlan, guardarLista, hasMarks, shopData, type HojasLista } from '../data/workshop'
+import Captura, { VistaPrevia, type Nueva } from '../ui/cortes/Captura'
+import { EligeAcomodo, lasCortadas, lectorDe, nombreHoja, useAcomodo, VisorHojas, type Grupo, type Slot } from '../ui/cortes/Hojas'
+import { esFondo, fondoNuevo, materialesDeMueble, materialLeido, tablasDe } from '../ui/cortes/materiales'
+import PiezaDibujo from '../ui/cortes/PiezaDibujo'
+import NumField from '../ui/NumField'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
-import { sheetSvg } from '../ui/sheetSvg'
+import { pieceSvg, sheetSvg } from '../ui/sheetSvg'
+import { useToast } from '../ui/Toast'
+import { putCutReturn, takeCutInbox } from '../ui/ToCuts'
+import { useDocs } from '../ui/useDocs'
 
-const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
-const NEXT: Record<Edge, Edge> = { '': 'D', D: 'G', G: '' }
-const SIDES: ['c1' | 'c2' | 'l1' | 'l2', string][] = [['c1', 'L1'], ['c2', 'L2'], ['l1', 'A1'], ['l2', 'A2']]
 const DRAFT = (b: Business) => `houselite-cortes-${b.id}`
-type Dir = 'auto' | 'largo' | 'ancho'
+/** Una hoja ya cortada: `ids` dice qué pieza de la lista es cada lugar, para que no se pierda al agregar o quitar otras. */
+type HojaCortada = { n: number; sheet: Sheet; ids: string[] }
+/** El despiece con lo de esta pantalla: el acomodo de cada material, las hojas ya cortadas y de dónde vino. */
+type Lista = CutProject & { planes?: Record<string, Slot>; cortadas?: Record<string, HojaCortada[]>; vuelta?: { a: string; pieces: BPiece[]; veta?: boolean }; obra?: string }
 
-/** Despiece libre: piezas con cantos, perforaciones y ranura; optimiza por material, cotiza el servicio y exporta para el proveedor. */
+const lista = (x: CutPiece) => x.l > 0 && x.a > 0 && x.qty > 0
+const edgeOf = (x: CutPiece) => `${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}` as Edges
+/** Una pieza de la lista como la leen el acomodo, las letras y la obra, a la medida de corte. */
+const aBase = (p: CutProject, x: CutPiece, m?: CutMaterial): BPiece & { caz?: number } => ({ n: x.name || 'Pieza', ...cutSize(p, x), q: x.qty, e: edgeOf(x), ...(x.fiel && { fiel: true as const }), ...(esFondo(m) && { mdf: true }), ...(x.groove && { ranura: true }), ...(x.drills35 > 0 && { caz: x.drills35 }) })
+/** Cuántas copias de cada pieza están ya en hojas cortadas. */
+const yaCortadas = (p: Lista) => { const m = new Map<string, number>(); for (const h of Object.values(p.cortadas ?? {}).flat()) for (const id of h.ids) m.set(id, (m.get(id) ?? 0) + 1); return m }
+
+/** Las piezas de cada material, con sus letras y sus reglas, como las acomoda y las dibuja la pantalla. */
+function gruposDe(q: Lista, sierra: number, refile: number): (Grupo & { ids: string[]; mat: CutMaterial })[] {
+  const v = q.pieces.filter(lista), letra = pieceCodes(v.map((x) => aBase(q, x, q.materials.find((m) => m.id === x.materialId))))
+  return q.materials.flatMap((m): (Grupo & { ids: string[]; mat: CutMaterial })[] => {
+    const suyas = v.flatMap((x, i) => (x.materialId === m.id ? [{ x, cod: letra[i] }] : []))
+    if (!suyas.length) return []
+    const ids = suyas.map((s) => s.x.id), at = new Map(ids.map((id, i) => [id, i]))
+    return [{
+      id: m.id, nombre: `${m.name} ${m.esp} mm`, mat: m, ids, cods: suyas.map((s) => s.cod),
+      pieces: suyas.map((s) => aBase(q, s.x, m)), idx: suyas.map((_, i) => i),
+      spec: { l: m.l, a: m.a, sierra: q.sierra ?? sierra, refile: esFondo(m) ? 0 : (q.refile ?? refile) },
+      opts: { lock: suyas.map((s) => !!s.x.fijo), turn: suyas.map((s) => s.x.giro), goal: q.goal, stock: m.stock, mode: q.dir, veta: m.veta },
+      cortadas: (q.cortadas?.[m.id] ?? []).filter((h) => h.ids.every((id) => at.has(id))).map((h) => ({ n: h.n, sheet: { ...h.sheet, placed: h.sheet.placed.map((s, k) => ({ ...s, i: at.get(h.ids[k])! })) } })),
+    }]
+  })
+}
+
+const CALMA_MS = 350
+/** El valor más nuevo, pero solo cuando el teclado descansa: acomodar las hojas a media tecla traba lo que se escribe. `prepara` parte el trabajo pesado para que entre una parte y otra quepa una tecla. */
+function useCalma<T>(v: T, prepara: (v: T) => (() => void)[]): T {
+  const [listo, setListo] = useState(v)
+  const tecla = useRef(-CALMA_MS)
+  useEffect(() => {
+    const f = () => { tecla.current = performance.now() }
+    document.addEventListener('keydown', f, true); document.addEventListener('input', f, true)
+    return () => { document.removeEventListener('keydown', f, true); document.removeEventListener('input', f, true) }
+  }, [])
+  const antes = useRef(prepara)
+  useEffect(() => { antes.current = prepara })
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>, partes: (() => void)[] | undefined
+    const mira = () => {
+      const falta = CALMA_MS - (performance.now() - tecla.current)
+      if (falta > 0) { t = setTimeout(mira, falta); return }
+      partes ??= antes.current(v)
+      const una = partes.shift()
+      if (!una) return startTransition(() => setListo(v))
+      una()
+      t = setTimeout(mira)
+    }
+    mira()
+    return () => clearTimeout(t)
+  }, [v])
+  return listo
+}
+
+/** Un renglón de la lista. Solo se vuelve a pintar el que cambia: con listas largas escribir sigue ligero. */
+const Fila = memo(function Fila({ x, cod, abierta, marcada, u, mats, hace }: { x: CutPiece; cod: string; abierta: boolean; marcada: boolean; u: Unit; mats: CutMaterial[]; hace: React.RefObject<{ cambia: (id: string, patch: Partial<CutPiece>) => void; abre: (id: string) => void; marca: (id: string) => void; otra: (id: string) => void; quita: (id: string) => void }> }) {
+  const f = (mm: number) => fmtLen(mm, u), m = mats.find((y) => y.id === x.materialId)
+  const set = (patch: Partial<CutPiece>) => hace.current.cambia(x.id, patch)
+  const giro = x.giro ?? (x.fijo || m?.veta ? 'largo' : 'libre')
+  const cantos = [x.c1, x.c2, x.l1, x.l2].filter(Boolean).length
+  const len = (mm: number, k: 'l' | 'a') => <NumField decimals value={mm > 0 ? Number(f(mm)) : undefined} min={Number(f(1))} max={Number(f(6000))} onCommit={(n) => set({ [k]: toMm(n, u) })} />
+  const count = (n: number, k: 'drills35' | 'drills5', max: number) => <NumField value={n || undefined} min={0} max={max} placeholder="0" onCommit={(v) => set({ [k]: v })} onClear={() => set({ [k]: 0 })} />
+  return (
+    <li id={`pz-${x.id}`} className={`corte-fila ${marcada ? 'sel' : ''}`}>
+      <div className="corte-fila-top">
+        <button type="button" className="corte-cod" aria-label={`Ver la pieza ${cod} en las hojas`} aria-pressed={marcada} onClick={() => hace.current.marca(x.id)}>{cod}</button>
+        <button type="button" className="cut-row" aria-expanded={abierta} onClick={() => hace.current.abre(abierta ? '' : x.id)}><strong className="num">{f(x.l)} × {f(x.a)} <span className="corte-q">× {x.qty}</span></strong><span>{x.name || 'Pieza'}{cantos ? ` · ${cantos} ${cantos === 1 ? 'canto' : 'cantos'}` : ''}{x.groove ? ' · ranura' : ''}{x.giro === 'cruz' ? ' · girada' : x.giro === 'largo' || x.fijo ? ' · sin girar' : x.giro === 'libre' && m?.veta ? ' · como caiga' : ''}{mats.length > 1 && m ? ` · ${m.name}` : ''}</span><ChevronDown size={16} aria-hidden /></button>
+        <button type="button" className="icon-btn" aria-label={`Quitar la pieza ${cod}`} onClick={() => hace.current.quita(x.id)}><X aria-hidden /></button>
+      </div>
+      {abierta && <div className="corte-edita">
+        <label><small>Nombre</small><input value={x.name} onChange={(e) => set({ name: e.target.value })} placeholder="Ej. Lateral" /></label>
+        <div className="cut-piece-nums">
+          <label><small>Largo ({UNIT_LABEL[u]})</small>{len(x.l, 'l')}</label>
+          <label><small>Ancho ({UNIT_LABEL[u]})</small>{len(x.a, 'a')}</label>
+          <label><small>Cuántas</small><NumField value={x.qty} min={1} max={MAX_QTY} onCommit={(n) => set({ qty: n })} /></label>
+        </div>
+        {mats.length > 1 && <label><small>Material</small><select value={x.materialId} onChange={(e) => set({ materialId: e.target.value })}>{mats.map((y) => <option key={y.id} value={y.id}>{y.name} {y.esp} mm</option>)}</select></label>}
+        <PiezaDibujo cantos={x} onCantos={(c) => set({ c1: c.c1, c2: c.c2, l1: c.l1, l2: c.l2 })} largo={f(ladosDe(x).L)} ancho={f(ladosDe(x).A)} veta={m?.veta} ranura={x.groove} cazoletas={x.drills35} />
+        <div role="group" aria-label="Cómo va en la hoja" className="chips wrap">
+          {([['libre', 'Como caiga'], ['largo', 'Sin girar'], ['cruz', 'Girada']] as const).map(([k, n]) => <button key={k} type="button" className={`chip ${giro === k ? 'on' : ''}`} aria-pressed={giro === k} onClick={() => set({ giro: k, fijo: undefined })}>{n}</button>)}
+        </div>
+        <label className="check"><input type="checkbox" checked={x.groove} onChange={(e) => set({ groove: e.target.checked })} /><span>Lleva ranura para el fondo</span></label>
+        <div className="cut-piece-nums">
+          <label><small>Cazoletas de bisagra</small>{count(x.drills35, 'drills35', 99)}</label>
+          <label><small>Barrenos de 5 mm</small>{count(x.drills5, 'drills5', 999)}</label>
+        </div>
+        <label><small>Nota</small><input value={x.note} onChange={(e) => set({ note: e.target.value })} /></label>
+        <div className="quick">
+          <button type="button" className="btn ghost small" onClick={() => hace.current.otra(x.id)}><Copy size={15} aria-hidden /> Otra igual</button>
+          <button type="button" className="btn ghost small" onClick={() => hace.current.abre('')}>Listo</button>
+        </div>
+      </div>}
+    </li>
+  )
+})
+
+/** Lista de cortes: se meten las piezas, la app acomoda las hojas, dice cuánto cuesta y saca el plan, las etiquetas y los archivos. */
 export default function CutPlanner({ business }: { business: Business }) {
   const { cfg } = quoterSettings(business)
-  const [p, setPRaw] = useState<CutProject>(() => { try { const d = JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as CutProject | null; return d?.materials?.length ? d : newProject(cfg) } catch { return newProject(cfg) } })
+  const navigate = useNavigate()
+  const nuevo = (): Lista => ({ ...newProject(cfg), pieces: [] })
+  const [p, setPRaw] = useState<Lista>(() => { try { const d = JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as Lista | null; return d?.materials?.length ? { ...d, pieces: d.pieces.filter((x) => lista(x) || x.name) } : nuevo() } catch { return nuevo() } })
   // Deshacer: guarda cómo estaba antes de cada cambio (los que llegan seguidos, como teclear, cuentan como uno).
-  const [past, setPast] = useState<CutProject[]>([])
-  const [lastAt, setLastAt] = useState(0)
-  const setP = (next: CutProject) => { const now = Date.now(); if (now - lastAt > 1200) setPast((h) => [...h.slice(-29), p]); setLastAt(now); setPRaw(next) }
-  const undo = () => { const prev = past[past.length - 1]; if (!prev) return; setPast(past.slice(0, -1)); setLastAt(0); setPRaw(prev); setOpen(''); say('Listo, se deshizo el último cambio.') }
-  // La pieza abierta para editar (las demás se ven en un renglón) y la captura rápida.
-  const [open, setOpen] = useState('')
-  const [quick, setQuick] = useState({ l: '', a: '', q: '1', n: '' })
-  const [showCuts, setShowCuts] = useState(false)
-  const [prices, setPrices] = useState<CutPrices>(pricesOf(business, cfg))
-  const [paste, setPaste] = useState('')
+  const [past, setPast] = useState<Lista[]>([])
+  const lastAt = useRef(0)
+  const setP = (next: Lista, suelto = false) => { const now = Date.now(); if (suelto || now - lastAt.current > 1200) setPast((h) => [...h.slice(-29), p]); lastAt.current = suelto ? 0 : now; setPRaw(next) }
   const { toast, say } = useToast()
-  const [quickErr, setQuickErr] = useState('')
-  const [showPlan, setShowPlan] = useState(true)
+  const undo = () => { const prev = past[past.length - 1]; if (!prev) return; setPast(past.slice(0, -1)); lastAt.current = 0; setPRaw(prev); setOpen(''); say('Listo, se deshizo el último cambio.') }
+  const [open, setOpen] = useState('')
   const [sel, setSel] = useState('')
+  const [prices, setPrices] = useState<CutPrices>(pricesOf(business, cfg))
+  /** Lo que se trajo de un archivo, una obra o un mueble y falta revisar. */
+  const [porEntrar, setPorEntrar] = useState<{ titulo: string; filas: Nueva[]; malas?: ReturnType<typeof readPieces>['malas']; color?: string; mueble?: boolean; obra?: string; veta?: boolean }>()
+  const [matNueva, setMatNueva] = useState('')
+  const [visor, setVisor] = useState<{ id: string; si: number }>()
+  const [kept, setKept] = useState('')
+  const [obraId, setObraId] = useState('')
+  const [guardada, setGuardada] = useState('')
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const quotes = useLiveQuery(() => listQuotes(business.id), [business.id])
+  const saved = useDocs<Lista>(business.id, 'cutProject')
   const shopMats = listMaterials(business).filter((m) => /hoja/i.test(m.unit))
-  // El acomodo solo se vuelve a calcular cuando cambia algo que lo mueve (medidas, cantidades, materiales, opciones de
-  // corte): escribir el nombre del proyecto, del cliente, de una pieza o una nota no lo toca.
-  const cutKey = JSON.stringify([p.pieces.map((x) => [x.id, x.materialId, x.l, x.a, x.qty, x.c1, x.c2, x.l1, x.l2, x.drills35, x.drills5, x.groove, x.fijo, x.giro]), p.materials, p.sierra, p.refile, p.dir, p.goal, p.descCanto, p.cantoDmm, p.cantoGmm])
-  const [cut, setCut] = useState({ key: cutKey, p })
-  if (cut.key !== cutKey) setCut({ key: cutKey, p })
-  const cutP = cut.key === cutKey ? cut.p : p
-  const laid = useMemo(() => quoteProject(cutP, prices, cfg.sierra, cfg.refile), [cutP, prices, cfg.sierra, cfg.refile])
-  // Los nombres se toman de lo que hay ahora en pantalla.
-  const quote = useMemo(() => { const name = new Map(p.pieces.map((x) => [x.id, x.name || 'Pieza'])); return { ...laid, plans: laid.plans.map((pl) => ({ ...pl, pieces: pl.pieces.map((bp, i) => ({ ...bp, n: name.get(pl.ids[i]) ?? bp.n })) })) } }, [laid, p.pieces])
-  // Los tres modos de corte, para ver de un vistazo cuál gasta menos hojas y cortes. Los dos que no están elegidos se
-  // calculan después, sin detener lo que se está tecleando.
-  const lateP = useDeferredValue(cutP)
-  const figures = (q: typeof laid) => ({ sheets: q.plans.reduce((a, x) => a + x.sheets, 0), cuts: q.cutCount, m: q.cutM })
-  const others = useMemo(() => Object.fromEntries((['auto', 'largo', 'ancho'] as const).filter((k) => k !== (lateP.dir ?? 'auto')).map((k) => [k, figures(quoteProject({ ...lateP, dir: k }, prices, cfg.sierra, cfg.refile))])) as Partial<Record<Dir, ReturnType<typeof figures>>>, [lateP, prices, cfg.sierra, cfg.refile])
-  const modesReady = lateP === cutP
-  const modes: Partial<Record<Dir, ReturnType<typeof figures>>> = { ...(modesReady ? others : {}), [p.dir ?? 'auto']: figures(laid) }
-  const bestMode = modesReady ? (['auto', 'largo', 'ancho'] as const).reduce((a, k) => { const x = modes[k], y = modes[a]; return x && y && (x.sheets < y.sheets || (x.sheets === y.sheets && x.m < y.m)) ? k : a }, 'auto' as Dir) : undefined
-  const numOf = (id: string) => p.pieces.findIndex((x) => x.id === id) + 1
-  const sierra = p.sierra ?? cfg.sierra, refile = p.refile ?? cfg.refile
-  const selPiece = p.pieces.find((x) => x.id === sel)
-  // Las medidas se guardan en mm; aquí se leen y se teclean en la unidad elegida.
-  const u: Unit = p.unit ?? 'mm'
-  const f = (mm: number) => fmtLen(mm, u)
-  const inU = (s: string) => toMm(num(s), u)
-  /** Una medida en la unidad elegida: se guarda en mm al salir del campo y se pone al día sola si cambia de fuera (deshacer, abrir un guardado, cambiar de unidad). */
-  const len = (mm: number, set: (mm: number) => void, o: { min?: number; max?: number; empty?: boolean } = {}) => (
-    <NumField decimals value={mm > 0 ? Number(f(mm)) : undefined} min={Number(f(o.min ?? 1))} max={Number(f(o.max ?? 6000))} unit={UNIT_LABEL[u]} onCommit={(n) => set(toMm(n, u))} {...(o.empty && { onClear: () => set(0) })} />
-  )
-  /** Una cuenta (retazos, perforaciones): vacío es cero. */
-  const count = (n: number, set: (n: number) => void, max: number) => <NumField value={n || undefined} min={0} max={max} placeholder="0" onCommit={set} onClear={() => set(0)} />
-  const totalSheets = quote.plans.reduce((a, x) => a + x.sheets, 0), totalStock = quote.plans.reduce((a, x) => a + x.stockUsed, 0)
   const yard = listOffcuts(business)
-  const setStock = (id: string, stock: StockSheet[]) => setP({ ...p, materials: p.materials.map((x) => (x.id === id ? { ...x, stock } : x)) })
-  const addQuick = () => {
-    const l = inU(quick.l), a = inU(quick.a)
-    if (!(l > 0 && a > 0)) return setQuickErr('Pon largo y ancho para agregar la pieza.')
-    const last = p.pieces[p.pieces.length - 1]
-    const want = Math.max(1, Math.round(num(quick.q)) || 1)
-    setP({ ...p, pieces: [...p.pieces.filter((x) => x.l > 0 || x.a > 0 || x.name), newPiece(last?.materialId ?? p.materials[0].id, { l, a, qty: Math.min(MAX_QTY, want), name: quick.n.trim() })] })
-    setQuick({ l: '', a: '', q: '1', n: '' }); setQuickErr('')
-    if (want > MAX_QTY) say(`Se pusieron ${MAX_QTY}: es lo más que cabe en un renglón.`)
-    document.getElementById('cut-quick-l')?.focus()
-  }
-  const [kept, setKept] = useState('')
-  const keepOffcuts = async () => {
-    const drafts = quote.plans.flatMap((pl) => pl.offcuts.map((o) => ({ l: o.w, a: o.h, esp: pl.material.esp, color: pl.material.name, kind: (pl.material.esp <= 6 ? 'fondo' : 'tablero') as 'fondo' | 'tablero', from: p.name || 'Lista de cortes' })))
-    const got = await saveOffcuts(business.id, drafts)
-    say(`Se guardaron ${got.length} retazos en tu retacera.`)
-    setKept(offKey)
-  }
-  const offKey = quote.plans.map((pl) => pl.offcuts.map((o) => `${o.w}x${o.h}`).join(',')).join('|')
-  // Cómo va cada pieza: lo que se eligió, o según la veta del material.
-  const giroOf = (x: CutPiece) => x.giro ?? (x.fijo || p.materials.find((m) => m.id === x.materialId)?.veta ? 'largo' : 'libre')
-  const edgeSum = (x: CutPiece) => [x.c1, x.c2, x.l1, x.l2].filter(Boolean).length
-  const readCsv = async (file?: File) => { if (!file) return; const got = parsePieces(await file.text(), p.materials[0].id); setP({ ...p, pieces: [...p.pieces.filter((x) => x.l > 0), ...got] }); say(got.length ? `Se agregaron ${got.length} renglones del archivo.` : 'No encontré piezas en ese archivo (largo, ancho, cantidad, nombre).') }
-  const tapSheet = (pl: (typeof quote.plans)[number], e: React.MouseEvent) => {
-    const i = (e.target as Element).closest('[data-i]')?.getAttribute('data-i')
-    if (i == null) return setSel('')
-    const id = pl.ids[Number(i)]
-    setSel(sel === id ? '' : id)
-  }
-  const printPlan = () => {
-    const edge = (x: CutPiece) => edgeText(`${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}`)
-    const rows = p.pieces.filter((x) => x.l > 0 && x.a > 0 && x.qty > 0).map((x) => `<tr><td><b>${numOf(x.id)}</b></td><td>${escHtml(x.name || 'Pieza')}</td><td>${f(Math.max(x.l, x.a))} × ${f(Math.min(x.l, x.a))}${p.descCanto ? `<br><small>corte ${f(cutSize(p, x).l)} × ${f(cutSize(p, x).a)}</small>` : ''}</td><td>${x.qty}</td><td>${escHtml(p.materials.find((m) => m.id === x.materialId)?.name ?? '')}</td><td>${escHtml(edge(x))}${x.groove ? ' · ranura' : ''}${x.drills35 ? ` · ${x.drills35} cazoletas` : ''}${x.note ? ` · ${escHtml(x.note)}` : ''}</td><td class="chk"></td></tr>`).join('')
-    const maps = quote.plans.map((pl) => pl.layout.sheets.map((s, i) => `<div class="hoja"><p><b>${escHtml(pl.material.name)} ${pl.material.esp} mm</b> · ${s.size ? 'retazo' : 'hoja'} ${i + 1} de ${pl.layout.sheets.length} · ${f(s.size?.l ?? pl.material.l)} × ${f(s.size?.a ?? pl.material.a)} ${UNIT_LABEL[u]} · aprovecha ${s.usedPct} %</p>${sheetSvg(pl, i, pl.ids.map(numOf), -1, f, showCuts)}</div>`).join('')).join('')
-    void openPrint(`Plan de corte · ${p.name || 'Despiece'}`, `<style>table{border-collapse:collapse;width:100%;margin:0 0 6mm}td,th{border:1px solid #999;padding:1.5mm 2mm;text-align:left;font-size:11px}.chk{width:8mm}.hoja{break-inside:avoid;margin:0 0 6mm}.hoja p{margin:0 0 1mm}.hoja svg{width:100%;height:auto}</style><p>${p.customer ? `Cliente: ${escHtml(p.customer)} · ` : ''}${quote.pieceCount} piezas · ${totalSheets} ${totalSheets === 1 ? 'hoja' : 'hojas'}${totalStock ? ` y ${totalStock} ${totalStock === 1 ? 'retazo' : 'retazos'}` : ''}${quote.tooBigCount ? ` · ${quote.tooBigCount} ${quote.tooBigCount === 1 ? 'pieza no cabe' : 'piezas no caben'} en la hoja` : ''} · medidas en ${UNIT_LABEL[u]}${p.descCanto ? ' · canto descontado' : ''} · disco ${sierra} mm · refilado ${refile} mm · ${quote.cutM} m de corte</p><p><span style="color:#1f8a4c">▬</span> canto delgado · <span style="color:#d2691e">▬</span> canto grueso · rayado = retazo</p><table><tr><th>#</th><th>Pieza</th><th>Medida (${UNIT_LABEL[u]})</th><th>Cant.</th><th>Material</th><th>Cantos y notas</th><th>✓</th></tr>${rows}</table>${maps}`)
-  }
+
+  // ── Medidas ──
+  const u: Unit = p.unit ?? 'mm'
+  const f = useMemo(() => (mm: number) => fmtLen(mm, u), [u])
+  const len = (mm: number, set: (mm: number) => void, o: { min?: number; empty?: boolean } = {}) => (
+    <NumField decimals value={mm > 0 ? Number(f(mm)) : undefined} min={Number(f(o.min ?? 1))} max={Number(f(6000))} unit={UNIT_LABEL[u]} onCommit={(n) => set(toMm(n, u))} {...(o.empty && { onClear: () => set(0) })} />
+  )
+  const sierra = p.sierra ?? cfg.sierra, refile = p.refile ?? cfg.refile
+
+  // ── Acomodo: va detrás de lo que se escribe, sin detenerlo ──
+  const q = useCalma(p, (x) => gruposDe(x, cfg.sierra, cfg.refile).map((g) => () => { lectorDe(g)() }))
+  const grupos = useMemo(() => gruposDe(q, cfg.sierra, cfg.refile), [q, cfg.sierra, cfg.refile])
+  const cods = useMemo(() => new Map(grupos.flatMap((g) => g.ids.map((id, i) => [id, g.cods[i]] as const))), [grupos])
+  const guardado = useMemo(() => Object.fromEntries(grupos.map((g) => { const l = lectorDe(g); return [g.id, [q.planes?.[g.id], ...slotsDe(q.sheetPlan)].find((s) => s && l.guardado({ at: '', tablero: s }))] })), [grupos, q.planes, q.sheetPlan])
+  const { planes, buscando } = useAcomodo(grupos, guardado, (id, s) => setPRaw((x) => ({ ...x, planes: { ...x.planes, [id]: s } })))
+  /** El mismo acomodo que se ve, con la huella que usan las cuentas, los guardados y las demás pantallas. */
+  const paraTodos = (g: Grupo): Slot => lectorDe({ ...g, cortadas: [] }).paraGuardar(planes[g.id])
+  // De dos en dos materiales: es lo que cabe en un acomodo guardado.
+  const quote = useMemo((): CutQuote => {
+    const partes: CutQuote[] = []
+    for (let i = 0; i < Math.max(1, grupos.length); i += 2) {
+      const par = grupos.slice(i, i + 2)
+      const sheetPlan: SavedPlan = { at: '', ...(par[0] && { tablero: paraTodos(par[0]) }), ...(par[1] && { fondo: paraTodos(par[1]) }) }
+      partes.push(quoteProject({ ...q, sheetPlan, materials: par.map((g) => g.mat) }, prices, cfg.sierra, cfg.refile))
+    }
+    const suma = (k: { [K in keyof CutQuote]: CutQuote[K] extends number ? K : never }[keyof CutQuote]) => Math.round(partes.reduce((s, x) => s + x[k], 0) * 10) / 10
+    return { plans: partes.flatMap((x) => x.plans), cutM: suma('cutM'), cutCount: suma('cutCount'), boardsCents: suma('boardsCents'), edgeD: suma('edgeD'), edgeG: suma('edgeG'), edgeCents: suma('edgeCents'), corteCents: suma('corteCents'), canteadoCents: suma('canteadoCents'), perforCents: suma('perforCents'), ranuraCents: suma('ranuraCents'), totalCents: suma('totalCents'), drills: suma('drills'), grooveM: suma('grooveM'), pieceCount: suma('pieceCount'), tooBigCount: suma('tooBigCount') }
+  }, [grupos, planes, q, prices, cfg.sierra, cfg.refile])
+  const totalSheets = quote.plans.reduce((a, x) => a + x.sheets, 0), totalStock = quote.plans.reduce((a, x) => a + x.stockUsed, 0)
+  const usado = Math.round(quote.plans.reduce((a, x) => a + x.usedPct * (x.sheets + x.stockUsed), 0) / Math.max(1, totalSheets + totalStock))
+  const cuantasHojas = `${totalSheets} ${totalSheets === 1 ? 'hoja' : 'hojas'}${totalStock ? ` + ${totalStock} ${totalStock === 1 ? 'retazo' : 'retazos'}` : ''}`
   const money = (c: number) => formatMoney(c, business.currency)
-  const saved = useDocs<CutProject>(business.id, 'cutProject')
+  const cortadas = Object.values(p.cortadas ?? {}).flat().length
 
-  useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify(p)) } catch { /* sin espacio */ } }, [business, p])
+  // Las tarjetas: con una pieza marcada, se resalta en todas.
+  const tarjetas = useMemo(() => grupos.map((g) => { const plan = planes[g.id], ya = lasCortadas(plan, g.cortadas); return { g, plan, ya, svgs: plan.sheets.map((_, si) => sheetSvg({ material: { ...g.mat, id: `t${g.id}` }, pieces: g.pieces, layout: plan }, si, g.cods, { fmt: f, min: 84, sel: g.ids.indexOf(sel), cortada: ya.has(si) })) } }), [grupos, planes, f, sel])
 
-  // Un mueble mandado desde Bases, el Cotizador o el Taller: abre un despiece nuevo con sus piezas (lo anterior queda en «Deshacer»).
-  useEffect(() => { const inbox = takeCutInbox(); if (inbox) addPieces(inbox.pieces, inbox.title, inbox.color, true) }, [])
+  // ── Guardar el borrador, un momento después de cada cambio ──
+  const ultimo = useRef(p)
+  const guardaBorrador = useRef(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify(ultimo.current)) } catch { /* sin espacio */ } })
+  useEffect(() => { ultimo.current = p; const t = setTimeout(() => guardaBorrador.current(), 400); return () => clearTimeout(t) }, [p])
+  useEffect(() => { const g = guardaBorrador.current; window.addEventListener('pagehide', g); return () => { window.removeEventListener('pagehide', g); g() } }, [])
 
-  const setPiece = (id: string, patch: Partial<CutPiece>) => setP({ ...p, pieces: p.pieces.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
-  const setMat = (id: string, patch: Partial<CutProject['materials'][number]>) => setP({ ...p, materials: p.materials.map((x) => (x.id === id ? { ...x, ...patch } : x)) })
-  const file = async (text: string, name: string, type: string) => {
-    const f = new File([text], name, { type })
-    if (canShareFiles()) await shareFile(f, name, p.name || 'Despiece').catch(() => downloadBlob(f, name))
-    else await downloadBlob(f, name)
+  // ── Cambios de la lista ──
+  const setMat = (id: string, patch: Partial<CutMaterial>) => { if (p.cortadas?.[id]?.length && Object.keys(patch).some((k) => k !== 'name' && k !== 'price')) return say('Ya cortaste hojas de este material. Quítales la marca para cambiarlo.'); setP({ ...p, materials: p.materials.map((x) => (x.id === id ? { ...x, ...patch } : x)) }) }
+  /** Lo que mueve todas las medidas no se cambia con hojas ya cortadas. */
+  const general = (patch: Partial<Lista>) => (cortadas ? say('Ya cortaste hojas de esta lista. Quítales la marca para cambiarlo.') : setP({ ...p, ...patch }))
+  const setStock = (id: string, stock: StockSheet[]) => setP({ ...p, materials: p.materials.map((x) => (x.id === id ? { ...x, stock } : x)) })
+  const acciones = {
+    cambia: (id: string, patch: Partial<CutPiece>) => {
+      const ya = yaCortadas(p).get(id) ?? 0
+      if (ya && ('l' in patch || 'a' in patch || 'materialId' in patch || (p.descCanto && ['c1', 'c2', 'l1', 'l2'].some((k) => k in patch)))) return say('Esa pieza ya está en una hoja cortada. Quita la marca de la hoja para cambiarla.')
+      if (ya && patch.qty !== undefined && patch.qty < ya) { say(`Ya cortaste ${ya} de esa pieza.`); patch = { ...patch, qty: ya } }
+      // Al corregir la medida a mano, el largo y el ancho se quedan como se escribieron.
+      const antes = p.pieces.find((x) => x.id === id), lados = antes && ('l' in patch || 'a' in patch) && !antes.fiel ? { l: ladosDe(antes).L, a: ladosDe(antes).A, fiel: true as const } : {}
+      setP({ ...p, pieces: p.pieces.map((x) => (x.id === id ? { ...x, ...lados, ...patch } : x)) })
+    },
+    abre: setOpen,
+    marca: (id: string) => setSel((s) => (s === id ? '' : id)),
+    otra: (id: string) => { const i = p.pieces.findIndex((x) => x.id === id); setP({ ...p, pieces: [...p.pieces.slice(0, i + 1), { ...p.pieces[i], id: newPiece('').id }, ...p.pieces.slice(i + 1)] }, true) },
+    quita: (id: string) => {
+      if (yaCortadas(p).get(id)) return say('Esa pieza ya está en una hoja cortada. Quita la marca de la hoja para quitarla.')
+      const antes = p
+      setP({ ...p, pieces: p.pieces.filter((x) => x.id !== id) }, true)
+      say('Se quitó la pieza.', () => setPRaw(antes))
+    },
   }
-  // Productos con medida estándar: los del Cotizador por medidas y todos los muebles de Bases, ya con sus cantos.
+  const hace = useRef(acciones)
+  useEffect(() => { hace.current = acciones })
+
+  // Las cajas que ya no están en la lista de materiales no cuentan como elegidas.
+  const matDe = p.materials.find((m) => m.id === matNueva) ?? p.materials.find((m) => !esFondo(m)) ?? p.materials[0]
+  /** Las piezas ya revisadas entran a la lista. */
+  const entra = (filas: Nueva[]) => {
+    const mats = [...p.materials]
+    const donde = (x: Nueva) => {
+      if (!x.material) return matDe.id
+      const m = materialLeido(x.material, mats, matDe, cfg, x.fondo)
+      if (!mats.includes(m)) mats.push(m)
+      return m.id
+    }
+    const nuevas = filas.map((x) => newPiece(donde(x), { name: x.n, l: x.l, a: x.a, qty: Math.min(MAX_QTY, x.q), ...x.cantos, fiel: true, ...(x.lock && { giro: 'largo' as const }) }))
+    setP({ ...p, materials: mats, pieces: [...p.pieces, ...nuevas] }, true)
+    const n = nuevas.reduce((s, x) => s + x.qty, 0)
+    const otros = mats.filter((m) => !p.materials.includes(m) && !(esFondo(m) && /^(fondo )?mdf$/i.test(m.name))).map((m) => `«${m.name}»`)
+    const aviso = otros.length ? ` ${otros.join(' y ')} ${otros.length > 1 ? 'son materiales nuevos: revisa su grueso, su precio y si llevan veta.' : 'es un material nuevo: revisa su grueso, su precio y si lleva veta.'}` : ''
+    if (filas.length > 1 || aviso) say(`${n === 1 ? 'Se agregó 1 pieza.' : `Se agregaron ${n} piezas.`}${aviso}`, () => setPRaw(p))
+  }
+  /** Un mueble con sus cantos: cada tablero y el fondo van en su material. */
+  function meteMueble(pcs: BPiece[], titulo: string, color?: string, fresh?: { veta?: boolean } & Partial<Lista>, veta?: boolean) {
+    const base: Lista = fresh ? { ...nuevo(), name: titulo } : p
+    const { veta: suVeta, ...resto } = fresh ?? {}
+    const board = base.materials.find((m) => m.id === matNueva && !esFondo(m)) ?? base.materials.find((m) => !esFondo(m))
+    const x = materialesDeMueble(pcs, { mats: base.materials, pieces: base.pieces, board }, cfg, { color, nueva: !!fresh, veta: fresh ? suVeta : veta, plan: fresh?.sheetPlan })
+    const disco = slotsDe(fresh?.sheetPlan).find((y) => y?.hoja && y !== fresh?.sheetPlan?.fondo)?.hoja
+    setP({ ...base, ...(disco && { sierra: disco.sierra, refile: disco.refile }), ...resto, name: base.name || titulo, materials: x.mats, pieces: [...base.pieces, ...x.pieces] }, true)
+  }
+  const propone = (pcs: BPiece[], titulo: string, extra: { color?: string; obra?: string; veta?: boolean } = {}) => {
+    if (!pcs.some((x) => x.q > 0)) return say('Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
+    setPorEntrar({ titulo, mueble: true, ...extra, filas: pcs.filter((x) => x.q > 0).map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, cantos: edgesOf(x.e), ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })) })
+  }
+  const revisado = (filas: Nueva[]) => {
+    if (!porEntrar) return
+    if (porEntrar.mueble) {
+      meteMueble(filas.map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, e: ['c1', 'c2', 'l1', 'l2'].map((k) => x.cantos[k as 'c1'] || '-').join('') as Edges, ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true as const }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })), porEntrar.titulo, porEntrar.color, undefined, porEntrar.veta)
+      say(`Se agregaron ${filas.reduce((s, x) => s + x.q, 0)} piezas de «${porEntrar.titulo}».`)
+    } else entra(filas)
+    if (porEntrar.obra) setObraId(porEntrar.obra)
+    setPorEntrar(undefined)
+  }
+
+  // Un mueble mandado desde el Cotizador o la obra: abre una lista nueva con sus piezas y el acomodo que ya traía (lo anterior queda en «Deshacer»).
+  useEffect(() => {
+    const x = takeCutInbox()
+    if (!x) return
+    // Con varios tableros, cada uno trae la suya.
+    const veta = x.veta ?? (tablerosDe(x.pieces).length > 1 ? undefined : [false, true].find((v) => { const idx = x.pieces.flatMap((y, i) => (!y.mdf && y.q > 0 ? [i] : [])); return !!lectorPlan(x.pieces, idx, { l: cfg.hojaL, a: cfg.hojaA, sierra: cfg.sierra, refile: cfg.refile }, { veta: v }).guardado(x.plan) }) ?? false)
+    const habia = p.pieces.length > 0
+    meteMueble(x.pieces, x.title, x.color, { veta, ...(x.plan && { sheetPlan: x.plan }), ...(x.volver && { vuelta: { a: x.volver, pieces: x.pieces, ...(veta !== undefined && { veta }) } }), ...(x.obra && { obra: x.obra.id }) })
+    if (habia) say(`Aquí está «${x.title}». Lo que tenías antes vuelve con «Deshacer».`)
+  }, [])
+
+  const leeArchivo = async (file?: File) => {
+    if (!file) return
+    const t = await file.text(), sct = readSct(t), nombre = file.name.replace(/\.\w+$/, '')
+    if (sct) return propone(sct.pieces, nombre)
+    if (/\.sct$/i.test(file.name)) return say('Ese archivo no es un proyecto de SketchCut (.sct).')
+    const r = readPieces(t, { veta: matDe.veta, actual: matDe.name, materiales: p.materials.map((m) => m.name), ...(u !== 'mm' && { unidad: u === 'cm' ? 'cm' as const : 'pulgada' as const }) })
+    if (!r.piezas.length) return say('No encontré piezas en ese archivo (largo, ancho, cantidad, nombre).')
+    setPorEntrar({ titulo: nombre, malas: r.malas, filas: r.piezas.map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, cantos: edgesOf(x.e), fiel: true, ...(x.lock && { lock: true }), ...(x.material && { material: x.material }), ...(x.duda && { duda: x.duda }) })) })
+  }
   const products = useMemo(() => {
-    const groups: Record<string, { k: string; n: string }[]> = { 'Cotizador (por medidas)': (Object.keys(DEFAULT_SPECS) as FurnitureKind[]).map((k) => ({ k: `med:${k}`, n: KIND_LABEL[k] })) }
+    const groups: Record<string, { k: string; n: string }[]> = { 'Por medidas': (Object.keys(DEFAULT_SPECS) as FurnitureKind[]).map((k) => ({ k: `med:${k}`, n: KIND_LABEL[k] })) }
     for (const t of TEMPLATES) if (t.key !== 'cocina' && t.key !== 'disenador') (groups[t.group] ??= []).push({ k: `base:${t.key}`, n: t.name })
     return Object.entries(groups)
   }, [])
-  // Cotizaciones del Cotizador que todavía no son obra.
-  const openQuotes = (quotes ?? []).filter((q) => q.quoter && !jobs?.some((j) => j.id === q.id)).slice(0, 40)
+  const opciones = useMemo(() => products.map(([g, list]) => <optgroup key={g} label={g}>{list.map((x) => <option key={x.k} value={x.k}>{x.n}</option>)}</optgroup>), [products])
+  const vivas = (jobs ?? []).filter((j) => j.job.stage !== 'liquidado')
+  const openQuotes = (quotes ?? []).filter((x) => x.quoter && !jobs?.some((j) => j.id === x.id)).slice(0, 40)
   function fromProduct(k: string) {
     const [kind, key] = k.split(':')
-    if (kind === 'med') return addPieces(fromCutPieces(cutList(DEFAULT_SPECS[key as FurnitureKind])), KIND_LABEL[key as FurnitureKind])
+    if (kind === 'med') return propone(fromCutPieces(cutList(DEFAULT_SPECS[key as FurnitureKind])), KIND_LABEL[key as FurnitureKind])
     const t = TEMPLATES.find((x) => x.key === key)
-    if (t) addPieces(calcBase({ key: t.key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, cfg).built.pieces, t.name)
+    if (t) propone(calcBase({ key: t.key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, cfg).built.pieces, t.name)
   }
   function fromJob(id: string) {
-    const j = jobs?.find((x) => x.id === id), q = j?.quote ?? quotes?.find((x) => x.id === id)
-    if (!q) return
-    addPieces(shopData(q, business).pieces, j?.title ?? q.title ?? `Cotización ${q.number}`, q.color)
+    const j = jobs?.find((x) => x.id === id), x = j?.quote ?? quotes?.find((y) => y.id === id)
+    if (j) { const { pieces } = shopData(x, business, j.job, j.title), conf = cutPlan(x, business, j.job, j.title); propone(pieces, j.title, { obra: j.id, color: x?.color, ...((tablerosDe(pieces).length < 2 || j.job.rotate != null) && { veta: conf.veta }) }) }
+    else if (x) propone(shopData(x, business).pieces, x.title || `Cotización ${x.number}`, { color: x.color })
   }
-  const cur = p
-  function addPieces(pcs: BPiece[], title: string, color?: string, fresh = false) {
-    const p = fresh ? { ...newProject(cfg), name: title } : cur
-    if (!pcs.length) return say('Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
-    const j = { title, quote: { color } }
-    const board = p.materials.find((m) => m.esp > 6) ?? newMaterial(cfg, j.quote?.color ? `Melamina ${j.quote.color}` : 'Melamina blanca')
-    const back = p.materials.find((m) => m.esp <= 6) ?? { ...newMaterial(cfg, 'Fondo MDF'), esp: 3, price: cfg.fondo }
-    const mats = [...p.materials.filter((m) => m.id !== board.id && m.id !== back.id), board, back]
-    const keep = p.pieces.filter((x) => x.l > 0 && x.a > 0)
-    setP({ ...p, name: p.name || j.title, materials: mats, pieces: [...keep, ...fromBases(pcs, board, back)] })
-    say(fresh ? `Aquí está el despiece de «${title}»: ${pcs.reduce((s, x) => s + x.q, 0)} piezas con sus medidas y cantos.${cur.pieces.some((x) => x.l > 0 && x.a > 0) ? ' Lo que tenías antes vuelve con «Deshacer».' : ''}` : `Se agregaron ${pcs.reduce((s, x) => s + x.q, 0)} piezas de «${j.title}», ya con sus cantos. Revisa las medidas.`)
+
+  // ── Hojas ya cortadas ──
+  const cortada = (id: string, si: number, ya: boolean) => {
+    const g = grupos.find((x) => x.id === id)
+    if (!g || q !== p) return
+    const plan = planes[id], antes = p.cortadas?.[id] ?? [], at = lasCortadas(plan, g.cortadas).get(si)
+    if (ya === (at !== undefined)) return
+    const s = plan.sheets[si]
+    const mias = ya ? [...antes, { n: si, sheet: s, ids: s.placed.map((x) => g.ids[x.i]) }] : antes.filter((_, k) => k !== at)
+    const fijas = ya ? [...(g.cortadas ?? []), { n: si, sheet: s }] : (g.cortadas ?? []).filter((_, k) => k !== at)
+    // Marcar no mueve nada: el acomodo que se ve se queda tal cual con sus hojas marcadas (si ya se terminó de buscar).
+    const listo = guardado[id] ? { planes: { ...p.planes, [id]: lectorDe({ ...g, cortadas: fijas }).paraGuardar(plan) } } : {}
+    setP({ ...p, ...listo, cortadas: { ...p.cortadas, [id]: mias } }, true)
   }
-  const labels = () => void openPrint(`Etiquetas · ${p.name || 'Despiece'}`, `<div class="grid">${p.pieces.filter((x) => x.l > 0 && x.a > 0).flatMap((x) => Array.from({ length: x.qty }, (_, i) => `<div class="lab" style="display:block"><b>${escHtml(x.name || 'Pieza')}${x.qty > 1 ? ` (${i + 1}/${x.qty})` : ''}</b><br>${f(Math.max(x.l, x.a))} × ${f(Math.min(x.l, x.a))} ${UNIT_LABEL[u]}${p.descCanto ? ` (corte ${f(cutSize(p, x).l)} × ${f(cutSize(p, x).a)})` : ''}<br><small>${escHtml(p.materials.find((m) => m.id === x.materialId)?.name ?? '')} · ${escHtml(edgeText(`${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}`))}${x.drills35 ? ` · ${x.drills35} cazoletas` : ''}${x.groove ? ' · ranura' : ''}</small><br><small>${escHtml(p.name)}</small></div>`)).join('')}</div>`)
+
+  // ── Regresar a la cotización con el acomodo ──
+  const regresar = () => {
+    const v = p.vuelta
+    if (!v) return
+    const out: SavedPlan = { at: new Date().toISOString() }, tabs = tablerosDe(v.pieces), varios = tabs.length > 1, listos: PlanSlot[] = []
+    const lados = [...tabs.map((t) => ({ idx: t.idx, veta: v.veta ?? t.veta, mat: t.key, fondo: false })), { idx: v.pieces.flatMap((x, i) => (x.mdf ? [i] : [])), veta: false, mat: '', fondo: true }].map((t) => ({ ...t, idx: t.idx.filter((i) => v.pieces[i].q > 0) }))
+    const usados = new Set<string>()
+    for (const t of lados) {
+      const g = grupos.find((x) => !usados.has(x.id) && esFondo(x.mat) === t.fondo && t.idx.length === x.pieces.length && t.idx.every((i, n) => { const a = v.pieces[i], y = x.pieces[n]; return Math.abs((a.fiel ? a.l : Math.max(a.l, a.a)) - y.l) < 0.05 && Math.abs((a.fiel ? a.a : Math.min(a.l, a.a)) - y.a) < 0.05 && a.q === y.q }))
+      if (!g) continue
+      usados.add(g.id)
+      const suyo = lectorPlan(v.pieces, t.idx, g.spec, { veta: t.veta }), slot = suyo.paraGuardar(suyo.deGuardado(planes[g.id]))
+      if (t.fondo) out.fondo = slot
+      else listos.push({ ...slot, ...(varios && { mat: t.mat }) })
+    }
+    if (listos.length) out.tablero = listos[0]
+    if (listos.length > 1) out.otros = listos.slice(1)
+    if (out.tablero || out.fondo) putCutReturn({ volver: v.a, plan: out })
+    navigate(v.a)
+  }
+  const cambiaronPiezas = !!p.vuelta && p.vuelta.pieces.filter((x) => x.q > 0).reduce((s, x) => s + x.q, 0) !== p.pieces.reduce((s, x) => s + x.qty, 0)
+
+  // ── Guardar, imprimir y archivos ──
+  const guardaLista = () => {
+    const t = grupos.find((g) => !esFondo(g.mat)), b = grupos.find((g) => esFondo(g.mat))
+    void saveProject(business.id, { ...p, sheetPlan: { at: new Date().toISOString(), ...(t && { tablero: paraTodos(t) }), ...(b && { fondo: paraTodos(b) }) } } as Lista).then((gone) => say(`Lista guardada.${droppedNote(gone)}`), () => say('No se pudo guardar. Vuelve a intentar.'))
+  }
+  const obra = vivas.find((j) => j.id === (obraId || p.obra))
+  const guardaObra = async () => {
+    if (!obra) return
+    if (q !== p) return say('Se están acomodando las hojas. Vuelve a tocar en un momento.')
+    // Cada pieza se va con su tablero y con cómo va en la hoja, y las hojas como se ven aquí.
+    const suyas = p.pieces.filter(lista), at = new Map(suyas.map((x, i) => [x.id, i])), tableros = grupos.filter((g) => !esFondo(g.mat)), tablas = tablasDe(tableros.map((g) => g.mat)), varios = tableros.length > 1
+    const piezas = suyas.map((x): BPiece => {
+      const m = p.materials.find((y) => y.id === x.materialId), { caz: _c, ...b } = aBase(p, x, m), giro = x.giro ?? (x.fijo ? 'largo' as const : undefined)
+      return { ...b, ...(!b.mdf && m && (varios || m.tabla) && { mat: tablas.get(m.id) }), ...(!b.mdf && giro && { giro }), ...(((m?.veta && !b.mdf) || giro) && { fiel: true as const }) }
+    })
+    const hojas = grupos.map((g): HojasLista => ({ de: g.ids.map((id) => at.get(id)!), plan: planes[g.id], hoja: g.spec, cortadas: [...lasCortadas(planes[g.id], g.cortadas).keys()] }))
+    try {
+      const { acomodo } = await guardarLista(obra.id, piezas, { grupos: hojas, dir: p.dir, ...(!varios && { rotate: !tableros.some((g) => g.mat.veta) }) }, shopData(obra.quote, business, obra.job, obra.title), obra.quote, business)
+      setGuardada(obra.id)
+      say(acomodo ? `Las piezas y las hojas quedaron en «${obra.title}».` : `Las piezas quedaron en «${obra.title}». Esa obra ya tenía piezas cortadas: sus hojas empezadas se quedan como estaban y lo demás se acomoda allá.`)
+    } catch { say('No se pudo guardar en la obra. Vuelve a intentar.') }
+  }
+  const offKey = quote.plans.map((pl) => pl.offcuts.map((o) => `${o.w}x${o.h}`).join(',')).join('|')
+  const keepOffcuts = async () => {
+    const got = await saveOffcuts(business.id, quote.plans.flatMap((pl) => pl.offcuts.map((o) => ({ l: o.w, a: o.h, esp: pl.material.esp, color: pl.material.name, kind: (esFondo(pl.material) ? 'fondo' : 'tablero') as 'fondo' | 'tablero', from: p.name || 'Lista de cortes' }))))
+    say(`Se guardaron ${got.length} retazos en tu retacera.`)
+    setKept(offKey)
+  }
+  const file = async (text: string, name: string, type: string) => {
+    const x = new File([text], name, { type })
+    if (canShareFiles()) await shareFile(x, name, p.name || 'Despiece').catch(() => downloadBlob(x, name))
+    else await downloadBlob(x, name)
+  }
+  const nombre = (p.name || 'despiece').replace(/[^\w-]+/g, '-')
+  // El archivo lleva la misma letra que la lista y las hojas (solo se escribe como texto).
+  const letra = (pi: number, i: number) => cods.get(quote.plans[pi].ids[i]) ?? ''
+  const printPlan = () => {
+    const rows = p.pieces.filter(lista).map((x) => { const { L, A } = ladosDe(x), c = cutSize(p, x); return `<tr><td><b>${cods.get(x.id)}</b></td><td>${escHtml(x.name || 'Pieza')}</td><td>${f(L)} × ${f(A)}${p.descCanto ? `<br><small>corte ${f(c.l)} × ${f(c.a)}</small>` : ''}</td><td>${x.qty}</td><td>${escHtml(p.materials.find((m) => m.id === x.materialId)?.name ?? '')}</td><td>${escHtml(edgeText(edgeOf(x)))}${x.groove ? ' · ranura' : ''}${x.drills35 ? ` · ${x.drills35} cazoletas` : ''}${x.note ? ` · ${escHtml(x.note)}` : ''}</td><td class="chk"></td></tr>` }).join('')
+    const maps = grupos.map((g) => { const plan = planes[g.id], ya = lasCortadas(plan, g.cortadas); return plan.sheets.map((s, i) => {
+      const pasos = sawSteps(s, g.spec).filter((x) => x.guia > 0)
+      return `<div class="hoja"><p><b>${escHtml(g.nombre)}</b> · ${nombreHoja(plan, i)} de ${plan.sheets.filter((y) => !!y.size === !!s.size).length} · ${f(s.size?.l ?? g.spec.l)} × ${f(s.size?.a ?? g.spec.a)} ${UNIT_LABEL[u]} · aprovecha ${s.usedPct} %${ya.has(i) ? ' · ya cortada' : ''}</p>${sheetSvg({ material: { ...g.mat, id: `i${g.id}` }, pieces: g.pieces, layout: plan }, i, g.cods, { fmt: f, min: 36, cortada: ya.has(i) })}<ol>${pasos.map((x) => `<li>${x.tipo === 'refila' ? `Refilar ${f(x.guia)}` : `Guía <b>${f(x.guia)}</b> ${x.sentido === 'largo' ? 'a lo largo' : 'a lo ancho'}: ${[...new Set(x.piezas.map((j) => g.cods[s.placed[j].i]))].join(', ')}`}</li>`).join('')}</ol></div>` }).join('') }).join('')
+    void openPrint(`Plan de corte · ${p.name || 'Despiece'}`, `<style>.chk{width:8mm}.hoja{break-inside:avoid;margin:0 0 6mm}.hoja p{margin:0 0 1mm}.hoja svg{width:100%;height:auto}.hoja ol{columns:3;font-size:11px}</style><p>${p.customer ? `Cliente: ${escHtml(p.customer)} · ` : ''}${quote.pieceCount} piezas · ${cuantasHojas}${quote.tooBigCount ? ` · ${quote.tooBigCount} ${quote.tooBigCount === 1 ? 'pieza no cabe' : 'piezas no caben'} en la hoja` : ''} · medidas en ${UNIT_LABEL[u]}${p.descCanto ? ' · canto descontado' : ''} · disco ${sierra} mm${refile ? ` · refilado ${refile} mm` : ''} · ${quote.cutM} m de corte</p><p><span style="color:#1f8a4c">▬</span> canto delgado · <span style="color:#d2691e">▬</span> canto grueso · azul = ranura y cazoletas · rayado = retazo</p><table><tr><th></th><th>Pieza</th><th>Medida (${UNIT_LABEL[u]})</th><th>Cant.</th><th>Material</th><th>Cantos y notas</th><th>✓</th></tr>${rows}</table>${maps}`)
+  }
+  const labels = () => {
+    const una = (g: (typeof grupos)[number], i: number, hoja: string) => {
+      const x = p.pieces.find((y) => y.id === g.ids[i])
+      if (!x) return ''
+      const { L, A } = ladosDe(x), c = cutSize(p, x)
+      return `<div class="lab et"><div class="cod">${g.cods[i]}</div><div><b>${escHtml(x.name || 'Pieza')}</b><br><b>${f(L)} × ${f(A)}</b> ${UNIT_LABEL[u]}<br><small>Corte: ${f(c.l)} × ${f(c.a)}<br>${hoja} · ${escHtml(g.nombre)}${x.groove ? '<br>Ranura' : ''}${x.drills35 ? `<br>${x.drills35} cazoletas` : ''}${x.note ? `<br>${escHtml(x.note)}` : ''}</small></div>${pieceSvg({ l: c.l, a: c.a, e: edgeOf(x) })}</div>`
+    }
+    const todas = grupos.flatMap((g) => planes[g.id].sheets.flatMap((s, si) => s.placed.map((y) => una(g, y.i, nombreHoja(planes[g.id], si)))))
+    void openPrint(`Etiquetas · ${p.name || 'Despiece'}`, `<style>.et{display:grid;grid-template-columns:auto 1fr;gap:1mm 2.5mm}.cod{font-size:34px;font-weight:800;line-height:1;min-width:12mm;text-align:center}.et svg{grid-column:1/-1;justify-self:center;height:14mm;width:auto}</style><p><small>Raya delgada = canto delgado; raya gruesa = canto grueso.</small></p><div class="grid">${todas.join('')}</div>`)
+  }
+  // El aviso de abajo se quita para que no tape los botones de la hoja.
+  const verHojas = (id: string, si: number) => { say(''); setVisor({ id, si }) }
+  const dibujos = useMemo(() => tarjetas.map(({ g, plan, ya, svgs }) => (
+                <div key={g.id} className="cut-plan">
+                  {grupos.length > 1 && <strong>{g.nombre}</strong>}
+                  {plan.tooBig.length > 0 && <p className="note-box bad">No {plan.tooBig.length === 1 ? 'cabe' : 'caben'} en la hoja: {plan.tooBig.map((i) => `${g.cods[i]} (${f(g.pieces[i].l)} × ${f(g.pieces[i].a)})`).join(', ')}. La hoja útil mide {f(g.spec.l - 2 * g.spec.refile)} × {f(g.spec.a - 2 * g.spec.refile)} {UNIT_LABEL[u]}{g.opts.veta ? ' y con veta las piezas no se giran' : ''}.</p>}
+                  {svgs.map((html, si) => (
+                    <button key={si} type="button" className="hoja-tarjeta" aria-label={`Ver en grande: ${nombreHoja(plan, si)}, ${plan.sheets[si].placed.length} piezas`} onClick={() => verHojas(g.id, si)}>
+                      <span className="hoja-nombre"><strong>{nombreHoja(plan, si)}</strong> <small className="muted">{plan.sheets[si].usedPct} % · {plan.sheets[si].placed.length} {plan.sheets[si].placed.length === 1 ? 'pieza' : 'piezas'}</small>{ya.has(si) && <span className="hoja-ya"><Lock aria-hidden /> Cortada</span>}</span>
+                      <span dangerouslySetInnerHTML={{ __html: html }} />
+                    </button>
+                  ))}
+                </div>
+              )), [tarjetas, f, u, grupos.length])
+  const vacia = !quote.pieceCount
 
   return (
     <>
+      {p.vuelta && <div className="corte-vuelta">
+        <button type="button" className="btn ghost" onClick={regresar}><ArrowLeft aria-hidden /> Regresar a la cotización</button>
+        <small className="muted">{cambiaronPiezas ? 'Cambiaste piezas aquí: la cotización se queda con las suyas.' : 'Se lleva este acomodo.'}</small>
+      </div>}
       <h1>Lista de cortes</h1>
-      <p className="muted">Arma la lista de piezas con sus cantos, perforaciones y ranura; la app acomoda las hojas, te dice cuánto cuesta el corte y te da el archivo para subirlo a la plataforma de tu proveedor.</p>
 
-      <section className="card form">
-        <h2 className="step-h"><b>1</b>Trae las piezas</h2>
-        <div className="two">
-          <label>Proyecto<input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Ej. Closet recámara Ana" /></label>
-          <label>Cliente<input value={p.customer} onChange={(e) => setP({ ...p, customer: e.target.value })} /></label>
-        </div>
-        <div className="chips wrap" role="group" aria-label="Unidad de las medidas">{(['mm', 'cm', 'in'] as Unit[]).map((k) => <button key={k} type="button" className={`chip ${u === k ? 'on' : ''}`} aria-pressed={u === k} onClick={() => setP({ ...p, unit: k })}>{k === 'mm' ? 'Milímetros' : k === 'cm' ? 'Centímetros' : 'Pulgadas'}</button>)}</div>
-        {saved.length > 0 && <label>Abrir uno guardado<select value="" onChange={(e) => { const s = saved.find((x) => x.id === e.target.value); if (s) setP(structuredClone(s)) }}><option value="">Elige…</option>{saved.map((s) => <option key={s.id} value={s.id}>{s.name || 'Sin nombre'} · {s.pieces.length} piezas</option>)}</select></label>}
-        {((jobs?.length ?? 0) > 0 || openQuotes.length > 0) && <label>Traer las piezas de una obra o cotización<select value="" onChange={(e) => fromJob(e.target.value)}><option value="">Elige…</option>
-          {jobs && jobs.some((j) => j.job.stage !== 'liquidado') && <optgroup label="Obras">{jobs.filter((j) => j.job.stage !== 'liquidado').map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</optgroup>}
-          {openQuotes.length > 0 && <optgroup label="Cotizaciones">{openQuotes.map((q) => <option key={q.id} value={q.id}>#{q.number} · {q.title || 'Sin título'}</option>)}</optgroup>}
-        </select></label>}
-        <label>Traer un producto con su despiece y cantos<select value="" onChange={(e) => fromProduct(e.target.value)}><option value="">Elige un mueble (medida estándar)…</option>{products.map(([g, list]) => <optgroup key={g} label={g}>{list.map((x) => <option key={x.k} value={x.k}>{x.n}</option>)}</optgroup>)}</select></label>
-        <label className="btn ghost" style={{ cursor: 'pointer' }}>Abrir archivo de SketchCut (.sct)<input type="file" accept=".sct,text/plain,*/*" hidden onChange={(e) => { const fl = e.target.files?.[0]; e.target.value = ''; if (fl) void fl.text().then((t) => { const r = readSct(t); if (r) addPieces(r.pieces, fl.name.replace(/\.sct$/i, ''), undefined, true); else say('Ese archivo no es un proyecto de SketchCut (.sct).') }) }} /></label>
-        <details>
-          <summary>Pegar piezas de Excel</summary>
-          <textarea rows={4} aria-label="Pegar lista de piezas" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Largo, ancho, cantidad, nombre (una pieza por renglón)\n720\t560\t2\tLateral\n868\t560\t2\tBase y techo'} />
-          <small className="muted">Las medidas pegadas o del archivo van en milímetros.</small>
-          <label className="btn ghost small" style={{ cursor: 'pointer' }}>Abrir archivo CSV<input type="file" accept=".csv,.txt,text/csv,text/plain" hidden onChange={(e) => { void readCsv(e.target.files?.[0]); e.target.value = '' }} /></label>
-          <button type="button" className="btn ghost small" disabled={!paste.trim()} onClick={() => { const got = parsePieces(paste, p.materials[0].id); setP({ ...p, pieces: [...p.pieces.filter((x) => x.l > 0), ...got] }); setPaste(''); say(`Se agregaron ${got.length} renglones.`) }}>Agregar</button>
-        </details>
-        <button type="button" className="link" onClick={() => { setP(newProject(cfg)); say('Despiece nuevo.') }}>Empezar uno nuevo</button>
-      </section>
+      <div className="cortes-fijo" role="status" aria-label="Resumen del corte">
+        {vacia ? <span className="muted">Agrega piezas y aquí salen tus hojas.</span> : <>
+          <span className="cortes-suma"><strong className="num">{cuantasHojas} · {usado} % · {money(quote.totalCents)}</strong><small className="muted">{buscando || q.pieces !== p.pieces ? 'Buscando un acomodo mejor…' : `${quote.pieceCount} ${quote.pieceCount === 1 ? 'pieza' : 'piezas'} · ${quote.cutCount} ${quote.cutCount === 1 ? 'corte' : 'cortes'}`}</small></span>
+          <button type="button" className="btn ghost small" onClick={() => verHojas(grupos[0].id, 0)}>Ver hojas</button>
+        </>}
+      </div>
 
-      <section className="card form">
-        <h2 className="step-h"><b>2</b>Materiales</h2>
-        {p.materials.map((m) => (
-          <div key={m.id} className="cut-mat">
-            <input aria-label="Material" value={m.name} onChange={(e) => setMat(m.id, { name: e.target.value })} />
-            <div className="cut-mat-nums">
-              <label><small>Grosor</small><NumField value={m.esp} decimals min={3} max={40} unit="mm" onCommit={(n) => setMat(m.id, { esp: n })} /></label>
-              <label><small>Hoja largo</small>{len(m.l, (l) => setMat(m.id, { l }), { min: 100 })}</label>
-              <label><small>Hoja ancho</small>{len(m.a, (a) => setMat(m.id, { a }), { min: 100 })}</label>
-              <label><small>Precio hoja</small><NumField value={m.price} decimals min={0} max={100000} onCommit={(n) => setMat(m.id, { price: n })} /></label>
+      <div className="cortes">
+        <div className="cortes-lista">
+          <section className="card form">
+            <div className="row-between"><h2>Agrega tus piezas</h2>
+              <select className="corte-unidad" aria-label="Unidad de las medidas" value={u} onChange={(e) => setP({ ...p, unit: e.target.value as Unit })}><option value="mm">mm</option><option value="cm">cm</option><option value="in">pulgadas</option></select>
             </div>
-            <div className="row-between">
-              <label className="check"><input type="checkbox" checked={m.veta} onChange={(e) => setMat(m.id, { veta: e.target.checked })} /><span>Con veta (no girar, salvo las piezas que tú cambies)</span></label>
-              {p.materials.length > 1 && <button type="button" className="link danger-link" onClick={() => setP({ ...p, materials: p.materials.filter((x) => x.id !== m.id), pieces: p.pieces.map((x) => (x.materialId === m.id ? { ...x, materialId: p.materials.find((y) => y.id !== m.id)!.id } : x)) })}>Quitar</button>}
-            </div>
-            <details className="mini-fold"><summary>Retazos u hojas que ya tienes{m.stock?.length ? ` (${m.stock.reduce((a, s) => a + s.q, 0)})` : ''}</summary>
-              <small className="muted">Se llenan primero y no se cobran. Medidas en {UNIT_LABEL[u]}.</small>
-              {(m.stock ?? []).map((s, i) => (
-                <div key={i} className="cut-stock">
-                  <label><small>Largo</small>{len(s.l, (l) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, l } : y))), { empty: true })}</label>
-                  <label><small>Ancho</small>{len(s.a, (a) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, a } : y))), { empty: true })}</label>
-                  <label><small>Cuántos</small>{count(s.q, (q) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, q } : y))), 99)}</label>
-                  <button type="button" className="btn ghost small" aria-label="Quitar retazo" onClick={() => setStock(m.id, m.stock!.filter((_, j) => j !== i))}><X size={15} aria-hidden /></button>
-                </div>
-              ))}
-              <div className="chips wrap">
-                <button type="button" className="chip" onClick={() => setStock(m.id, [...(m.stock ?? []), { l: 0, a: 0, q: 1 }])}><Plus size={14} aria-hidden /> Retazo</button>
-                {yard.some((o) => o.esp === m.esp) && <button type="button" className="chip" onClick={() => { const mine = yard.filter((o) => o.esp === m.esp); setStock(m.id, [...(m.stock ?? []), ...mine.map((o) => ({ l: Math.max(o.l, o.a), a: Math.min(o.l, o.a), q: 1 }))]); say(`Se trajeron ${mine.length} retazos de ${m.esp} mm de tu retacera. Quita los que no sean de este color.`) }}>Traer de mi retacera ({yard.filter((o) => o.esp === m.esp).length})</button>}
+            {p.materials.length > 1 && <label>Van en<select value={matDe.id} onChange={(e) => setMatNueva(e.target.value)}>{p.materials.map((m) => <option key={m.id} value={m.id}>{m.name} {m.esp} mm</option>)}</select></label>}
+            {porEntrar
+              ? <VistaPrevia titulo={`${porEntrar.titulo}: ${porEntrar.filas.reduce((s, x) => s + x.q, 0)} piezas.`} filas={porEntrar.filas} malas={porEntrar.malas} unidad={u} onAgregar={revisado} onCancelar={() => setPorEntrar(undefined)} />
+              : <Captura unidad={u} veta={matDe.veta} materiales={p.materials.map((m) => m.name).join('\n')} actual={matDe.name} onAgregar={entra} />}
+            <details className="mini-fold"><summary>Traer de una obra, un mueble o un archivo</summary>
+              <div className="corte-traer">
+                {(vivas.length > 0 || openQuotes.length > 0) && <label>Una obra o cotización<select value="" onChange={(e) => fromJob(e.target.value)}><option value="">Elige…</option>
+                  {vivas.length > 0 && <optgroup label="Obras">{vivas.map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</optgroup>}
+                  {openQuotes.length > 0 && <optgroup label="Cotizaciones">{openQuotes.map((x) => <option key={x.id} value={x.id}>#{x.number} · {x.title || 'Sin título'}</option>)}</optgroup>}
+                </select></label>}
+                <label>Un mueble de medida estándar<select value="" onChange={(e) => fromProduct(e.target.value)}><option value="">Elige…</option>{opciones}</select></label>
+                {saved.length > 0 && <label>Una lista guardada<select value="" onChange={(e) => { const s = saved.find((x) => x.id === e.target.value); if (s) { const { businessId: _b, ...limpio } = structuredClone(s) as Lista & { businessId?: string }; setP(limpio, true) } }}><option value="">Elige…</option>{saved.map((s) => <option key={s.id} value={s.id}>{s.name || 'Sin nombre'} · {s.pieces.length} renglones</option>)}</select></label>}
+                <label className="btn ghost">Abrir archivo (SketchCut, Excel en CSV o texto)<input type="file" accept=".sct,.csv,.txt,.tsv,text/plain,text/csv,*/*" hidden onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ''; void leeArchivo(x) }} /></label>
               </div>
             </details>
-          </div>
-        ))}
-        <div className="chips wrap">
-          <button type="button" className="chip" onClick={() => setP({ ...p, materials: [...p.materials, newMaterial(cfg, 'Otro color')] })}><Plus size={14} aria-hidden /> Material</button>
-          <button type="button" className="chip" onClick={() => setP({ ...p, materials: [...p.materials, { ...newMaterial(cfg, 'Fondo MDF'), esp: 3, price: cfg.fondo }] })}><Plus size={14} aria-hidden /> Fondo 3 mm</button>
-          {shopMats.map((sm) => <button key={sm.id} type="button" className="chip" onClick={() => setP({ ...p, materials: [...p.materials, { ...newMaterial(cfg, sm.name), esp: parseFloat(sm.name.match(/(\d+)\s*mm/)?.[1] ?? '') || cfg.esp, price: (bestPrice(sm)?.priceCents ?? 0) / 100 || cfg.hoja }] })}><Plus size={14} aria-hidden /> {sm.name}</button>)}
-        </div>
-      </section>
+          </section>
 
-      <section className="card form">
-        <h2 className="step-h"><b>3</b>Piezas <small className="muted">· {quote.pieceCount} en total</small></h2>
-        <small className="muted">Cantos: toca L1, L2 (lados largos) o A1, A2 (lados cortos) para poner canto delgado (D) o grueso (G).</small>
-        {p.pieces.map((x) => (
-          <div key={x.id} id={`pz-${x.id}`} className={`cut-piece ${sel === x.id ? 'sel' : ''}`} onFocus={() => { if (open !== x.id && !(x.l > 0 && x.a > 0)) setOpen(x.id) }}>
-            <div className="fav-row">
-              <button type="button" className="cut-num" aria-label={`Ver la pieza ${numOf(x.id)} en la hoja`} onClick={() => setSel(sel === x.id ? '' : x.id)}>{numOf(x.id)}</button>
-              {open === x.id || !(x.l > 0 && x.a > 0)
-                ? <input aria-label="Nombre de la pieza" value={x.name} onChange={(e) => setPiece(x.id, { name: e.target.value })} placeholder="Nombre" />
-                : <button type="button" className="cut-row" aria-expanded={false} onClick={() => setOpen(x.id)}><strong>{x.name || 'Pieza'}</strong><span>{f(x.l)} × {f(x.a)} · {x.qty} {x.qty === 1 ? 'pza' : 'pzas'}{edgeSum(x) ? ` · ${edgeSum(x)} ${edgeSum(x) === 1 ? 'canto' : 'cantos'}` : ''}{x.groove ? ' · ranura' : ''}{x.giro === 'cruz' ? ' · girada' : x.giro === 'largo' || x.fijo ? ' · sin girar' : x.giro === 'libre' && p.materials.find((m) => m.id === x.materialId)?.veta ? ' · como caiga' : ''}</span><ChevronDown size={16} aria-hidden /></button>}
-              <button type="button" className="btn ghost small" aria-label="Otra igual" onClick={() => { const i = p.pieces.indexOf(x); setP({ ...p, pieces: [...p.pieces.slice(0, i + 1), { ...x, id: newPiece(x.materialId).id }, ...p.pieces.slice(i + 1)] }) }}><Copy size={15} aria-hidden /></button>
-              <button type="button" className="btn ghost small" aria-label="Quitar pieza" onClick={() => setP({ ...p, pieces: p.pieces.filter((y) => y.id !== x.id) })}><X size={15} aria-hidden /></button>
+          {(p.pieces.length > 0 || past.length > 0) && <section className="card form">
+            <div className="row-between"><h2>Piezas <small className="muted">· {p.pieces.reduce((s, x) => s + (lista(x) ? x.qty : 0), 0)}</small></h2>
+              <button type="button" className="btn ghost small" disabled={!past.length} onClick={undo}><Undo2 size={16} aria-hidden /> Deshacer</button>
             </div>
-            {(open === x.id || !(x.l > 0 && x.a > 0)) && <>
-            <div className="cut-piece-nums">
-              <label><small>Largo ({UNIT_LABEL[u]})</small>{len(x.l, (l) => setPiece(x.id, { l }), { empty: true })}</label>
-              <label><small>Ancho ({UNIT_LABEL[u]})</small>{len(x.a, (a) => setPiece(x.id, { a }), { empty: true })}</label>
-              <label><small>Cant.</small><NumField value={x.qty} min={1} max={MAX_QTY} onCommit={(n) => setPiece(x.id, { qty: n })} /></label>
-              {p.materials.length > 1 && <label><small>Material</small><select value={x.materialId} onChange={(e) => setPiece(x.id, { materialId: e.target.value })}>{p.materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></label>}
-            </div>
-            <div className="cut-edges">
-              {SIDES.map(([k, l]) => <button key={k} type="button" className={`chip ${x[k] ? 'on' : ''}`} aria-pressed={!!x[k]} aria-label={`Canto ${l}: ${x[k] === 'D' ? 'delgado' : x[k] === 'G' ? 'grueso' : 'sin canto'}`} onClick={() => setPiece(x.id, { [k]: NEXT[x[k]] })}>{l}{x[k] ? `: ${x[k]}` : ''}</button>)}
-              <label className="check"><input type="checkbox" checked={x.groove} onChange={(e) => setPiece(x.id, { groove: e.target.checked })} /><span>Ranura</span></label>
-            </div>
-            <div className="cut-edges" role="group" aria-label="Cómo va en la hoja">
-              <small className="muted">En la hoja:</small>
-              {([['libre', 'Como caiga'], ['largo', 'Sin girar'], ['cruz', 'Girada']] as const).map(([k, n]) => <button key={k} type="button" className={`chip ${giroOf(x) === k ? 'on' : ''}`} aria-pressed={giroOf(x) === k} onClick={() => setPiece(x.id, { giro: k, fijo: undefined })}>{n}</button>)}
-            </div>
-            <div className="cut-piece-nums">
-              <label><small>Cazoletas Ø35</small>{count(x.drills35, (n) => setPiece(x.id, { drills35: n }), 99)}</label>
-              <label><small>Perforaciones Ø5</small>{count(x.drills5, (n) => setPiece(x.id, { drills5: n }), 999)}</label>
-              <label><small>Nota</small><input value={x.note} onChange={(e) => setPiece(x.id, { note: e.target.value })} /></label>
-            </div>
-            {x.l > 0 && x.a > 0 && <button type="button" className="link" onClick={() => setOpen('')}>Listo, cerrar</button>}
-            </>}
-          </div>
-        ))}
-        <div className="cut-quick">
-          <strong>Agregar rápido</strong>
-          <div className="cut-quick-row">
-            <label><small>Largo</small><input id="cut-quick-l" value={quick.l} onChange={(e) => setQuick({ ...quick, l: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} inputMode="decimal" enterKeyHint="next" /></label>
-            <label><small>Ancho</small><input value={quick.a} onChange={(e) => setQuick({ ...quick, a: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} inputMode="decimal" /></label>
-            <label><small>Cant.</small><input value={quick.q} onChange={(e) => setQuick({ ...quick, q: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} inputMode="numeric" /></label>
-          </div>
-          <div className="fav-row">
-            <input aria-label="Nombre de la pieza nueva" value={quick.n} onChange={(e) => setQuick({ ...quick, n: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && addQuick()} placeholder="Nombre (opcional)" enterKeyHint="done" />
-            <button type="button" className="btn primary small" onClick={addQuick}><Plus size={16} aria-hidden /> Agregar</button>
-          </div>
-          {quickErr && <p className="error" role="alert">{quickErr}</p>}
-        </div>
-        <div className="quick">
-          <button type="button" className="btn ghost" onClick={() => { const n = newPiece(p.pieces[p.pieces.length - 1]?.materialId ?? p.materials[0].id); setP({ ...p, pieces: [...p.pieces, n] }); setOpen(n.id) }}><Plus size={16} aria-hidden /> Pieza con todo</button>
-          <button type="button" className="btn ghost" disabled={!past.length} onClick={undo}><Undo2 size={16} aria-hidden /> Deshacer</button>
-        </div>
-      </section>
+            <ul className="corte-filas">
+              {p.pieces.map((x) => <Fila key={x.id} x={x} cod={cods.get(x.id) ?? '·'} abierta={open === x.id} marcada={sel === x.id} u={u} mats={p.materials} hace={hace} />)}
+            </ul>
+            {p.pieces.length > 0 && <button type="button" className="link" onClick={() => { setP(nuevo(), true); setObraId(''); setGuardada(''); say('Lista nueva.', () => setPRaw(p)) }}>Empezar una nueva</button>}
+          </section>}
 
-      <section className="card form">
-        <h2 className="step-h"><b>4</b>Acomodo en hojas</h2>
-        {quote.plans.length === 0 ? <p className="muted">Pon largo y ancho a las piezas para ver el acomodo.</p> : <>
-          <div className="cut-stats">
-            <div><strong>{totalSheets}</strong><small>{totalSheets === 1 ? 'hoja' : 'hojas'}{totalStock ? ` + ${totalStock} ${totalStock === 1 ? 'retazo' : 'retazos'}` : ''}</small></div>
-            <div><strong>{Math.round(quote.plans.reduce((a, x) => a + x.usedPct * (x.sheets + x.stockUsed), 0) / Math.max(1, totalSheets + totalStock))} %</strong><small>aprovechado</small></div>
-            <div><strong>{quote.cutM} m</strong><small>de corte</small></div>
-            <div><strong>{quote.cutCount}</strong><small>cortes</small></div>
-          </div>
-          <div className="two">
-            <label>Grueso del disco (mm)<NumField value={sierra} decimals min={0} max={10} unit="mm" onCommit={(n) => setP({ ...p, sierra: n })} /></label>
-            <label>Refilado de orilla (mm)<NumField value={refile} decimals min={0} max={50} unit="mm" onCommit={(n) => setP({ ...p, refile: n })} /></label>
-          </div>
-          <div>
-            <strong>Modo de corte</strong>
-            <div className="cut-modes" role="group" aria-label="Modo de corte">{([['auto', 'Mixto', 'combina los dos'], ['largo', 'Horizontal', 'tiras a lo largo'], ['ancho', 'Vertical', 'tiras a lo ancho']] as const).map(([k, n, d]) => { const m = modes[k]; return <button key={k} type="button" className={`cut-mode ${(p.dir ?? 'auto') === k ? 'on' : ''}`} aria-pressed={(p.dir ?? 'auto') === k} onClick={() => setP({ ...p, dir: k })}><strong>{n}</strong><small>{d}</small><span>{m ? `${m.sheets} ${m.sheets === 1 ? 'hoja' : 'hojas'} · ${m.cuts} ${m.cuts === 1 ? 'corte' : 'cortes'}` : 'Calculando…'}</span>{k === bestMode && <em>el mejor</em>}</button> })}</div>
-          </div>
-          <details className="mini-fold"><summary>Opciones de corte</summary>
-            <small className="muted">Con las mismas hojas, ¿qué prefieres?</small>
-            <div className="chips wrap" role="group" aria-label="Qué se busca">{([['hojas', 'El retazo más grande'], ['cortes', 'Menos cortes de sierra']] as const).map(([k, n]) => <button key={k} type="button" className={`chip ${(p.goal ?? 'hojas') === k ? 'on' : ''}`} aria-pressed={(p.goal ?? 'hojas') === k} onClick={() => setP({ ...p, goal: k })}>{n}</button>)}</div>
-            <label className="check"><input type="checkbox" checked={!!p.descCanto} onChange={(e) => setP({ ...p, descCanto: e.target.checked })} /><span>Descontar el grueso del canto (la medida que pones es la pieza ya con canto)</span></label>
+          <details className="card form fold-card">
+            <summary><h2>Material y sierra <small className="muted">· {p.materials.map((m) => `${m.name} ${m.esp} mm`).join(', ')}</small></h2></summary>
+            {p.materials.map((m) => (
+              <div key={m.id} className="cut-mat">
+                <label><small>Material</small><input value={m.name} onChange={(e) => setMat(m.id, { name: e.target.value })} /></label>
+                <div className="cut-mat-nums">
+                  <label><small>Grosor</small><NumField value={m.esp} decimals min={2} max={40} unit="mm" onCommit={(n) => setMat(m.id, { esp: n })} /></label>
+                  <label><small>Hoja largo</small>{len(m.l, (l) => setMat(m.id, { l }), { min: 100 })}</label>
+                  <label><small>Hoja ancho</small>{len(m.a, (a) => setMat(m.id, { a }), { min: 100 })}</label>
+                  <label><small>Precio hoja</small><NumField value={m.price} decimals min={0} max={100000} onCommit={(n) => setMat(m.id, { price: n })} /></label>
+                </div>
+                <div className="row-between">
+                  <label className="check"><input type="checkbox" checked={m.veta} onChange={(e) => setMat(m.id, { veta: e.target.checked })} /><span>Con veta (las piezas no se giran)</span></label>
+                  {p.materials.length > 1 && !p.cortadas?.[m.id]?.length && <button type="button" className="link danger-link" onClick={() => setP({ ...p, materials: p.materials.filter((x) => x.id !== m.id), pieces: p.pieces.map((x) => (x.materialId === m.id ? { ...x, materialId: p.materials.find((y) => y.id !== m.id)!.id } : x)) }, true)}>Quitar</button>}
+                </div>
+                <details className="mini-fold"><summary>Retazos u hojas que ya tienes{m.stock?.length ? ` (${m.stock.reduce((a, s) => a + s.q, 0)})` : ''}</summary>
+                  <small className="muted">Se llenan primero y no se cobran. Medidas en {UNIT_LABEL[u]}.</small>
+                  {(m.stock ?? []).map((s, i) => (
+                    <div key={i} className="cut-stock">
+                      <label><small>Largo</small>{len(s.l, (l) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, l } : y))), { empty: true })}</label>
+                      <label><small>Ancho</small>{len(s.a, (a) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, a } : y))), { empty: true })}</label>
+                      <label><small>Cuántos</small><NumField value={s.q || undefined} min={0} max={99} placeholder="0" onCommit={(n) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, q: n } : y)))} onClear={() => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, q: 0 } : y)))} /></label>
+                      <button type="button" className="icon-btn" aria-label="Quitar retazo" onClick={() => setStock(m.id, m.stock!.filter((_, j) => j !== i))}><X aria-hidden /></button>
+                    </div>
+                  ))}
+                  <div className="chips wrap">
+                    <button type="button" className="chip" onClick={() => setStock(m.id, [...(m.stock ?? []), { l: 0, a: 0, q: 1 }])}><Plus size={14} aria-hidden /> Retazo</button>
+                    {yard.some((o) => o.esp === m.esp) && <button type="button" className="chip" onClick={() => { const mine = yard.filter((o) => o.esp === m.esp); setStock(m.id, [...(m.stock ?? []), ...mine.map((o) => ({ l: Math.max(o.l, o.a), a: Math.min(o.l, o.a), q: 1 }))]); say(`Se trajeron ${mine.length} retazos de ${m.esp} mm de tu retacera. Quita los que no sean de este color.`) }}>Traer de mi retacera ({yard.filter((o) => o.esp === m.esp).length})</button>}
+                  </div>
+                </details>
+              </div>
+            ))}
+            <div className="chips wrap">
+              <button type="button" className="chip" onClick={() => setP({ ...p, materials: [...p.materials, newMaterial(cfg, 'Otro color')] }, true)}><Plus size={14} aria-hidden /> Material</button>
+              <button type="button" className="chip" onClick={() => setP({ ...p, materials: [...p.materials, fondoNuevo(cfg)] }, true)}><Plus size={14} aria-hidden /> Fondo 3 mm</button>
+              {shopMats.map((sm) => <button key={sm.id} type="button" className="chip" onClick={() => setP({ ...p, materials: [...p.materials, { ...newMaterial(cfg, sm.name), esp: parseFloat(sm.name.match(/(\d+)\s*mm/)?.[1] ?? '') || cfg.esp, price: (bestPrice(sm)?.priceCents ?? 0) / 100 || cfg.hoja }] }, true)}><Plus size={14} aria-hidden /> {sm.name}</button>)}
+            </div>
+            <div className="two">
+              <label>Grueso del disco<NumField value={sierra} decimals min={0} max={10} unit="mm" onCommit={(n) => general({ sierra: n })} /></label>
+              <label>Refilado de orilla<NumField value={refile} decimals min={0} max={50} unit="mm" onCommit={(n) => general({ refile: n })} /></label>
+            </div>
+            <label className="check"><input type="checkbox" checked={!!p.descCanto} onChange={(e) => general({ descCanto: e.target.checked })} /><span>Descontar el grueso del canto (la medida que pones es la pieza ya con canto)</span></label>
             {p.descCanto && <div className="two">
-              <label>Canto delgado (mm)<NumField decimals value={p.cantoDmm ?? 0.5} min={0} max={5} unit="mm" onCommit={(n) => setP({ ...p, cantoDmm: n })} /></label>
-              <label>Canto grueso (mm)<NumField decimals value={p.cantoGmm ?? 2} min={0} max={5} unit="mm" onCommit={(n) => setP({ ...p, cantoGmm: n })} /></label>
+              <label>Canto delgado<NumField decimals value={p.cantoDmm ?? 0.5} min={0} max={5} unit="mm" onCommit={(n) => general({ cantoDmm: n })} /></label>
+              <label>Canto grueso<NumField decimals value={p.cantoGmm ?? 2} min={0} max={5} unit="mm" onCommit={(n) => general({ cantoGmm: n })} /></label>
             </div>}
           </details>
-          {selPiece && <p className="note-box cut-selbox" role="status"><strong>{numOf(selPiece.id)}. {selPiece.name || 'Pieza'}</strong> · {f(Math.max(selPiece.l, selPiece.a))} × {f(Math.min(selPiece.l, selPiece.a))} {UNIT_LABEL[u]}{p.descCanto ? ` (se corta a ${f(cutSize(p, selPiece).l)} × ${f(cutSize(p, selPiece).a)})` : ''} · {selPiece.qty} {selPiece.qty === 1 ? 'pieza' : 'piezas'} · {edgeText(`${selPiece.c1 || '-'}${selPiece.c2 || '-'}${selPiece.l1 || '-'}${selPiece.l2 || '-'}`)} <button type="button" className="link" onClick={() => { setOpen(selPiece.id); document.getElementById(`pz-${selPiece.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }}>Editar</button></p>}
-          {quote.plans.map((pl) => (
-            <div key={pl.material.id} className="cut-plan">
-              <strong>{pl.material.name} {pl.material.esp} mm</strong> <small className="muted">· {pl.sheets} {pl.sheets === 1 ? 'hoja' : 'hojas'}{pl.stockUsed ? ` + ${pl.stockUsed} ${pl.stockUsed === 1 ? 'retazo' : 'retazos'}` : ''} · aprovecha {pl.usedPct} % · sobran {pl.wasteM2} m²</small>
-              {pl.layout.tooBig.length > 0 && (() => {
-                // La hoja útil ya sin el refilado de las cuatro orillas (los fondos delgados no se refilan).
-                const rf = pl.material.esp <= 6 ? 0 : refile, ul = pl.material.l - 2 * rf, ua = pl.material.a - 2 * rf
-                const fitsWhole = rf > 0 && pl.layout.tooBig.every((i) => { const x = pl.pieces[i]; return Math.max(x.l, x.a) <= pl.material.l && Math.min(x.l, x.a) <= pl.material.a })
-                return <p className="note-box bad">No caben en la hoja: {pl.layout.tooBig.map((i) => pl.pieces[i].n).join(', ')}. {rf > 0 ? `La hoja útil mide ${f(ul)} × ${f(ua)} ${UNIT_LABEL[u]} (ya sin el refilado).` : `La hoja mide ${f(ul)} × ${f(ua)} ${UNIT_LABEL[u]}.`}{fitsWhole ? ' Baja el refilado a 0 para usar la hoja entera.' : ''}</p>
-              })()}
-              {showPlan && pl.layout.sheets.map((s, i) => (
-                <figure key={i} className="cut-sheet">
-                  <figcaption>{s.size ? `Retazo de ${f(s.size.l)} × ${f(s.size.a)}` : `Hoja ${i + 1 - pl.stockUsed} de ${pl.layout.sheets.length - pl.stockUsed}`} <small className="muted">· {s.usedPct} % · {s.placed.length} {s.placed.length === 1 ? 'pieza' : 'piezas'}</small></figcaption>
-                  <div onClick={(e) => tapSheet(pl, e)} dangerouslySetInnerHTML={{ __html: sheetSvg(pl, i, pl.ids.map(numOf), pl.ids.indexOf(sel), f, showCuts) }} />
-                </figure>
-              ))}
-              {pl.offcuts.length > 0 && <small className="muted">Retazos que sirven: {pl.offcuts.slice(0, 5).map((o) => `${f(o.w)} × ${f(o.h)}`).join(', ')}{pl.offcuts.length > 5 ? ` y ${pl.offcuts.length - 5} más` : ''}.</small>}
+        </div>
+
+        <div className="cortes-hojas">
+          <section className="card form">
+            <h2>Hojas</h2>
+            {vacia ? <p className="muted">Pon tus piezas y aquí ves cómo van acomodadas.</p> : <>
+              <EligeAcomodo goal={p.goal} mode={p.dir} onChange={(o) => setP({ ...p, goal: o.goal, dir: o.mode }, true)} />
+              {dibujos}
+              <small className="muted cut-legend"><i className="ley-d" /> canto delgado <i className="ley-g" /> canto grueso <i className="hatch" /> retazo</small>
+              {quote.plans.some((pl) => pl.offcuts.length > 0) && <small className="muted">Retazos que sirven: {quote.plans.flatMap((pl) => pl.offcuts).slice(0, 5).map((o) => `${f(o.w)} × ${f(o.h)}`).join(', ')}.</small>}
+              <div className="quick">
+                <button type="button" className="btn ghost" onClick={printPlan}>Imprimir plan</button>
+                <button type="button" className="btn ghost" onClick={labels}>Imprimir etiquetas</button>
+                {quote.plans.some((pl) => pl.offcuts.length > 0) && <button type="button" className="btn ghost" disabled={kept === offKey} onClick={() => void keepOffcuts()}>{kept === offKey ? 'Retazos guardados' : 'Guardar retazos'}</button>}
+              </div>
+            </>}
+          </section>
+
+          {!vacia && <>
+            {vivas.length > 0 && <section className="card form">
+              <h2>Guardar en la obra</h2>
+              <label>Obra<select value={obra?.id ?? ''} onChange={(e) => { setObraId(e.target.value); setGuardada('') }}><option value="">Elige…</option>{vivas.map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</select></label>
+              {obra && <small className="muted">Estas piezas se quedan en lugar de las que tiene esa obra.{hasMarks(obra.job) ? ' Las que no cambian conservan su palomita.' : ''}</small>}
+              <button type="button" className="btn ghost" disabled={!obra} onClick={() => void guardaObra()}>Guardar en la obra</button>
+              {obra && guardada === obra.id && <button type="button" className="link" onClick={() => navigate(`/taller/${obra.id}`)}>Ver la obra en el taller</button>}
+            </section>}
+
+            <details className="card form fold-card">
+              <summary><h2>Cuánto cuesta <small className="muted">· {money(quote.totalCents)}</small></h2></summary>
+              <ul className="moves">
+                <li><span>Tableros ({totalSheets} {totalSheets === 1 ? 'hoja' : 'hojas'}{totalStock ? `; ${totalStock} ${totalStock === 1 ? 'retazo tuyo' : 'retazos tuyos'} sin costo` : ''})</span><span>{money(quote.boardsCents)}</span></li>
+                {(quote.edgeD > 0 || quote.edgeG > 0) && <li><span>Cubrecanto ({quote.edgeD ? `${quote.edgeD} m delgado` : ''}{quote.edgeD && quote.edgeG ? ', ' : ''}{quote.edgeG ? `${quote.edgeG} m grueso` : ''}, +10 %)</span><span>{money(quote.edgeCents)}</span></li>}
+                <li><span>Servicio de corte</span><span>{money(quote.corteCents)}</span></li>
+                {quote.canteadoCents > 0 && <li><span>Servicio de canteado</span><span>{money(quote.canteadoCents)}</span></li>}
+                {quote.perforCents > 0 && <li><span>Perforado ({quote.drills})</span><span>{money(quote.perforCents)}</span></li>}
+                {quote.ranuraCents > 0 && <li><span>Ranurado ({quote.grooveM} m)</span><span>{money(quote.ranuraCents)}</span></li>}
+              </ul>
+              <p className="present-total"><span>Total</span><strong>{money(quote.totalCents)}</strong></p>
+              {quote.tooBigCount > 0 && <p className="note-box bad">{quote.tooBigCount === 1 ? '1 pieza no cabe en la hoja y no está en el total.' : `${quote.tooBigCount} piezas no caben en la hoja y no están en el total.`}</p>}
+              <details className="mini-fold">
+                <summary>Precios de tu proveedor</summary>
+                <div className="two">
+                  {([['corteHoja', 'Corte, por hoja'], ['corteM', 'Corte, por metro de sierra'], ['canteadoD', 'Canteado delgado, por m'], ['canteadoG', 'Canteado grueso, por m'], ['perforacion', 'Perforación, c/u'], ['ranuraM', 'Ranura, por m'], ['cantoD', 'Canto delgado, por m'], ['cantoG', 'Canto grueso, por m']] as [keyof CutPrices, string][]).map(([k, l]) => <label key={k}>{l} ($)<NumField value={prices[k] ?? 0} decimals min={0} max={100000} onCommit={(n) => setPrices({ ...prices, [k]: n })} /></label>)}
+                </div>
+                <button type="button" className="btn ghost small" onClick={() => void saveCutPrices(business.id, prices).then(() => say('Precios guardados.'))}>Guardar precios</button>
+              </details>
+            </details>
+          </>}
+
+          {!vacia && <details className="card form fold-card">
+            <summary><h2>Guardar o mandar al proveedor</h2></summary>
+            <div className="two">
+              <label>Proyecto<input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Ej. Closet recámara" /></label>
+              <label>Cliente<input value={p.customer} onChange={(e) => setP({ ...p, customer: e.target.value })} /></label>
             </div>
-          ))}
-          {showPlan && <small className="muted cut-legend"><i style={{ background: '#1f8a4c' }} /> canto delgado <i style={{ background: '#d2691e' }} /> canto grueso <i className="hatch" /> retazo. Toca una pieza para ver cuál es.</small>}
-          <div className="quick">
-            <button type="button" className="btn ghost" onClick={printPlan}>Imprimir plan de corte</button>
-            <button type="button" className="btn ghost" onClick={() => setShowPlan(!showPlan)}>{showPlan ? 'Ocultar dibujos' : 'Ver dibujos'}</button>
-            {showPlan && <button type="button" className="btn ghost" aria-pressed={showCuts} onClick={() => setShowCuts(!showCuts)}>{showCuts ? 'Quitar orden de cortes' : 'Ver orden de cortes'}</button>}
-            {quote.plans.some((pl) => pl.offcuts.length > 0) && <button type="button" className="btn ghost" disabled={kept === offKey} onClick={() => void keepOffcuts()}>{kept === offKey ? 'Retazos guardados' : 'Guardar retazos en mi retacera'}</button>}
-          </div>
-        </>}
-      </section>
-
-      <section className="card form">
-        <h2 className="step-h"><b>5</b>Cuánto cuesta</h2>
-        <ul className="moves">
-          <li><span>Tableros ({totalSheets} {totalSheets === 1 ? 'hoja' : 'hojas'}{totalStock ? `; ${totalStock} ${totalStock === 1 ? 'retazo tuyo' : 'retazos tuyos'} sin costo` : ''})</span><span>{money(quote.boardsCents)}</span></li>
-          {(quote.edgeD > 0 || quote.edgeG > 0) && <li><span>Cubrecanto ({quote.edgeD ? `${quote.edgeD} m delgado` : ''}{quote.edgeD && quote.edgeG ? ', ' : ''}{quote.edgeG ? `${quote.edgeG} m grueso` : ''}, +10 %)</span><span>{money(quote.edgeCents)}</span></li>}
-          <li><span>Servicio de corte</span><span>{money(quote.corteCents)}</span></li>
-          {quote.canteadoCents > 0 && <li><span>Servicio de canteado</span><span>{money(quote.canteadoCents)}</span></li>}
-          {quote.perforCents > 0 && <li><span>Perforado ({quote.drills})</span><span>{money(quote.perforCents)}</span></li>}
-          {quote.ranuraCents > 0 && <li><span>Ranurado ({quote.grooveM} m)</span><span>{money(quote.ranuraCents)}</span></li>}
-        </ul>
-        <p className="present-total"><span>Total</span><strong>{money(quote.totalCents)}</strong></p>
-        {quote.tooBigCount > 0 && <p className="note-box bad">{quote.tooBigCount === 1 ? '1 pieza no cabe en la hoja y no está en el total.' : `${quote.tooBigCount} piezas no caben en la hoja y no están en el total.`}</p>}
-        <details>
-          <summary>Precios de tu proveedor</summary>
-          <div className="two">
-            {([['corteHoja', 'Corte, por hoja'], ['corteM', 'Corte, por metro de sierra'], ['canteadoD', 'Canteado delgado, por m'], ['canteadoG', 'Canteado grueso, por m'], ['perforacion', 'Perforación, c/u'], ['ranuraM', 'Ranura, por m'], ['cantoD', 'Canto delgado, por m'], ['cantoG', 'Canto grueso, por m']] as [keyof CutPrices, string][]).map(([k, l]) => <label key={k}>{l} ($)<NumField value={prices[k] ?? 0} decimals min={0} max={100000} onCommit={(n) => setPrices({ ...prices, [k]: n })} /></label>)}
-          </div>
-          <button type="button" className="btn ghost small" onClick={() => void saveCutPrices(business.id, prices).then(() => say('Precios guardados.'))}>Guardar precios</button>
-        </details>
-      </section>
-
-      <details className="card form fold-card">
-        <summary><h2 className="step-h"><b>6</b>Mandar al proveedor</h2></summary>
-        <div className="quick">
-          <button type="button" className="btn primary" disabled={!quote.pieceCount} onClick={() => void file(cortecloudJson(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.json`, 'application/json')}>Archivo para Cortecloud</button>
-          <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(projectCsv(p), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.csv`, 'text/csv')}>Lista en Excel (CSV)</button>
-          <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(planDxf(quote, (pi, i) => numOf(quote.plans[pi].ids[i])), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}.dxf`, 'application/dxf')}>Plan en DXF (CAD / CNC)</button>
-          <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={() => void file(planLightburn(quote, (pi, i) => numOf(quote.plans[pi].ids[i])), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}-laser.svg`, 'image/svg+xml')}>Para LightBurn / láser (SVG)</button>
-          {quote.plans.map((pl) => <button key={pl.material.id} type="button" className="btn ghost" onClick={() => void file(writeSct(pl.pieces, pl.layout, pl.pieces.map((_, i) => i), { l: pl.material.l, a: pl.material.a }, pl.material.esp <= 6 ? 0 : refile, pl.material.veta), `${(p.name || 'despiece').replace(/[^\w-]+/g, '-')}-${pl.material.name.replace(/[^\w-]+/g, '-')}.sct`, 'application/octet-stream')}>Archivo SketchCut{quote.plans.length > 1 ? ` · ${pl.material.name}` : ''}</button>)}
-          <button type="button" className="btn ghost" disabled={!quote.pieceCount} onClick={labels}>Imprimir etiquetas</button>
-          <a className="btn sale" href={whatsappLink(orderText(p, quote, business.name))} target="_blank" rel="noopener noreferrer">Pedir por WhatsApp</a>
+            <div className="quick">
+              <button type="button" className="btn ghost" onClick={guardaLista}>Guardar lista</button>
+              {saved.some((x) => x.id === p.id) && <button type="button" className="btn ghost" onClick={() => void removeProject(business.id, p.id).then(() => { setPRaw((x) => ({ ...x, id: crypto.randomUUID() })); say('Se borró de las guardadas.') })}>Borrar de guardadas</button>}
+              <a className="btn sale" href={whatsappLink(orderText(p, quote, business.name))} target="_blank" rel="noopener noreferrer">Pedir por WhatsApp</a>
+              {quote.plans.map((pl) => <button key={pl.material.id} type="button" className="btn ghost" onClick={() => void file(writeSct(pl.pieces, pl.layout, pl.pieces.map((_, i) => i), { l: pl.material.l, a: pl.material.a }, esFondo(pl.material) ? 0 : refile, pl.material.veta), `${nombre}-${pl.material.name.replace(/[^\w-]+/g, '-')}.sct`, 'application/octet-stream')}>Archivo SketchCut{quote.plans.length > 1 ? ` · ${pl.material.name}` : ''}</button>)}
+              <button type="button" className="btn ghost" onClick={() => void file(projectCsv(p), `${nombre}.csv`, 'text/csv')}>Lista en Excel (CSV)</button>
+              <button type="button" className="btn ghost" onClick={() => void file(cortecloudJson(p), `${nombre}.json`, 'application/json')}>Archivo para Cortecloud</button>
+              <button type="button" className="btn ghost" onClick={() => void file(planDxf(quote, letra), `${nombre}.dxf`, 'application/dxf')}>Plan en DXF (CAD / CNC)</button>
+              <button type="button" className="btn ghost" onClick={() => void file(planLightburn(quote, letra), `${nombre}-laser.svg`, 'image/svg+xml')}>Para láser (LightBurn)</button>
+            </div>
+            <small className="muted">El archivo para Cortecloud se sube en «Importar» de tu proveedor. La primera vez revisa en su pantalla que los cantos y las perforaciones hayan quedado bien.</small>
+          </details>}
         </div>
-        <div className="quick">
-          <button type="button" className="btn ghost" onClick={() => void saveProject(business.id, p).then((gone) => say(`Despiece guardado.${droppedNote(gone)}`))}>Guardar despiece</button>
-          {saved.some((x) => x.id === p.id) && <button type="button" className="btn ghost" onClick={() => void removeProject(business.id, p.id).then(() => { setPRaw((q) => ({ ...q, id: crypto.randomUUID() })); say('Despiece borrado de los guardados.') })}>Borrar de guardados</button>}
-        </div>
-        <small className="muted">El archivo .json es el formato de importación de Cortecloud (la plataforma que usan Tabylam y otros proveedores): súbelo en «Importar» de tu proveedor. Revisa en su pantalla que los cantos y las perforaciones hayan quedado bien la primera vez.</small>
-      </details>
+      </div>
+      {visor && <VisorHojas titulo="Hojas" grupos={grupos} planes={planes} buscando={buscando} inicio={visor} fmt={f} unidad={UNIT_LABEL[u]} onCortada={cortada} onClose={() => setVisor(undefined)} />}
       {toast}
     </>
   )

@@ -106,7 +106,7 @@ export default function Plan2D({ width, height, depth, doors, drawers, title, bu
         <rect x={sx} y={y0} width={sw} height={fh} fill="#f6f4ef" stroke="#333" strokeWidth="1.5" />
         <text x={sx + sw / 2} y={y0 + fh / 2} fontSize="10" textAnchor="middle" fontFamily="system-ui, sans-serif" fill="#777">costado</text>
         {dim(sx, y0 + fh + 22, sx + sw, y0 + fh + 22, `${cm(depth)} cm`, 'h', 'dp')}
-        <text x={x0} y={H - 34} fontSize="11" fontFamily="system-ui, sans-serif" fill="#333">{doors ? `${doors} puerta${doors > 1 ? 's' : ''}` : ''}{doors && drawers ? ' · ' : ''}{drawers ? `${drawers} cajón${drawers > 1 ? 'es' : ''}` : ''}</text>
+        <text x={x0} y={H - 34} fontSize="11" fontFamily="system-ui, sans-serif" fill="#333">{doors ? `${doors} puerta${doors > 1 ? 's' : ''}` : ''}{doors && drawers ? ' · ' : ''}{drawers ? `${drawers} ${drawers > 1 ? 'cajones' : 'cajón'}` : ''}</text>
         <text x={x0} y={H - 14} fontSize="11" fontFamily="system-ui, sans-serif" fill="#333">Aprobado por el cliente: ______________________   Fecha: ___________</text>
       </svg>
       <div className="quick">

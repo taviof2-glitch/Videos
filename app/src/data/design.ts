@@ -271,5 +271,5 @@ export function designSummary(d: Design): string {
   const walk = (n: DNode) => { if (n.kind === 'split') n.parts.forEach(walk); else c[n.fill] += n.fill === 'cajones' || n.fill === 'repisas' ? n.n : 1 }
   walk(d.root)
   const doors = c.puerta + 2 * c.puertas
-  return [doors && `${doors} puerta${doors > 1 ? 's' : ''}`, c.cajones && `${c.cajones} cajón${c.cajones > 1 ? 'es' : ''}`.replace('cajóns', 'cajones'), (c.tubo + 2 * c.tubo2) && `${c.tubo + 2 * c.tubo2} tubo${c.tubo + 2 * c.tubo2 > 1 ? 's' : ''}`, c.repisas && `${c.repisas} repisa${c.repisas > 1 ? 's' : ''}`].filter(Boolean).join(', ')
+  return [doors && `${doors} puerta${doors > 1 ? 's' : ''}`, c.cajones && `${c.cajones} ${c.cajones > 1 ? 'cajones' : 'cajón'}`, (c.tubo + 2 * c.tubo2) && `${c.tubo + 2 * c.tubo2} tubo${c.tubo + 2 * c.tubo2 > 1 ? 's' : ''}`, c.repisas && `${c.repisas} repisa${c.repisas > 1 ? 's' : ''}`].filter(Boolean).join(', ')
 }

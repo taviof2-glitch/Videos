@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { listContacts } from '../data/contacts'
 import { dayKey, formatDay, weekdayShort } from '../data/dates'
-import { isDelivered, isLate, listJobs, STAGE_LABEL, STAGES } from '../data/jobs'
+import { isDelivered, isLate, listJobs, STAGE_LABEL, STAGES, type JobItem } from '../data/jobs'
 import { nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf } from '../data/workshop'
 import type { Business } from '../data/types'
 import { useActor } from '../ui/actor'
@@ -17,6 +17,13 @@ import WorkCuts from '../ui/WorkCuts'
 import PiecesEditor, { PiecesSource } from '../ui/PiecesEditor'
 import { JobTimerCard } from '../ui/JobTimer'
 import { explicar } from '../ui/forms'
+
+/** El despiece de la obra; se vuelve a sacar solo si cambió algo de ella. */
+let ultimo: { item: JobItem; business: Business; data: ReturnType<typeof shopData> } | undefined
+function datos(item: JobItem, business: Business) {
+  if (ultimo?.item !== item || ultimo.business !== business) ultimo = { item, business, data: shopData(item.quote, business, item.job, item.hint ?? item.title) }
+  return ultimo.data
+}
 
 /** Modo taller: pantalla grande y sencilla con la obra que toca, sus piezas y un botón gigante para pasarla de etapa. */
 export default function WorkMode({ business }: { business: Business }) {
@@ -48,7 +55,7 @@ export default function WorkMode({ business }: { business: Business }) {
   const { job } = item
   const s = STAGES.indexOf(job.stage)
   const next = STAGES[s + 1]
-  const data = shopData(item.quote, business, job, item.hint ?? item.title)
+  const data = datos(item, business)
   const units = data.pieces.length ? shopUnits(item.quote, business, job, item.hint ?? item.title) : []
   const prog = units.length ? pieceProgress(job, units) : undefined
   const vKey = `${item.id}|${job.stage}`
@@ -80,10 +87,10 @@ export default function WorkMode({ business }: { business: Business }) {
         {job.note && <p className="note-box">{job.note}</p>}
       </section>
       <JobTimerCard key={item.id} jobId={item.id} job={job} onError={setError} />
-      {editing === item.id ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing('')} /></section> : !prog && <section className="card"><PiecesSource data={data} onEdit={() => setEditing(item.id)} /></section>}
+      {editing === item.id ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing('')} /></section> : !prog && <section className="card"><PiecesSource item={item} business={business} data={data} onEdit={() => setEditing(item.id)} /></section>}
       {prog && editing !== item.id && (
         <section className="card" ref={cutsRef}>
-          <PiecesSource data={data} onEdit={() => setEditing(item.id)} />
+          <PiecesSource item={item} business={business} data={data} onEdit={() => setEditing(item.id)} />
           <div className="tabs" role="tablist">
             <button type="button" role="tab" aria-selected={show === 'cortes'} className={`tab-btn ${show === 'cortes' ? 'on' : ''}`} onClick={() => setView({ key: vKey, v: 'cortes' })}>Lista de cortes</button>
             <button type="button" role="tab" aria-selected={show === 'piezas'} className={`tab-btn ${show === 'piezas' ? 'on' : ''}`} onClick={() => setView({ key: vKey, v: 'piezas' })}>Todas las piezas</button>
@@ -96,7 +103,7 @@ export default function WorkMode({ business }: { business: Business }) {
           <ul className="wm-pieces">
             {units.map((u) => { const st = stateOf(job, u.no); return (
               <li key={u.no}><button type="button" className={`s${st}`} onClick={() => void setPieceState(item.id, u.no, st >= 3 ? 0 : nextState(st, u.mdf), data).catch((e) => setError(explicar(e, 'marcar la pieza')))}>
-                <b>#{u.no}</b><span>{u.name}<small>{u.l} × {u.a} mm</small></span><i>{PIECE_STATES[st]}</i>
+                <b>#{u.no}</b><span><strong className="piece-code">{u.code}</strong> {u.name}<small>{u.l} × {u.a} mm</small></span><i>{PIECE_STATES[st]}</i>
               </button></li>
             ) })}
           </ul>

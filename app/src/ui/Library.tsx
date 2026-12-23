@@ -2,7 +2,7 @@ import { sellarBase } from '../data/carpentry'
 import { useEffect, useMemo, useState } from 'react'
 import { Copy, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { Business } from '../data/types'
-import { MAX_IGUALES, baseTitle, calcBaseOnce, clampCount, defaultValues, edgeText, fieldCount, fieldIssues, fieldMm, fieldShown, fieldWide, golaFits, hardwareList, templateOf, type BaseResult, type BaseState, type FrontPart } from '../data/bases'
+import { MAX_IGUALES, baseTitle, calcBaseOnce, clampCount, defaultValues, edgeText, fieldCount, fieldIssues, fieldMm, fieldShown, fieldWide, golaFits, hardwareList, piezasDe, templateOf, type BaseResult, type BaseState, type FrontPart } from '../data/bases'
 import { toeOf } from '../data/front'
 import { readNumber } from '../data/number'
 import { COLLECTIONS, dimsText, itemsOf, loadProject, moduleLine, projectTotals, restyle, saveProject, searchItems, styleText, type LibItem, type ProjMod, type Style } from '../data/library'
@@ -20,7 +20,7 @@ type Props = {
   money: (cents: number) => string
   /** Manda los módulos a la cotización: el primero queda como el mueble principal y los demás como productos. */
   onQuote: (states: BaseState[], lines: QLine[]) => void
-  /** Abre el módulo en Bases (plano, 3D y acomodo en hojas). */
+  /** Abre el módulo en el Cotizador (plano, 3D y acomodo en hojas). */
   onOpenBase: (state: BaseState) => void
 }
 
@@ -198,7 +198,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
                 else { setMods([...mods, { id: uid(), state: s }]); setNote('Listo: quedó en tu proyecto. Puedes cambiarle la medida y agregarlo otra vez, o volver por más módulos.') }
               }}>{edit.id ? 'Guardar cambios' : <><Plus aria-hidden /> Agregar al proyecto</>}</button>
               {!edit.id && <button type="button" className="btn ghost" disabled={!!firstError} onClick={() => onQuote([s], [])}>Cotizar solo este</button>}
-              <ToCutsButton pieces={r.built.pieces} title={baseTitle(s)} />
+              <ToCutsButton pieces={piezasDe(s, r.built.pieces)} veta={s.opts.veta} title={baseTitle(s)} />
               <button type="button" className="btn ghost" onClick={() => onOpenBase(s)}>Ver plano, 3D y acomodo en hojas</button>
             </div>
           </section>
@@ -264,7 +264,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
                 {totals.fleteCents > 0 && <li>Módulos: <span className="money">{money(totals.priceCents)}</span></li>}
                 {totals.fleteCents > 0 && <li>Flete ({km} km), una sola vez: <span className="money">{money(totals.fleteCents)}</span></li>}
                 <li>{Math.round(totals.m2 * 100) / 100} m² de tablero en {pcs} piezas</li>
-                <li>{totals.board.sheets.length} {totals.board.sheets.length === 1 ? 'hoja' : 'hojas'} de tablero y {totals.mdf.sheets.length} de fondo, cortando todo junto</li>
+                <li>{totals.hojas} y {totals.mdf.sheets.length} de fondo, cortando todo junto</li>
                 <li>Canto: {Math.ceil(totals.edge.d)} m delgado y {Math.ceil(totals.edge.g)} m grueso</li>
                 {hardwareList(totals.built.hw, 0, true).filter((x) => !/tornillos/.test(x)).map((x) => <li key={x}>{x}</li>)}
                 {Object.entries((totals.built.extras ?? []).reduce<Record<string, [number, string]>>((a, x) => ({ ...a, [x.name]: [(a[x.name]?.[0] ?? 0) + x.qty, x.unit] }), {})).map(([n, [qty, u]]) => <li key={n}>{Math.round(qty * 100) / 100} {u} de {n.toLowerCase()}</li>)}
@@ -284,7 +284,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
               {totals.notes.length > 0 && <details className="mini-fold"><summary>Notas para el taller</summary><ul className="lib-list">{totals.notes.map((x) => <li key={x} className="muted">{x}</li>)}</ul></details>}
               <div className="lib-acts">
                 <button type="button" className="btn primary" onClick={() => onQuote(mods.map((m) => m.state), totals.lines)}>Cotizar este proyecto</button>
-                <ToCutsButton pieces={totals.built.pieces} title={`Proyecto de ${count} módulos`} />
+                <ToCutsButton {...totals.cortes} title={`Proyecto de ${count} módulos`} />
                 {sure
                   ? <button type="button" className="btn expense" onClick={() => { setMods([]); setSure(false); setView('lista') }}>Sí, vaciar el proyecto</button>
                   : <button type="button" className="btn ghost" onClick={() => setSure(true)}>Vaciar proyecto</button>}
