@@ -9,13 +9,12 @@ import ShareLink from './ShareLink'
 const toInput = (c: number) => (c / 100).toFixed(2)
 
 /** Opciones para el cliente (Básica, Media, Premium) y el enlace para que vea y acepte la cotización. */
-export default function QuoteExtras({ business, quote, contact }: { business: Business; quote: Quote; contact?: Contact }) {
+export default function QuoteExtras({ business, quote, contact, open }: { business: Business; quote: Quote; contact?: Contact; /** Todavía se puede cambiar. */ open: boolean }) {
   const [editing, setEditing] = useState(false)
   const [rows, setRows] = useState(() => (quote.options ?? defaultOptions(quote.totalCents)).map((o) => ({ ...o, price: toInput(o.priceCents) })))
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
   const money = (c: number) => formatMoney(c, business.currency)
-  const open = quote.status === 'pending' || quote.status === 'accepted'
   const chosen = quote.chosenOption !== undefined ? quote.options?.[quote.chosenOption] : undefined
   const run = (p: Promise<unknown>, ok: string) => { setErr(''); setMsg(''); void p.then(() => setMsg(ok), (e) => setErr(explicar(e, 'guardar las opciones'))) }
   // El aviso dice el total que de verdad quedó guardado, no el que se esperaba.

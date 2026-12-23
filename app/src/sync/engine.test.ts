@@ -1,11 +1,13 @@
 // El motor contra un servidor de mentiras en memoria (las reglas del servidor real se prueban en engine.pg.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { jobsWithoutSale } from '../data/accept'
 import { createAppointment } from '../data/agenda'
 import { createBusiness } from '../data/business'
 import { createContact, updateContact } from '../data/contacts'
 import { db } from '../data/db'
 import { listDocs, relinkRooms, removeDoc, restoreDoc, saveDoc } from '../data/docs'
 import type { HousePlan } from '../data/houseplan'
+import { createQuote, setQuoteStatus } from '../data/quotes'
 import { CLASH_KEY } from './clash'
 import { type Change, type PullRow, pull, type SyncTransport, syncData, UPLOAD_ORDER, uploadAll, uploadPending } from './engine'
 import { LEDGER_TABLES, ROW_TABLES } from './tables'
@@ -105,6 +107,23 @@ describe('una vuelta de datos', () => {
     await syncData(db, s.transport, B)
     expect((await db.contact.get(c.id))?.name).toBe('Ana Pérez') // gana este teléfono
     expect(JSON.parse(store.get(CLASH_KEY) ?? '[]')).toMatchObject([{ id: c.id, what: 'un contacto', name: 'Ana Pérez' }])
+  })
+
+  it('un cambio sin subir en la cotización no le quita la venta que anotó el otro teléfono', async () => {
+    const s = fakeServer()
+    const c = await createContact(B, 'customer', { name: 'Ana' })
+    const q = await createQuote(B, { title: 'Clóset', contactId: c.id, validUntil: '2027-01-31', items: [{ name: 'Clóset', quantity: 1, unitPriceCents: 500000 }] })
+    await syncData(db, s.transport, B)
+    // El otro teléfono la pasó a obra: llega convertida, con su venta por cobrar.
+    const at = '2026-12-20T10:00:00.000Z'
+    const sale = { id: crypto.randomUUID(), businessId: B, type: 'sale', status: 'credit', amountCents: 500000, contactId: c.id, date: at, concept: 'Cotización #1', createdAt: at, updatedAt: at }
+    s.put('txn', sale)
+    s.put('quote', { ...q, status: 'converted', transactionId: sale.id, job: { stage: 'anticipo', startedAt: at }, updatedAt: at })
+    await setQuoteStatus(q.id, 'accepted')
+    await syncData(db, s.transport, B)
+    for (const row of [await db.quote.get(q.id), s.rows.get(`quote:${q.id}`)?.data]) expect(row).toMatchObject({ status: 'converted', transactionId: sale.id, job: { stage: 'anticipo' } })
+    expect(await jobsWithoutSale(B)).toEqual([])
+    expect((await db.txn.toArray()).filter((t) => t.type === 'sale')).toHaveLength(1)
   })
 
   it('reparación de una vez: la agenda y los guardados que la versión anterior no subió se vuelven a encolar', async () => {

@@ -22,7 +22,7 @@ import { formatMoney, formatMoneyShort } from '../data/money'
 import { PRICES_STALE_DAYS, pricesAgeDays } from '../data/quoterPrices'
 import { listProducts } from '../data/products'
 import { listOrders } from '../data/orders'
-import { deletingSoon, listQuotes, needsAttention, purgeStaleQuotes } from '../data/quotes'
+import { deletingSoon, editableSales, listQuotes, needsAttention, purgeStaleQuotes } from '../data/quotes'
 import { docNumber } from '../data/folio'
 import { optionsToApply } from '../data/quoteOptions'
 import type { Business } from '../data/types'
@@ -74,7 +74,7 @@ export default function Home({ business }: { business: Business }) {
       loadIncoming(business.id, today, { quotes, jobs: js }), pendingJobs(business.id, today, quotes),
       listContacts(business.id, 'customer'), listAppointments(business.id, today, addDays(today, 6)),
     ])
-    return { quotes, jobs: js, inc, sinObra: pending.length, customers, ap }
+    return { quotes, jobs: js, inc, sinObra: pending.length, customers, ap, unpaid: await editableSales(quotes) }
   }, [business.id, today])
   const tz = business.timezone
   const soonDeleted = useMemo(() => (desk ? deletingSoon(desk.quotes, today, tz).length : 0), [desk, today, tz])
@@ -84,8 +84,8 @@ export default function Home({ business }: { business: Business }) {
   const jobs = useMemo(() => (desk ? summarizeJobs(desk.jobs, today) : undefined), [desk, today])
   const owed = desk?.inc.totalCents
   // El cliente eligió una opción en su enlace: el precio no se cambia solo, se avisa para que el dueño lo ponga.
-  const picked = useMemo(() => (desk ? optionsToApply(desk.quotes) : []), [desk])
-  const noAdvance = useMemo(() => (desk ? awaitingAdvance(desk.quotes, today, tz).length : 0), [desk, today, tz])
+  const picked = useMemo(() => (desk ? optionsToApply(desk.quotes, desk.unpaid) : []), [desk])
+  const noAdvance = useMemo(() => (desk ? awaitingAdvance(desk.quotes, today, tz, 3, desk.unpaid).length : 0), [desk, today, tz])
   const sinObra = desk?.sinObra ?? 0
   const goal = useLiveQuery(() => (business.monthGoalCents && can('balance') ? monthGoal(business.id, business.monthGoalCents, today, business.timezone) : Promise.resolve(undefined)), [business.id, business.monthGoalCents, today])
   const openOrders = useLiveQuery(async () => (await listOrders(business.id)).filter((o) => o.status === 'pending').length, [business.id]) ?? 0

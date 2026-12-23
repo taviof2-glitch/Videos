@@ -10,7 +10,7 @@ import { findByCode, listProducts } from '../data/products'
 import { optionKey, productOptions, toOption, type ProductOption } from '../ui/productOptions'
 import { formatQuantity, parseQuantity } from '../data/quantity'
 import { quoteSketches } from '../data/quote-document'
-import { DEFAULT_UNIT, DEFAULT_VALIDITY_DAYS, billedQuantity, createQuote, getQuote, getQuoteItems, quoteLineNet, quoteTotals, updateQuote } from '../data/quotes'
+import { DEFAULT_UNIT, DEFAULT_VALIDITY_DAYS, billedQuantity, createQuote, getQuote, getQuoteItems, quoteLineNet, quoteLock, quoteTotals, updateQuote } from '../data/quotes'
 import type { Business, Quote, QuoteItem } from '../data/types'
 import ContactSelect from '../ui/ContactSelect'
 import { NEW_OPTION, resolveContactId } from '../ui/forms'
@@ -67,10 +67,10 @@ export default function QuoteForm({ business }: { business: Business }) {
     if (!id) {
       // Si ese teléfono ya es de un cliente, se elige en vez de crear otro igual.
       const lead = fromOrder && { ...fromOrder, contactId: (await findContactByPhone(business.id, 'customer', fromOrder.phone))?.id }
-      return { quote: undefined, items: [] as QuoteItem[], lead }
+      return { quote: undefined, items: [] as QuoteItem[], lead, lock: undefined }
     }
     const quote = await getQuote(id)
-    return quote ? { quote, items: await getQuoteItems(id), lead: undefined } : null
+    return quote ? { quote, items: await getQuoteItems(id), lead: undefined, lock: await quoteLock(quote) } : null
   }, [id, business.id, fromOrder])
 
   if (data === undefined) return <p className="loading">Cargando…</p>
@@ -82,11 +82,11 @@ export default function QuoteForm({ business }: { business: Business }) {
       </section>
     )
   }
-  if (data.quote?.status === 'converted') {
+  if (data.quote && data.lock) {
     return (
       <section className="card">
-        <h1>Ya se convirtió en venta</h1>
-        <p className="muted">Una cotización convertida ya no se puede editar.</p>
+        <h1>Esta cotización ya no se edita</h1>
+        <p className="muted">{data.lock}.</p>
         <Link to={`/cotizaciones/${data.quote.id}`} className="btn primary">Volver a la cotización</Link>
       </section>
     )

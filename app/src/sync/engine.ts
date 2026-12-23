@@ -3,10 +3,13 @@
 import { isNetworkError } from './backend'
 import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
-import type { AppDB } from '../data/db'
-import { keepJob } from '../data/jobs'
+import { db as appDb, type AppDB } from '../data/db'
+import { mergeEdits } from '../data/edits'
+import { keepJob, keepSale } from '../data/jobs'
 import { roundQty } from '../data/quantity'
+import { settlePairs } from '../data/salePair'
 import type { ProductVariant, Quote, StockMovement } from '../data/types'
+import { diag } from './diag'
 import { markRemote } from './outbox'
 import { type PhotoStore, syncPhotos } from './photos'
 import { CHILD_TABLES, CHILDREN_OF, type ChildTable, cursorKey, LEDGER_TABLES, LOCAL_FIELDS, ROW_TABLES, tableKind } from './tables'
@@ -221,6 +224,13 @@ async function recomputeStock(db: AppDB, productIds: Set<string>) {
   }
 }
 
+/**
+ * Mientras dura una descarga: las líneas de documentos que aquí tienen un cambio sin subir (`rows`) y los documentos cuyo
+ * precio se tomó de allá (`took`), que también toman sus líneas. Pueden llegar antes que el documento o en otra página.
+ */
+type Held = { rows: PullRow[]; took: Record<string, 'edit' | 'paid' | 'replaced'> }
+const heldKey = (businessId: string) => `held:${businessId}`
+
 /** Aplica una página de filas del servidor en una sola transacción y avanza el cursor. */
 async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
   await db.transaction('rw', [...SYNCED.map((t) => db.table(t)), db.outbox, db.syncState], async () => {
@@ -228,27 +238,51 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
     // Lo que este dispositivo cambió y aún no subió no se pisa: se sube después y el servidor decide.
     const pending = new Set((await db.outbox.toArray()).map((e) => `${e.tbl}:${e.rowId}`))
     const touched = new Set<string>()
+    const held = ((await db.syncState.get(heldKey(businessId)))?.value ?? { rows: [], took: {} }) as Held
+    const child = async (r: PullRow) => {
+      const table = db.table(r.tbl)
+      const { parent, field } = CHILD_TABLES[r.tbl as ChildTable]
+      const key = `${parent}:${r.parent_id}`
+      // Cada teléfono hizo sus propios renglones de la misma venta: los de allá reemplazan a los de aquí.
+      if (held.took[key] === 'paid' && !r.deleted_at) {
+        await table.where(field).equals(r.parent_id!).delete()
+        held.took[key] = 'replaced'
+      }
+      if (r.deleted_at) await table.delete(r.id)
+      else await table.put(r.data)
+    }
     for (const r of rows) {
       const kind = tableKind(r.tbl)
       if (!kind) continue // tabla de una versión más nueva de la app
       const table = db.table(r.tbl)
       if (kind === 'child') {
         const { parent } = CHILD_TABLES[r.tbl as ChildTable]
-        if (r.parent_id && pending.has(`${parent}:${r.parent_id}`)) continue
-        if (r.deleted_at) await table.delete(r.id)
-        else await table.put(r.data)
+        const key = `${parent}:${r.parent_id}`
+        if (r.parent_id && pending.has(key) && !held.took[key]) held.rows.push(r)
+        else await child(r)
         continue
       }
       if (pending.has(`${r.tbl}:${r.id}`)) {
         // Otra persona cambió esto mismo mientras aquí había un cambio sin subir: gana el de este teléfono, pero se avisa.
         const local = (await table.get(r.id)) as Data | undefined
         const remoteAt = r.data?.updatedAt as string | undefined
-        if (local && remoteAt && remoteAt !== local.updatedAt && remoteAt !== sent.get(`${r.tbl}:${r.id}`)) noteClash(r.tbl, r.id, local)
-        if (local && r.data && (r.tbl === 'quote' || r.tbl === 'txn')) {
+        const two = r.tbl === 'quote' || r.tbl === 'txn' ? r.tbl : undefined
+        const merged = local && r.data && two ? mergeEdits(two, local, r.data, two === 'quote' || !(await db.payment.where({ transactionId: r.id }).filter((p) => !p.deletedAt).count())) : {}
+        if (local && !merged.took && remoteAt && remoteAt !== local.updatedAt && remoteAt !== sent.get(`${r.tbl}:${r.id}`)) noteClash(r.tbl, r.id, local)
+        if (local && r.data && two) {
+          const mine = merged.row ?? local
           const remote = r.data as Partial<Quote>
           const sale = remote.transactionId ? await db.txn.get(remote.transactionId) : undefined
-          const kept = keepJob(local, remote, sale?.deletedAt ? sale : undefined, pending.has(`txn:${sale?.id}`))
+          const job = keepJob(mine, remote, sale?.deletedAt ? sale : undefined, pending.has(`txn:${sale?.id}`))
+          const kept = (r.tbl === 'quote' && keepSale(job ?? mine, remote, !!sale?.deletedAt)) || job || merged.row
           if (kept) await table.put(kept)
+          if (merged.took) {
+            const key = `${r.tbl}:${r.id}`
+            held.took[key] = merged.took
+            const ready = (h: PullRow) => `${CHILD_TABLES[h.tbl as ChildTable].parent}:${h.parent_id}` === key
+            for (const h of held.rows.filter(ready)) await child(h)
+            held.rows = held.rows.filter((h) => !ready(h))
+          }
         }
         continue
       }
@@ -264,6 +298,7 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
       if (r.tbl === 'productVariant' || r.tbl === 'stockMovement') touched.add((data as { productId: string }).productId)
     }
     await recomputeStock(db, touched)
+    if (held.rows.length || Object.keys(held.took).length) await db.syncState.put({ key: heldKey(businessId), value: held })
     await db.syncState.put({ key: cursorKey(businessId), value: Number(rows[rows.length - 1].rev) })
   })
 }
@@ -284,7 +319,10 @@ export async function pull(db: AppDB, transport: SyncTransport, businessId: stri
     const cursor = Number((await db.syncState.get(cursorKey(businessId)))?.value ?? 0)
     step('pull:pedir')
     const rows = await transport.pull(businessId, cursor, PULL_PAGE, signal)
-    if (!rows.length) return pulled
+    if (!rows.length) {
+      if (await db.syncState.get(heldKey(businessId))) await db.syncState.delete(heldKey(businessId))
+      return pulled
+    }
     step(`pull:aplicar-${rows.length}`)
     await applyPage(db, businessId, rows)
     pulled += rows.length
@@ -304,11 +342,25 @@ export async function syncData(db: AppDB, transport: SyncTransport, businessId: 
   const first = await pull(db, transport, businessId, onStep, signal)
   stopIfReleased(signal)
   await afterPull?.(first)
+  if (first) await pairUp(db, businessId)
   // Después de bajar: lo que se vuelve a encolar ya trae lo último del servidor y no pisa nada.
   await requeueMissed(db, businessId)
   const pushed = await push(db, transport, businessId, onStep, signal)
-  const pulled = first + (pushed ? await pull(db, transport, businessId, onStep, signal) : 0)
-  return { pushed, pulled }
+  const second = pushed ? await pull(db, transport, businessId, onStep, signal) : 0
+  stopIfReleased(signal)
+  // Lo que el servidor corrigió también puede dejar distintas una cotización y su venta; lo que se arregle aquí sube en la siguiente vuelta.
+  if (second) await pairUp(db, businessId)
+  return { pushed, pulled: first + second }
+}
+
+/** Cotización y venta iguales otra vez (ver salePair.ts, que trabaja sobre la base de la app). Si falla no detiene los datos. */
+async function pairUp(db: AppDB, businessId: string) {
+  if (db !== appDb) return
+  try {
+    await settlePairs(businessId)
+  } catch (e) {
+    diag('cotizacion-venta', { problem: (e instanceof Error ? e.message : String(e)).slice(0, 200) })
+  }
 }
 
 /** Las fotos van aparte: así los datos quedan al día aunque Storage falle o vaya lento. */

@@ -366,8 +366,113 @@ await flow('F11', 'Cotización', async ({ p, go, home, contact, contactSelect })
   await p.getByRole('tab', { name: 'Sin anticipo' }).click()
   await p.getByRole('button', { name: 'Listo, ya es obra' }).click()
   await p.waitForURL(/obras/, { timeout: 4000 }).catch(() => {})
-  await p.getByRole('button', { name: 'Se recibió el anticipo' }).first().waitFor({ timeout: 4000 }).catch(() => {})
-  rec('F11-H3', (await has(p, /Falta cobrar\s*\$2,000\.00/)) && await p.getByRole('button', { name: 'Se recibió el anticipo' }).first().isVisible(), 'sin anticipo pasa a obra y el cobro se anota después')
+  await p.getByRole('button', { name: 'Registrar anticipo o pago' }).first().waitFor({ timeout: 4000 }).catch(() => {})
+  rec('F11-H3', (await has(p, /Falta cobrar\s*\$2,000\.00/)) && await p.getByRole('button', { name: 'Registrar anticipo o pago' }).first().isVisible(), 'sin anticipo pasa a obra y el cobro se anota después')
+})
+
+// ── Pasar una cotización a obra deja su venta por cobrar ─────────────────────────
+await flow('OV', 'De cotización a obra, en Ventas', async ({ p, go, home, contact, contactSelect }) => {
+  await contact('customer', 'Olga Acevedo')
+  const cotiza = async (name, price) => {
+    await go('/cotizaciones/nueva')
+    await contactSelect().selectOption({ label: 'Olga Acevedo' })
+    await p.getByRole('button', { name: '+ Artículo sin inventario' }).click()
+    await p.getByLabel(/Nombre|Artículo/).last().fill(name)
+    await p.getByLabel(/Precio/).last().fill(String(price))
+    await p.getByRole('button', { name: 'Crear cotización' }).click()
+    await p.getByRole('button', { name: 'Me la aceptaron' }).waitFor()
+  }
+  const enObra = () => p.getByRole('button', { name: 'Registrar anticipo o pago' }).first().waitFor()
+  const movimientos = async (re, n = 1) => { await go('/balance'); await p.getByText(re).first().waitFor({ timeout: 4000 }).catch(() => {}); return (await p.locator('a.move-row', { hasText: re }).count()) === n }
+
+  // 1. «Me la aceptaron» → Sin anticipo (dos toques seguidos)
+  await cotiza('Librero', 2000)
+  await p.getByRole('button', { name: 'Me la aceptaron' }).click()
+  await p.getByRole('tab', { name: 'Sin anticipo' }).click()
+  rec('OV-T1', await has(p, /se anota la venta por cobrar/), 'el texto dice que se anota la venta')
+  await p.getByRole('button', { name: 'Listo, ya es obra' }).dblclick()
+  await enObra()
+  rec('OV-H1', await movimientos(/Cotización #1/), '«Sin anticipo» sale en Ventas una sola vez')
+  await home()
+  rec('OV-H2', (await has(p, /Te deben\s*\$2,000\.00/)) && (await has(p, /\$0\.00\s*Cobrado hoy/)), 'se debe una vez y no cuenta como cobrado')
+
+  // 2. Se sigue editando y la venta queda igual
+  await go('/cotizaciones?t=cerradas'); await p.getByText('Cotización #1').first().click()
+  await p.getByRole('link', { name: 'Editar la cotización' }).click()
+  await p.getByLabel(/Precio/).last().fill('2500')
+  await p.getByRole('button', { name: /^Guardar/ }).click()
+  await p.getByRole('link', { name: 'Ver la venta' }).click()
+  await p.getByText('$2,500.00').first().waitFor()
+  await home()
+  rec('OV-H3', await has(p, /Te deben\s*\$2,500\.00/), 'al editar la cotización, su venta y la deuda cambian')
+
+  // 3. El anticipo se anota en la obra, y entonces ya no se edita
+  await go('/obras'); await p.locator('.job-row-head').first().click(); await p.getByRole('button', { name: 'Abrir obra' }).click()
+  await p.getByRole('button', { name: 'Registrar anticipo o pago' }).click()
+  await p.getByRole('button', { name: 'Registrar anticipo', exact: true }).click()
+  await p.getByText(/resta \$1,250\.00/).first().waitFor()
+  rec('OV-H10', await p.getByRole('link', { name: 'Mandar recibo' }).isVisible(), 'al anotar el anticipo se ofrece el recibo')
+  await home()
+  rec('OV-H4', (await has(p, /Te deben\s*\$1,250\.00/)) && (await has(p, /\$1,250\.00\s*Cobrado hoy/)), 'el anticipo entra como abono a esa venta')
+  await go('/cotizaciones?t=cerradas'); await p.getByText('Cotización #1').first().click()
+  await p.getByRole('link', { name: 'Ver la venta' }).waitFor()
+  rec('OV-E1', (await p.getByRole('link', { name: 'Editar la cotización' }).count()) === 0, 'con abonos ya no se edita')
+
+  // 4. «Más opciones» de la cotización
+  await cotiza('Buró', 900)
+  await p.getByText('Más opciones').click()
+  await p.getByRole('button', { name: /Pasar a obra sin anticipo/ }).click()
+  await enObra()
+  rec('OV-H5', await movimientos(/Cotización #2/), 'desde «Más opciones»')
+
+  // 5. Deslizar en la lista
+  await cotiza('Repisa', 700)
+  await go('/cotizaciones'); await p.locator('.swipe-act.pay').first().waitFor({ state: 'attached' })
+  await p.locator('.swipe-act.pay').first().evaluate((b) => b.click())
+  await enObra()
+  rec('OV-H6', await movimientos(/Cotización #3/), 'deslizando en Cotizaciones')
+
+  // 6. «Aceptado, falta pasarlo a obra»
+  await cotiza('Mesa', 1500)
+  await p.getByText('Más opciones').click()
+  await p.getByRole('button', { name: 'Aceptada, todavía sin anticipo' }).click()
+  await p.getByRole('button', { name: 'Volver a pendiente' }).waitFor()
+  await go('/obras'); await p.locator('#sin-obra').getByRole('button', { name: 'Pasar a obra' }).first().click()
+  await enObra()
+  rec('OV-H7', await movimientos(/Cotización #4/), 'desde Obras')
+
+  // 7. Quitar la obra y su venta
+  await go('/obras'); await p.locator('.job-row-head', { hasText: '$1,500.00' }).click(); await p.getByRole('button', { name: 'Abrir obra' }).click()
+  await p.getByRole('button', { name: 'Detalles', exact: true }).click()
+  await p.getByRole('button', { name: 'Quitar de Obras' }).click()
+  await p.getByRole('button', { name: 'Quitar la obra y su venta' }).click()
+  await p.getByText('Aceptado, falta pasarlo a obra').waitFor()
+  rec('OV-H8', await movimientos(/Cotización #4/, 0), 'si se arrepiente, la venta se va con la obra')
+
+  // 8. Obras de antes, sin venta: aviso, registrar y no avisar más
+  await p.evaluate(async () => {
+    const db = await new Promise((ok, no) => { const r = indexedDB.open('mi-negocio'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
+    const tx = db.transaction(['quote', 'txn'], 'readwrite')
+    const all = (t) => new Promise((ok) => { const r = tx.objectStore(t).getAll(); r.onsuccess = () => ok(r.result) })
+    const quotes = await all('quote')
+    for (const n of [2, 3]) {
+      const q = quotes.find((x) => x.number === n)
+      tx.objectStore('txn').delete(q.transactionId)
+      delete q.transactionId
+      tx.objectStore('quote').put({ ...q, status: 'accepted' })
+    }
+    await new Promise((ok) => { tx.oncomplete = ok })
+    db.close()
+  })
+  await go('/mas'); await p.waitForTimeout(300); await go('/obras')
+  await p.getByText('2 obras no están en Ventas').click()
+  await p.locator('#sin-venta li', { hasText: '$900.00' }).getByRole('button', { name: 'Registrar' }).click()
+  await p.getByText('1 obra no está en Ventas').waitFor()
+  await p.locator('#sin-venta').getByRole('button', { name: 'No avisar' }).click()
+  await p.locator('#sin-venta').waitFor({ state: 'detached' })
+  rec('OV-H9', await movimientos(/Cotización #2/), 'una obra de antes se registra desde el aviso')
+  await go('/obras'); await p.locator('.job-row').first().waitFor()
+  rec('OV-E2', (await p.locator('#sin-venta').count()) === 0 && await movimientos(/Cotización #3/, 0), 'la descartada no vuelve a avisar ni crea venta')
 })
 
 // ── F12 Compra a proveedor ──────────────────────────────────────────────────────

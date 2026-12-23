@@ -152,6 +152,15 @@ export async function voidPayment(batchId: string): Promise<void> {
   if (n === 0) throw new Error('El abono no existe')
 }
 
+/** Quita los abonos de una venta que ya está pagada completa: es el mismo dinero anotado dos veces. No toca abonos de otras ventas. */
+export async function dropRepeatedPayments(saleId: string): Promise<void> {
+  await db.transaction('rw', db.txn, db.payment, async () => {
+    if ((await db.txn.get(saleId))?.status !== 'paid') throw new Error('Esta venta sigue por cobrar: su abono sí cuenta')
+    const now = new Date().toISOString()
+    await db.payment.where({ transactionId: saleId }).filter((p) => !p.deletedAt).modify({ deletedAt: now, updatedAt: now })
+  })
+}
+
 /**
  * Cambia la fecha y la forma de pago de un abono. Los abonos son un libro que solo crece (así se sincronizan sin
  * pisarse), así que se anula el original y se anota uno igual con la fecha nueva: el saldo queda idéntico.

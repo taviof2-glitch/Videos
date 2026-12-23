@@ -166,8 +166,9 @@ export async function updateProduct(id: string, changes: Partial<ProductInput> &
  * Suma (o resta) stock con su movimiento, en la misma transacción. La usan ventas, compras y pedidos.
  * Permite quedar en negativo: vender sin stock solo avisa (ver architecture.md).
  * En un producto con variantes hay que decir cuál (`variantId`): se mueve la variante y también el total del producto.
+ * `moveId`: el id del movimiento, si no es al azar (ver derivedId.ts).
  */
-export async function adjustStock(productId: string, delta: number, reason: StockReason, transactionId?: string, variantId?: string): Promise<Product> {
+export async function adjustStock(productId: string, delta: number, reason: StockReason, transactionId?: string, variantId?: string, moveId?: string): Promise<Product> {
   return db.transaction('rw', [db.product, db.productVariant, db.stockMovement], async () => {
     const p = await db.product.get(productId)
     if (!p) throw new Error('El producto no existe')
@@ -181,7 +182,7 @@ export async function adjustStock(productId: string, delta: number, reason: Stoc
     }
     // Sobre pedido: se fabrica cada vez, así que vender, pedir, comprar o anular no mueve existencias. Solo el ajuste a mano.
     if (p.madeToOrder && reason !== 'adjust') return p
-    const m = movement(p, delta, reason, transactionId, variant?.id)
+    const m = { ...movement(p, delta, reason, transactionId, variant?.id), ...(moveId && { id: moveId }) }
     await db.stockMovement.add(m)
     if (variant) await db.productVariant.put({ ...variant, stock: roundQty(variant.stock + m.delta), updatedAt: m.createdAt })
     const updated = { ...p, stock: roundQty(p.stock + m.delta), updatedAt: m.createdAt }

@@ -2,7 +2,7 @@
 // enlace de seguimiento del cliente; al aceptarse se suman a la cotización como un renglón («Cambio: …»).
 import { db } from './db'
 import { mutateJob, type JobItem } from './jobs'
-import { getQuoteItems, updateQuote, type QuoteItemInput } from './quotes'
+import { getQuoteItems, quoteLock, updateQuote, type QuoteItemInput } from './quotes'
 import type { JobChangeOrder, QuoteJob } from './types'
 
 export const CHANGE_PREFIX = 'Cambio: '
@@ -36,14 +36,14 @@ export const pendingApply = (job: QuoteJob) => list(job).filter((c) => c.status 
 export const changesTotal = (job: QuoteJob) => list(job).filter((c) => c.status === 'aceptado').reduce((s, c) => s + c.cents, 0)
 
 /**
- * Suma a la cotización los cambios aceptados (un renglón por cambio). Solo en obras que vienen de una cotización que
- * no se ha convertido en venta; en las demás se marcan como sumados y el cobro extra se anota aparte.
+ * Suma a la cotización los cambios aceptados (un renglón por cambio), y a su venta si nadie ha pagado nada. En las demás
+ * obras (con abonos, factura o sin cotización) se marcan como sumados y el cobro extra se anota aparte.
  */
 export async function applyChanges(item: JobItem): Promise<{ applied: number; manual: boolean }> {
   const todo = pendingApply(item.job)
   if (!todo.length) return { applied: 0, manual: false }
   const q = item.kind === 'quote' ? await db.quote.get(item.id) : undefined
-  const manual = !q || q.status === 'converted'
+  const manual = !q || !!(await quoteLock(q))
   if (q && !manual) {
     const rate = q.taxRate ? 1 + q.taxRate / 100 : 1
     const items: QuoteItemInput[] = (await getQuoteItems(q.id)).map((i) => ({

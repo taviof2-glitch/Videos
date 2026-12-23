@@ -66,7 +66,7 @@ export const TOOLS: Anthropic.Tool[] = [
     iva: { type: 'boolean', description: 'true si lleva IVA.' },
     vigencia_dias: num('Días de vigencia; 15 si no dicen.'),
   }),
-  tool('proponer_estado_cotizacion', 'Cambia una cotización existente: marcarla aceptada o rechazada, o pasarla a obra.', {
+  tool('proponer_estado_cotizacion', 'Cambia una cotización existente: marcarla aceptada o rechazada, o pasarla a obra (deja su venta por cobrar).', {
     numero: num('El número de la cotización (#n del resumen).'),
     estado: { type: 'string', enum: ['aceptada', 'rechazada', 'obra'] },
   }),

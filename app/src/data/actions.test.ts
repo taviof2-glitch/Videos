@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { prepareAction, type AppAction } from './actions'
+import { balanceForRange } from './balance'
 import { createBusiness } from './business'
 import { createContact } from './contacts'
 import { db } from './db'
@@ -48,8 +49,10 @@ describe('acciones del asistente', () => {
     await run({ type: 'obra', referencia: 'marta', etapa: 'armado', fecha_entrega: '2026-12-15', nota: 'color nogal', liquidado: 'si' })
     const [j] = await listJobs(biz.id)
     expect(j.job).toMatchObject({ stage: 'armado', deliveryDate: '2026-12-15', note: 'color nogal' })
-    // Liquidarla anota el dinero: la cotización queda como venta pagada.
-    expect(j.sale).toMatchObject({ status: 'paid', amountCents: 900000 })
+    // Al pasar a obra quedó su venta por cobrar; liquidarla anota ahí el dinero.
+    expect(j.sale).toMatchObject({ status: 'credit', amountCents: 900000 })
+    expect((await balanceForRange(biz.id, {})).incomeCents).toBe(900000)
+    expect(await contactBalance(c.id)).toBe(0)
     expect(j.balanceCents).toBe(0)
   })
   it('pago habitual del taller', async () => {
