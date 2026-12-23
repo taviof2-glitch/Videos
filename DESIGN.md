@@ -18,6 +18,7 @@ Figtree Variable (self-hosted via `@fontsource-variable/figtree`), tabular numer
 
 ## Shape and depth
 Cards 16px radius with one soft offset shadow (no border). Controls 12–14px radius, 48px minimum height, 52–56px for primary buttons. Pills only for chips, badges and the tab indicator. Bottom sheet 22px top radius.
+Inside a card, rows and the black card's secondary figures are split by hairlines, not grey boxes. Section titles are sentence case, ink and bold. The «+» lives in the header next to search; the bottom bar is near solid with a fade of the ground behind it.
 
 ## Icons
 Lucide line icons, 1.75–2 stroke. No emoji or glyphs as icons. Tiles and empty states put the icon in a sage-soft square or circle.

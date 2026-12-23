@@ -148,7 +148,7 @@ export default function More({ business }: { business: Business }) {
           return items.length ? (
             <div key={g.title} className="menu-group">
               <h3>{g.title}</h3>
-              <div className="grid even">{items.map((it) => <Link key={it.to} to={it.to} className="module" onClick={() => bumpMenuUse(it.to)}><i className={`mod-ic ${g.color}`}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small>{it.hint}</small>}</span></Link>)}</div>
+              <div className="grid even">{items.map((it) => <Link key={it.to} to={it.to} className="module" onClick={() => bumpMenuUse(it.to)}><i className={`mod-ic ${g.color}`}><it.icon aria-hidden strokeWidth={2.1} /></i><span>{it.label}{it.hint && <small className="sr-only"> {it.hint}</small>}</span></Link>)}</div>
             </div>
           ) : null
         })}

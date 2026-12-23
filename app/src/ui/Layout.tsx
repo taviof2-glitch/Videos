@@ -117,6 +117,7 @@ export default function Layout({ businessName, businessId, logo, keep = {} }: { 
             <span className="txt" aria-hidden>{short ? <><span className="long">{text}</span><span className="short">{short}</span></> : text}{pending && <span className="n">{pending}</span>}</span>
           </Link>
         )}
+        <Fab />
         <Link to="/buscar" className="search-btn" aria-label="Buscar"><Search aria-hidden size={18} strokeWidth={2.25} /></Link>
         {actor.id && (
           <button type="button" className="who" onClick={() => { navigate('/'); void lock(businessId) }} aria-label="Cambiar de usuario">
@@ -141,7 +142,6 @@ export default function Layout({ businessName, businessId, logo, keep = {} }: { 
           </div>
         ))}
       </main>
-      <Fab />
       <TimerAlerts />
       <nav className="tabbar" aria-label="Navegación principal" style={{ '--tabs': tabs.length + (assistant ? 1 : 0) } as CSSProperties}>
         {assistant ? tabs.slice(0, half).map(tab) : tabs.map(tab)}

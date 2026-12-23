@@ -2,8 +2,8 @@
 
 /* Balance: el renglón chico de cada movimiento se acomoda por pedazos («Ana López», «Fiada», «1:11 a.m.»), nunca a media palabra. */
 .move-sub { display: flex; flex-wrap: wrap; column-gap: .35em; }
-.move-sub span { white-space: nowrap; }
-.move-sub span:not(:last-child)::after { content: " ·"; color: var(--faint); }
+.move-sub span { min-width: 0; } /* cada dato va entero; solo se parte el que no cabe en un renglón */
+.move-sub span:not(:last-child)::after { content: "\00a0·"; color: var(--faint); }
 .move-row > .money { flex: none; }
 
 /* Corte de caja: una forma de pago por renglón; lo que entró y salió va abajo en chico y lo que quedó, a la derecha. */

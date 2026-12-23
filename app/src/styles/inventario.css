@@ -14,9 +14,6 @@
 .buy-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 .buy-steps .btn { flex-direction: column; gap: var(--sp-1); min-height: 64px; padding: var(--sp-2) var(--sp-1); font-size: var(--fs-sm); white-space: nowrap; }
 
-/* Con el formulario de un material, el lector de tickets o «Compré material» abierto, el «+» flotante taparía su botón de guardar. */
-body:has(.mat-form, .ticket-reader, .bought-mat) .fab { display: none; }
-
 /* «Compré material» en la obra: dos caminos grandes, lado a lado. */
 .bought-mat { display: grid; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--inset); }
 .bought-mat > .link { justify-self: start; }

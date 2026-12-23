@@ -33,7 +33,7 @@ const GRUESO_SOLO = /(?:melamina|mdf|triplay|aglomerado|osb|madera|macopan)(?:\s
 /** A qué material va una pieza que dice el suyo («Melamina roble 18 mm»). Si no está en la lista se crea uno con ese nombre: nunca se mete callada en otro. */
 export function materialLeido(texto: string, mats: CutMaterial[], matDe: CutMaterial, cfg: Cfg, /** La pieza es un fondo. */ fondo = false): CutMaterial {
   // «MDF 18», sin decir mm, también es el grueso.
-  const t0 = texto.trim(), solo = GRUESO_SOLO.test(plano(t0)) ? `${t0} mm` : t0, k = plano(solo), esp = Number(k.match(/(\d+(?:[.,]\d+)?)\s*(?:mm|milimetros)/)?.[1].replace(',', '.')) || undefined
+  const t0 = texto.trim().replace(/\b(mdf|triplay|melamina)(\d)/i, '$1 $2'), solo = GRUESO_SOLO.test(plano(t0)) ? `${t0} mm` : t0, k = plano(solo), esp = Number(k.match(/(\d+(?:[.,]\d+)?)\s*(?:mm|milimetros)/)?.[1].replace(',', '.')) || undefined
   // «Fondo mdf», «fondo de triplay», sin grueso: es del delgado, nunca una hoja de 15. Si la lista ya trae uno que se llama así, es ese.
   if (fondo && !esp && /\b(mdf|triplay|fibracel|macocel|macopan)\b/.test(k) && !mats.some((m) => /^(fondo|respaldo)/.test(plano(m.name)) && plano(m.name).trim() === k)) {
     const nombre = t0.replace(/^\s*(fond(o|ito)s?|fdos?|respaldos?|espaldas?)\s+(de\s+)?/i, ''), cual = senas(nombre).filter((w) => !/^(fibracel|macocel|macopan)/.test(w))

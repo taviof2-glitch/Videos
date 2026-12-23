@@ -30,6 +30,7 @@ describe('a qué material va cada pieza pegada', () => {
     expect(materialLeido('roble', [a, b], a, cfg)).toBe(b)
     expect(materialLeido('melamina blanco', [a, b], a, cfg)).toBe(a)
     expect(materialLeido('melamina', [a, b], b, cfg)).toBe(b)
+    expect(materialLeido('mdf3', [a, b], a, cfg).esp).toBe(3)
     expect(materialLeido('MDF 18 mm', [a, b], a, cfg)).toMatchObject({ name: 'MDF', esp: 18 })
   })
   it('«1 fondo 700x500» es una pieza que se llama Fondo', () => {
