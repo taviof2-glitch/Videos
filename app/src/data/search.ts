@@ -33,7 +33,9 @@ const OTRAS: Record<string, string> = {
 
 /** «closets», «tocadores»: la misma palabra en plural. */
 const uno = (w: string, p: string) => w.length > 3 && ((w.endsWith('s') && p === w.slice(0, -1)) || (w.endsWith('es') && p === w.slice(0, -2)))
-const SOBRAN = new Set(['de', 'del', 'para', 'con', 'un', 'una', 'el', 'la', 'los', 'las', 'en', 'por', 'x', 'm', 'mt', 'mts', 'metro', 'metros', 'cm', 'cms', 'centimetros', 'mm', 'y', 'ancho', 'largo'])
+const SOBRAN = new Set(['de', 'del', 'para', 'con', 'un', 'una', 'el', 'la', 'los', 'las', 'en', 'por', 'x', 'm', 'mt', 'mts', 'metro', 'metros', 'cm', 'cms', 'centimetros', 'mm', 'y', 'ancho', 'largo',
+  // Lo de pedir: «quiero un closet», «cuánto cuesta una litera».
+  'quiero', 'quisiera', 'necesito', 'busco', 'cotizar', 'cotiza', 'cotizame', 'cotizacion', 'precio', 'cuanto', 'cuesta', 'cuestan', 'hacer', 'me'])
 /** «clóset de 2.40 sin puertas» → closet, 2.4 m de ancho, 0 puertas. Con dos medidas no se sabe cuál es cuál: van las normales. */
 function leerMueble(query: string): { palabras: string[]; ancho?: number; datos: FichaDato[] } {
   const datos = datosDeNota(query), t = leerPuertas(query).resto

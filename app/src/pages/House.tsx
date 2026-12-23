@@ -5,16 +5,15 @@ import { ArrowDown, ArrowUp, Camera, Copy, Plus, X } from 'lucide-react'
 import { createAppointment } from '../data/agenda'
 import { dayKey, formatDayLong } from '../data/dates'
 import { BUILTIN_TEMPLATES, boxLabels, byRoom, duplicateLine, freshLines, installPlan, listHouseTemplates, moveLine, multiHouse, pricePerM2, removeHouseTemplate, saveHouseTemplate, volumeDiscount } from '../data/house2'
-import { listQuotes } from '../data/quotes'
 import { readHousePlan, type PlanRead } from '../sync/assistant'
 import { shrinkPhoto } from '../ui/photoShrink'
 import { escHtml, openPrint } from '../ui/printHtml'
 import DateInput from '../ui/DateInput'
 import { getContact } from '../data/contacts'
-import { doorCut, houseTemplate, houseText, houseTotal, linePrice, lineQty, newHouseLine, saveHouseQuote } from '../data/house'
+import { abrirCasa, casaDeHoy, doorCut, houseTemplate, houseText, houseTotal, linePrice, lineQty, newHouseLine, saveHouseQuote, viajeCents, type Viaje } from '../data/house'
 import { formatMoney, parseMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
-import { getQuote } from '../data/quotes'
+import { getQuote, getQuoteItems, listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business, HouseLine } from '../data/types'
 import { useWakeLock } from '../ui/useTilt'
@@ -41,7 +40,9 @@ export default function House({ business }: { business: Business }) {
   const [phone, setPhone] = useState(saved?.phone ?? '')
   const [lines, setLines] = useState<HouseLine[]>(saved?.lines ?? blankHouse())
   const [iva, setIva] = useState(saved?.iva ?? false)
+  const [ivaRate, setIvaRate] = useState(IVA_RATE)
   const [km, setKm] = useState(saved?.km ?? '0')
+  const [viaje, setViaje] = useState<Viaje>()
   const [m2, setM2] = useState(saved?.m2 ?? '')
   const [casas, setCasas] = useState(saved?.casas ?? '1')
   const [desc, setDesc] = useState(saved?.desc ?? '')
@@ -60,11 +61,14 @@ export default function House({ business }: { business: Business }) {
   const { types, cfg } = quoterSettings(business)
 
   // Abrir una cotización de casa ya guardada para seguirla editando.
-  const existing = useLiveQuery(async () => { if (!quoteId) return null; const q = await getQuote(quoteId); return q ? { q, c: await getContact(q.contactId) } : null }, [quoteId])
+  const existing = useLiveQuery(async () => { if (!quoteId) return null; const q = await getQuote(quoteId); return q ? { q, c: await getContact(q.contactId), items: await getQuoteItems(quoteId) } : null }, [quoteId])
   useEffect(() => {
     if (!existing?.q.house) return
-    setLines(existing.q.house); setCustomer(existing.c?.name ?? ''); setPhone(existing.c?.phone ?? ''); setIva(existing.q.taxRate > 0)
-    setM2(existing.q.houseInfo?.m2 ? String(existing.q.houseInfo.m2) : ''); setCasas(String(existing.q.houseInfo?.casas ?? 1)); setDesc(existing.q.houseInfo?.descPct ? String(existing.q.houseInfo.descPct) : '')
+    // Llega con lo que ya se le cobró: solo cambia de precio lo que se toque.
+    const g = abrirCasa(existing.q, existing.items)
+    setLines(g.lines); setKm(String(g.km)); setViaje(g.viaje); if (existing.q.taxRate > 0) setIvaRate(existing.q.taxRate)
+    setCustomer(existing.c?.name ?? ''); setPhone(existing.c?.phone ?? ''); setIva(existing.q.taxRate > 0)
+    setM2(existing.q.houseInfo?.m2 ? String(existing.q.houseInfo.m2) : ''); setCasas(String(existing.q.houseInfo?.casas ?? 1)); setDesc((existing.q.houseInfo?.casas ?? 1) > 1 ? String(existing.q.houseInfo?.descPct ?? 0) : '')
   }, [existing?.q.id]) // eslint-disable-line react-hooks/exhaustive-deps
   // Lo apuntado se guarda en el teléfono mientras se recorre la casa.
   useEffect(() => { if (!quoteId) try { localStorage.setItem(key(business), JSON.stringify({ customer, phone, lines, iva, km, m2, casas, desc })) } catch { /* sin espacio */ } }, [business, quoteId, customer, phone, lines, iva, km, m2, casas, desc])
@@ -74,8 +78,9 @@ export default function House({ business }: { business: Business }) {
   const nCasas = Math.max(1, Math.round(num(casas)))
   const descPct = nCasas > 1 ? (desc.trim() ? Math.max(0, Math.min(50, num(desc))) : volumeDiscount(nCasas)) : 0
   const multi = multiHouse(business, lines, nCasas, descPct)
+  const subDe = (ls: HouseLine[]) => (nCasas > 1 ? multiHouse(business, ls, nCasas, descPct).totalCents : houseTotal(business, ls))
   const sub = nCasas > 1 ? multi.totalCents : houseTotal(business, lines)
-  const travel = Math.round(num(km) * 2 * cfg.km * 100)
+  const travel = viajeCents(business, num(km), viaje)
   const perM2 = num(m2) > 0 ? Math.round(houseTotal(business, lines) / num(m2)) : 0
   const avgM2 = allQuotes ? pricePerM2(allQuotes) : { avgCents: 0, n: 0 }
   const own = listHouseTemplates(business)
@@ -112,7 +117,10 @@ export default function House({ business }: { business: Business }) {
       setMsg(`Se agendaron ${days.length} ${days.length === 1 ? 'día' : 'días'} de instalación en la Agenda.`)
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo agendar') }
   }
-  const total = Math.round((sub + travel) * (iva ? 1 + IVA_RATE / 100 : 1))
+  const conIva = (c: number) => Math.round(c * (iva ? 1 + ivaRate / 100 : 1))
+  const total = conIva(sub + travel)
+  // Una casa guardada conserva lo que ya se cobró; si hoy sale en otra cosa, se dice.
+  const hoy = quoteId ? conIva(subDe(casaDeHoy(lines)) + viajeCents(business, num(km))) : total
   const on = lines.filter((l) => l.on)
   const ADD: [string, string][] = [['puerta', 'Puerta'], ['closet', 'Closet'], ['cocina_inf', 'Cocina: bajos'], ['cocina_sup', 'Alacenas'], ['tv', 'Mueble de TV'], ['barra', 'Barra'], ['otro', 'Mueble de baño'], ['otro', 'Otro']]
   const extra = Object.entries(types).filter(([k]) => !ADD.some(([t]) => t === k) && k !== 'otro').map(([k, t]) => [k, t.n] as [string, string])
@@ -120,7 +128,7 @@ export default function House({ business }: { business: Business }) {
   async function save() {
     setBusy(true); setErr(''); setMsg('')
     try {
-      const q = await saveHouseQuote(business, { customer, phone, lines, iva, ivaRate: IVA_RATE, km: num(km), quoteId: quoteId || undefined, m2: num(m2), casas: nCasas, descPct })
+      const q = await saveHouseQuote(business, { customer, phone, lines, iva, ivaRate, km: num(km), viaje, quoteId: quoteId || undefined, m2: num(m2), casas: nCasas, descPct })
       if (!quoteId) try { localStorage.removeItem(key(business)) } catch { /* nada */ }
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: !quoteId } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar'); showWhatFails() }
@@ -150,6 +158,12 @@ export default function House({ business }: { business: Business }) {
         <LaserButton />
         <Link to="/plano-casa" className="link">Plano de toda la casa (cuartos juntos en 3D)</Link>
       </section>
+      {hoy !== total && (
+        <div className="note-box warn price-drift" role="status">
+          <p>Se respeta el precio que ya le diste al cliente ({money(total)}). Calculado hoy sale en <strong>{money(hoy)}</strong>.</p>
+          <div className="price-drift-btns"><button type="button" className="btn ghost small" onClick={() => { setLines(casaDeHoy(lines)); setViaje(undefined) }}>Usar el de hoy</button></div>
+        </div>
+      )}
       <p className="tab-help">Palomea lo que sí va en esta casa y corrige sus medidas. Lo que no palomees no se cobra.</p>
 
       <section className="card form">
@@ -281,7 +295,7 @@ export default function House({ business }: { business: Business }) {
         <ul className="moves">
           <li><span>{on.length} {on.length === 1 ? 'trabajo' : 'trabajos'}{nCasas > 1 ? ` × ${nCasas} casas` : ''}</span><span>{money(sub)}</span></li>
           {travel > 0 && <li><span>Traslado</span><span>{money(travel)}</span></li>}
-          {iva && <li><span>IVA {IVA_RATE}%</span><span>{money(total - sub - travel)}</span></li>}
+          {iva && <li><span>IVA {ivaRate}%</span><span>{money(total - sub - travel)}</span></li>}
         </ul>
         <p className="present-total"><span>Total</span><strong>{money(total)}</strong></p>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar como cotización'}</button>

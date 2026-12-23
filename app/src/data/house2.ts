@@ -39,7 +39,7 @@ export async function saveHouseTemplate(businessId: string, name: string, lines:
   if (!n) throw new Error('Ponle nombre a la plantilla')
   if (!lines.length) throw new Error('La lista está vacía')
   // Se guarda sin notas ni precios a mano: es la forma de la casa, no la cotización de un cliente.
-  const clean = lines.map(({ note: _n, manualCents: _m, ...l }) => ({ ...l, note: '' }))
+  const clean = lines.map(({ note: _n, manualCents: _m, cobrado: _c, ...l }) => ({ ...l, note: '' }))
   await db.transaction('rw', db.business, async () => {
     const b = await db.business.get(businessId)
     if (!b) throw new Error('Negocio no encontrado')

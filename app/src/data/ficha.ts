@@ -634,7 +634,12 @@ const productoDe = (clave: string, products: Product[]) => {
 }
 
 /** Una parte del mueble: «nicho abierto en medio» o «un módulo sin puertas» no dejan abierto el mueble completo. */
-const PARTE = /(?<![a-z])(?:nichos?|modulos?|espacios?|huecos?|repisas?|entrepanos?|partes?|seccion(?:es)?|torres?|cubos?|areas?|lados?|extremos?|esquinas?|centro|compartimentos?|zapateras?|maleteros?|costados?|divisiones|division|cajon(?:es)?|puertas?)(?![a-z])/
+const PARTE = /(?<![a-z])(?:nichos?|modulos?|espacios?|huecos?|repisas?|entrepanos?|partes?|seccion(?:es)?|torres?|cubos?|areas?|lados?|extremos?|esquinas?|centro|compartimentos?|zapateras?|maleteros?|costados?|divisiones|division|cajon(?:es)?|cajoneras?|puertas?|mitad|en\s*medio)(?![a-z])/
+/** Antes de la palabra: «abajo abierto», «lo de arriba sin puertas». */
+const ANTES = /^\s*(?:(?:closets?|roperos?|muebles?|solo|nada|mas|nomas|todo|lo|la|el|de|por|parte)\s+)*(?:abajo|arriba)\s*$/
+/** Después de la palabra: «abierto de un lado», «abierto abajo», «sin puertas en la zapatera». «Abierto con nicho» sigue siendo el clóset abierto. */
+const LUGAR = String.raw`(?:(?:de|del|en|por|a|al|hacia)\s+)`, ART = String.raw`(?:(?:el|la|lo|los|las|un|una|cada|otro|otra|solo)\s+)*`
+const DESPUES = new RegExp(String.raw`^\s*(?:(?:solo|nada\s+mas|nomas)\s+)?(?!de\s+arriba\s+(?:a|hasta|para)\s+abajo|de\s+(?:lado\s+a\s+lado|extremo\s+a\s+extremo))(?:${LUGAR}*${ART}(?:abajo|arriba|enmedio|medio|mitad|(?:un|otro)\s+(?:lado|extremo))|${LUGAR}+${ART}(?:nichos?|modulos?|espacios?|huecos?|repisas?|partes?|seccion(?:es)?|torres?|cubos?|areas?|lados?|extremos?|esquinas?|centro|compartimentos?|zapateras?|maleteros?|costados?|division(?:es)?|cajon(?:es)?|cajoneras?|derecha|izquierda))(?![a-z])`)
 const NUMEROS: Record<string, number> = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 }
 /**
  * Lo que dice un texto escrito a mano de las puertas y los cajones: «abierto», «sin puertas», «con 2 puertas», «sin cajones».
@@ -645,10 +650,10 @@ export function leerPuertas(texto: string): { puertas?: number; cajones?: number
   const partes = llanito(texto).split(/([,;:\n]|\.(?!\d)|(?<![a-z])(?:y|pero)(?![a-z]))/)
   const resto = partes.map((t0) => {
     let t = t0.replace(/(?<![a-z0-9.])(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s*(puerta|cajon)(?:e?s)?(?![a-z0-9])/g, (_, n: string, q: string) => { out[q === 'puerta' ? 'puertas' : 'cajones'] ??= NUMEROS[n] ?? Number(n); return ' ' })
-    const parte = (antes: string) => PARTE.test(antes)
-    t = t.replace(/(?<![a-z])(?:sin|no\s+(?:quiero|lleva|lleve)(?:\s+con)?)\s+(?:las\s+|los\s+)?(puertas?|cajon(?:es)?)(?![a-z])/g, (_, q: string, i: number, s: string) => { if (!parte(s.slice(0, i))) out[q.startsWith('p') ? 'puertas' : 'cajones'] ??= 0; return ' ' })
+    const parte = (antes: string, despues = '') => PARTE.test(antes) || ANTES.test(antes) || DESPUES.test(despues)
+    t = t.replace(/(?<![a-z])(?:sin|no\s+(?:quiero|lleva|lleve)(?:\s+con)?)\s+(?:las\s+|los\s+)?(puertas?|cajon(?:es)?)(?![a-z])/g, (x, q: string, i: number, s: string) => { if (!parte(s.slice(0, i), s.slice(i + x.length))) out[q.startsWith('p') ? 'puertas' : 'cajones'] ??= 0; return ' ' })
     t = t.replace(/(?<![a-z])con\s+(?:las\s+|sus\s+|los\s+)?(puertas?|cajon(?:es)?)(?![a-z])/g, (_, q: string, i: number, s: string) => { if (q.startsWith('p') && !parte(s.slice(0, i))) out.con = true; return ' ' })
-    return t.replace(/(?<![a-z])abiert[oa]s?(?![a-z])/g, (_, i: number, s: string) => { if (!parte(s.slice(0, i))) out.abierto = true; return ' ' })
+    return t.replace(/(?<![a-z])abiert[oa]s?(?![a-z])/g, (x, i: number, s: string) => { if (!parte(s.slice(0, i), s.slice(i + x.length))) out.abierto = true; return ' ' })
   }).join('')
   // Decir que lleva puertas pesa más que un «abierto» suelto.
   const abierto = !!out.abierto && !out.con && out.puertas === undefined
@@ -681,7 +686,9 @@ function closetPorDecir(m: FichaMueble, clave: string, datos: Dicho[], mueble: n
   while (cajones > 0 && clave === 'cot_closet' && repartir(clave, { largo, torres: p.valores.torres }, { cajones }).aviso?.includes('quedan')) cajones--
   if (clave === 'closet') cajones -= cajones % Math.max(1, p.valores.torres)
   const pz = (campo: string, valor: number): Dicho => ({ campo, valor, unidad: 'pieza' })
-  const ofrece = dicho.abierto && !p.valores.puertas ? 'con' as const : !cuantas && !tipo && !abierto && !dicho.con ? 'sin' as const : undefined
+  // Las puertas con que queda: las que se pidieron, las del corredizo o, si se dijo «abierto», ninguna (aunque el ropero traiga de fábrica).
+  const quedan = cuantas || (tipo && clave !== 'cot_closet') ? p.valores.puertas ?? todo.puertas : abierto ? 0 : todo.puertas
+  const ofrece = dicho.abierto && !quedan ? 'con' as const : !cuantas && !tipo && !abierto && !dicho.con ? 'sin' as const : undefined
   return { completas: todo.puertas, ...(ofrece && { ofrece }), datos: [...(cuantas || (tipo && clave !== 'cot_closet') ? [] : [pz('puertas', abierto ? 0 : todo.puertas)]), ...(p.puestos.includes('cajones') ? [] : [pz('cajones', cajones)])] }
 }
 

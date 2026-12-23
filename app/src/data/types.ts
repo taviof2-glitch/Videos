@@ -812,9 +812,11 @@ export interface HouseLine {
   corners?: number
   /** Cajas o paquetes en que se lleva (para las etiquetas). */
   cajas?: number
+  /** Solo al reabrir una casa guardada (no se guarda): lo que ya se cobró por el renglón, que se respeta mientras siga igual. */
+  cobrado?: { cents: number; de: string; titulo: string; casas: string; item: import('./quotes').QuoteItemInput }
 }
 
 export interface HouseTemplate { id: string; name: string; lines: HouseLine[] }
 
 /** Datos de la casa guardados con la cotización. */
-export interface HouseInfo { m2?: number; casas?: number; descPct?: number }
+export interface HouseInfo { m2?: number; casas?: number; descPct?: number; /** Distancia a la casa. */ km?: number }

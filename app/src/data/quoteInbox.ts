@@ -17,6 +17,8 @@ export type QuoteInbox = {
   items: EntradaItem[]; lines?: QLine[]; grupo?: string
   entendi?: string; cambio?: string[]; preguntas?: Pregunta[]; avisos?: FichaAviso[]
   client?: FichaCliente & { contactId?: string }; desc?: string; km?: number; precioVistoCents?: number
+  /** Lo que el cliente vio en línea por el primer mueble (centavos): se compara con el precio que lleve en pantalla. */
+  vioEnLinea?: { lo: number; hi: number }
   sobre?: Sobre
   /** Con `cambiar`: la huella del producto de la lista que cambia; sin esto, cambia el de pantalla. */
   renglon?: string

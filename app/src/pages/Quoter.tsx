@@ -54,7 +54,7 @@ import CutListPanel from '../ui/CutListPanel'
 import Sketch from '../ui/Sketch'
 import { simpleClosetSketch } from '../data/sketch'
 import { isVanity, vanitySketch } from '../data/vanity-sketch'
-import { aMedias, DE_UN_TOQUE, apartadasDe, conApartadas, soloApartadas, clearLocalPrices, conExtras, DESK_0, DOOR_0, draftDeForm, draftDePlantilla, entrar, ponerPlantilla, extrasDe, F0, formDeBorrador, juntarConAnterior, contestar, mudarPantalla, pasoAtras, preguntasVivas, tocada, loadApartado, loadQuoterDraft, localPrices, MED_0, nextF, pick, propioDe, type Propio, saveApartado, saveQuoterDraft, SIMPLE_0, type Hoy, type QuoterDraft, type QuoterF, startSpec, type Tira } from '../ui/quoterDraft'
+import { aMedias, DE_UN_TOQUE, apartadasDe, conApartadas, soloApartadas, clearLocalPrices, conExtras, DESK_0, DOOR_0, draftDeForm, draftDePlantilla, entrar, ponerPlantilla, extrasDe, F0, formDeBorrador, juntarConAnterior, contestar, mudarPantalla, pasoAtras, preguntasVivas, tiraDeAhora, tocada, loadApartado, loadQuoterDraft, localPrices, MED_0, nextF, pick, propioDe, type Propio, saveApartado, saveQuoterDraft, SIMPLE_0, type Hoy, type QuoterDraft, type QuoterF, startSpec, type Tira } from '../ui/quoterDraft'
 import { formDeBase, type FichaCambio } from '../data/ficha'
 import { formDeIntent } from '../data/photoCatalog'
 import { clearQuoteInbox, peekQuoteInbox, type QuoteInbox } from '../data/quoteInbox'
@@ -291,6 +291,10 @@ export default function Quoter({ business }: { business: Business }) {
   const realExtra = realExtraCents(realRow, r0, cfg.margen)
   const winRow = useMemo(() => winLearning(saved).find((x) => x.key === myKey), [saved, myKey])
   const cutHabit = useMemo(() => cutHabits(business, jobsAll ?? []).find((c) => c.key === myKey), [business, jobsAll, myKey])
+  // Lo respetado contra lo de hoy, con los demás muebles del proyecto: ellos también conservan lo que ya se cobró.
+  const suma = (l: typeof project) => l.reduce((a, e) => a + e.result.priceCents, 0)
+  const precioDado = r0.priceCents + suma(project)
+  const precioHoy = rToday.priceCents + (moreSpecs.some((s) => s.cobrado) && sumMore ? suma(projectExtras(cfg, types, form, sinCobrado(moreSpecs), mats, over)) : suma(project))
   const price = (solo ? 0 : r.priceCents + project.reduce((a, e) => a + e.result.priceCents, 0)) + linesPrice
   // El despiece de lo que se está cotizando (todo lo que tenga piezas de tablero), para verlo y mandarlo a Cortes.
   const shop = useMemo(() => formPieces(business, solo ? { ...DEFAULT_FORM, type: 'otro', q: 1, km: 0, cub: false } : form, lines, solo ? undefined : cutPrefs, solo ? lines[0].name : type.n), [business, formKey, solo, lines, cutPrefs, type.n]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -750,7 +754,7 @@ export default function Quoter({ business }: { business: Business }) {
       <p className="tab-help">{{ cotizar: 'Lo de todos los días: eliges el mueble, pones medidas y sale el precio.', biblioteca: 'Módulos listos: elige, ajusta la medida, arma el proyecto y sale el precio con el despiece de todo.', bases: 'El mismo mueble a detalle: plano, vista 3D, acomodo en hojas y lista de herrajes.', servicios: 'Trabajos que no son mueble (instalar, reparar, barnizar) y cotizaciones con varias partidas.', despiece: 'Las piezas a cortar del mueble que tienes puesto, con sus medidas y cantos.', costos: 'Tus precios de material, herrajes, sueldo y ganancia. De aquí sale todo lo demás.', guardadas: 'Las cotizaciones que hiciste aquí; toca una para abrirla y cambiarla.', aprendido: 'Lo que la app ha aprendido de tus cotizaciones y obras para atinarle mejor al precio.' }[tab as string] ?? ''}</p>
 
       {tab === 'cotizar' && tira && (
-        <TiraEntrada tira={tira} preguntas={preguntasVivas(tira, lines, solo ? undefined : shownName)} movida={movida} onCerrar={soltarTira} onDeshacer={deshacer} onRecuperar={recuperar} onBorrar={borrarApartada} onAgregar={agregarALaAnterior} onResponder={responder} />
+        <TiraEntrada tira={tiraDeAhora(tira, lines, solo ? undefined : r.priceCents, business.currency)} preguntas={preguntasVivas(tira, lines, solo ? undefined : shownName)} movida={movida} onCerrar={soltarTira} onDeshacer={deshacer} onRecuperar={recuperar} onBorrar={borrarApartada} onAgregar={agregarALaAnterior} onResponder={responder} />
       )}
       {(tab === 'cotizar' || tab === 'bases' || tab === 'servicios') && (
         <PhotoQuote business={business} products={products} onIntent={(i, g) => {
@@ -764,9 +768,9 @@ export default function Quoter({ business }: { business: Business }) {
           {!wide && priceCard}
           <div className="quoter-main">
           {!solo && r0.warn && <p className="notice warn" role="status">{r0.warn}</p>}
-          {!solo && !my && heldCents !== undefined && rToday.priceCents !== r0.priceCents && !miss && (
+          {!solo && !my && quoteId && precioHoy !== precioDado && !miss && (
             <div className="note-box warn price-drift" role="status">
-              <p>Se respeta el precio que ya le diste al cliente ({money(r0.priceCents)}). Calculado hoy sale en <strong>{money(rToday.priceCents)}</strong>.</p>
+              <p>Se respeta el precio que ya le diste al cliente ({money(precioDado)}). Calculado hoy sale en <strong>{money(precioHoy)}</strong>.</p>
               <div className="price-drift-btns">
                 <button type="button" className="btn ghost small" onClick={() => { setHeld(undefined); if (cutPrefs?.more?.length) setCutPrefs({ ...cutPrefs, more: sinCobrado(cutPrefs.more) }) }}>Usar el de hoy</button>
               </div>

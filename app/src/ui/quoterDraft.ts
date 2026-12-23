@@ -175,6 +175,8 @@ export type Modo = 'puesto' | 'nueva' | 'agregado' | 'cambiado'
 /** La tira de arriba: qué se entendió, qué falta y cómo regresar a lo de antes. Se queda aunque se recargue. */
 export type Tira = {
   modo: Modo; origen: QuoteInbox['origen']; entendi?: string; cambio?: string[]; avisos?: FichaAviso[]; preguntas?: Pregunta[]; nota?: string
+  /** Lo que el cliente vio en línea por el primer mueble (centavos). */
+  vioEnLinea?: { lo: number; hi: number }
   /** Dónde quedó cada mueble que llegó («*» = en pantalla; si no, el id de su renglón; vacío = ya no está): a cuál va la respuesta de una pregunta. */
   lugares: string[]
   /** Lo que había antes, tal cual (con su pestaña, si era una guardada sin cambios y si no había nada). Con «Deshacer» se regresa a esto. */
@@ -187,6 +189,20 @@ export type Tira = {
 
 /** El mueble de pantalla pasó a la lista (con ese id) o se cambió por otro (sin id): sus preguntas lo siguen o se quitan. */
 export const mudarPantalla = (t: Tira, id = ''): Tira => ({ ...t, lugares: t.lugares.map((k) => (k === '*' ? id : k)) })
+/**
+ * La tira como se enseña ahora. De un mueble que ya no está no se dice nada: si no queda ninguno de los que llegaron, solo
+ * siguen las cotizaciones apartadas. Lo que vio el cliente en línea se compara con el precio que hoy lleva su mueble.
+ * `pantalla`: el precio del mueble en pantalla (sin esto, solo cuentan los de la lista).
+ */
+export function tiraDeAhora(t: Tira, lines: QLine[], pantalla: number | undefined, currency: string): Tira {
+  if (!t.lugares.length) return t
+  const precios = t.lugares.map((k) => (k === '*' ? pantalla : k ? lines.find((l) => l.id === k)?.priceCents : undefined))
+  if (precios.every((p) => p === undefined)) return { ...t, entendi: undefined, cambio: undefined, avisos: undefined, nota: undefined }
+  const money = (c: number) => formatMoney(c, currency), v = t.vioEnLinea, p = precios[0]
+  const enLinea: FichaAviso[] = v && p !== undefined ? [{ mueble: 0, nivel: p < v.lo || p > v.hi ? 'revisar' : 'info', texto: `En línea el cliente vio de ${money(v.lo)} a ${money(v.hi)}; aquí sale en ${money(p)}.` }] : []
+  const avisos = [...enLinea, ...(t.avisos ?? []).filter((a) => a.mueble >= precios.length || precios[a.mueble] !== undefined)]
+  return { ...t, avisos: avisos.length ? avisos : undefined }
+}
 /** Las preguntas cuyo mueble sigue ahí, con su lugar en la lista de preguntas y, si llegaron varios muebles, de cuál es. */
 export function preguntasVivas(t: Tira, lines: QLine[], pantalla?: string): { p: Pregunta; i: number; de?: string }[] {
   return (t.preguntas ?? []).flatMap((p, i) => {
@@ -304,7 +320,7 @@ export function entrar(x: QuoteInbox, hoy: Hoy, business: Business, products: Pr
   draft.tab = 'cotizar'
   return {
     draft,
-    tira: { modo, origen: x.origen, entendi: x.entendi ?? (modo === 'cambiado' ? undefined : x.items[0]?.label), cambio: x.cambio, ...(avisos.length && { avisos }), preguntas: x.preguntas, ...(nota && { nota }), lugares: x.items.map((i) => { if (i.kind === 'product') return prodDe.get(i) ?? ''; const n = x.items.filter((y) => y.kind === 'form').indexOf(i); return n > 0 ? otros[n - 1].id! : modo === 'cambiado' ? suId : '*' }), antes: d },
+    tira: { modo, origen: x.origen, entendi: x.entendi ?? (modo === 'cambiado' ? undefined : x.items[0]?.label), cambio: x.cambio, ...(avisos.length && { avisos }), ...(x.vioEnLinea && { vioEnLinea: x.vioEnLinea }), preguntas: x.preguntas, ...(nota && { nota }), lugares: x.items.map((i) => { if (i.kind === 'product') return prodDe.get(i) ?? ''; const n = x.items.filter((y) => y.kind === 'form').indexOf(i); return n > 0 ? otros[n - 1].id! : modo === 'cambiado' ? suId : '*' }), antes: d },
   }
 }
 

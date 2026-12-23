@@ -1366,7 +1366,7 @@ type Armada = Omit<QuoteInput, 'contactId'>
 /** Lo que se guarda de un producto de la lista. */
 const lineItem = (l: QLine): QuoteItemInput => (l.mano && netoDe(l.mano) === l.priceCents ? l.mano : itemOf(l.name, l.q, l.u, l.priceCents, [l.detail.replace(/^medidas /, '')]))
 const netoDe = (i: QuoteItemInput) => quoteLineNet({ ...i, discountType: i.discount?.type, discountValue: i.discount?.value })
-const aEntrada = (i: QuoteItem): QuoteItemInput => ({ ...(i.productId && { productId: i.productId }), ...(i.variantId && { variantId: i.variantId }), name: i.name, unit: i.unit, quantity: i.quantity, unitPriceCents: i.unitPriceCents, ...(i.discountType && i.discountValue && { discount: { type: i.discountType, value: i.discountValue } }), ...(i.width && i.height && { width: i.width, height: i.height }) })
+export const aEntrada = (i: QuoteItem): QuoteItemInput => ({ ...(i.productId && { productId: i.productId }), ...(i.variantId && { variantId: i.variantId }), name: i.name, unit: i.unit, quantity: i.quantity, unitPriceCents: i.unitPriceCents, ...(i.discountType && i.discountValue && { discount: { type: i.discountType, value: i.discountValue } }), ...(i.width && i.height && { width: i.width, height: i.height }) })
 const mismoItem = (i: QuoteItemInput) => JSON.stringify([i.name, i.unit, i.quantity, i.unitPriceCents, i.discount?.value ?? 0, i.discount?.value ? i.discount.type : ''])
 
 /** Cómo la habría guardado el Cotizador y qué artículo guardado le toca a cada uno (`-1`: se quitó a mano). */
@@ -1411,12 +1411,11 @@ export function abrirGuardada(business: Pick<Business, 'quoter' | 'timezone'>, q
   const delProyecto: QLine[] = [], more = !cobrados ? juntos : juntos?.flatMap((spec, k): CutSpec[] => {
     const j = lines.length + 1 + k, o = items[r.de[j]]
     if (!o) return []
-    const it = aEntrada(o), nuevo = r.armada.items[j]
-    if (main && mismoItem(it) === mismoItem(nuevo)) return [spec]
-    // Con piezas ya marcadas en el taller no se mueve de lugar (las marcas van por número de pieza): se queda ahí con lo que ya se cobró.
-    if (main && Object.keys(q.job?.pieceState ?? {}).length > 0) return [conCobrado(spec, f, quoteLineNet(o))]
+    // Se queda en su proyecto con lo que ya se cobró: en el taller sus piezas siguen con su mueble, y las marcas y los pasos del armado, en su lugar.
+    // Aunque hoy salga en lo mismo: los costos pueden cambiar con la cotización abierta.
+    if (main) return [conCobrado(spec, f, quoteLineNet(o))]
     const [l] = projectLines(cfg, types, f, projectExtras(cfg, types, f, [spec], mats, over), mats, over)
-    delProyecto.push({ ...l, id: o.id, priceCents: quoteLineNet(o), mano: it })
+    delProyecto.push({ ...l, id: o.id, priceCents: quoteLineNet(o), mano: aEntrada(o) })
     return []
   })
   const movidos = (juntos?.length ?? 0) - (more?.length ?? 0) > 0

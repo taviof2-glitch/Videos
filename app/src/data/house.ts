@@ -3,11 +3,11 @@
 import { createContact, listContacts } from './contacts'
 import { addDays, dayKey } from './dates'
 import { db } from './db'
-import { calcQuote, DELIVERY_NOTE, quoterSettings } from './quoter'
+import { aEntrada, calcQuote, DELIVERY_NOTE, quoterSettings } from './quoter'
 import { deliveryNow } from './deliveryNow'
-import { createQuote, DEFAULT_VALIDITY_DAYS, updateQuote, type QuoteItemInput } from './quotes'
+import { createQuote, DEFAULT_VALIDITY_DAYS, getQuote, quoteLineNet, updateQuote, type QuoteItemInput } from './quotes'
 import { drumDoor } from './shopCalc3'
-import type { Business, HouseLine, Quote } from './types'
+import type { Business, HouseLine, Quote, QuoteItem } from './types'
 
 const line = (type: string, name: string, place: string, ancho: number, alto: number, on = true): HouseLine => ({ id: crypto.randomUUID(), on, type, name, place, ancho, alto, qty: 1, note: '', tv: 3 })
 
@@ -53,9 +53,15 @@ function calcular(business: Business, l: HouseLine, todos: HouseLine[], q: numbe
   return { priceCents: Math.round(r.priceCents * n), hours: r.hours * n, materialCents: Math.round(r.materialCents * n) }
 }
 
+/** Lo que decide el precio de un renglón. */
+const huella = (l: HouseLine, todos: HouseLine[]) => JSON.stringify([l.type, l.ancho, l.alto, l.qty, l.corners ?? 0, l.tv ?? 0, l.manualCents ?? null, vaConBajos(l, todos)])
+/** Lo que ya se cobró por el renglón, si no se le ha cambiado nada. */
+const vigente = (l: HouseLine, todos: HouseLine[]) => (l.cobrado?.de === huella(l, todos) ? l.cobrado : undefined)
+
 /** Precio del renglón sin IVA (centavos). `auto`: lo calculó el cotizador. `todos`: los demás renglones de la casa. */
 export function linePrice(business: Business, l: HouseLine, todos: HouseLine[] = [l]): { cents: number; auto: boolean } {
-  const n = Math.max(0, l.qty || 0)
+  const n = Math.max(0, l.qty || 0), ya = vigente(l, todos)
+  if (ya) return { cents: ya.cents, auto: l.manualCents === undefined && l.type !== 'otro' }
   if (l.manualCents !== undefined) return { cents: Math.round(l.manualCents * n), auto: false }
   const { types } = quoterSettings(business)
   if (!types[l.type] || l.type === 'otro') return { cents: 0, auto: false }
@@ -96,13 +102,58 @@ export const houseTotal = (business: Business, lines: HouseLine[]) => lines.filt
 const m = (x: number) => (Math.round(x * 100) / 100).toString()
 export const lineTitle = (l: HouseLine) => [l.name.trim() || 'Mueble', l.place.trim(), l.ancho > 0 ? `${m(l.ancho)}${l.alto > 0 ? ` × ${m(l.alto)}` : ''} m` : ''].filter(Boolean).join(' · ')
 
+const tituloItem = (l: HouseLine) => `${lineTitle(l)}${l.note.trim() ? ` · ${l.note.trim()}` : ''}`
+
 /** Lista para WhatsApp o para copiar (lo que se pone y lo que quedó fuera). */
 export function houseText(business: Business, customer: string, lines: HouseLine[], fmt: (c: number) => string): string {
   const on = lines.filter((l) => l.on)
   return [`*Casa${customer ? ` de ${customer}` : ''}*`, ...on.map((l) => `• ${l.qty > 1 ? `${l.qty} × ` : ''}${lineTitle(l)}: ${fmt(linePrice(business, l, lines).cents)}${l.note.trim() ? ` (${l.note.trim()})` : ''}`), `Total: ${fmt(houseTotal(business, lines))} (sin IVA)`].join('\n')
 }
 
-export type HouseSave = { customer: string; phone: string; lines: HouseLine[]; iva: boolean; ivaRate: number; km: number; quoteId?: string; m2?: number; casas?: number; descPct?: number }
+/** El traslado de una casa guardada, con lo que ya se cobró por él. */
+export type Viaje = { km: number; cents: number; item: QuoteItemInput }
+/** El traslado (centavos): el que ya se cobró mientras la distancia sea la misma. */
+export const viajeCents = (business: Business, km: number, viaje?: Viaje) => (viaje && viaje.km === km ? viaje.cents : Math.round(km * 2 * quoterSettings(business).cfg.km * 100))
+/** Los renglones que calcula el cotizador, al precio de hoy (lo puesto a mano no se mueve). */
+export const casaDeHoy = (lines: HouseLine[]): HouseLine[] => lines.map((l) => (l.cobrado && l.manualCents === undefined ? sinCobro(l) : l))
+const sinCobro = ({ cobrado: _c, ...l }: HouseLine): HouseLine => l
+const ventaDe = (casas: number, desc: number) => `${casas}|${casas > 1 ? desc : 0}`
+
+/** Una casa guardada para seguirla editando, con lo que ya se cobró por cada renglón y por el traslado, aunque se haya cambiado a mano. */
+export function abrirCasa(q: Quote, items: QuoteItem[]): { lines: HouseLine[]; km: number; viaje?: Viaje } {
+  const casas = q.houseInfo?.casas ?? 1, desc = q.houseInfo?.descPct ?? 0, venta = ventaDe(casas, desc)
+  const at = items.findIndex((i) => /^traslado\b/i.test(i.name)), t = items[at]
+  const km = t ? Number(/([\d.]+)\s*km/.exec(t.name)?.[1] ?? q.houseInfo?.km ?? 0) || 0 : 0
+  const libres = new Set(items.map((_, i) => i))
+  if (km > 0) libres.delete(at)
+  const on = (q.house ?? []).filter((l) => l.on), de = new Map<string, number>()
+  const casa = (ok: (l: HouseLine, i: number, j: number) => boolean) => on.forEach((l, j) => {
+    if (de.has(l.id)) return
+    const i = items.findIndex((_, k) => libres.has(k) && ok(l, k, j))
+    if (i >= 0) { de.set(l.id, i); libres.delete(i) }
+  })
+  casa((l, i) => items[i].name === tituloItem(l))
+  // Le cambiaron el nombre: es el que está en su mismo lugar.
+  casa((_, i, j) => i === j && !items[i].productId)
+  const cobra = (o: QuoteItem) => Math.round((casas > 1 && desc > 0 ? (o.discountType === 'percent' && o.discountValue === desc ? quoteLineNet({ ...o, discountType: undefined }) : quoteLineNet(o) / (1 - desc / 100)) : quoteLineNet(o)) / casas)
+  const puestos = new Map<string, QuoteItem>()
+  const pone = (l: HouseLine, o: QuoteItem): HouseLine => {
+    puestos.set(l.id, o)
+    const qty = o.quantity / casas
+    return { ...l, on: true, qty, ...((l.manualCents !== undefined || l.type === 'otro') && { manualCents: Math.round(cobra(o) / qty) }) }
+  }
+  // El que se quitó a mano queda apagado; el que se agregó a mano entra como un renglón más.
+  const lines = [
+    ...(q.house ?? []).map((l) => { const i = de.get(l.id); return !l.on ? l : i === undefined ? { ...l, on: false } : pone(l, items[i]) }),
+    ...[...libres].map((i) => pone({ id: items[i].id, on: true, type: 'otro', name: items[i].name, place: '', ancho: 0, alto: 0, qty: 1, note: '' }, items[i])),
+  ]
+  return {
+    lines: lines.map((l) => { const o = puestos.get(l.id); return o ? { ...l, cobrado: { cents: cobra(o), de: huella(l, lines), titulo: tituloItem(l), casas: venta, item: aEntrada(o) } } : l }),
+    km, ...(km > 0 && { viaje: { km, cents: quoteLineNet(t), item: aEntrada(t) } }),
+  }
+}
+
+export type HouseSave = { /** El traslado que ya se había cobrado (al actualizar). */ viaje?: Viaje; customer: string; phone: string; lines: HouseLine[]; iva: boolean; ivaRate: number; km: number; quoteId?: string; m2?: number; casas?: number; descPct?: number }
 
 export async function saveHouseQuote(business: Business, x: HouseSave): Promise<Quote> {
   const name = x.customer.trim()
@@ -114,24 +165,31 @@ export async function saveHouseQuote(business: Business, x: HouseSave): Promise<
   const { cfg } = quoterSettings(business)
   const existing = (await listContacts(business.id, 'customer')).find((c) => c.name.localeCompare(name, 'es', { sensitivity: 'base' }) === 0)
   const contact = existing ?? (await createContact(business.id, 'customer', { name, ...(x.phone.trim().replace(/\D/g, '').length >= 7 && { phone: x.phone.trim() }) }))
-  const items: QuoteItemInput[] = on.map((l) => {
-    const n = Math.max(1, l.qty || 1)
-    return { name: `${lineTitle(l)}${l.note.trim() ? ` · ${l.note.trim()}` : ''}`, quantity: n, unitPriceCents: Math.round(linePrice(business, l, on).cents / n) }
-  })
   const casas = Math.max(1, Math.round(x.casas ?? 1))
-  if (casas > 1) for (const i of items) i.quantity = i.quantity * casas
   const desc = Math.max(0, Math.min(50, x.descPct ?? 0))
-  // Descuento por volumen: va en cada renglón para que el total y el anticipo salgan bien.
-  if (casas > 1 && desc > 0) for (const i of items) i.discount = { type: 'percent', value: desc }
-  if (x.km > 0) items.push({ name: `Traslado e instalación (${x.km} km)`, quantity: 1, unitPriceCents: Math.round(x.km * 2 * cfg.km * 100) })
-  const sub = items.reduce((s, i) => s + Math.round(Math.round(i.quantity * i.unitPriceCents) * (1 - (i.discount?.type === 'percent' ? i.discount.value / 100 : 0))), 0)
+  const items: QuoteItemInput[] = on.map((l) => {
+    const n = l.cobrado ? l.qty : Math.max(1, l.qty || 1), ya = vigente(l, on)
+    // Lo que no se tocó se queda tal cual, con su nombre y su descuento.
+    if (ya && ya.casas === ventaDe(casas, desc)) return { ...ya.item, ...(tituloItem(l) !== ya.titulo && { name: tituloItem(l) }) }
+    // Descuento por volumen: va en cada renglón para que el total y el anticipo salgan bien.
+    return { name: tituloItem(l), quantity: n * casas, unitPriceCents: Math.round(linePrice(business, l, on).cents / n), ...(casas > 1 && desc > 0 && { discount: { type: 'percent', value: desc } }) }
+  })
+  if (x.km > 0) items.push(x.viaje?.km === x.km ? x.viaje.item : { name: `Traslado e instalación (${x.km} km)`, quantity: 1, unitPriceCents: viajeCents(business, x.km) })
+  const sub = items.reduce((s, i) => s + quoteLineNet({ ...i, discountType: i.discount?.type, discountValue: i.discount?.value }), 0)
   const taxRate = x.iva ? x.ivaRate : 0
   const total = Math.round(sub * (1 + taxRate / 100))
   // La entrega sale de la carga del taller: las horas de cada renglón con precio calculado (lo puesto a mano no las trae).
   const win = await deliveryNow(business, on.reduce((s, l) => s + lineHours(business, l, on), 0) * casas, x.quoteId)
   const input = { title: casas > 1 ? `${casas} casas iguales (${on.length} trabajos cada una)` : `Casa completa (${on.length} ${on.length === 1 ? 'trabajo' : 'trabajos'})`, contactId: contact.id, validUntil: addDays(dayKey(Date.now(), business.timezone), DEFAULT_VALIDITY_DAYS), taxRate, advanceCents: Math.round((total * cfg.anticipo) / 100), notes: `${DELIVERY_NOTE} ${win.text}`, items }
+  const old = x.quoteId ? await getQuote(x.quoteId) : undefined
+  if (old) {
+    // El anticipo y las notas que ya tenía se quedan si el total es el mismo.
+    const suyas = (old.notes ?? '').split('\n').filter((n) => n.trim() && !n.startsWith(DELIVERY_NOTE))
+    Object.assign(input, { notes: [input.notes, ...suyas].join('\n'), ...(old.payBy && { payBy: old.payBy }), ...(old.totalCents === total && old.advanceCents !== undefined && { advanceCents: old.advanceCents }) })
+  }
   const q = x.quoteId ? await updateQuote(x.quoteId, input) : await createQuote(business.id, input)
-  const houseInfo = { ...(x.m2 && x.m2 > 0 && { m2: x.m2 }), ...(casas > 1 && { casas }), ...(desc > 0 && casas > 1 && { descPct: desc }) }
-  await db.quote.update(q.id, { house: x.lines, houseInfo, updatedAt: new Date().toISOString() })
-  return { ...q, house: x.lines, houseInfo }
+  const houseInfo = { ...(x.m2 && x.m2 > 0 && { m2: x.m2 }), ...(casas > 1 && { casas }), ...(desc > 0 && casas > 1 && { descPct: desc }), ...(x.km > 0 && { km: x.km }) }
+  const house = x.lines.map(sinCobro)
+  await db.quote.update(q.id, { house, houseInfo, updatedAt: new Date().toISOString() })
+  return { ...q, house, houseInfo }
 }

@@ -62,10 +62,9 @@ export default function OrderDetail({ business }: { business: Business }) {
     const cliente = { ...(web.name && { nombre: web.name }), ...(web.phone && { telefono: web.phone }) }
     const r = resolverFicha({ accion: 'nuevo', muebles: [{ clave: pedido.clave, cantidad: 1, datos: [dato('ancho', pedido.metros), ...(pedido.altoM && pedido.clave !== 'cocina' ? [dato('alto', pedido.altoM)] : []), ...(pedido.clave === 'cocina' ? [] : datosDeNota(notas))], color: '', material: '', detalles: [] }], cambios: [], falta: [], cliente }, business, [], await usadosDe(business.id))
     if (!r.items.length) throw new Error('No pude armar ese mueble. Hazla a mano.')
-    const fuera = r.precioCents < pedido.lo || r.precioCents > pedido.hi
     const ok = putQuoteInbox(business.id, {
-      accion: 'auto', origen: 'pedido', items: r.items, entendi: r.entendi, preguntas: r.preguntas, client: cliente, precioVistoCents: order.totalCents,
-      avisos: [{ mueble: 0, nivel: fuera ? 'revisar' : 'info', texto: `En línea el cliente vio de ${money(pedido.lo)} a ${money(pedido.hi)}; aquí sale en ${money(r.precioCents)}.` }, ...(pedido.altoM && pedido.clave === 'cocina' ? [{ mueble: 0, nivel: 'info' as const, texto: `Puso ${pedido.altoM} m de alto.` }] : []), ...(notas ? [{ mueble: 0, nivel: 'info' as const, texto: `Escribió: ${notas}` }] : []), ...r.avisos],
+      accion: 'auto', origen: 'pedido', items: r.items, entendi: r.entendi, preguntas: r.preguntas, client: cliente, precioVistoCents: order.totalCents, vioEnLinea: { lo: pedido.lo, hi: pedido.hi },
+      avisos: [...(pedido.altoM && pedido.clave === 'cocina' ? [{ mueble: 0, nivel: 'info' as const, texto: `Puso ${pedido.altoM} m de alto.` }] : []), ...(notas ? [{ mueble: 0, nivel: 'info' as const, texto: `Escribió: ${notas}` }] : []), ...r.avisos],
     })
     if (!ok) throw new Error('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.')
     navigate('/cotizador')
