@@ -43,7 +43,7 @@ describe('no se cotiza con datos que faltan', () => {
     const r = calc({ ...base, type: 'cocina_inf', cub: true, med: { ...DEFAULT_SPECS.bajo, largo: 2000 } })
     expect(r.error).toBeUndefined()
     expect(r.warn).toBe('Revisa el largo: 2000 cm son 20 m.')
-    expect(calc({ ...DEFAULT_FORM, q: 1500 }).warn).toMatch(/cantidad/)
+    expect(calc({ ...DEFAULT_FORM, q: 1500 }).warn).toMatch(/son 1500 metros/)
     expect(calc(DEFAULT_FORM).warn).toBeUndefined()
   })
   it('guardar rechaza el anuncio sin texto y nada se crea', async () => {

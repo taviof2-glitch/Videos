@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createContact, listContacts } from '../data/contacts'
-import { Camera, Sparkles } from 'lucide-react'
 import { photoIntent, type PhotoIntent } from '../data/photoCatalog'
 import { putQuoteInbox } from '../data/quoteInbox'
 import type { Business, Product } from '../data/types'
@@ -16,13 +15,12 @@ const CONF: Record<FurnitureGuess['confidence'], string> = { alta: 'Confianza al
 const MAX_PHOTOS = 4
 
 /**
- * Cotizar desde una foto, de todo: el asistente reconoce si es un mueble, una tabla de picar, un trabajo por
+ * Lo que hace la caja del Cotizador con un texto, un dictado o fotos: el asistente reconoce si es un mueble, una tabla de picar, un trabajo por
  * medidas (closet, cocina, escritorio…), un servicio de obra o un producto del inventario, y la app lo pone aquí mismo con su precio.
  * Entra por el buzón del Cotizador, igual que lo que manda el asistente; `onIntent` es para cuando el teléfono no tiene espacio.
  */
-export default function PhotoQuote({ business, products, onIntent }: { business: Business; products: Product[]; onIntent: (i: PhotoIntent, g: FurnitureGuess) => void }) {
+export function usePedido({ business, products, onIntent }: { business: Business; products: Product[]; onIntent: (i: PhotoIntent, g: FurnitureGuess) => void }) {
   const navigate = useNavigate()
-  const puede = useCan()
   const [photos, setPhotos] = useState<{ file: File; preview: string }[]>([])
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -33,6 +31,8 @@ export default function PhotoQuote({ business, products, onIntent }: { business:
   const [otra, setOtra] = useState<{ clase: 'ticket' | 'otro'; explica: string }>()
   const [ticket, setTicket] = useState<{ data: string; preview: string }>()
   const [listo, setListo] = useState('')
+  /** Lo último que se pidió, para corregirlo. */
+  const [ultimo, setUltimo] = useState('')
 
   /** Guarda al cliente del chat (o lo encuentra por teléfono o nombre). */
   async function saveClient(c: NonNullable<FurnitureGuess['client']>) {
@@ -44,13 +44,15 @@ export default function PhotoQuote({ business, products, onIntent }: { business:
     setSaved({ id: made.id, name: made.name, isNew: true })
   }
 
-  async function analyze(clase?: 'mueble') {
+  async function analyze(clase?: 'mueble', dicho?: string) {
+    const pide = dicho ?? text
+    if (busy || (!photos.length && !pide.trim())) return
     setBusy(true)
     setError(''); setListo('')
     setGuess(undefined); setSaved(undefined); setOtra(undefined); setTicket(undefined)
     try {
       const fotos = await prepararFotos(photos.map((p) => p.file))
-      const g = await analyzeFurniture({ ...(fotos.length > 0 && { images: fotos.map((p) => p.data), mediaType: 'image/jpeg' }), text, catalog: await listaParaFotos(business, products), ficha: 1, ...(clase && { clase }) })
+      const g = await analyzeFurniture({ ...(fotos.length > 0 && { images: fotos.map((p) => p.data), mediaType: 'image/jpeg' }), text: pide, catalog: await listaParaFotos(business, products), ficha: 1, ...(clase && { clase }) })
       if (g.clase === 'ticket' || g.clase === 'otro') { setOtra({ clase: g.clase, explica: g.explanation }); return }
       const entrada = await fotoAEntrada(g, business, products, g.clase === 'chat' ? 'chat' : 'foto')
       if (!entrada) throw new Error('El asistente eligió algo que ya no está en la lista. Vuelve a intentar.')
@@ -60,7 +62,8 @@ export default function PhotoQuote({ business, products, onIntent }: { business:
         if (!i) throw new Error('Tu teléfono no tiene espacio para poner el mueble. Borra algo y vuelve a intentar.')
         onIntent(i, g)
       }
-      setGuess({ ...g, label: entrada.entendi || entrada.items[0].label })
+      setGuess({ ...g, label: entrada.entendi || entrada.items[0].label }); setPhotos([]); setText('')
+      setUltimo(pide)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo analizar la foto')
     } finally {
@@ -75,31 +78,17 @@ export default function PhotoQuote({ business, products, onIntent }: { business:
     } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo leer la foto') }
   }
 
+  return { photos, setPhotos, text, setText, busy, error, setError, guess, saved, saveClient, otra, setOtra, ticket, setTicket, listo, setListo, ultimo, analyze, agregar, lleno: photos.length >= MAX_PHOTOS }
+}
+export type Pedido = ReturnType<typeof usePedido>
+
+/** Lo que contestó: qué puso y qué tan seguro está, el cliente del chat, o que la foto no era de un mueble. */
+export function RespuestaPedido({ business, p }: { business: Business; p: Pedido }) {
+  const { photos, setPhotos, busy, error, setError, guess, saved, saveClient, otra, setOtra, ticket, setTicket, listo, setListo, analyze } = p
+  const puede = useCan()
+  if (!error && !listo && !otra && !ticket && !guess) return null
   return (
-    <details className="card photo-quote">
-      <summary><Sparkles className="i-inline" aria-hidden /> <strong>Cotizar desde una foto o un chat</strong> <small className="muted">· con el asistente</small></summary>
-      <div className="form">
-        <p className="muted">Toma o elige la foto y escribe las medidas que tengas. También puedes pegar el chat de WhatsApp con el cliente o subir su captura. Si mandas una lista de medidas para cortar, queda en «Tablas de melamina» con cada medida.</p>
-        <label className="btn ghost photo-add">
-          <Camera className="i-inline" aria-hidden /> {photos.length ? 'Agregar otra foto' : 'Tomar o elegir fotos'}
-          <input type="file" accept="image/*" multiple hidden disabled={photos.length >= MAX_PHOTOS} onChange={(e) => { const fs = [...(e.target.files ?? [])].slice(0, MAX_PHOTOS - photos.length); e.target.value = ''; void agregar(fs) }} />
-        </label>
-        {photos.length > 0 && (
-          <div className="photo-quote-list">
-            {photos.map((p, i) => (
-              <span key={i} className="photo-quote-thumb">
-                <img src={p.preview} alt={`Foto ${i + 1} para cotizar`} className="photo-quote-img" />
-                <button type="button" className="btn ghost small" aria-label={`Quitar foto ${i + 1}`} onClick={() => setPhotos((old) => old.filter((_, j) => j !== i))}>✕</button>
-              </span>
-            ))}
-          </div>
-        )}
-        {photos.length > 1 && <small className="muted">{photos.length} fotos: el asistente junta lo de todas (por ejemplo, una lista de medidas en varias hojas).</small>}
-        <label>
-          Medidas, detalles o el chat pegado
-          <textarea rows={3} value={text} maxLength={6000} onChange={(e) => setText(e.target.value)} placeholder="Ej. closet de 2.40 de ancho con corredizas · 20 tablas de parota de 30 × 45 · muro de tablaroca de 4 × 2.40" />
-        </label>
-        <button type="button" className="btn primary" disabled={busy || (!photos.length && !text.trim())} onClick={() => void analyze()}>{busy ? 'Analizando…' : 'Analizar y cotizar'}</button>
+    <>
         {error && <p className="error" role="alert">{error}</p>}
         {listo && <p className="note-box" role="status">{listo}</p>}
         {otra && (
@@ -129,7 +118,6 @@ export default function PhotoQuote({ business, products, onIntent }: { business:
             )}
           </div>
         )}
-      </div>
-    </details>
+    </>
   )
 }

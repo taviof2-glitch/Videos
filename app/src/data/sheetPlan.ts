@@ -304,7 +304,8 @@ export async function improvePlan(pieces: BPiece[], idx: number[], sheet: SheetS
   // El de antes va al final: con todo igual gana el nuevo, y si trae piezas de otro despiece no cuenta.
   if (good(start)) list.push({ ...start, bound, optimo: fresh(start) === bound, terminado: done || fresh(start) === bound })
   const win = list.length ? best(list, o) : planSheets(pieces, idx, sheet, o)
-  remember(planSig(pieces, idx, sheet, o), win)
+  // Lo movido a mano es solo de esa lista: no pasa a otra con las mismas piezas.
+  if (!(win as SheetPlan).aMano) remember(planSig(pieces, idx, sheet, o), win)
   return win
 }
 
@@ -368,6 +369,18 @@ export type PlanSlot = { sig: string; plan: SheetPlan; mat?: string; hoja?: Shee
 /** `otros`: los demás tableros, cuando la lista lleva más de uno. */
 export type SavedPlan = { at: string; tablero?: PlanSlot; fondo?: PlanSlot; otros?: PlanSlot[] }
 export const slotsDe = (g?: SavedPlan): (PlanSlot | undefined)[] => [g?.tablero, g?.fondo, ...(g?.otros ?? [])]
+/**
+ * Los acomodos guardados en el orden en que le tocan a un tablero o al fondo: primero el suyo. Dos tableros con las mismas
+ * piezas tienen la misma huella, así que el de otro solo sirve al final, y nunca si se movió a mano.
+ */
+export function slotsPara(g: SavedPlan | undefined, de: { fondo?: boolean; mat?: string; /** No es el primer tablero: el que no dice de cuál es no le toca. */ otro?: boolean }): PlanSlot[] {
+  const hay = (l: (PlanSlot | undefined)[]) => l.filter((s): s is PlanSlot => !!s && Array.isArray(s.plan?.sheets))
+  const tabs = hay([g?.tablero, ...(g?.otros ?? [])]), fondo = hay([g?.fondo])
+  const suyos = de.fondo ? fondo : [...tabs.filter((s) => s.mat === de.mat), ...(de.otro ? [] : tabs.filter((s) => s.mat !== de.mat && !s.mat))]
+  return [...suyos, ...[...tabs, ...fondo].filter((s) => !suyos.includes(s) && !s.plan.aMano)]
+}
+/** Un solo acomodo como guardado, para el material que sea. */
+export const soloSlot = (s?: { sig: string; plan: SheetPlan }): SavedPlan | undefined => s && { at: '', tablero: { sig: s.sig, plan: s.plan }, fondo: { sig: s.sig, plan: s.plan } }
 /** El único camino para decidir qué se dibuja: guardado con la misma huella → ya mejorado en esta sesión → rápido. */
 export function mejorPlan(sig: string, guardado?: SavedPlan, rapido?: () => SheetPlan): SheetPlan {
   for (const s of slotsDe(guardado)) if (s?.sig === sig && Array.isArray(s.plan?.sheets)) return s.plan

@@ -2635,7 +2635,7 @@ export function fieldIssue(fd: Field, raw: string | undefined, value: number): F
   if (!fieldMm(fd)) return undefined
   const min = fd.min ?? 0
   if (!Number.isFinite(value) || value < 0 || (value === 0 && min > 0)) return { level: 'error', text: `Falta: ${fd.label}` }
-  if (value < min) return { level: 'error', text: `Muy chico: ${fd.max !== undefined ? `lo normal es de ${cm(min)} a ${cm(fd.max)}` : `lo menos es ${cm(min)}`}. Aquí se escribe en milímetros.` }
+  if (value < min) return { level: 'error', text: `Muy chico: ${fd.max !== undefined ? `lo normal es de ${cm(min)} a ${cm(fd.max)}` : `lo menos es ${cm(min)}`}. Aquí se escribe en centímetros.` }
   if (fd.max !== undefined && value > fd.max) return { level: 'warn', text: `Más de lo normal (${cm(fd.max)}). Revisa.` }
   return undefined
 }

@@ -809,7 +809,11 @@ textarea { resize: vertical; line-height: 1.45; }
   /* La flechita de sugerencias tapaba el último número; al escribir siguen saliendo. */
   .kitchen-mods input::-webkit-calendar-picker-indicator { width: 0; margin: 0; padding: 0; }
 }
-.kitchen-mods input { padding-left: .5rem; padding-right: .5rem; }
+/* El ancho va en su columna sin la unidad (no cabe: se dice abajo); el aviso y la otra lectura, en todo el renglón de abajo. */
+.kitchen-mods li > label { display: contents; }
+.kitchen-mods .con-unidad > input { padding-inline: .5rem; }
+.kitchen-mods .con-unidad > small { display: none; }
+.kitchen-mods li > label > :is(.hint, .mm-eq, .otra-medida) { order: 1; grid-column: 2 / -1; }
 .guide ul { padding-left: 1.1rem; margin: .5rem 0 0; display: grid; gap: var(--sp-2); }
 .kitchen-mods .btn.small { min-width: 44px; padding: 0; }
 .serv-conf { border-top: 1px solid var(--line); padding-top: .5rem; display: grid; gap: var(--sp-2); }
@@ -1677,6 +1681,7 @@ div.sign-pad { display: grid; gap: var(--sp-2); min-width: 0; }
 /* Detalle de cotización: lo secundario va plegado */
 .more-fold > summary { min-height: 48px; justify-content: space-between; padding: .7rem 2.6rem .7rem 1rem; border-radius: var(--r-md); background: var(--fill); font-weight: 600; }
 .more-fold-body { display: grid; gap: var(--sp-4); margin-top: 1rem; }
+.otra-medida { justify-self: start; max-width: 100%; margin-top: var(--sp-1); white-space: normal; text-align: left; }
 .mm-eq { font-weight: 400; font-size: var(--fs-sm); }
 .biz-switch span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Tablas de piezas: la columna de cantos se acomoda en dos renglones en vez de salirse */
@@ -1766,14 +1771,7 @@ button.link, a.link { padding-block: .6rem; }
 .pick-open-go { margin-left: auto; }
 .search-box + .empty-state { padding-top: 2.75rem; }
 
-/* ── Segunda tanda de fluidez (dic 2026): pasos del Cotizador, menú parejo y guardar fijo ── */
-.step-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-1); margin-top: .45rem; }
-.step-bar button { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); min-width: 0; min-height: 44px; padding: 0 .1rem; border: 0; border-radius: var(--r-md); background: var(--hero-fill); color: var(--hero-muted); font: inherit; font-size: var(--fs-xs); letter-spacing: -.01em; font-weight: 600; transition: background-color var(--t-base) var(--ease-out), color var(--t-base) var(--ease-out); }
-.step-bar button b { flex: none; width: 1.05rem; height: 1.05rem; border-radius: 50%; display: grid; place-items: center; background: var(--hero-fill-strong); font-size: var(--fs-xs); }
-.step-bar button.done b { background: color-mix(in srgb, var(--gold) 30%, transparent); color: var(--gold-hi); }
-.step-bar button.on { background: var(--gold-hi); color: var(--on-gold); }
-.step-bar button.on b { background: var(--on-gold); color: var(--gold-hi); }
-.step-bar button:active { transform: scale(.97); }
+/* ── Segunda tanda de fluidez (dic 2026): menú parejo y guardar fijo ── */
 
 .grid.even .module { height: 100%; align-content: start; }
 .grid.even .module > span { line-height: 1.2; }
@@ -1838,6 +1836,7 @@ button.link, a.link { padding-block: .6rem; }
 .mod-widths { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: var(--sp-2); }
 .mod-w { display: grid; gap: var(--sp-half); }
 .mod-w-row { display: flex; align-items: center; gap: var(--sp-1); }
+.mod-w-row > label { flex: 1; min-width: 0; }
 .mod-w input { min-width: 0; width: 100%; }
 .mod-w input.fixed { font-weight: 600; }
 

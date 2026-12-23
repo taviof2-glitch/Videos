@@ -1,4 +1,7 @@
 import { closetLayout, DEFAULT_SPECS, drawerModules, hasMaletero, MALETERO, modules, outerSides, isKitchen, modulesSummary, PUERTA_LABEL, REPARTO_LABEL, towers, type CutSpec, type FurnitureKind, type PuertaTipo, type Reparto } from '../data/cutlist'
+import { useId, useRef, useState, type ReactNode } from 'react'
+import { campoAlSalir, campoCon, campoEscrito, cmTexto, type CampoMedida } from '../data/medida'
+import { readNumber } from '../data/number'
 
 /** Lo que se captura de un mueble por medidas (como texto, tal cual se escribe). */
 export type MedForm = Record<'largo' | 'alto' | 'fondo' | 'puertas' | 'cajones' | 'entrepanos' | 'divisiones' | 'torres' | 'modCajones' | 'tubos', string> & { reparto: Reparto; /** Cocina: cuántos módulos en total (vacío = solos). */ nMod?: string; puertaTipo: PuertaTipo; maletero: boolean; costados: string; /** Cocina: ancho a mano de cada módulo (cm); vacío = se reparte solo. */ fijos?: (number | null)[] }
@@ -28,8 +31,75 @@ export function medSpec(kind: FurnitureKind, f: MedForm, grosor = 15): CutSpec {
   }
 }
 
-/** Los campos de medidas de un mueble, con lo propio de cada tipo: módulos en cocina, torres, puertas y tubos en closet. */
-export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: { kind: FurnitureKind; form: MedForm; onChange: (f: MedForm) => void; legend?: string }) {
+/**
+ * Una medida en centímetros, con la unidad adentro. También entiende metros («2.40») y milímetros («600»), y lo dice.
+ * `rango`: lo normal de ese campo, en mm; `normal`: su medida de siempre. `aviso`: lo que va pegado al campo (no cabe en la hoja,
+ * es muy chico…). Cuando lo escrito pudo ser otra medida, se ofrece con un toque y se queda hasta que se escriba otra.
+ * `onChange` dice también si se escribió un número (0 y vacío no son lo mismo). `alSalir`: solo se avisa al terminar de escribir.
+ */
+export function CampoCm({ label, mm, onChange, rango = [1, 6000], normal, aviso, error, wide, nombre, placeholder, id, alSalir, lista }: { label?: ReactNode; mm: number; onChange: (mm: number, hay: boolean) => void; rango?: [number, number]; normal?: number; aviso?: string; error?: boolean; wide?: boolean; nombre?: string; placeholder?: string; id?: string; alSalir?: boolean; lista?: string }) {
+  const [campo, setCampo] = useState<CampoMedida>(() => campoCon(mm)), [seen, setSeen] = useState(mm)
+  const hint = useId(), titulo = useId(), focused = useRef(false)
+  if (Math.abs(mm - seen) > 0.05) {
+    setSeen(mm)
+    // Lo que se está escribiendo no se cambia: vacío o a medias todavía no es una medida.
+    if (Math.abs(mm - campo.mm) > 0.05 && !(focused.current && campo.suyo && !(campo.mm > 0))) setCampo(campoCon(mm))
+  }
+  const pon = (c: CampoMedida, hay: boolean) => { setCampo(c); setSeen(c.mm); onChange(c.mm, hay) }
+  const nota = aviso ?? campo.aviso, { otra } = campo
+  return (
+    <label className={wide ? 'wide' : undefined}>
+      {label !== undefined && <span id={titulo}>{label}</span>}
+      <span className="con-unidad">
+        <input id={id} value={campo.texto} inputMode="decimal" autoComplete="off" aria-label={nombre} aria-labelledby={nombre || label === undefined ? undefined : titulo} placeholder={placeholder} list={lista} aria-invalid={error || undefined} aria-describedby={nota ? hint : undefined}
+          onChange={(e) => {
+            const c = campoEscrito(e.target.value, rango, normal)
+            if (alSalir) setCampo(c)
+            else pon(c, c.mm > 0 || readNumber(c.texto) === 0)
+          }}
+          onFocus={(e) => { focused.current = true; e.target.select() }}
+          onKeyDown={(e) => { if (alSalir && e.key === 'Enter') e.currentTarget.blur() }}
+          onBlur={() => {
+            focused.current = false
+            if (!alSalir) setCampo(campoAlSalir(campo))
+            else if (campo.suyo) { if (campo.mm > 0 && Math.abs(campo.mm - mm) > 0.5) pon(campoAlSalir(campo), true); else setCampo(campoCon(mm)) }
+          }} />
+        <small aria-hidden>cm</small>
+      </span>
+      {nota && <small id={hint} className={aviso ? `hint ${error ? 'error' : 'field-warn'}` : 'muted mm-eq'} role={aviso ? (error ? 'alert' : 'note') : undefined}>{nota}</small>}
+      {otra && <button type="button" className="chip otra-medida" onClick={() => pon(campoCon(otra), true)}>¿Son {cmTexto(otra)} cm?</button>}
+    </label>
+  )
+}
+/** Lo de siempre para una medida fuera de lo normal en los trabajos que no traen plantilla. */
+export const pasaDe = (mm: number, [min, max]: [number, number]): string | undefined => (mm > max ? `Más de lo normal (${cmTexto(max)} cm). Revisa.` : mm > 0 && mm < min ? `Menos de lo normal (${cmTexto(min)} cm). Revisa.` : undefined)
+
+/** Un conteo con − y +. También se puede escribir. */
+export function Contador({ label, n, onChange, min = 0, max = 40, wide, id: suyo }: { id?: string; label: string; n: number; onChange: (n: number) => void; min?: number; max?: number; wide?: boolean }) {
+  const [text, setText] = useState(String(n)), [seen, setSeen] = useState(n), auto = useId(), id = suyo ?? auto
+  if (n !== seen) { setSeen(n); setText(String(n)) }
+  const pon = (x: number) => { const y = Math.max(min, Math.min(max, Math.round(x))); setSeen(y); setText(String(y)); onChange(y) }
+  const corto = label.replace(/\s*\(.*\)$/, '').replace(/[¿?]/g, '').toLowerCase()
+  return (
+    <div className={`contador${wide ? ' wide' : ''}`}>
+      <label htmlFor={id}>{label}</label>
+      <span className="cuenta">
+        <button type="button" aria-label={`Menos: ${corto}`} disabled={n <= min} onClick={() => pon(n - 1)}>−</button>
+        <input id={id} value={text} inputMode="numeric" autoComplete="off" onFocus={(e) => e.target.select()}
+          onChange={(e) => { setText(e.target.value); const x = readNumber(e.target.value); if (x !== null) { const y = Math.max(min, Math.min(max, Math.round(x))); setSeen(y); onChange(y) } }} onBlur={() => setText(String(n))} />
+        <button type="button" aria-label={`Más: ${corto}`} disabled={n >= max} onClick={() => pon(n + 1)}>+</button>
+      </span>
+    </div>
+  )
+}
+
+/** Lo normal de cada medida de los trabajos rápidos (mm): con esto «600», «60» y «0.60» son el mismo fondo. */
+export const NORMAL: Record<'largo' | 'alto' | 'fondo' | 'tablaLargo' | 'tablaAncho' | 'picar' | 'mango' | 'corrido', [number, number]> = { largo: [300, 6000], alto: [300, 3000], fondo: [200, 800], tablaLargo: [150, 3200], tablaAncho: [50, 1300], picar: [80, 1200], mango: [50, 400], corrido: [300, 15000] }
+/** Lo normal de cada medida (mm). */
+const RANGO: Record<'largo' | 'alto' | 'fondo', [number, number]> = { largo: [300, 6500], alto: [400, 2700], fondo: [150, 1200] }
+
+/** Los campos de medidas de un mueble, con lo propio de cada tipo: módulos en cocina, torres, puertas y tubos en closet. `avisos`: lo que va pegado al alto o al ancho. */
+export default function MedFields({ kind, form, onChange, avisos, cuantos }: { /** Cuántos iguales: va en la misma rejilla de los conteos. */ cuantos?: ReactNode; kind: FurnitureKind; form: MedForm; onChange: (f: MedForm) => void; avisos?: Partial<Record<'largo' | 'alto' | 'fondo', ReactNode>> }) {
   const spec = medSpec(kind, form)
   const kitchen = isKitchen(kind)
   const closet = kind === 'closet'
@@ -47,25 +117,21 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
   const nMods = mods ? Number(mods.split(' ')[0]) : 1
   const conCajones = drawerModules(spec)
   const lay = closetLayout(spec)
-  const field = (k: keyof Omit<MedForm, 'reparto' | 'puertaTipo' | 'maletero' | 'costados' | 'fijos' | 'nMod'>, label: string, mode: 'decimal' | 'numeric' = 'numeric') => (
-    <label>
-      {label}
-      <input value={form[k]} onChange={(e) => onChange({ ...form, [k]: e.target.value })} inputMode={mode} />
-    </label>
-  )
+  const mide = (k: 'largo' | 'alto' | 'fondo', label: string) => <CampoCm label={label} mm={num(form[k]) * 10} rango={RANGO[k]} normal={DEFAULT_SPECS[kind][k] * 10} aviso={pasaDe(num(form[k]) * 10, RANGO[k])} onChange={(mm) => onChange({ ...form, [k]: mm ? String(mm / 10) : '' })} />
+  const field = (k: keyof Omit<MedForm, 'reparto' | 'puertaTipo' | 'maletero' | 'costados' | 'fijos' | 'nMod' | 'largo' | 'alto' | 'fondo'>, label: string) => <Contador label={label} n={int(form[k])} max={30} onChange={(n) => onChange({ ...form, [k]: String(n) })} />
   return (
     <>
-      <fieldset className="desk-box">
-        <legend>{legend} <small className="muted">(cm)</small></legend>
-        <div className="three">
-          {field('largo', 'Largo', 'decimal')}
-          {field('alto', 'Alto', 'decimal')}
-          {closet ? <label>Fondo<input value="60" disabled aria-describedby="closet-nota" /></label> : field('fondo', 'Fondo', 'decimal')}
-        </div>
-      </fieldset>
+      <div className="three cm-tres">
+        {mide('largo', 'Largo')}
+        {mide('alto', 'Alto')}
+        {closet ? <label><span>Fondo</span><span className="con-unidad"><input value="60" disabled /><small aria-hidden>cm</small></span></label> : mide('fondo', 'Fondo')}
+      </div>
+      {avisos?.largo}{avisos?.alto}{avisos?.fondo}
 
       {kitchen && (
-        <>
+        <details className="mini-fold">
+          <summary>Módulos <small className="muted">{mods || 'va en uno solo'}</small></summary>
+          <div className="grupo">
           <div className="two">
             <label className="wide">
               ¿Cuántos módulos en total?
@@ -85,7 +151,7 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
             {int(form.nMod ?? '') > 0 && widths.length > int(form.nMod ?? '') ? ` Pediste ${int(form.nMod ?? '')}, pero se ocupan ${widths.length} para que ninguno pase de 1 m.` : ''}
             {Math.abs(widthSum - spec.largo) > 0.05 ? ` Ojo: los módulos suman ${widthSum} cm y el largo es ${spec.largo} cm.` : ''}
           </p>
-          <fieldset className="desk-box">
+          <fieldset className="grupo">
             <legend>Módulos con cajones <small className="muted">({conCajones} de {nMods})</small></legend>
             <div className="two">
               {field('modCajones', '¿Cuántos llevan cajones?')}
@@ -93,28 +159,27 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
             </div>
           </fieldset>
           {nMods > 1 || form.fijos?.some((x) => (x ?? 0) > 0) ? (
-            <fieldset className="desk-box">
-              <legend>Medida de cada módulo <small className="muted">(cm)</small></legend>
+            <details className="mini-fold">
+              <summary>Medida de cada módulo <small className="muted">{widths.join(' · ')} cm</small></summary>
               <div className="mod-widths">
                 {widths.map((w, i) => {
                   const fijo = (form.fijos?.[i] ?? 0) > 0
                   const tipo = i < conCajones ? 'Cajones' : 'Puertas'
                   return (
-                    <label key={i} className="mod-w">
+                    <div key={i} className="mod-w">
                       <small className="muted">{i + 1}. {tipo}</small>
                       <span className="mod-w-row">
-                        <input aria-label={`Ancho del módulo ${i + 1}, ${tipo.toLowerCase()} (cm)`} key={`${i}-${w}`} defaultValue={w} inputMode="decimal" className={fijo ? 'fixed' : ''}
-                          onBlur={(e) => { const v = num(e.target.value); if (v > 0 && Math.abs(v - w) > 0.05) setFijo(i, v) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+                        <CampoCm nombre={`Ancho del módulo ${i + 1}, ${tipo.toLowerCase()} (cm)`} mm={w * 10} rango={[150, 1200]} normal={600} aviso={fijo ? pasaDe(w * 10, [150, 1200]) : undefined} alSalir onChange={(mm) => setFijo(i, mm / 10)} />
                         {fijo ? <button type="button" className="chip on" aria-label={`Quitar la medida fija del módulo ${i + 1}`} onClick={() => setFijo(i, null)}>fija</button> : <small className="muted">auto</small>}
                       </span>
-                    </label>
+                    </div>
                   )
                 })}
               </div>
               <small className="muted">Los de cajones van primero. Escribe la medida del que quieras: se queda fija y los demás se acomodan en partes iguales (nunca más de 1 m). Toca «fija» para soltarla.</small>
-            </fieldset>
+            </details>
           ) : null}
-          <fieldset className="desk-box">
+          <fieldset className="grupo">
             <legend>Módulos con puertas <small className="muted">({nMods - conCajones} de {nMods})</small></legend>
             <div className="two">
               {field('puertas', 'Puertas por módulo')}
@@ -122,24 +187,32 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
             </div>
             {nMods - conCajones === 0 && <small className="muted">Todos los módulos son de cajones: no hay módulos con puertas.</small>}
           </fieldset>
-        </>
+          </div>
+        </details>
       )}
 
+      {kitchen && cuantos}
       {closet && (
         <>
           <div className="two">
             {field('torres', 'Torres')}
             {field('cajones', 'Cajones por torre')}
             {field('entrepanos', 'Entrepaños por torre')}
-            {field('tubos', 'Tubos para colgar')}
-            {field('puertas', 'Puertas')}
+            {cuantos}
+          </div>
+          <details className="mini-fold">
+            <summary>Puertas y tubos <small className="muted">{[spec.puertas > 0 ? `${spec.puertas} puerta${spec.puertas === 1 ? '' : 's'}` : 'sin puertas', `${spec.tubos} tubo${spec.tubos === 1 ? '' : 's'}`, spec.puertas > 0 && PUERTA_LABEL[form.puertaTipo].split(' (')[0].toLowerCase(), form.costados === '0' ? 'entre muros' : `${form.costados} costado${form.costados === '1' ? '' : 's'}`, form.maletero ? 'con maletero' : 'sin maletero'].filter(Boolean).join(' · ')}</small></summary>
+            <div className="grupo">
+              <div className="two">
+                {field('tubos', 'Tubos para colgar')}
+                {field('puertas', 'Puertas')}
+              </div>
             <label>
               Tipo de puertas
               <select value={form.puertaTipo} onChange={(e) => onChange({ ...form, puertaTipo: e.target.value as PuertaTipo })}>
                 {(Object.keys(PUERTA_LABEL) as PuertaTipo[]).map((t) => <option key={t} value={t}>{PUERTA_LABEL[t]}</option>)}
               </select>
             </label>
-          </div>
           <label>
             Costados exteriores
             <select value={form.costados} onChange={(e) => onChange({ ...form, costados: e.target.value })}>
@@ -158,6 +231,8 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
             Los cajones y entrepaños son por torre{spec.tubos ? '; cada tubo va al ancho de un espacio libre' : ''}.
             {spec.puertas > 0 ? (form.puertaTipo === 'corrediza' ? ' Las puertas corredizas cubren todo el largo, van en riel (mínimo 2) y se enciman 3 cm.' : ' Las puertas cubren todo el largo.') : ''}
           </p>
+            </div>
+          </details>
         </>
       )}
 
@@ -167,10 +242,11 @@ export default function MedFields({ kind, form, onChange, legend = 'Medidas' }: 
           {field('cajones', 'Cajones')}
           {field('entrepanos', 'Entrepaños')}
           {field('divisiones', 'Divisiones verticales')}
+          {cuantos}
         </div>
       )}
 
-      {desk && <div className="two">{field('cajones', 'Cajones')}</div>}
+      {desk && <div className="two">{field('cajones', 'Cajones')}{cuantos}</div>}
     </>
   )
 }

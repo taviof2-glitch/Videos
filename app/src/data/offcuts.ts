@@ -48,10 +48,11 @@ async function write(businessId: string, fn: (list: Offcut[]) => Offcut[]) {
   })
 }
 
-export async function saveOffcuts(businessId: string, drafts: OffcutDraft[]): Promise<Offcut[]> {
+/** `antes`: los que esta misma lista ya había guardado. Se cambian por los de ahora, sin tocar los que ya se usaron o se quitaron. */
+export async function saveOffcuts(businessId: string, drafts: OffcutDraft[], antes: string[] = []): Promise<Offcut[]> {
   const at = new Date().toISOString()
   const add = drafts.filter((d) => d.l > 0 && d.a > 0).map((d) => ({ ...d, l: Math.max(d.l, d.a), a: Math.min(d.l, d.a), color: d.color.trim(), id: crypto.randomUUID(), at }))
-  await write(businessId, (list) => [...list, ...add])
+  await write(businessId, (list) => [...list.filter((o) => !antes.includes(o.id)), ...add])
   return add
 }
 

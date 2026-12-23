@@ -80,6 +80,8 @@
 .hoja-nombre { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
 .hoja-ya { display: inline-flex; align-items: center; gap: var(--sp-1); padding: .1rem .5rem; border-radius: var(--r-pill); background: var(--sale-soft); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: 700; }
 .hoja-ya svg { width: 13px; height: 13px; }
+.hoja-mano { display: inline-flex; align-items: center; padding: .1rem .5rem; border-radius: var(--r-pill); background: var(--brand-soft); color: var(--brand-dark); font-size: var(--fs-sm); font-weight: 700; }
+.hojas-a-mano { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); margin: 0; }
 .ley-d { background: var(--c-green); } .ley-g { background: var(--c-orange); }
 
 /* Las hojas a pantalla completa */
@@ -98,6 +100,16 @@
 .hojas-nav { display: flex; align-items: center; justify-content: center; gap: var(--sp-4); }
 .hojas-hace { display: flex; gap: var(--sp-2); }
 .hojas-hace .btn { flex: 1 1 0; min-width: 0; padding-left: .5rem; padding-right: .5rem; }
+
+/* Mover una pieza a mano */
+.hojas-no { display: inline-block; padding: .1rem .6rem; border-radius: var(--r-sm); background: var(--expense-soft); color: var(--bad-ink); font-weight: 600; }
+.hojas-cabe .chip { min-height: var(--tap); }
+.hojas-una .lugar { cursor: pointer; }
+.hojas-una .lugar rect { fill: var(--brand-solid); fill-opacity: .28; stroke: var(--brand-solid); stroke-width: 9; stroke-dasharray: 30 16; }
+@media (hover: hover) { .hojas-una .lugar:hover rect { fill-opacity: .5; } }
+.hojas-una g:focus { outline: none; }
+.hojas-una g:focus-visible > rect { stroke: var(--brand-solid); stroke-width: 20; }
+.hojas-una .lugar:focus-visible rect { fill-opacity: .55; stroke-dasharray: none; }
 
 /* Corte paso a paso */
 .pasos { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-3); padding: 0 var(--sp-3) var(--sp-3); }

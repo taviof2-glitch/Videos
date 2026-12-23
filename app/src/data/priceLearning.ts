@@ -16,6 +16,9 @@ export function learnName(business: Business, key: string): string {
   return quoterSettings(business).types[key]?.n ?? key
 }
 
+/** El cuerpo de arriba de un mueble partido: su precio es una parte del entero, no enseña cómo se cobra ese mueble. */
+const esParte = (s: Pick<QuoterSnapshot, 'partido'>) => s.partido?.cuerpo === 'arriba'
+
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 
 export type PriceHabit = { key: string; n: number; /** Cuánto cobra contra lo sugerido: −12 = 12 % menos. */ pct: number; /** Lo que más veces agregó de las sugerencias. */ extras: { t: string; n: number; cents: number }[] }
@@ -25,7 +28,7 @@ export function priceHabits(quotes: Pick<Quote, 'quoter'>[]): PriceHabit[] {
   const acc = new Map<string, { ratios: number[]; extras: Map<string, { n: number; cents: number }> }>()
   for (const q of quotes) {
     const s = q.quoter
-    if (!s?.mine || !(s.mine.sugCents > 0) || !(s.mine.cents > 0)) continue
+    if (!s?.mine || esParte(s) || !(s.mine.sugCents > 0) || !(s.mine.cents > 0)) continue
     const k = learnKey(s)
     const cur = acc.get(k) ?? { ratios: [] as number[], extras: new Map<string, { n: number; cents: number }>() }
     cur.ratios.push(s.mine.cents / s.mine.sugCents)
@@ -59,7 +62,7 @@ export function learnPrices(quotes: Pick<Quote, 'quoter' | 'status' | 'createdAt
   let W = 0, WR = 0
   for (const q of quotes) {
     const s = q.quoter
-    if (!s) continue
+    if (!s || esParte(s)) continue
     const mine = !!s.mine && s.mine.sugCents > 0 && s.mine.cents > 0
     let r = mine ? s.mine!.cents / s.mine!.sugCents : 1
     if (!(r > 0.3 && r < 3)) continue

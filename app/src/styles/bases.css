@@ -5,21 +5,6 @@
 .hint.error { color: var(--expense); font-size: var(--fs-sm); font-weight: 600; }
 input[aria-invalid='true'] { box-shadow: 0 0 0 2px var(--expense); }
 
-/* —— Tarjeta del precio (ui/PriceCard): completa en su lugar, un renglón cuando queda pegada arriba —— */
-.price-mark { height: 0; }
-/* La marca ocupa un lugar en la rejilla: se quita el hueco de más. */
-.price-mark + .quoter-price { margin-top: calc(-1 * var(--sp-4)); }
-.quoter-price { transition: opacity var(--t-base) ease; }
-.quoter-price.stale { opacity: .7; }
-.quoter-price.compact { gap: var(--sp-1); padding: var(--sp-1) var(--sp-4) var(--sp-2); border-radius: var(--r-lg); box-shadow: var(--hero-ring), var(--sh-2); }
-.quoter-peek { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--tap); min-width: 0; cursor: pointer; }
-.quoter-peek:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 2px; border-radius: var(--r-sm); }
-.quoter-peek .quoter-big { flex: none; max-width: 70%; font-size: var(--fs-xl); }
-.quoter-peek small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quoter-peek small.quoter-miss { white-space: normal; font-size: var(--fs-sm); line-height: 1.2; }
-.quoter-price.compact .step-bar { margin-top: 0; }
-.step-h { scroll-margin-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + 8rem); }
-
 /* —— Acomodo en hojas (ui/Sheets) —— */
 .sheet-open { all: unset; box-sizing: border-box; display: grid; gap: var(--sp-1); width: 100%; cursor: zoom-in; }
 .sheet-open:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; border-radius: var(--r-sm); }

@@ -688,6 +688,8 @@ export interface QuoterSnapshot {
   sketch?: boolean
   /** Si salió de la pestaña Bases: el mueble, sus medidas y opciones (para volver a abrirlo ahí). */
   base?: import('./bases').BaseState
+  /** Un cuerpo de un mueble partido en dos: el precio sale del entero. */
+  partido?: import('./quoter').Partido
   /** Si salió de la pestaña Servicios: el servicio y sus valores. */
   serv?: import('./services').ServState
   /** Si junta varias partidas (muebles de Bases y servicios). */

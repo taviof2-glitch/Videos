@@ -27,6 +27,10 @@ export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'es
 export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number; /** Medida puesta a mano: al repartir no se mueve. */ fijo?: boolean; /** Alacena que va encima del refri (en el 3D se pone sobre él). */ sobre?: 'refri' }
 
 /** Puertas, cajones y alto que de verdad lleva un módulo (con lo normal cuando no se ha cambiado). */
+/** Desde la orilla (mm). Puede ir en 0, pero «1.20» son metros. */
+export const ORILLA: [number, number] = [50, 9000]
+/** Lo normal de cada módulo (mm) y su medida de siempre. */
+export const anchoNormal = (kind: KKind): { rango: [number, number]; normal: number } => (kind === 'ajuste' ? { rango: [20, 300], normal: 50 } : kind === 'refri' ? { rango: [500, 1200], normal: 900 } : { rango: [150, 1200], normal: 600 })
 export const modDoors = (m: KModule) => (m.kind === 'cajonera' || m.kind === 'refri' || m.kind === 'ajuste' ? 0 : m.kind === 'esquinero' ? 1 : m.kind === 'estufa' || m.kind === 'torre' ? 2 : Math.max(0, Math.min(2, Math.round(m.puertas ?? (m.ancho >= 600 ? 2 : 1)))))
 export const modDrawers = (m: KModule) => (m.kind === 'cajonera' ? Math.max(1, Math.min(6, Math.round(m.cajones ?? 3))) : 0)
 export const modHeight = (m: KModule) => (m.kind === 'alacena' ? Math.max(250, Math.min(1000, m.alto ?? 700)) : m.kind === 'torre' ? Math.max(1500, Math.min(2400, m.alto ?? 2100)) : 780)

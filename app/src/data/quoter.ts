@@ -735,6 +735,8 @@ export type QuoterForm = {
   med?: CutSpec
   /** Mueble de la pestaña Bases que se pasó al cotizador. */
   base?: import('./bases').BaseState
+  /** Es la mitad de un mueble más grande que la hoja: el precio sigue saliendo del mueble entero. */
+  partido?: Partido
   /** Closet sencillo abierto (cm). */
   simple?: SimpleCloset
   serv?: import('./services').ServState
@@ -747,6 +749,68 @@ export type QuoterForm = {
   cub: boolean
   xmat: number
   xhrs: number
+}
+
+/**
+ * Un mueble partido en dos cuerpos para que quepa en la hoja. Regla única: mientras los dos estén, suman lo que el mueble entero.
+ * El de abajo (o cada mitad, si se partió a lo ancho) sabe armar el entero: cada medida es la suya por `veces`, más `suma`.
+ * El de arriba va como producto aparte con su parte del precio ya fija (`cents`). Los pone de acuerdo `cuadrarCuerpos` (ui/cotizador/cuerpos.ts).
+ */
+export type Partido = {
+  /** De qué mueble es (el de Bases o el tipo por medidas): si se cambia por otro, ya no cuenta. */
+  clave: string
+  /** 2 = dos iguales, uno junto al otro; 1 = uno encima del otro. */
+  veces: 1 | 2
+  suma: Record<string, number>
+  /** Lo que llevaba el mueble entero de lo que se cuenta (puertas, cajones…): con menos por mitad nunca se cobran más de las que lleva. */
+  van?: Record<string, number>
+  /** Lo que ya cobra el cuerpo de arriba, sin flete. */
+  menosCents: number
+  /** Une a los dos cuerpos, aunque uno esté en pantalla y otro en la lista. A lo ancho no lleva: las dos mitades son un solo producto. */
+  par?: string; cuerpo?: 'abajo' | 'arriba'
+  /** En el de arriba: cómo lo lee el cliente («Ropero: cuerpo de arriba»). */
+  nombre?: string
+  /** En el de arriba: su parte del precio del entero. */
+  cents?: number
+  /** Qué tanto del precio le toca al de arriba (0 a 1). */
+  parte?: number
+  /** Material y horas de más que se le pusieron al de arriba (cajones, extras): también son del mueble entero. */
+  mas?: { mat: number; hrs: number }
+  /** Los extras escritos a mano en el de arriba (van dentro de `mas`). */
+  extra?: { mat: number; hrs: number }
+  /** Cómo estaban los dos la última vez que se pusieron de acuerdo. */
+  con?: string
+}
+export const clavePartido = (f: Pick<QuoterForm, 'type' | 'base'>): string => (f.base ? `base:${f.base.key}` : f.type)
+/** Lo de partido que sí cuenta: si el mueble ya es otro, no. */
+export const partidoDe = (f: QuoterForm): Partido | undefined => (f.partido?.clave === clavePartido(f) ? f.partido : undefined)
+/** Cuántos iguales son. */
+const cuantos = (f: QuoterForm): number => Math.max(1, Math.round((f.base ? f.base.opts.iguales : f.q) || 1))
+/** El mueble entero de uno partido en dos, con `n` enteros. */
+function enteroDe(f: QuoterForm, p: Partido, n: number, cfg: QuoterConfig): QuoterForm | undefined {
+  const junta = <T extends object>(v: T): T => ({ ...v, ...Object.fromEntries(Object.entries(p.suma).map(([k, mas]) => {
+    const x = (v as Record<string, number>)[k] || 0
+    return [k, Math.max(0, x * p.veces + mas, p.van?.[k] === undefined ? 0 : Math.min(x * p.veces, p.van[k]))]
+  })) }), mas = p.mas ?? { mat: 0, hrs: 0 }
+  if (f.base) {
+    const { base } = f, todo = { ...base, values: junta(base.values), opts: { ...base.opts, iguales: n } }, a = calcBaseOnce(base, cfg), b = calcBaseOnce(todo, cfg)
+    return { ...f, partido: undefined, base: todo, xmat: b.material + Math.max(0, f.xmat - a.material) + mas.mat, xhrs: b.hours + Math.max(0, f.xhrs - a.hours) + mas.hrs }
+  }
+  // Los que van por medidas las llevan en centímetros.
+  return f.med && { ...f, partido: undefined, med: junta(f.med), q: n, xmat: f.xmat + mas.mat, xhrs: f.xhrs + mas.hrs }
+}
+/** Lo que cuesta el mueble entero de uno partido (sin restar lo que cobra el cuerpo de arriba). A lo ancho, la mitad que sobra va como mueble normal. */
+export function precioEntero(cfg0: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, mats: Mat[] = [], over?: JobOverrides): number | undefined {
+  const p = partidoDe(f), hay = cuantos(f), n = p ? Math.floor(hay / p.veces) : 0
+  if (!p || p.cuerpo === 'arriba' || n < 1) return undefined
+  const cfg = costsFor(cfg0, over, 'otro'), todo = enteroDe(f, p, n, cfg)
+  if (!todo) return undefined
+  let sobra = 0
+  if (hay % p.veces) {
+    const base = f.base && { ...f.base, opts: { ...f.base.opts, iguales: 1 } }, uno = base && calcBaseOnce(base, cfg)
+    sobra = calcRaw(cfg0, types, { ...f, partido: undefined, km: 0, q: 1, ...(base && uno ? { base, xmat: uno.material, xhrs: uno.hours } : { xmat: 0, xhrs: 0 }) }, mats, over).priceCents
+  }
+  return calcRaw(cfg0, types, todo, mats, over).priceCents + sobra
 }
 
 export const DEFAULT_FORM: QuoterForm = { type: 'cocina_inf', q: 3, km: 5, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0 }
@@ -782,9 +846,10 @@ export type QuoterResult = {
 
 /** El precio sale de lo que cuesta (material + sueldo + taller + gasolina) más el margen, redondeado hacia arriba a $50. */
 export function calcQuote(cfg0: QuoterConfig, types: Record<string, JobType>, f: QuoterForm, mats: Mat[] = [], over?: JobOverrides): QuoterResult {
-  const r = calcRaw(cfg0, types, f, mats, over)
+  const p = partidoDe(f), entero = precioEntero(cfg0, types, f, mats, over), suelto = calcRaw(cfg0, types, f, mats, over)
+  const r = withMyPrice(suelto, f.q, p?.cuerpo === 'arriba' ? p.cents : entero === undefined ? undefined : Math.max(5000, entero - p!.menosCents))
   const error = formError(costsFor(cfg0, over, f.type), types, f)
-  const warn = error ? undefined : formWarn(types, f)
+  const warn = error ? undefined : formWarn(types, f) ?? (p?.veces === 2 && cuantos(f) % 2 ? 'Estaba partido en dos y falta una mitad: la que queda sola se cobra como mueble normal.' : undefined)
   return { ...r, ...(error && { error }), ...(warn && { warn }) }
 }
 
@@ -825,6 +890,7 @@ function formError(cfg: QuoterConfig, types: Record<string, JobType>, f: QuoterF
 function formWarn(types: Record<string, JobType>, f: QuoterForm): string | undefined {
   const big = formDims(types, f).find(([, v]) => v > 1200)
   if (big) return `Revisa el ${big[0]}: ${big[1]} cm son ${Math.round(big[1]) / 100} m.`
+  if (f.q > 15 && !f.med && unitName(types[f.type]?.u ?? '') === 'metro') return `Revisa el largo: son ${f.q} metros.`
   if (f.q > 999) return `Revisa la cantidad: ${f.q} es mucho.`
   return undefined
 }
@@ -1053,6 +1119,8 @@ export function baseCm(b: BaseState): string {
 
 /** El nombre con que el cliente ve el producto: un mueble de Bases o un servicio llevan el suyo, no «Otro a la medida». */
 export function displayName(types: Record<string, JobType>, f: QuoterForm, cfg: QuoterConfig): string {
+  // La caja de encima de un mueble partido se llama como su mueble, no «Mueble a la medida (caja libre)».
+  if (f.partido?.nombre && partidoDe(f)?.cuerpo === 'arriba') return f.partido.nombre
   if (f.type === 'otro' && f.base) return templateOf(f.base.key).name.replace(' (asistente)', '')
   if (f.type === 'otro' && f.serv) return serviceTitle(f.serv)
   return (jobOf(types, f, cfg) ?? Object.values(types)[0]).n
@@ -1193,7 +1261,8 @@ export function linesWithKm(cfg: QuoterConfig, types: Record<string, JobType>, l
     return { ...l, form, priceCents: l.priceCents + b.priceCents - a.priceCents, costCents: l.costCents + b.costCents - a.costCents }
   }
   if (lines.some((l) => l.form.km > 0)) return lines.map((l) => (l.form.km > 0 ? move(l) : l))
-  const first = lines.findIndex((l) => move(l).costCents !== l.costCents)
+  // El cuerpo de arriba de un mueble partido no cobra flete: lo lleva el de abajo, si está.
+  const lleva = (arriba: boolean) => lines.findIndex((l) => (partidoDe(l.form)?.cuerpo === 'arriba') === arriba && move(l).costCents !== l.costCents), abajo = lleva(false), first = abajo < 0 ? lleva(true) : abajo
   return lines.map((l, i) => (i === first ? move(l) : l))
 }
 
@@ -1508,7 +1577,7 @@ function armar(business: Pick<Business, 'quoter' | 'timezone'>, f0: QuoterForm, 
   const lines = x.lines ?? []
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, ...(!(f.km > 0) && x.kmAntes !== undefined && { kmAntes: x.kmAntes }), xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.tv && { tv: f.tv }), ...(f.base && { base: f.base }), ...(std ? { std: { mat: std.material, hrs: std.hours } } : f.serv && x.propio && { std: x.propio }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...moreOf(f, x.cutPrefs?.more)], x.cutPrefs?.girar ?? true) }), ...(x.sheetPlan && { sheetPlan: x.sheetPlan }), ...(!x.juntas && { vetaAparte: true }) }
+  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, ...(!(f.km > 0) && x.kmAntes !== undefined && { kmAntes: x.kmAntes }), xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.tv && { tv: f.tv }), ...(f.base && { base: f.base }), ...(f.partido && { partido: f.partido }), ...(std ? { std: { mat: std.material, hrs: std.hours } } : f.serv && x.propio && { std: x.propio }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...moreOf(f, x.cutPrefs?.more)], x.cutPrefs?.girar ?? true) }), ...(x.sheetPlan && { sheetPlan: x.sheetPlan }), ...(!x.juntas && { vetaAparte: true }) }
   // Un mueble de Bases se llama como el mueble (Buró, Cómoda…), no «Otro a la medida».
   // El artículo lleva las mismas medidas y opciones que el mensaje (sale de la misma función).
   const sum = jobSummary(types, f).replace(/^medidas /, '')

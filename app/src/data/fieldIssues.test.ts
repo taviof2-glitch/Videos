@@ -8,11 +8,11 @@ const st = (key: string, v: Record<string, number> = {}): BaseState => { const t
 
 describe('medidas raras en Bases', () => {
   const ancho = templateOf('coc_bajo').fields.find((f) => f.k === 'ancho')!
-  it('vacío, con letras o en centímetros es error; más grande de lo normal solo avisa', () => {
+  it('vacío, con letras o muy chico es error; más grande de lo normal solo avisa', () => {
     expect(fieldIssue(ancho, '', 0)).toEqual({ level: 'error', text: 'Falta: Ancho' })
     expect(fieldIssue(ancho, 'abc', 0)).toMatchObject({ level: 'error', text: 'Solo números en: Ancho' })
     expect(fieldIssue(ancho, '90', 90)?.level).toBe('error')
-    expect(fieldIssue(ancho, '90', 90)?.text).toContain('milímetros')
+    expect(fieldIssue(ancho, '90', 90)?.text).toContain('Aquí se escribe en centímetros')
     expect(fieldIssue(ancho, '900', 900)).toBeUndefined()
     expect(fieldIssue(ancho, '30000', 30000)?.level).toBe('warn')
   })

@@ -58,7 +58,8 @@ async function session() {
     path: () => p.evaluate(() => location.pathname),
     go: async (u) => { await p.evaluate((x) => { history.pushState({}, '', x); dispatchEvent(new PopStateEvent('popstate')) }, u); await p.waitForTimeout(900) },
     ask: async (q, ans, wait = 1500) => { await h.go('/asistente'); S.ans = ans; await p.getByLabel('Tu pregunta').fill(q); await p.getByRole('button', { name: 'Enviar' }).click(); await p.waitForTimeout(wait) },
-    tab: () => p.getByRole('tab', { selected: true }).filter({ visible: true }).first().innerText(),
+    // Ya no hay pestañas: «Cotizar» es la pantalla única (la caja a la vista); en costos, aprendido o guardadas sale su título.
+    tab: async () => ((await p.getByLabel('Escribe, dicta o manda foto').filter({ visible: true }).count()) ? 'Cotizar' : p.locator('h1').filter({ visible: true }).first().innerText()),
     price: async () => (await p.locator('.quoter-big').filter({ visible: true }).first().innerText()).replace(/\s+/g, ' '),
     what: () => p.locator('.pick-open-txt strong').filter({ visible: true }).first().innerText(),
     client: () => p.locator('input[list=quoter-customers]').first().inputValue(),
@@ -76,10 +77,9 @@ async function session() {
     },
     photo: async (g) => {
       await h.go('/cotizador'); S.furn = g
-      const box = p.getByPlaceholder(/closet de 2.40/).filter({ visible: true }).first()
-      if (!(await box.count())) { await p.getByText(/foto/i).filter({ visible: true }).first().click(); await p.waitForTimeout(300) }
+      const box = p.getByLabel('Escribe, dicta o manda foto').filter({ visible: true }).first()
       await box.fill('lo de la foto')
-      await p.getByRole('button', { name: 'Analizar y cotizar' }).filter({ visible: true }).first().click()
+      await p.getByRole('button', { name: 'Cotizar esto' }).filter({ visible: true }).first().click()
       await p.waitForTimeout(1200)
     },
     close: async (id) => { rec(`${id}: sin errores en la consola`, !S.errs.length, S.errs.slice(0, 2).join(' | ')); await context.close() },
@@ -87,7 +87,8 @@ async function session() {
   return h
 }
 const quotes = (h) => h.p.evaluate(async () => { const l = await indexedDB.databases(); const db = await new Promise((r) => { const q = indexedDB.open(l[0].name); q.onsuccess = () => r(q.result) }); return new Promise((r) => { const q = db.transaction('quote').objectStore('quote').getAll(); q.onsuccess = () => r(q.result) }) })
-const run = async (id, fn) => { const h = await session(); try { await fn(h) } catch (e) { rec(id, false, String(e.message).split('\n').slice(0, 3).join(' ')); if (shots) await h.p.screenshot({ path: `${shots}/error-${id}.png` }) } await h.close(id) }
+const solo = process.argv.slice(3)
+const run = async (id, fn) => { if (solo.length && !solo.includes(id)) return; const h = await session(); try { await fn(h) } catch (e) { rec(id, false, String(e.message).split('\n').slice(0, 3).join(' ')); if (shots) await h.p.screenshot({ path: `${shots}/error-${id}.png` }) } await h.close(id) }
 
 await run('1-texto', async (h) => {
   await h.ask('cotiza un buró de 50 para Lupita', { ...ficha({ muebles: [mueble('buro', dato('ancho', 50))], cliente: { nombre: 'Lupita' } }), precio: 1 })
@@ -126,12 +127,12 @@ await run('3', async (h) => {
     await h.shot(`3-foto-${n}`)
   }
   await h.ask('cotiza una cocina', ficha({ muebles: [mueble('cocina')] }))
-  rec('3 cocina completa: Cotizar con precio y botón a sus módulos', /Cotizar/.test(await h.tab()) && /[1-9]/.test(await h.price()) && (await h.p.getByText('Abrir sus módulos').first().isVisible()), await h.price())
+  rec('3 cocina completa: Cotizar con precio y sus módulos a la mano', /Cotizar/.test(await h.tab()) && /[1-9]/.test(await h.price()) && (await h.p.locator('summary').filter({ hasText: /^\d+ módulos/ }).first().isVisible()), await h.price())
   await h.shot('3-cocina')
   const recta = await h.price()
-  await h.p.getByRole('button', { name: 'En U', exact: true }).click(); await h.p.waitForTimeout(700)
+  await h.p.locator('.cot-tira').getByRole('button', { name: 'En U', exact: true }).click(); await h.p.waitForTimeout(700)
   rec('3 cocina: contestar con un botón cambia el precio y quita la pregunta', (await h.price()) !== recta && !/recta, en L/.test(await h.tira()), `${recta} → ${await h.price()} · ${await h.tira()}`)
-  await h.p.getByText('Abrir sus módulos').first().scrollIntoViewIfNeeded(); await h.shot('3-cocina-modulos')
+  await h.p.locator('summary').filter({ hasText: /^\d+ módulos/ }).first().click(); await h.p.waitForTimeout(400); await h.shot('3-cocina-modulos')
   await h.p.locator('input[list=quoter-customers]').first().fill('Ana')
   await h.save()
   const id = (await quotes(h)).at(-1)?.id
@@ -250,7 +251,7 @@ await run('14-sin-contestar', async (h) => {
   await h.shot('14-sin-contestar')
 })
 await run('7-biblioteca', async (h) => {
-  const modulo = async (i) => { await h.go('/cotizador'); await h.p.getByRole('tab', { name: 'Biblioteca' }).click(); await h.p.waitForTimeout(900); await h.p.locator('.lib-card').nth(i).click(); await h.p.waitForTimeout(500); await h.p.getByRole('button', { name: 'Cotizar solo este' }).click(); await h.p.waitForTimeout(900) }
+  const modulo = async (i) => { await h.go('/cotizador'); await h.p.locator('.pick-open').filter({ visible: true }).click(); await h.p.getByRole('button', { name: 'Por estilo' }).click(); await h.p.waitForTimeout(900); await h.p.locator('.lib-card').nth(i).click(); await h.p.waitForTimeout(500); await h.p.getByRole('button', { name: 'Cotizar solo este' }).click(); await h.p.waitForTimeout(900) }
   await modulo(0)
   const uno = await h.what()
   rec('Biblioteca: un módulo queda en Cotizar con precio', /Cotizar/.test(await h.tab()) && /[1-9]/.test(await h.price()), `${uno} · ${await h.price()} · ${await h.tira()}`)
@@ -277,6 +278,103 @@ await run('15-fondos', async (h) => {
     rec(`15 ${n}`, JSON.stringify(de) === JSON.stringify(van), JSON.stringify(de))
     await h.shot(`15-${n.split(' ')[0].replace(/[«»]/g, '')}`)
   }
+})
+const nueva = async (h) => { await h.p.getByRole('button', { name: 'Más del Cotizador' }).click(); await h.p.getByRole('button', { name: 'Nueva cotización' }).click(); await h.p.waitForTimeout(400) }
+const elige = async (h, busca, n = 0) => { await h.p.locator('.pick-open').filter({ visible: true }).click(); await h.p.locator('.pick-sheet input').first().fill(busca); await h.p.waitForTimeout(250); await h.p.locator('.pick-card').nth(n).click(); await h.p.waitForTimeout(600) }
+await run('16-una-pantalla', async (h) => {
+  const { p } = h
+  await h.go('/cotizador')
+  await p.getByRole('group', { name: 'Para empezar rápido' }).getByRole('button', { name: /Buró/ }).click(); await p.waitForTimeout(700)
+  rec('16 un solo precio grande', (await p.locator('.quoter-big').count()) === 1)
+  rec('16 piezas, km y flete a la vista', (await p.locator('.cot-piezas li').count()) === 6 && (await p.getByLabel('Distancia a la obra (km, ida)').isVisible()) && /flete/.test(await p.locator('.cot-precio').innerText()))
+  const alto = await p.evaluate(() => document.documentElement.scrollHeight); rec('16 buró: menos de 1,900 px (sin el aviso de costos de ejemplo)', alto - ((await p.locator('.cot .notice, .cot .note-box').first().boundingBox())?.height ?? 0) < 1900, `${alto}`)
+  const chicos = await p.evaluate(() => [...document.querySelectorAll('.cot button, .cot select, .cot summary, .cot input:not([type=checkbox]):not([type=file])')].filter((x) => x.offsetParent && !x.closest('p')).filter((x) => { const r = x.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 }).map((x) => x.outerHTML.slice(0, 80)))
+  rec('16 todo lo que se toca mide 44 o más', !chicos.length, chicos.join(' | '))
+  const fondo = p.locator('#cot-fondo'), v = []
+  for (const t of ['600', '60', '0.60']) { await fondo.fill(t); await fondo.press('Tab'); await p.waitForTimeout(250); v.push(`${(await h.form()).base.values.fondo} ${await h.price()}`) }
+  rec('16 «600», «60» y «0.60» son la misma medida', new Set(v).size === 1 && v[0].startsWith('600 '), v.join(' · '))
+  await fondo.fill('40'); await p.waitForTimeout(300)
+  const precio = await h.price(); await h.save()
+  const [q] = await quotes(h); rec('16 lo guardado es lo de la barra', q.totalCents === Math.round(Number(precio.replace(/[^\d.]/g, '')) * 100), `${precio} / ${q.totalCents}`)
+  await h.shot('16-buro')
+})
+await run('17-no-cabe', async (h) => {
+  const { p } = h
+  await h.go('/cotizador'); await elige(h, 'ropero')
+  const alto = p.locator('#cot-alto'); await alto.fill('260'); await alto.press('Tab'); await p.waitForTimeout(900)
+  const caja = await alto.boundingBox(), aviso = await p.locator('.aviso-hoja').boundingBox()
+  rec('17 el aviso queda junto al alto', !!aviso && aviso.y - (caja.y + caja.height) < 60 && aviso.y > caja.y, `${aviso?.y - caja.y - caja.height}`)
+  await h.shot('17-aviso')
+  const antes = await h.price()
+  await p.getByRole('button', { name: 'Partir en 2' }).click(); await p.waitForTimeout(900)
+  rec('17 «Partir en 2»: ya cabe todo y cuesta lo mismo', (await p.locator('.aviso-hoja').count()) === 0 && (await h.price()) === antes, `${antes} → ${await h.price()}`)
+  await h.shot('17-partido')
+})
+await run('17-cuerpos', async (h) => {
+  const { p } = h, pon = (d) => h.ask('cotiza un ropero', ficha({ muebles: [mueble('ropero', ...d)] })), boton = async (name) => { await p.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click(); await p.waitForTimeout(700) }
+  const dice = async () => (await p.locator('main').innerText()).replace(/\s+/g, ' ')
+  await pon([dato('alto', 220)]); const normal = await h.price()
+  await pon([dato('alto', 260)]); const entero = await h.price()
+  await boton('Partir en 2')
+  await boton('Quitar Ropero: cuerpo de arriba')
+  rec('17 quitar el de arriba: el de abajo se cobra normal y se avisa', (await h.price()) === normal && /se cobra como mueble normal/.test(await dice()), `${entero} → ${await h.price()}, normal ${normal}`)
+  await boton('Deshacer')
+  rec('17 «Deshacer» regresa los dos cuerpos', (await h.price()) === entero && (await h.form())?.partido?.cuerpo === 'abajo', await h.price())
+  await boton('Quitar Ropero')
+  const caja = await h.price()
+  rec('17 quitar el de pantalla: el de arriba se cobra normal y se avisa', caja !== entero && /se cobra como mueble normal/.test(await dice()), caja)
+  if (shots) await h.shot('17-cuerpo-solo')
+  await boton('Deshacer')
+  rec('17 «Deshacer» regresa el de pantalla', (await h.price()) === entero, await h.price())
+  await boton('Editar Ropero: cuerpo de arriba')
+  const f = await h.form(), d = await p.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('houselite-cotizador-') && !/buzon|apartado/.test(x)))))
+  rec('17 editar el de arriba: mismo total y sin «Mi precio»', (await h.price()) === entero && f?.partido?.cuerpo === 'arriba' && !d.mine, await h.price())
+  await h.save(); const q = (await quotes(h)).at(-1)
+  await h.go('/inicio'); await h.go(`/cotizador?q=${q.id}`)
+  rec('17 se guarda sin «Mi precio» y abre igual', !q.quoter.mine && (await h.price()) === entero, await h.price())
+  await boton('Duplicar Ropero')
+  rec('17 duplicar un cuerpo suma un mueble normal y se avisa', /otro ropero\. Va sin su otro cuerpo/.test(await dice()) && (await h.price()) !== entero, await h.price())
+  await pon([dato('alto', 260)]);
+  await boton('Partir en 2')
+  await p.getByText('Cambiar el estilo de todos').click(); await boton('Shaker')
+  rec('17 el estilo de todos no habla de un precio que nadie puso', /Cambié el estilo/.test(await dice()) && !/precio puesto por ti/.test(await dice()), await h.price())
+  await boton('Deshacer')
+  rec('17 y se deshace', (await h.price()) === entero, await h.price())
+  // Tal como viene del buscador, con sus 2 puertas.
+  await elige(h, 'ropero'); const w = p.locator('#cot-ancho'); await w.fill('260'); await w.press('Tab'); await p.waitForTimeout(900); const ancho = await h.price()
+  await boton('Partir en 2')
+  rec('17 el ropero de 260 de ancho se parte y cuesta lo mismo', (await p.locator('.aviso-hoja').count()) === 0 && (await h.price()) === ancho && /puertas cada uno/.test(await dice()), `${ancho} → ${await h.price()}`)
+})
+await run('18-mismo-calculo', async (h) => {
+  const { p } = h, que = async () => { const f = await h.form(); return `${f.base?.key ?? f.type}` }
+  const r = {}
+  await h.ask('cotiza un librero', ficha({ muebles: [mueble('librero', dato('ancho', 80))] })); r.asistente = await que(); await nueva(h)
+  await h.photo(foto('librero', { ancho: 800 })); r.foto = await que(); await nueva(h)
+  await elige(h, 'librero'); r.buscador = await que()
+  rec('18 asistente, foto y buscador ponen el mismo cálculo', new Set(Object.values(r)).size === 1, JSON.stringify(r))
+})
+await run('19-caja', async (h) => {
+  const { p } = h
+  await h.go('/cotizador'); h.S.furn = foto('buro', { ancho: 500 })
+  await p.getByRole('button', { name: 'Dictar', exact: true }).click(); await p.waitForTimeout(300)
+  await p.evaluate(() => { const r = [{ transcript: 'buró de cincuenta' }]; r.isFinal = true; window.__dictado.onresult?.({ resultIndex: 0, results: [r] }); window.__dictado.stop() })
+  await p.waitForTimeout(1500)
+  rec('19 dictar en la caja se manda solo', (await h.form())?.base?.values.ancho === 500 && h.S.reqs.length === 1 && /buró de cincuenta/.test(JSON.stringify(h.S.reqs[0])), await h.tira())
+  await p.locator('.cot-entendi').click(); await p.waitForTimeout(200)
+  rec('19 tocar «Entendí» deja corregirlo en la caja', (await p.getByLabel('Escribe, dicta o manda foto').inputValue()) === 'buró de cincuenta' && (await p.evaluate(() => document.activeElement?.tagName)) === 'TEXTAREA')
+  await p.getByLabel('Escribe, dicta o manda foto').fill(''); await nueva(h)
+  // Foto, mandar y guardar: con el toque de la cámara son cuatro.
+  await p.locator('.cot-pide input[type=file]').setInputFiles({ name: 'buro.png', mimeType: 'image/png', buffer: Buffer.from(await p.screenshot()) }); await p.waitForTimeout(600)
+  await h.shot('19-foto')
+  await p.getByRole('button', { name: 'Cotizar esto' }).click(); await p.waitForTimeout(1300); await h.save()
+  rec('19 foto: de la cámara a guardada en 4 toques', (await quotes(h)).length === 1, await h.price())
+  // Lo movido en las hojas se queda al cerrar y no vuelve a acomodar solo.
+  const plan = () => p.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('houselite-cotizador-') && !/buzon|apartado/.test(x)); return JSON.stringify(JSON.parse(localStorage.getItem(k)).plan?.tablero ?? null) })
+  await p.getByRole('button', { name: 'Ver hojas' }).click(); await p.waitForTimeout(900)
+  await p.getByRole('button', { name: 'Menos hojas' }).click().catch(() => {}); await p.waitForTimeout(1200); await h.shot('19-hojas')
+  await p.getByRole('button', { name: /^Cerrar/ }).filter({ visible: true }).last().click(); await p.waitForTimeout(700)
+  const a = await plan(); await p.reload(); await p.waitForTimeout(1500); if ((await h.path()) !== '/cotizador') await h.go('/cotizador')
+  rec('19 en una guardada, el acomodo movido se queda al cerrar las hojas y al recargar', a !== 'null' && (await plan()) === a, a === 'null' ? 'no se guardó' : (await plan()).slice(0, 60))
 })
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })

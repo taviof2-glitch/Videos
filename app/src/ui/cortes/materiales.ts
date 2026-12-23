@@ -1,7 +1,8 @@
 import { tablaBase, tablaKey, tablerosDe, type BPiece, type SheetSpec, type Tabla } from '../../data/bases'
 import { fromBases, newMaterial, type CutMaterial, type CutPiece } from '../../data/cutProject'
 import type { QuoterConfig } from '../../data/quoter'
-import type { SavedPlan } from '../../data/sheetPlan'
+import { slotsDe, soloSlot, type PlanSlot, type SavedPlan } from '../../data/sheetPlan'
+import { lectorDe, type Grupo } from './Hojas'
 
 type Cfg = Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' | 'hoja' | 'fondo'>
 export const esFondo = (m?: Pick<CutMaterial, 'esp'>) => !!m && m.esp <= 6
@@ -24,6 +25,18 @@ export function tablasDe(mats: CutMaterial[]): Map<string, Tabla> {
     if (m.veta && lisos.has(tablaBase(t))) t = { ...t, aparte: true }
     for (let n = 1; ya.has(tablaKey(t)); n++) t = { ...t, t: `${m.name.trim() || 'Tablero'}${n > 1 ? ` ${n}` : ''}` }
     ya.add(tablaKey(t)); out.set(m.id, t)
+  }
+  return out
+}
+
+/** Qué acomodo guardado le toca a cada material: el de su tablero (o del fondo). Dos con las mismas piezas nunca se llevan el mismo. */
+export function slotsDeGrupos(grupos: (Grupo & { mat: CutMaterial })[], plan?: SavedPlan): Record<string, PlanSlot | undefined> {
+  const out: Record<string, PlanSlot | undefined> = {}, hay = slotsDe(plan).filter((s): s is PlanSlot => !!s), tablas = tablasDe(grupos.map((g) => g.mat)), usados = new Set<PlanSlot>()
+  if (!hay.length) return out
+  const lectores = grupos.map((g) => ({ g, l: lectorDe(g), key: tablas.get(g.id) && tablaKey(tablas.get(g.id)) }))
+  for (const exacto of [true, false]) for (const { g, l, key } of lectores) {
+    const s = out[g.id] ? undefined : hay.find((x) => !usados.has(x) && (!exacto || (esFondo(g.mat) ? x === plan?.fondo : x !== plan?.fondo && x.mat === key)) && l.guardado(soloSlot(x)))
+    if (s) { usados.add(s); out[g.id] = s }
   }
   return out
 }

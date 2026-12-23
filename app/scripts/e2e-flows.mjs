@@ -494,7 +494,7 @@ await flow('F12', 'Compras', async ({ p, go, home, contact, product, contactSele
 
 // ── Cotizador rápido ────────────────────────────────────────────────────────────
 await flow('Q', 'Cotizador rápido', async ({ p, go }) => {
-  await go('/cotizador'); await p.getByText('Precio sugerido').waitFor()
+  await go('/cotizador'); await p.locator('.quoter-main .chips button').filter({ hasText: /^Cocina/ }).first().click(); await p.getByText(/sugerido/i).first().waitFor()
   // El precio de inicio depende de los costos de fábrica (cambian con el tiempo): basta con que salga un precio real.
   const start = Number((await p.locator('.quoter-big').innerText()).replace(/[^\d.]/g, ''))
   rec('Q-H1', start >= 1000, `precio inicial ${start}`)
@@ -504,8 +504,11 @@ await flow('Q', 'Cotizador rápido', async ({ p, go }) => {
   await go('/cotizaciones'); await p.waitForTimeout(300)
   rec('Q-H2', (await has(p, /Olga/)) && (await has(p, /Cocina/)), 'se guarda en Cotizaciones')
   await go('/cotizador')
+  await p.getByRole('button', { name: 'Más del Cotizador' }).click(); await p.getByRole('button', { name: 'Nueva cotización' }).click()
+  await p.locator('.quoter-main .chips button').filter({ hasText: /^Buró/ }).first().click()
   await p.getByRole('button', { name: 'Guardar cotización' }).click()
-  rec('Q-E1', await p.getByText(/nombre del cliente/i).isVisible().catch(() => false), 'sin cliente no guarda')
+  // Guardar nunca se atora por el nombre: queda a nombre de «Cliente sin nombre» y la pantalla pide ponérselo.
+  rec('Q-E1', await p.getByText(/Ponle nombre/i).first().waitFor({ timeout: 8000 }).then(() => true, () => false), 'sin cliente guarda y pide el nombre')
 })
 
 // ── Obras: la tarjeta no pierde sus avisos al cambiar de etapa ──────────────────

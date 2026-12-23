@@ -1,10 +1,11 @@
 import { sellarBase } from '../data/carpentry'
 import { useEffect, useMemo, useState } from 'react'
 import { Copy, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { CampoCm, Contador } from './MedFields'
+import { rangoDe } from '../data/medida'
 import type { Business } from '../data/types'
-import { MAX_IGUALES, baseTitle, calcBaseOnce, clampCount, defaultValues, edgeText, fieldCount, fieldIssues, fieldMm, fieldShown, fieldWide, golaFits, hardwareList, piezasDe, templateOf, type BaseResult, type BaseState, type FrontPart } from '../data/bases'
+import { MAX_COUNT, MAX_IGUALES, baseTitle, calcBaseOnce, defaultValues, edgeText, fieldCount, fieldIssues, fieldShown, fieldWide, golaFits, hardwareList, piezasDe, templateOf, type BaseResult, type BaseState, type FrontPart } from '../data/bases'
 import { toeOf } from '../data/front'
-import { readNumber } from '../data/number'
 import { COLLECTIONS, dimsText, itemsOf, loadProject, moduleLine, projectTotals, restyle, saveProject, searchItems, styleText, type LibItem, type ProjMod, type Style } from '../data/library'
 import type { JobOverrides, JobType, Mat, QLine, QuoterConfig } from '../data/quoter'
 import ToCutsButton from './ToCuts'
@@ -110,12 +111,6 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
     const hasFronts = !!r && r.built.puertas + r.built.cajones > 0
     const issues = fieldIssues(s, raw)
     const firstError = Object.values(issues).find((x) => x.level === 'error')
-    const setField = (k: string, text: string) => {
-      setRaw({ ...raw, [k]: text })
-      const fd = t.fields.find((x) => x.k === k)
-      const n = readNumber(text) ?? 0
-      put({ ...s, values: { ...s.values, [k]: fd && fieldCount(fd) ? clampCount(fd, n) : n } })
-    }
     return (
       <>
         <section className="card lib-edit">
@@ -123,26 +118,19 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
           <h3>{baseTitle(s)}</h3>
           <FrontDraw state={s} cfg={cfg} big />
           <div className="two fields">
-            {t.fields.filter((fd) => fieldShown(fd, s.values)).map((fd) => (
-              <label key={fd.k} className={fieldWide(fd) ? 'wide' : undefined}>
-                <span>{fd.label}{fieldMm(fd) && <small className="muted"> (mm)</small>}</span>
-                {fd.choices ? (
-                  <select value={s.values[fd.k] ?? fd.def} onChange={(e) => put({ ...s, values: { ...s.values, [fd.k]: Number(e.target.value) } })}>
-                    {fd.choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                ) : (
-                  <input value={raw[fd.k] ?? String(s.values[fd.k] ?? fd.def)} inputMode="numeric" aria-invalid={issues[fd.k]?.level === 'error' || undefined} onChange={(e) => setField(fd.k, e.target.value)}
-                    onBlur={() => { if (raw[fd.k] !== undefined && readNumber(raw[fd.k]) !== null) setRaw(({ [fd.k]: _done, ...rest }) => rest) }} />
-                )}
-                {issues[fd.k]
-                  ? <small className={`hint ${issues[fd.k].level === 'error' ? 'error' : 'field-warn'}`} role={issues[fd.k].level === 'error' ? 'alert' : 'note'}>{issues[fd.k].text}</small>
-                  : !fd.choices && fieldMm(fd) && (s.values[fd.k] ?? fd.def) > 0 && <small className="muted mm-eq">= {(s.values[fd.k] ?? fd.def) / 10} cm</small>}
-              </label>
-            ))}
-            <label>
-              ¿Cuántos iguales?
-              <input value={raw.__n ?? String(s.opts.iguales || 1)} inputMode="numeric" onChange={(e) => { setRaw({ ...raw, __n: e.target.value }); put({ ...s, opts: { ...s.opts, iguales: Math.max(1, Math.min(MAX_IGUALES, parseInt(e.target.value) || 1)) } }) }} onBlur={() => setRaw(({ __n: _n, ...rest }) => rest)} />
-            </label>
+            {t.fields.filter((fd) => fieldShown(fd, s.values)).map((fd) => {
+              const v = s.values[fd.k] ?? fd.def, x = issues[fd.k]
+              const pon = (n: number) => { setRaw({}); put({ ...s, values: { ...s.values, [fd.k]: n } }) }
+              if (fd.choices) return (
+                <label key={fd.k} className={fieldWide(fd) ? 'wide' : undefined}>
+                  <span>{fd.label}</span>
+                  <select value={v} onChange={(e) => pon(Number(e.target.value))}>{fd.choices.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                </label>
+              )
+              if (fieldCount(fd)) return <Contador key={fd.k} label={fd.label} n={v} min={fd.min ?? 0} max={fd.max ?? MAX_COUNT} onChange={pon} />
+              return <CampoCm key={fd.k} label={fd.label} mm={v} rango={rangoDe(fd)} normal={fd.def} error={x?.level === 'error'} aviso={x && (x.level === 'error' ? 'Falta o es muy chica.' : 'Más de lo normal. Revisa.')} onChange={pon} />
+            })}
+            <Contador label="¿Cuántos iguales?" n={s.opts.iguales || 1} min={1} max={MAX_IGUALES} onChange={(iguales) => put({ ...s, opts: { ...s.opts, iguales } })} />
           </div>
           {!!t.presets?.length && (
             <div className="chips wrap" role="group" aria-label="Medidas comunes">

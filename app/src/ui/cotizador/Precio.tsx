@@ -6,32 +6,8 @@ import { cutHabits, forgetPrompt, learnedFor, learnPrices, parseSuggestions } fr
 import { realExtraCents, realLearning, winLearning } from '../../data/quoteCoach'
 import { BOARD_KEY, pricesAgeDays, sinCobrado, unitName } from '../../data/quoter'
 import { askAssistant } from '../../sync/assistant'
-import CutTeach from '../CutTeach'
 import MyPrice from '../MyPrice'
-import PriceCard from '../PriceCard'
-import { IVA_RATE } from '../quoterDraft'
-import StepBar from '../StepBar'
 import type { Cot } from './useCotizador'
-
-/** La tarjeta negra con el total de la cotización y los pasos. */
-export function TarjetaPrecio({ c, showCosts }: { c: Cot; showCosts: boolean }) {
-  const { e, miss, money, total, my, solo, r, price, lines, project, form, type, hours } = c
-  // Tu propio precio quedó por debajo de lo que te cuesta: se ve sin abrir nada.
-  const under = showCosts && !solo && !!my && r.priceCents < r.costCents
-  return (
-    <PriceCard foot={<StepBar />} short={<><strong className={under ? 'quoter-big under' : 'quoter-big'}>{miss ? '—' : money(total)}</strong><small className={miss ? 'quoter-miss' : under ? 'quoter-under' : 'muted'}>{miss ?? (under ? 'Debajo de tu costo' : `${Math.round(hours)} h de trabajo`)}</small></>}>
-      <small className="muted">{my && !solo ? (e.quoteId ? 'Cotización guardada · tu precio' : 'Tu precio') : e.quoteId ? 'Cotización guardada · precio sugerido' : 'Precio sugerido'}</small>
-      <strong className={under ? 'quoter-big under' : 'quoter-big'}>{miss ? '—' : money(total)}</strong>
-      {miss && <small className="quoter-miss" role="alert">{miss}</small>}
-      {under && !miss && <small className="quoter-under">Debajo de tu costo ({money(r.costCents)})</small>}
-      {!miss && <small className="muted">
-        {e.iva ? `${money(price)} + IVA ${IVA_RATE} % · ` : ''}
-        {solo ? (lines.length > 1 ? `${lines.length} productos · ` : '') : lines.length ? `${lines.length + 1 + project.length} productos · ` : project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(hours)} h de trabajo
-      </small>}
-      {!miss && !solo && form.tv === 3 && form.base?.key === 'cocina' && <small className="muted">{form.base.opts.cubierta ? 'Incluye bajos, alacenas y cubierta' : 'Incluye bajos y alacenas; no incluye cubierta'}</small>}
-    </PriceCard>
-  )
-}
 
 /** Lo que hay que saber del precio antes de tocar nada: se respeta el dado, piezas corregidas, tu precio de antes, costos de ejemplo. */
 export function AvisosPrecio({ c, showCosts }: { c: Cot; showCosts: boolean }) {
@@ -86,7 +62,7 @@ export function AvisosPrecio({ c, showCosts }: { c: Cot; showCosts: boolean }) {
   )
 }
 
-/** «Mi precio», el anticipo, cómo se arma y hasta dónde puedes bajar. */
+/** Lo que se ve al tocar el precio: «Mi precio», el anticipo, cómo se arma y hasta dónde puedes bajar. */
 export default function Precio({ c, showCosts }: { c: Cot; showCosts: boolean }) {
   const { e, set, cfg, business, money, solo, r, r0, my, myKey, shownName, form, type, adv, varios, costos, price } = c, { quoteId } = e
   const esTabla = form.type === BOARD_KEY && !(BOARD_KEY in c.types)
@@ -100,14 +76,12 @@ export default function Precio({ c, showCosts }: { c: Cot; showCosts: boolean })
   const topBar = Math.max(1, ...bars.map(([, v]) => v))
   return (
     <>
-      <h2 className="step-h out" id="paso-3"><b>3</b>Revisa el precio</h2>
       {!solo && <MyPrice key={myKey} sugCents={r0.priceCents} cents={my?.cents} extras={my?.extras ?? []} habit={habit} cut={cutHabit} real={realRow} realExtra={realExtra} winTip={winRow?.tip} money={money}
         onChange={(n, ex) => set({ mine: n ? { key: myKey, cents: n, extras: ex, sugCents: r0.priceCents } : undefined })}
-        ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: shownName, detail: e.desc.trim(), pieces: c.acomodo.shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)}>
-        <CutTeach businessId={business.id} learnKey={myKey} calc={c.acomodo.shop.pieces} veta={c.acomodo.veta} title={`${shownName}${e.customer.trim() ? ` · ${e.customer.trim()}` : ''}`} />
-      </MyPrice>}
+        ask={async () => parseSuggestions((await askAssistant([{ role: 'user', content: forgetPrompt({ name: shownName, detail: e.desc.trim(), pieces: c.acomodo.shop.pieces, hw: '', materialPesos: r0.materialCents / 100, hours: r0.hours, pricePesos: r0.priceCents / 100, km: form.km, habit, cut: cutHabit }) }], '')).text)} />}
 
-    <section className="card">
+
+    <section className="grupo">
       <div className="kv"><span>Anticipo para iniciar ({adv.coversMaterial ? 'cubre el material' : `${cfg.anticipo} %`})</span><strong>{money(adv.cents)}</strong></div>
       {showCosts && varios && costos.costCents > 0 && (price >= costos.costCents
         ? <div className="kv"><span>No bajes de <small className="muted">(toda la cotización)</small></span><strong>{money(costos.costCents)}</strong></div>

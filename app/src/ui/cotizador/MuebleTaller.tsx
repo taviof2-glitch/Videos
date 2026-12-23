@@ -1,19 +1,24 @@
 import { Scissors } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
-import { baseTitle, calcBase, cutCsv, cutText, defaultValues, edgeText, hardwareList, hojasTexto, MDF_SHEET, sketchCutFile, STD_NOTE, tablaNombre, templateOf, type BaseResult, type BPiece } from '../../data/bases'
-import { toeOf } from '../../data/front'
+import { Fragment, useMemo, useState, type ReactNode } from 'react'
+import { baseTitle, calcBase, cutCsv, cutText, defaultValues, edgeText, hardwareList, sketchCutFile, STD_NOTE, tablaNombre, templateOf, type BaseResult, type BPiece } from '../../data/bases'
+import { sellarSpec } from '../../data/carpentry'
 import { labelsPdf } from '../../data/labels'
 import { usableRests } from '../../data/offcuts'
-import { baseStd, priceFromCost } from '../../data/quoter'
+import { baseStd, priceFromCost, regresarCobrado, saveQuoteCut } from '../../data/quoter'
 import { whatsappLink } from '../../data/reminder'
-import Furniture3D from '../Furniture3D'
+import { stableKey } from '../../data/stableKey'
+import { vanitySketch } from '../../data/vanity-sketch'
+import CutListPanel from '../CutListPanel'
+import CutTeach from '../CutTeach'
 import OffcutTools from '../OffcutTools'
+import { medidasMal, type HojasTablero } from '../quoterDraft'
 import Plan2D from '../Plan2D'
-import { CON_MODULOS, medidasMal, type HojasTablero } from '../quoterDraft'
 import { downloadBlob } from '../share'
-import Sheets from '../Sheets'
+import Sketch from '../Sketch'
 import ToCutsButton, { volverACotizar } from '../ToCuts'
+import { SinHoja } from './MuebleCampos'
 import type { Cot } from './useCotizador'
+import VerMueble from './VerMueble'
 
 /** Plegado que arma lo de adentro hasta que se abre (el 3D y las hojas pesan). */
 function Pliegue({ titulo, nota, children }: { titulo: string; nota?: string; children: () => ReactNode }) {
@@ -24,22 +29,23 @@ const plural = (n: number, uno: string, varios = `${uno}s`) => `${n} ${n === 1 ?
 
 /** Las piezas y las hojas de toda la cotización, el plano y el 3D del mueble, y todo lo que se manda a cortar. */
 export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: boolean }) {
-  const { cfg, business, e, form, solo, lines, acomodo: { shop, rows, veta, planes }, hojas: { board, mdf, tableros }, buscando } = c
+  const { cfg, business, e, form, solo, lines, acomodo: { shop, rows, veta, planes }, hojas: { board, mdf, tableros } } = c
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const base = solo ? undefined : form.base
   const r = useMemo(() => { try { return base && calcBase(base, cfg) } catch { return undefined } }, [base, cfg])
-  if (!rows.length) return null
+  const titulo = `${solo ? lines[0].name : base && !form.partido?.nombre ? baseTitle(base) : c.shownName}${lines.length > (solo ? 1 : 0) ? ` y ${lines.length - (solo ? 1 : 0)} más` : ''}`
+  const ensena = !solo && <Pliegue titulo="Enséñale tu corte" nota="para que tus piezas salgan como tú las haces">{() => <CutTeach businessId={business.id} learnKey={c.myKey} calc={shop.pieces} veta={veta} title={`${titulo}${e.customer.trim() ? ` · ${e.customer.trim()}` : ''}`} />}</Pliegue>
+  // Un trabajo del que la app no saca piezas: aquí se le enseñan.
+  if (!rows.length) return ensena && !c.pristine && !form.serv && !form.board ? <section className="card cot-taller" id="cot-taller"><h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2><small className="muted">De este trabajo no salen piezas solas.</small><div className="cot-plegados">{ensena}</div></section> : null
   if (medidasMal(c)) return (
     <section className="card cot-taller" id="cot-taller">
       <h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>
       <p className="note-box" role="status">Corrige las medidas para ver las piezas y las hojas.</p>
     </section>
   )
-  const n = rows.reduce((a, p) => a + p.q, 0)
-  const uso = board.sheets.length ? Math.min(100, Math.round(board.sheets.reduce((a, s) => a + s.usedPct, 0) / board.sheets.length)) : 0
+  const notas = r && lines.length === 0 ? r.built.notes.filter((x) => !x.startsWith(STD_NOTE)) : []
   // Muebles de distinto tablero: cada uno va en sus hojas.
-  const varios = tableros.length > 1, cuantas = hojasTexto(tableros.map((t) => ({ nombre: t.nombre, hojas: t.plan.sheets.length }))), suyo = (p: BPiece) => (varios && !p.mdf ? tablaNombre(p.mat) : '')
-  const titulo = `${solo ? lines[0].name : base ? baseTitle(base) : c.shownName}${lines.length > (solo ? 1 : 0) ? ` y ${lines.length - (solo ? 1 : 0)} más` : ''}`
+  const varios = tableros.length > 1, suyo = (p: BPiece) => (varios && !p.mdf ? tablaNombre(p.mat) : '')
   const conCliente = `${titulo}${e.customer.trim() ? ` · ${e.customer.trim()}` : ''}`
   const esp = base?.opts.esp ?? c.cutSpec?.grosor ?? cfg.esp
   const solita = !!base && !lines.length && !!r
@@ -55,36 +61,36 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
   async function copiar() {
     try { await navigator.clipboard.writeText(texto); setMsg({ ok: true, text: 'Despiece copiado.' }) } catch { setMsg({ ok: false, text: 'No se pudo copiar. Usa el botón de WhatsApp.' }) }
   }
-  const [W, H, D] = (() => { if (!base) return [0, 0, 0]; const t = templateOf(base.key); return t.dims({ ...defaultValues(t), ...base.values }) })()
+  // «Puse yo…»: un solo aviso al mandar a cortar. Tocar una medida lleva a su campo; cambiarla ya es aprobarla.
+  const irA = (k: string) => { const el = document.getElementById(`cot-${k}`); el?.closest('details')?.setAttribute('open', ''); el?.focus() }
   return (
     <section className="card cot-taller" id="cot-taller">
-      <h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>
-      <p className="muted">{plural(n, 'pieza')} · {cuantas}{mdf.sheets.length ? ` + ${mdf.sheets.length} de fondo` : ''}{uso ? ` · se aprovecha el ${uso} %` : ''}{shop.source === 'propuesto' ? ` · sale de «${shop.from}», revísalo` : ''}</p>
-      {buscando && <small className="muted" role="status">Buscando un acomodo mejor…</small>}
+      <VerMueble c={c} titulo={titulo} />
+      {shop.source === 'propuesto' && <small className="muted">Salen de «{shop.from}»: revísalas.</small>}
+      {c.sinHoja.length > 0 && !(form.tablas && !solo) && <SinHoja piezas={c.sinHoja} />}
+      <div className="cot-plegados">
+      <Pliegue titulo="Mandar a cortar">{() => (
+        <div className="cot-mandar">
+          {c.puestas.length > 0 && (
+            <div className="note-box warn" role="note">
+              <span>Puse yo: {c.puestas.map((x, i) => <Fragment key={x.k}>{i > 0 && ', '}<button type="button" className="link" onClick={() => irA(x.k)}>{x.texto}</button></Fragment>)}. Toca la que quieras cambiar.</span>
+              <button type="button" className="btn ghost small" onClick={() => c.visto('*')}>Están bien</button>
+            </div>
+          )}
+          <ToCutsButton pieces={rows} title={conCliente} plan={e.plan} volver={volverACotizar(e.quoteId, c.sucio)} {...(!varios && { veta })} className="btn ghost small" />
+          <button type="button" className="btn ghost small" onClick={() => void copiar()}>Copiar despiece</button>
+          <a className="btn ghost small" href={whatsappLink(texto, '', business.country)} target="_blank" rel="noopener noreferrer">Despiece por WhatsApp</a>
+          <button type="button" className="btn ghost small" onClick={() => void baja(labelsPdf(rows, titulo) as Uint8Array<ArrayBuffer>, 'application/pdf', `etiquetas-${archivo}.pdf`, ': imprímelo, recorta y pega cada etiqueta en su pieza.')}>Etiquetas para las piezas (PDF)</button>
+          {/* El BOM hace que Excel lea bien los acentos. */}
+          <button type="button" className="btn ghost small" onClick={() => void baja('\ufeff' + cutCsv(todo, veta), 'text/csv;charset=utf-8', `despiece-${archivo}.csv`, '.')}>Descargar para Excel o la maderería (CSV)</button>
+          {tableros.map((t) => <button key={t.key} type="button" className="btn ghost small" onClick={() => sct(t)}>Descargar para SketchCut PRO (.sct){varios ? ` · ${t.nombre}` : ''}</button>)}
+          {mdf.sheets.length > 0 && <button type="button" className="btn ghost small" onClick={() => sct('mdf')}>Fondos de 3 mm para SketchCut (.sct)</button>}
+          {msg && <p className={msg.ok ? 'success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
+        </div>
+      )}</Pliegue>
+      <Pliegue titulo={notas.length ? 'Taller y notas' : 'Más del taller'}>{() => <div className="cot-mas">
+      {notas.length > 0 && <ul className="cot-notas" aria-label="Notas para armarlo">{notas.map((x) => <li key={x}>{x}</li>)}</ul>}
       {r && base && <Pliegue titulo="Lo que lleva" nota="material y herrajes">{() => <Lleva c={c} r={r} showCosts={showCosts} />}</Pliegue>}
-      <Pliegue titulo="Tabla de piezas" nota={`${n}, en mm`}>{() => (
-        <>
-          <div className="scroll">
-            <table className="cut-table con-canto">
-              <thead><tr><th>Cant.</th><th>Pieza y cantos</th><th>Largo</th><th>Ancho</th></tr></thead>
-              <tbody>{rows.map((p, i) => <tr key={i}><td>{p.q}</td><td>{p.n}<small className="muted">{[p.mdf ? 'MDF 3 mm' : suyo(p), p.mdf ? '' : edgeText(p.e), p.ranura && 'R'].filter(Boolean).join(' · ')}</small></td><td>{Math.round(p.l)}</td><td>{Math.round(p.a)}</td></tr>)}</tbody>
-            </table>
-          </div>
-          {rows.some((p) => p.ranura) && <small className="muted">R = ranura para el fondo del cajón (4 mm de ancho, 8 de profundo, a 18 mm del borde).</small>}
-          {solita && r.built.notes.filter((x) => !x.startsWith(STD_NOTE)).map((x) => <p key={x} className="muted">{x}</p>)}
-        </>
-      )}</Pliegue>
-      {r && base && W > 0 && H > 0 && <Pliegue titulo={CON_MODULOS.includes(base.key) ? 'Plano y vista 3D' : 'Vista 3D'}>{() => {
-        const igual = { width: W, height: H, doors: r.built.puertas, drawers: r.built.cajones, front: r.built.front, title: baseTitle(base), business: business.name }
-        return <>{CON_MODULOS.includes(base.key) && <Plan2D {...igual} depth={D || 400} customer={e.customer} />}<Furniture3D {...igual} depth={D || base.opts.esp || 15} toe={toeOf(r.built.pieces)} /><small className="muted">Las medidas de los planos son guía; verifica en obra.</small></>
-      }}</Pliegue>}
-      <Pliegue titulo="Acomodo en hojas" nota={plural(board.sheets.length + mdf.sheets.length, 'hoja')}>{() => (
-        <>
-          <small className="muted">{lines.length ? 'Van juntas las piezas de todos los muebles de esta cotización. ' : ''}{varios ? 'Cada tablero lleva sus propias hojas. ' : ''}{tableros.some((t) => t.veta) ? varios ? `Con veta, sin girar: ${tableros.filter((t) => t.veta).map((t) => t.nombre).join(', ')}.` : 'Con veta: ninguna pieza se gira.' : ''}</small>
-          {tableros.map((t) => <Sheets key={t.key} layout={t.plan} pieces={rows} l={cfg.hojaL} a={cfg.hojaA} label={varios ? t.nombre.replace(/^./, (x) => x.toUpperCase()) : 'Tablero'} veta={t.veta} />)}
-          <Sheets layout={mdf} pieces={rows} l={MDF_SHEET.l} a={MDF_SHEET.a} label="Fondo 3 mm" />
-        </>
-      )}</Pliegue>
       <Pliegue titulo="Retazos" nota="usar los que tienes y guardar los que sobren">{() => (
         // Los fondos van una sola vez, con el primer tablero.
         <>{(tableros.length ? tableros : [undefined]).map((t, k) => {
@@ -103,21 +109,42 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
           )
         })}</>
       )}</Pliegue>
-      <Pliegue titulo="Mandar a cortar" nota="copiar, WhatsApp y archivos">{() => (
-        <div className="cot-mandar">
-          <button type="button" className="btn ghost" onClick={() => void copiar()}>Copiar despiece</button>
-          <a className="btn ghost" href={whatsappLink(texto, '', business.country)} target="_blank" rel="noopener noreferrer">Despiece por WhatsApp</a>
-          {tableros.map((t) => <button key={t.key} type="button" className="btn ghost" onClick={() => sct(t)}>Descargar para SketchCut PRO (.sct){varios ? ` · ${t.nombre}` : ''}</button>)}
-          {mdf.sheets.length > 0 && <button type="button" className="btn ghost" onClick={() => sct('mdf')}>Fondos de 3 mm para SketchCut (.sct)</button>}
-          {/* El BOM hace que Excel lea bien los acentos. */}
-          <button type="button" className="btn ghost" onClick={() => void baja('\ufeff' + cutCsv(todo, veta), 'text/csv;charset=utf-8', `despiece-${archivo}.csv`, '.')}>Descargar CSV (para optimizador o maderería)</button>
-          <button type="button" className="btn ghost" onClick={() => void baja(labelsPdf(rows, titulo) as Uint8Array<ArrayBuffer>, 'application/pdf', `etiquetas-${archivo}.pdf`, ': imprímelo, recorta y pega cada etiqueta en su pieza.')}>Etiquetas para las piezas (PDF)</button>
-          {msg && <p className={msg.ok ? 'success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
-        </div>
-      )}</Pliegue>
-      <Pliegue titulo="Guía rápida de taller">{() => <Guia />}</Pliegue>
-      <ToCutsButton pieces={rows} title={conCliente} plan={e.plan} volver={volverACotizar(e.quoteId, c.sucio)} {...(!varios && { veta })} className="btn ghost small" />
+      {!solo && !base && c.cutSpec && <Pliegue titulo="Ajustar el despiece" nota="grosor, veta y otros muebles del proyecto">{() => <Despiece c={c} />}</Pliegue>}
+      {ensena}
+      </div>}</Pliegue>
+      {!solo && (base || c.cutSpec) && <Pliegue titulo="Plano con medidas">{() => <Plano c={c} r={r} />}</Pliegue>}
+      </div>
     </section>
+  )
+}
+
+/** El plano de frente con sus medidas, para mandarlo y que lo aprueben antes de cortar. Un mueble de baño lleva además su boceto con el espejo. */
+function Plano({ c, r }: { c: Cot; r?: BaseResult }) {
+  const st = c.form.base, t = st && templateOf(st.key), [W, H, D] = t ? t.dims({ ...defaultValues(t), ...st.values }) : [0, 0, 0], bano = st && vanitySketch(st)
+  if (!st || !r) return <Sketch spec={c.cutSpec} />
+  return (
+    <>
+      {W > 0 && H > 0 && <Plan2D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={`${t!.name} ${[W, H, D].filter(Boolean).map((x) => Math.round(x) / 10).join(' × ')} cm`} business={c.business.name} customer={c.e.customer} />}
+      {bano && <Sketch drawing={{ title: baseTitle(st), sketch: bano }} />}
+    </>
+  )
+}
+
+/** El despiece de un mueble por medidas: grosor, veta y los demás muebles de su proyecto. Se guarda con la cotización. */
+function Despiece({ c }: { c: Cot }) {
+  const { e, set, form, cutSpec, business } = c, { cutPrefs, customer, quoteId } = e
+  return (
+    <>
+      {quoteId && <p className="muted">Este despiece se guarda con la cotización de {customer || 'este cliente'}. Si cambias algo aquí, toca «Guardar despiece en la cotización».</p>}
+      <CutListPanel
+        business={business}
+        initial={cutSpec ? { ...cutSpec, ...(cutPrefs && { grosor: cutPrefs.grosor }) } : undefined}
+        initialMore={cutPrefs?.more}
+        initialGirar={cutPrefs?.girar}
+        onSpecs={(specs, girar) => { const next = { grosor: specs[0].grosor, girar, more: regresarCobrado(specs.slice(1), cutPrefs?.more, form) }; if (stableKey(next) !== stableKey(cutPrefs ?? { grosor: 15, girar: true, more: [] })) set({ cutPrefs: next }) }}
+        onSave={quoteId ? async (specs0, girar) => { const specs = [specs0[0], ...regresarCobrado(specs0.slice(1), cutPrefs?.more, form)]; await saveQuoteCut(quoteId, e.tv ? specs.map((s) => sellarSpec(s, e.tv!)) : specs, girar); set({ cutPrefs: { grosor: specs[0].grosor, girar, more: specs.slice(1) } }) } : undefined}
+      />
+    </>
   )
 }
 
@@ -156,7 +183,7 @@ function Lleva({ c, r, showCosts }: { c: Cot; r: BaseResult; showCosts: boolean 
 }
 
 /** Guía rápida de taller: reglas de diseño en corto. */
-function Guia() {
+export function Guia() {
   return (
       <ul className="cot-guia">
         <li><strong>Alturas:</strong> el bajo de cocina termina en 90 cm (caja de 78, zoclo y cubierta). El zoclo mide de 10 a 15 cm y va al menos 7.5 cm hacia adentro de la puerta. La alacena va de 1.40 a 1.50 m del piso; si el bajo tiene poco fondo, súbela.</li>

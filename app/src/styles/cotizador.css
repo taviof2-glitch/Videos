@@ -3,11 +3,9 @@
 /* «Mi precio» quedó viejo: aviso junto al precio con sus tres salidas. */
 .price-drift { display: grid; gap: var(--sp-2); }
 .price-drift-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-/* Precio propio por debajo del costo, sobre la tarjeta negra. */
-/* Y el dato que falta para que el precio valga (texto del anuncio, una medida, la cantidad). */
-.quoter-big.under, .quoter-under, .quoter-miss { color: var(--hero-neg); }
-.quoter-under, .quoter-miss { font-weight: 700; }
-.quoter-miss { font-size: var(--fs-md); }
+/* El dato que falta para que el precio valga (texto del anuncio, una medida, la cantidad). */
+.cot-barra :is(.quoter-big.under, .quoter-miss) { color: var(--hero-neg); }
+.quoter-miss { font-weight: 700; }
 /* Renglón de producto: el precio no se parte y «Quitar» queda a la derecha. */
 .quoter-lines .row-end { flex-shrink: 0; }
 /* Nombres largos («Barra / mostrador…»): el botón se parte en dos renglones en vez de salirse de la pantalla. */
@@ -23,7 +21,193 @@
 .linea-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); flex-basis: 100%; justify-content: flex-end; }
 /* «Piezas y hojas»: cada plegado acomoda lo suyo sin salirse de la tarjeta. */
 .cot-taller { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
-.cot-taller .mini-fold { min-width: 0; }
 .cot-mandar { display: grid; gap: var(--sp-2); }
 .cot-mandar .btn { white-space: normal; }
 .cot-guia { padding-left: var(--sp-4); }
+
+/* —— Una sola pantalla ——
+   En el teléfono todo va en una fila (la barra se pega abajo a lo largo de toda la página); en la computadora, tres columnas. */
+.cot { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.cot .quoter-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); min-width: 0; }
+.cot .quoter-side { display: contents; }
+.cot-centro { min-width: 0; }
+.cot-centro:empty { display: none; }
+.content:has(.cot) { gap: var(--sp-3); padding-top: var(--sp-3); padding-bottom: calc(var(--tabbar-h) + var(--sp-2) + env(safe-area-inset-bottom, 0px)); }
+/* Lo que dice un plegado cerrado, en un renglón. */
+.cot .mini-fold > summary > small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cot .mini-fold > summary { white-space: nowrap; }
+.cot .mini-fold[open] > summary { margin-bottom: var(--sp-1); }
+.cot-cabeza { align-items: center; }
+.cot-cabeza > .quick { display: flex; flex: none; width: auto; gap: var(--sp-2); }
+.cot :is(.card.form, .form, .grupo) { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.cot :is(.two, .three) { min-width: 0; }
+.cot :is(.two, .three) > * { min-width: 0; }
+.cot .mini-fold { min-width: 0; }
+.cot h2 { margin: 0; }
+/* Un grupo de campos sin caja: solo aire. */
+.grupo { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.grupo > legend { padding: 0; margin-bottom: var(--sp-2); font-weight: 600; }
+.cot .tabla-row { align-items: end; }
+
+/* La caja única */
+.cot-caja { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.cot-pide { display: flex; align-items: flex-end; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--sh-1); }
+.cot-pide textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cot-pide textarea { flex: 1; min-width: 0; min-height: var(--tap); padding: var(--sp-3) var(--sp-3) var(--sp-2); border: 0; background: transparent; box-shadow: none; resize: none; line-height: 1.35; }
+.cot-pide .icon-btn { flex: none; cursor: pointer; }
+.cot-pide .icon-btn[aria-pressed='true'] { color: var(--expense); }
+.cot-pide .cot-manda { color: var(--brand); }
+.cot-tira { padding: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-md); }
+.cot-entendi { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--tap); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cot-entendi > span { flex: 1; min-width: 0; }
+.cot-entendi svg { flex: none; width: 1.1rem; height: 1.1rem; color: var(--muted); }
+
+/* Mueble y medidas */
+.cot-mueble { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.cot-mueble > :first-child { flex: 1; min-width: 0; }
+/* El mueble puesto, en un renglón. */
+.cot .pick-open { min-height: 60px; padding: var(--sp-1) var(--sp-2); }
+.cot .pick-open .glyph { width: 40px; height: 40px; }
+.cot .pick-open-txt { flex: 1 1 5.4rem; }
+.cot .pick-open-txt strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cot .pick-open-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.con-unidad { position: relative; display: block; }
+.con-unidad > input { width: 100%; padding-right: 2.4rem; }
+.con-unidad > small { position: absolute; right: var(--sp-3); top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.cm-tres .con-unidad > input { padding-inline: var(--sp-2) 1.9rem; }
+.cm-tres .con-unidad > small { right: var(--sp-2); }
+.cm-tres { align-items: start; }
+/* De a tres mientras se lea el número completo; con la letra grande, de a dos. */
+.cot .cm-tres { grid-template-columns: repeat(auto-fit, minmax(max(4rem, 30%), 1fr)); }
+.contador { display: grid; gap: var(--sp-1); align-content: end; min-width: 0; font-weight: 600; }
+.contador > label { min-width: 0; }
+.cuenta { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); align-items: center; border-radius: var(--r-md); background: var(--inset); }
+.cuenta > button { min-height: var(--tap); border: 0; border-radius: var(--r-md); background: transparent; color: var(--brand); font: inherit; font-size: var(--fs-lg); font-weight: 700; cursor: pointer; }
+.cuenta > button:disabled { color: var(--muted); opacity: .5; cursor: default; }
+.cuenta > input { width: 100%; min-width: 0; padding-inline: 0; border: 0; background: transparent; box-shadow: none; text-align: center; }
+/* El aviso va pegado al renglón de su medida; la que sigue sube a llenar el hueco. */
+.cot :is(.two, .three):has(> .aviso-hoja) { grid-auto-flow: dense; }
+.aviso-hoja { grid-column: 1 / -1; display: grid; gap: var(--sp-2); margin: 0; }
+.aviso-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.cot-otro { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0; color: var(--ink-2); font-size: var(--fs-md); }
+.cot-otro > span { min-width: 0; }
+.cot-otro > .btn { flex: none; }
+.cot-otro.poco { color: var(--warn-ink); font-weight: 600; }
+.cot-material { display: grid; gap: var(--sp-1); }
+
+/* Dibujo, hojas y piezas */
+.cot-vista { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
+.cot-vista:not(:has(> .cot-dibujo)), .cot-vista.grande { grid-template-columns: minmax(0, 1fr); }
+.cot-dibujo { display: grid; justify-items: center; min-width: 0; }
+.cot-dibujo figcaption > .muted { display: none; }
+.cot-dibujo > .lib-draw, .cot-dibujo .sketch > svg { width: auto; max-width: 100%; height: 110px; }
+.cot-dibujo > :not(.lib-draw, .btn) { width: 100%; min-width: 0; }
+.cot-dibujo .btn svg, .cot-hojas .btn svg { width: 1.1rem; height: 1.1rem; }
+.cot-hojas { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.cot-ver { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.cot-ver > .btn { flex: 1 1 auto; padding-inline: var(--sp-2); }
+.cot-ver > .btn:first-child:not(:last-child) svg { display: none; }
+.cot-hojas > span > small { display: block; }
+.cot-piezas .money > small { color: var(--muted); }
+.cot-piezas { list-style: none; margin: 0; padding: 0; }
+.cot-piezas > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); padding: var(--sp-half) 0; border-bottom: 1px solid var(--line); }
+.cot-piezas > li > span:not(.money) > small { display: block; }
+/* El nombre y su medida van juntos; con la letra grande, la medida baja a su renglón. */
+.cot-piezas > li > :first-child { flex: none; width: 1.6rem; }
+.cot-piezas > li > :nth-child(2) { flex: 1 1 5rem; min-width: 0; }
+.cot-piezas > li > .money { margin-left: auto; }
+
+.cot-plegados { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr)); column-gap: var(--sp-2); }
+.cot .cot-plegados > details:not([open]) > summary { white-space: normal; line-height: 1.25; }
+.cot-plegados > :is(details[open], details:last-child:nth-child(odd)) { grid-column: 1 / -1; }
+/* Material y opciones comparten renglón si caben; al abrirse, cada uno toma todo el ancho. */
+.cot-lineas { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
+.cot-lineas > .cot-material { display: contents; }
+.cot-lineas .mini-fold { flex: 0 1 auto; max-width: 100%; }
+.cot-lineas .mini-fold[open], .cot-lineas .check { flex: 1 0 100%; }
+.cot .cot-lineas > .mini-fold { margin-top: 0; }
+.cot-mas { display: grid; grid-template-columns: minmax(0, 1fr); padding-left: var(--sp-2); }
+
+/* Productos y cliente */
+.cot-productos { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.cot-productos > .fold-card { padding: 0; background: none; box-shadow: none; }
+.cot-productos > .fold-card h2 { font-size: var(--fs-md); font-weight: 600; }
+/* Sin más productos: un solo renglón con las dos maneras de agregar. */
+.cot-productos.sola { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.4rem), 1fr)); align-items: center; }
+.cot-productos.sola h2 { overflow-wrap: anywhere; }
+.cot-productos.sola > .fold-card[open] { grid-column: 1 / -1; }
+.cot-productos.sola > .fold-card > summary { padding-right: 1.4rem; }
+.cot-productos.sola > .fold-card:not([open]) h2 { font-size: var(--fs-sm); }
+.cot-productos.sola > .row-between > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.cot-productos.sola > .row-between > .btn { width: 100%; }
+.cot-km { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); align-items: end; gap: var(--sp-2) var(--sp-3); }
+
+/* La barra del precio: siempre a la vista, arriba del menú. */
+.cot-barra { position: sticky; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px)); z-index: var(--z-sticky); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-radius: var(--r-xl); background: var(--hero-bg); color: var(--hero-ink); box-shadow: var(--hero-ring), var(--sh-2); }
+.cot-barra .muted { color: var(--hero-muted); }
+.cot-precio { display: grid; gap: var(--sp-half); min-height: var(--tap); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cot-total { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; padding-right: 1.4rem; }
+.cot-barra .quoter-big { font-size: var(--fs-xl); white-space: nowrap; }
+.cot-total > svg { position: absolute; right: 0; width: 1.1rem; height: 1.1rem; color: var(--hero-muted); }
+.cot-precio > small { font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
+.luz { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.luz::before { content: ''; width: .6rem; height: .6rem; border-radius: 50%; background: var(--c-green); }
+.luz.warn::before { background: var(--c-orange); }
+.luz.bad::before { background: var(--c-red); }
+.cot-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.cot-acciones > .btn { flex: 1 1 5.6rem; width: auto; }
+.cot-acciones > .cot-copiar { flex: 0 0 var(--tap); }
+.cot-acciones .btn { min-width: 0; min-height: var(--tap); padding-inline: var(--sp-2); }
+.cot-acciones .btn svg { flex: none; width: 1.15rem; height: 1.15rem; }
+.cot-acciones .cot-copiar { background: var(--hero-fill); color: var(--hero-ink); }
+.cot-dice.success { color: var(--hero-pos); }
+.cot-dice.error { color: var(--hero-neg); }
+.cot-dice .link { color: inherit; }
+.cot-dice .icon-btn { background: none; color: var(--hero-muted); }
+.cot .cot-dice { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; }
+.cot-dice { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
+.cot-dice > span { flex: 1; min-width: 0; }
+.cot-dice .icon-btn { flex: none; }
+.cot-detalle { max-height: 88dvh; overflow-y: auto; }
+.cot-detalle > *, .cot-menu > * { min-width: 0; }
+.cot-menu { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); max-height: 88dvh; overflow-y: auto; }
+.cot-menu > :is(.row-between, details) { grid-column: 1 / -1; }
+.cot-menu > .btn { padding-inline: var(--sp-2); text-align: center; }
+
+/* Al ir a un campo, que quede entre la cabecera y la barra. */
+.cot :is(label, .contador, .aviso-hoja, #cot-taller) { scroll-margin: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--sp-2)) 0 calc(var(--tabbar-h) + 9rem); }
+/* Con el teclado abierto: sin menú y la barra en un renglón. */
+html[data-teclado] .tabbar { display: none; }
+html[data-teclado] .cot-barra { bottom: var(--sp-1); grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: var(--sp-1); }
+html[data-teclado] :is(.cot-precio > small, .luz, .cot-copiar, .cot-dice.success) { display: none; }
+html[data-teclado] .cot-dice { grid-column: 1 / -1; }
+html[data-teclado] .cot-acciones { flex-wrap: nowrap; }
+html[data-teclado] .cot-acciones > .btn { flex: 0 0 var(--tap); }
+/* Los botones se quedan con su dibujo (el nombre lo dice el lector) y el precio se ve completo. */
+html[data-teclado] .cot-acciones .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+html[data-teclado] .cot :is(label, .contador, .aviso-hoja) { scroll-margin-bottom: 5rem; }
+
+@media (min-width: 1024px) {
+  .content:has(.cot) { max-width: 1360px; }
+  .cot { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(290px, 1fr); grid-template-rows: auto 1fr; align-items: start; gap: var(--sp-4); }
+  .cot > .quoter-side { grid-column: 2; grid-row: 1 / span 2; }
+  .cot .quoter-side { display: flex; position: sticky; top: calc(var(--topbar-h) + var(--sp-2)); max-height: calc(100dvh - var(--topbar-h) - var(--sp-4)); overflow-y: auto; }
+  .cot .quoter-side > * { flex: none; }
+  .cot-barra { order: -1; top: 0; bottom: auto; }
+  .cot-vista { grid-template-columns: minmax(0, 1fr); }
+  .cot-cliente .two { grid-template-columns: minmax(0, 1fr); }
+  .cot-dibujo > .lib-draw, .cot-dibujo .sketch > svg { height: 240px; }
+}
+/* Tres columnas solo cuando las tres caben con holgura. */
+@media (min-width: 1240px) {
+  .cot:has(.cot-taller) { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(290px, .85fr); grid-template-rows: none; }
+  .cot:has(.cot-taller) > .quoter-side { grid-column: 3; grid-row: 1; }
+}
+
+/* Plegados seguidos, sin aire de más entre uno y otro. */
+.cot :is(.mini-fold, .cot-material) + :is(.mini-fold, .cot-material) { margin-top: calc(-1 * var(--sp-2)); }
+.cot .cot-plegados > .mini-fold + .mini-fold { margin-top: 0; }
+.cot .lib-search { display: flex; }
+.pick-body:has(.lib-search) { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-3); }
+.cot .pick-sheet > .seg { flex: none; margin-bottom: var(--sp-2); }
+.cot-notas { display: grid; gap: var(--sp-1); margin: 0; padding-left: 1.1rem; font-size: var(--fs-sm); }

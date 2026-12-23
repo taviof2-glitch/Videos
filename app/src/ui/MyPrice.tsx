@@ -1,6 +1,6 @@
 // «Mi precio»: el dueño pone lo que él cobraría; la app lo guarda junto al sugerido y va aprendiendo su ajuste por mueble.
 // También propone lo que se le puede estar olvidando (de su historial y del asistente), para elegirlo con una palomita.
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import type { RealRow } from '../data/quoteCoach'
 import { basicChecks, confWord, type CutHabit, type Learned, type Suggestion } from '../data/priceLearning'
 
@@ -19,12 +19,11 @@ type Props = {
   ask: () => Promise<Suggestion[]>
   onChange: (cents: number | undefined, extras: Suggestion[]) => void
   money: (cents: number) => string
-  children?: ReactNode
 }
 
 const round10 = (cents: number) => Math.round(cents / 1000) * 1000
 
-export default function MyPrice({ sugCents, cents, extras, habit, cut, real, realExtra = 0, winTip, ask, onChange, money, children }: Props) {
+export default function MyPrice({ sugCents, cents, extras, habit, cut, real, realExtra = 0, winTip, ask, onChange, money }: Props) {
   const [found, setFound] = useState<Suggestion[]>([])
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string>()
@@ -64,8 +63,8 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, real, rea
   }
 
   return (
-    <details className="card form fold-card">
-      <summary><h2>Mi precio <small className="muted">· {habit && habitCents > 0 && habitCents !== cents ? `la app aprendió: ${money(habitCents)}` : 'si lo darías en otra cantidad'}</small></h2></summary>
+    <div className="form mi-precio">
+      <h3>Mi precio</h3>
       <label>
         ¿En cuánto lo darías tú? <small className="muted">(sin IVA · sugerido {money(sugCents)})</small>
         <input inputMode="numeric" value={cents ? String(Math.round(cents / 100)) : ''} placeholder={String(Math.round(sugCents / 100))} onChange={(e) => { const v = Math.round((parseFloat(e.target.value.replace(/[^\d.]/g, '')) || 0) * 100); onChange(v > 0 ? v : undefined, v > 0 ? extras : []) }} aria-label="Mi precio" />
@@ -107,10 +106,9 @@ export default function MyPrice({ sugCents, cents, extras, habit, cut, real, rea
           })}
         </ul>
       )}
-      {children}
       {note && <p className="note-box" role="status">{note}</p>}
       <button type="button" className="btn ghost" disabled={busy} onClick={() => void look()}>{busy ? 'Revisando…' : '¿Qué se me olvida?'}</button>
       <small className="muted">Palomea lo que sí quieras cobrar: se suma a tu precio. Puedes cambiar los pesos antes de palomear.</small>
-    </details>
+    </div>
   )
 }

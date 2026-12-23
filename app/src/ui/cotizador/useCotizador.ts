@@ -7,23 +7,27 @@ import { getContact, listContacts } from '../../data/contacts'
 import { dayKey } from '../../data/dates'
 import type { FichaCambio } from '../../data/ficha'
 import { listJobs } from '../../data/jobs'
+import { restyle, type Style } from '../../data/library'
 import { formatMoney } from '../../data/money'
 import { listProducts } from '../../data/products'
 import { clearQuoteInbox, peekQuoteInbox, type QuoteInbox } from '../../data/quoteInbox'
-import { costsFor, guardarAcomodo, linesWithKm, localToUpload, mergeLocalExtras, pricesTouched, quoteMessage, quoterSettings, saveQuoterExtras, saveQuoterQuote, sinNombrePropio, type QLine, type QuoterExtras, type QuoterForm } from '../../data/quoter'
+import { costsFor, guardarAcomodo, linesWithKm, localToUpload, mergeLocalExtras, noCaben, pricesTouched, quoteMessage, quoterSettings, saveQuoterExtras, saveQuoterQuote, sinNombrePropio, type QLine, type QuoterExtras, type QuoterForm } from '../../data/quoter'
+import { stableKey } from '../../data/stableKey'
 import { getQuote, getQuoteItems, listQuotes } from '../../data/quotes'
-import { serviceDefaults, serviceOf, type ServState } from '../../data/services'
+import { calcService, serviceDefaults, serviceOf, type ServState } from '../../data/services'
 import type { Business, Product } from '../../data/types'
 import { haptic } from '../celebrate'
 import { takeCutReturn, volverACotizar } from '../ToCuts'
+import { conEstilo, conMedida, conSuCalculo, noCabe, otroCalculo, puestasPorApp, usadosEn } from './catalogo'
+import { conCuerpos, cuadrado, enDosCuerpos, precioEnDos } from './cuerpos'
 import {
-  acomodoDe, aMedias, apartadasDe, apartadoInicial, borradorDe, borradorInicial, calcular, clearLocalPrices, conApartadas, conCorregidas, conElegido, conExtras, conLineaEnPantalla, conMueble, conServicio, conSinPasar, contestar, copiaDe, DE_UN_TOQUE, deVuelta, draftDeForm, draftDeGuardada, descDe, quitarDe, draftDePlantilla, entrar, enPantalla, extrasDe, hojasDe, huellaDe, IVA_RATE, juntarConAnterior, kmObra, leerBorrador, lineasDe, localPrices, mejorAcomodo, movidoDe, mudarPantalla, num, pasoAtras, planDe, ponerPlantilla, propioDe, saveApartado, saveQuoterDraft, soloApartadas, tocada, todoDe,
-  type Cambio, type Estado, type Hoy, type QuoterDraft, type Tira, type Trabajo,
+  acomodoDe, aMedias, apartadasDe, apartadoInicial, borradorDe, borradorInicial, calcular, clearLocalPrices, conApartadas, conCorregidas, conElegido, conExtras, conLineaEnPantalla, conMueble, conServicio, conSinPasar, contestar, copiaDe, DE_UN_TOQUE, deVuelta, draftDeForm, draftDeGuardada, descDe, quitarDe, draftDePlantilla, entrar, enPantalla, extrasDe, hojasDe, huellaDe, IVA_RATE, juntarConAnterior, kmObra, leerBorrador, lineasDe, localPrices, mejorAcomodo, movidoDe, mudarPantalla, num, pasoAtras, planDe, planEnOtroOrden, ponerPlantilla, propioDe, saveApartado, saveQuoterDraft, soloApartadas, tocada, todoDe, tiraDeNueva,
+  type Cambio, type Estado, type Hoy, type QuoterDraft, type Tira, type Trabajo, enProporcion,
 } from '../quoterDraft'
 
-export type Tab = 'cotizar' | 'biblioteca' | 'servicios' | 'despiece' | 'costos' | 'aprendido' | 'guardadas'
-/** Las pestañas que se recuerdan. La que ya no existe (Bases) abre Cotizar. */
-const tabDe = (t: unknown): Tab => (['biblioteca', 'servicios', 'despiece', 'guardadas'] as Tab[]).find((x) => x === t) ?? 'cotizar'
+export type Tab = 'cotizar' | 'costos' | 'aprendido' | 'guardadas'
+/** La vista que se recuerda. Las que ya no existen (Bases, Biblioteca, Servicios y Despiece) abren Cotizar: todo está ahí. */
+export const tabDe = (t: unknown): Tab => (t === 'guardadas' ? t : 'cotizar')
 type Msg = { ok: boolean; text: string }
 
 /** Todo lo que sabe hacer el Cotizador. Las pantallas solo pintan lo que sale de aquí. */
@@ -50,10 +54,16 @@ export function useCotizador(business: Business) {
   const [tab, setTab] = useState<Tab>(() => (params.get('costos') ? 'costos' : tabDe(d0.tab)))
   const [msg, setMsg] = useState<Msg>(), [busy, setBusy] = useState(false), [sucio, setSucio] = useState(false)
   // Cambia cuando algo de fuera llena la pantalla, para que los paneles tomen las medidas nuevas.
-  const [vuelta, setVuelta] = useState(0), [cambiaServicio, setCambiaServicio] = useState(false)
+  const [vuelta, setVuelta] = useState(0), [quitado, setQuitado] = useState<{ lines: QLine[]; vuelve: Partial<Estado>; n?: string; /** Con qué en pantalla se quitó: si ya es otro mueble, no se ofrece «Deshacer». */ pantalla?: string }>()
+  // Las medidas que ya puso o revisó el dueño: las demás son las normales y se avisan antes de cortar.
+  const [vistos, setVistos] = useState<string[]>(() => (Array.isArray(d0.vistos) ? (d0.vistos as string[]) : d0.quoteId ? ['*'] : []))
+  /** Ya se escogió qué cotizar, aunque sea el clóset normal con todo como viene. */
+  const [elegido, setElegido] = useState(() => d0.elegido === true)
   const guardando = useRef(false), savedSig = useRef<string>(undefined), seenTick = useRef(0), clean = useRef(false), suyo = useRef<Record<string, object>>({})
   // Sube cada vez que se guarda o se abre una cotización: en ese momento lo que hay en pantalla es «lo guardado».
   const [cleanTick, setCleanTick] = useState(0)
+  /** Sube con «Agregar otro»: el buscador se abre solo. */
+  const [pide, setPide] = useState(0)
 
   const customers = useLiveQuery(() => listContacts(business.id, 'customer'), [business.id]) ?? []
   const products = useLiveQuery(() => listProducts(business.id), [business.id]) ?? []
@@ -65,10 +75,14 @@ export function useCotizador(business: Business) {
   const propioHoy = useMemo(() => (e.f.type === 'otro' && e.baseSnap ? propioDe({ type: 'otro', base: e.baseSnap, xmat: 0, xhrs: 0 }, cfg) : undefined), [e.f.type, e.baseSnap, cfg])
   if (!e.quoteId && propioHoy && e.propio && (Math.abs(propioHoy.mat - e.propio.mat) > 0.001 || Math.abs(propioHoy.hrs - e.propio.hrs) > 0.001)) set({ propio: propioHoy, f: { ...e.f, ...conExtras(propioHoy, extrasDe(e.f, e.propio)) } })
   // El cliente, la entrega y el acomodo en hojas no mueven el precio: no se vuelve a calcular por ellos.
-  const c = useMemo(() => calcular(e, k), [k, e.f, e.simple, e.desk, e.door, e.byMed, e.med, e.cutPrefs, e.mat, e.sumMore, e.lines, e.soloKey, e.soloMoved, e.held, e.iva, e.quoteId, e.board, e.tablas, e.recep, e.picnic, e.nido, e.tapiz, e.tarima, e.anuncio, e.baseSnap, e.servSnap, e.partsSnap, e.mine, e.sinFondo, e.tv, e.propio]) // eslint-disable-line react-hooks/exhaustive-deps
+  const c0 = useMemo(() => calcular(e, k), [k, e.f, e.simple, e.desk, e.door, e.byMed, e.med, e.cutPrefs, e.mat, e.sumMore, e.lines, e.soloKey, e.soloMoved, e.held, e.iva, e.quoteId, e.board, e.tablas, e.recep, e.picnic, e.nido, e.tapiz, e.tarima, e.anuncio, e.baseSnap, e.servSnap, e.partsSnap, e.mine, e.sinFondo, e.tv, e.propio, e.partido]) // eslint-disable-line react-hooks/exhaustive-deps
+  const c = useMemo(() => (c0.pristine && elegido ? { ...c0, pristine: false } : c0), [c0, elegido])
   const { form, solo, pristine, project } = c, { f, lines } = e
   if (e.held?.key === '*') set({ held: { ...e.held, key: c.heldKey } })
   if (e.soloKey === '*') set({ soloKey: c.soloNow, soloMoved: undefined })
+  // Los dos cuerpos de un mueble partido siempre suman lo del mueble entero; si uno se quedó solo, se cobra normal y se avisa.
+  const juego = useMemo(() => conCuerpos(e, c, k, business), [e.lines, c, k, business]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (juego) { set(juego.pon); if (juego.aviso) setMsg({ ok: true, text: juego.aviso }) }
 
   // Entrega según la carga del taller: las horas de esta cotización van después de lo que ya hay en Obras.
   const win = useMemo(() => (jobs && allQuotes ? deliveryWindow(business, jobs, today, c.hours, allQuotes, e.quoteId) : undefined), [business, jobs, allQuotes, e.quoteId, today, c.hours])
@@ -79,7 +93,7 @@ export function useCotizador(business: Business) {
   // Las hojas de toda la cotización. Se enseña el acomodo al instante y uno mejor se busca en segundo plano.
   const acomodo = useMemo(() => acomodoDe(business, { lines: e.lines, cutPrefs: e.cutPrefs, juntas: !!e.quoteId && e.juntas }, form, solo, c.type.n), [business, form, solo, e.lines, e.cutPrefs, e.juntas, e.quoteId, c.type.n])
   const hojas = useMemo(() => hojasDe(acomodo, e.plan), [acomodo, e.plan])
-  const [buscando, setBuscando] = useState(false), planRef = useRef(e.plan)
+  const [buscando, setBuscando] = useState(false), [otraVez, setOtraVez] = useState(0), planRef = useRef(e.plan)
   useEffect(() => { planRef.current = e.plan }, [e.plan])
   useEffect(() => {
     if (hojasDe(acomodo, planRef.current).listo) return
@@ -91,7 +105,14 @@ export function useCotizador(business: Business) {
       }, () => undefined).finally(() => { if (!ctl.signal.aborted) setBuscando(false) })
     }, 700)
     return () => { clearTimeout(t); ctl.abort(); setBuscando(false) }
-  }, [acomodo])
+  }, [acomodo, otraVez])
+
+  /** Lo que se movió en las hojas. En una guardada cuenta como cambio: sin esto, al salir se perdía sin avisar. */
+  function ponerPlan(plan: NonNullable<Estado['plan']>) {
+    const lo = (p?: Estado['plan']) => stableKey({ ...p, at: undefined })
+    if (lo(plan) !== lo(e.plan)) savedSig.current = undefined
+    set({ plan })
+  }
 
   // Solo se guarda el precio que se tocó: abrir una cotización vieja y moverle una medida no regresa los precios de entonces.
   // Se espera a que termine de escribir: a medio número («4» de «45») no es un precio.
@@ -118,12 +139,12 @@ export function useCotizador(business: Business) {
     clean.current = !!e.quoteId && sig === savedSig.current
     setSucio(!clean.current && !(pristine && !lines.length))
     // `form`: el trabajo tal como se cotiza, para que el asistente sepa qué hay en pantalla. Recién abierto no hay nada.
-    const guardado = saveQuoterDraft(business.id, { ...borradorDe(e), tab: tab === 'costos' ? 'cotizar' : tab, clean: clean.current, form: pristine && !lines.length ? undefined : form })
+    const guardado = saveQuoterDraft(business.id, { ...borradorDe(e), vistos, elegido, tab: tab === 'costos' ? 'cotizar' : tab, clean: clean.current, form: pristine && !lines.length ? undefined : form })
     // El buzón se vacía hasta que lo que traía ya quedó en el borrador: recargar no lo pierde ni lo repite.
     if (buzon && guardado) { clearQuoteInbox(business.id, buzon); setBuzon(undefined) }
     if (tira && tiraSig.current === undefined) { tiraSig.current = sig; saveApartado(business.id, { tira, sig }) }
     setMovida(!!tira && sig !== tiraSig.current)
-  }, [business.id, tab, e, form, lines.length, cleanTick, buzon, tira, pristine])
+  }, [business.id, tab, e, vistos, elegido, form, lines.length, cleanTick, buzon, tira, pristine])
 
   // El cotizador se queda abierto aunque estés en otra pestaña: solo lee la dirección cuando de verdad estás aquí.
   const donde = useLocation(), here = donde.pathname === '/cotizador', lugar = donde.key
@@ -168,6 +189,8 @@ export function useCotizador(business: Business) {
   /** Pone un borrador completo en pantalla; lo que no trae queda como recién abierto. Lo que se quedó sin pasar se sigue ofreciendo. */
   function ponerBorrador(d: QuoterDraft) {
     setE((x) => { const y = leerBorrador(d, k, business.quoter?.extras ?? px0, x.serv); return { ...y, sinPasar: y.sinPasar ?? x.sinPasar } })
+    setVistos(Array.isArray(d.vistos) ? (d.vistos as string[]) : d.quoteId ? ['*'] : [])
+    setElegido(typeof d.elegido === 'boolean' ? d.elegido : Object.keys(d).length > 0)
     setVuelta((n) => n + 1)
     setMsg(undefined)
   }
@@ -190,7 +213,7 @@ export function useCotizador(business: Business) {
   /** Los productos que suma el precio de ahora, con el que está en pantalla al final. */
   const todoAhora = (): QLine[] => todoDe(e, c, k)
   /** Lo de ahora, para poder regresar a ello tal cual. */
-  const antesDe = (): QuoterDraft => ({ ...borradorDe(e), tab: tab === 'costos' || tab === 'biblioteca' ? 'cotizar' : tab, clean: clean.current, vacio: pristine && !lines.length && ![e.customer, e.phone, e.desc].some((t) => t.trim()), intacta: !!tira && !movida && !tocada(tira) && tira.modo !== 'agregado' && DE_UN_TOQUE.includes(tira.origen), resumen: `${solo ? lines.map((l) => l.name).join(', ') : [...lines.map((l) => l.name), c.shownName].join(', ')} · ${money(c.total)}` })
+  const antesDe = (): QuoterDraft => ({ ...borradorDe(e), vistos, elegido, tab: tab === 'costos' ? 'cotizar' : tab, clean: clean.current, vacio: pristine && !lines.length && ![e.customer, e.phone, e.desc].some((t) => t.trim()), intacta: !!tira && !movida && !tocada(tira) && tira.modo !== 'agregado' && DE_UN_TOQUE.includes(tira.origen), resumen: `${solo ? lines.map((l) => l.name).join(', ') : [...lines.map((l) => l.name), c.shownName].join(', ')} · ${money(c.total)}` })
   /** `ya`: la pantalla ya se había movido, así que no se vuelve a ofrecer «Deshacer» de lo de antes. */
   const ponerTira = (t: Tira | undefined, ya = false) => { tiraSig.current = t && ya ? '-' : undefined; setMovida(!!t && ya); setTira(t); if (!t) saveApartado(business.id, undefined); else if (ya) saveApartado(business.id, { tira: t, sig: '-' }) }
   /** El mueble de pantalla se fue a la lista o se cambió por otro: la tira lo sigue, sin tocar lo demás. */
@@ -209,7 +232,8 @@ export function useCotizador(business: Business) {
     const hoy: Hoy = { draft: antesDe(), form, todo: todoAhora(), vacio: pristine && !lines.length, solo, recienPuesto: tira?.origen === 'biblioteca' && !movida }
     const { draft, tira: t } = entrar(x, hoy, business, ps)
     if (!draft.phone && draft.customer) { const p = customers.find((y) => y.name.localeCompare(String(draft.customer).trim(), 'es', { sensitivity: 'base' }) === 0); if (p?.phone) draft.phone = p.phone }
-    ponerBorrador({ ...draft, en3D: undefined })
+    const uno = x.items.find((i) => i.kind === 'form')
+    ponerBorrador({ ...draft, elegido: true, en3D: undefined, vistos: x.accion === 'cambiar' ? ['*'] : Object.entries(uno?.origen ?? {}).filter(([, o]) => o === 'dicho' || o === 'visto').map(([k]) => k) })
     // Con una guardada sin cambios en pantalla, lo que se quitó es solo para «Deshacer»: ya está en Cotizaciones. Las que siguen a medias se quedan apartadas.
     ponerTira(conApartadas(t, tira))
     setBuzon(x.id)
@@ -225,7 +249,7 @@ export function useCotizador(business: Business) {
     const p = pasoAtras(tira), a = p.draft, ahora = antesDe()
     ponerBorrador(a)
     if (a.clean) setCleanTick((n) => n + 1)
-    setTab(a.tab === 'servicios' || a.tab === 'despiece' ? a.tab : 'cotizar')
+    setTab('cotizar')
     if (movida && aMedias(ahora)) dejar([ahora, ...apartadasDe(p.tira)])
     else ponerTira(p.tira, p.movida)
   }
@@ -247,20 +271,22 @@ export function useCotizador(business: Business) {
   function agregarALaAnterior() {
     if (!tira) return
     const ahora = antesDe(), todo = todoAhora()
-    ponerBorrador(juntarConAnterior(tira.antes, todo, business))
+    ponerBorrador({ ...juntarConAnterior(tira.antes, todo, business), elegido: true })
     ponerTira({ ...mudarPantalla(tira, solo ? '' : todo[lines.length]?.id), modo: 'agregado', nota: undefined, antes: ahora, previa: { draft: ahora, tira, movida } })
   }
   /** Un botón de las preguntas: cambia el mueble al que se refiere (el de pantalla o uno de la lista). */
   function responder(i: number, cambios: FichaCambio[]) {
     const x = tira && contestar(tira, i, cambios, antesDe(), solo ? undefined : form, movida, business)
     if (!x) return
-    if (x.form) ponerBorrador({ ...borradorDe(e), ...draftDeForm(x.form), tv: e.tv, propio: e.propio && propioDe(x.form, cfg, servConf), mine: undefined, desc: x.form.base ? descDe(e.baseSnap, x.form.base, e.desc) : e.desc })
+    if (x.form) ponerBorrador({ ...borradorDe(e), elegido: true, ...draftDeForm(x.form), tv: e.tv, propio: e.propio && propioDe(x.form, cfg, servConf), mine: undefined, desc: x.form.base ? descDe(e.baseSnap, x.form.base, e.desc) : e.desc })
     else set({ lines: x.lines! })
     ponerTira(x.tira)
   }
   /** Todo como recién abierto. */
   function nueva() {
-    soltarTira(); ponerBorrador({}); setTab('cotizar')
+    const ahora = antesDe(), t = tiraDeNueva(ahora, tira)
+    if (t?.antes === ahora) ponerTira(t); else soltarTira()
+    ponerBorrador({}); setTab('cotizar')
     if (openId) setParams({}, { replace: true })
   }
 
@@ -270,10 +296,12 @@ export function useCotizador(business: Business) {
   /** Pasa a la lista lo que está en pantalla, con los demás muebles de su proyecto, y deja de cobrarlo aparte. */
   function agregarOtro() {
     const todo = enPantalla(c, k), more = todo.slice(1)
-    set({ lines: [...lines, ...todo], soloKey: c.soloNow, soloMoved: undefined, ...(more.length && e.cutPrefs && { cutPrefs: { ...e.cutPrefs, more: [] } }) })
+    // El cuerpo de un mueble partido ya va en la lista: lo que se queda en pantalla deja de serlo.
+    set({ lines: [...lines, ...todo], partido: undefined, soloKey: calcular({ ...e, partido: undefined }, k).soloNow, soloMoved: undefined, ...(more.length && e.cutPrefs && { cutPrefs: { ...e.cutPrefs, more: [] } }) })
     mudar(todo[0].id)
     setMsg({ ok: true, text: more.length ? `${c.shownName} y ${more.length === 1 ? 'el otro mueble' : `los otros ${more.length} muebles`} del proyecto quedaron en la cotización (${money(c.r.priceCents + more.reduce((a, l) => a + l.priceCents, 0))}). Ahora elige arriba el siguiente producto.` : `${c.shownName} quedó en la cotización (${money(c.r.priceCents)}). Ahora elige arriba el siguiente producto.` })
     window.scrollTo({ top: 0, behavior: 'smooth' })
+    setPide((n) => n + 1)
   }
   /** Suma productos a la lista sin tocar el que se arma. `vaSolo`: si lo de pantalla está como recién abierto, no se cobra. */
   const sumar = (more: QLine[], que: string, vaSolo = true) => { set({ lines: [...lines, ...more], ...((solo || (vaSolo && !lines.length && pristine)) && { soloKey: c.soloNow, soloMoved: undefined }) }); setMsg({ ok: true, text: `Agregaste ${que} a la cotización.` }) }
@@ -281,13 +309,46 @@ export function useCotizador(business: Business) {
   const aplicar = (x: Cambio, mueve = false) => { if (mueve) mudar(); set(x.pon); if (x.msg) setMsg({ ok: true, text: x.msg }) }
   const cual = (id: string) => lines.findIndex((x, i) => (x.id ?? String(i)) === id)
   const sumarTrabajos = (forms: Trabajo[], que: string) => sumar(lineasDe(e, c, k, forms), que)
-  const quitarLinea = (id: string) => { const i = cual(id); if (lines[i]) aplicar(quitarDe(e, c, k, i)) }
-  const duplicarLinea = (id: string) => { const l = lines[cual(id)]; if (l) sumar([copiaDe(l, k)], `otro ${l.name.toLowerCase()}`) }
+  /** Quita un producto; con «Deshacer» vuelve tal como estaba, flete incluido. */
+  const quitarLinea = (id: string) => {
+    const i = cual(id)
+    if (!lines[i]) return
+    const x = quitarDe(e, c, k, i), { pon, aviso } = cuadrado(e, x.pon, k, business)
+    setQuitado({ lines: pon.lines!, vuelve: { soloKey: e.soloKey, soloMoved: e.soloMoved, kmAntes: e.kmAntes, ...comoEstaba(pon) }, n: lines[i].name })
+    aplicar({ pon, msg: [x.msg, aviso].filter(Boolean).join(' ') })
+  }
+  /** Lo que un cambio va a mover, tal como está ahora. */
+  const comoEstaba = (pon: Partial<Estado>): Partial<Estado> => Object.fromEntries(Object.keys(pon).map((x) => [x, e[x as keyof Estado]]))
+  /** Quita el de pantalla: la cotización lleva solo lo de la lista. Si era un cuerpo de un mueble partido, su flete pasa al otro. */
+  function soloLoAgregado() {
+    const flete = form.partido?.par && form.km > 0 && !lines.some((l) => l.form.km > 0), sin = { ...e, partido: undefined }
+    const { pon, aviso } = cuadrado(e, { lines: flete ? linesWithKm(cfg, types, lines, form.km, mats, over) : lines, partido: undefined, soloKey: calcular(sin, k).soloNow, soloMoved: undefined }, k, business)
+    setQuitado({ lines: pon.lines!, vuelve: comoEstaba(pon), n: c.shownName, pantalla: pon.soloKey! })
+    aplicar({ pon, msg: `Quitaste ${c.shownName.toLowerCase()}: la cotización lleva solo lo de la lista.${aviso ? ` ${aviso}` : ''}` })
+  }
+  const regresarLinea = () => { if (quitado) { set(quitado.vuelve); setQuitado(undefined); setMsg({ ok: true, text: quitado.n ? `Regresó ${quitado.n.toLowerCase()}.` : 'Regresó el estilo que tenían.' }) } }
+  /** Cambia el estilo de todos los muebles con despiece. Los precios que puso el dueño se respetan y se dice cuáles son. */
+  function estiloDeTodos(st: Style) {
+    const va = (b?: BaseState) => !!b && !b.design && !b.kitchen, hoy = lines.map((l) => (va(l.form.base) ? conEstilo(l, st, business) : { linea: l, suyo: false })), suyos = hoy.filter((x) => x.suyo).map((x) => x.linea.name)
+    const pon = !solo && form.base && va(form.base) ? conMueble(e, c, k, restyle(form.base, st)) : {}, nuevas = hoy.map((x) => x.linea)
+    const { pon: todo } = cuadrado(e, { ...pon, lines: nuevas }, k, business)
+    setQuitado({ lines: todo.lines!, vuelve: comoEstaba(todo) })
+    set(todo)
+    setMsg({ ok: true, text: `Cambié el estilo de todos los muebles.${suyos.length ? ` ${suyos.join(', ')}: ${suyos.length === 1 ? 'llevaba' : 'llevaban'} precio puesto por ti y se ajustó en proporción.` : ''}${c.my && !solo ? ` ${c.shownName}: se quedó con tu precio.` : ''}` })
+  }
+  const duplicarLinea = (id: string) => {
+    const l = lines[cual(id)]
+    if (!l) return
+    sumar([copiaDe(l, k)], `otro ${l.name.toLowerCase()}`)
+    if (l.form.partido?.par) setMsg({ ok: true, text: `Agregaste otro ${l.name.toLowerCase()}. Va sin su otro cuerpo: se cobra como mueble normal.` })
+  }
   /** Regresa un producto de la lista a la pantalla para cambiarlo; el que estaba en pantalla toma su lugar. */
   function editarLinea(id: string) {
     const i = cual(id)
     if (!lines[i]) return
-    ponerBorrador(conLineaEnPantalla(e, c, k, i))
+    const d = conLineaEnPantalla(e, c, k, i), x = leerBorrador(d, k, px0, e.serv), y = calcular(x, k)
+    const plan = planEnOtroOrden(acomodo, acomodoDe(business, { lines: x.lines, cutPrefs: x.cutPrefs, juntas: !!x.quoteId && x.juntas }, y.form, y.solo, y.type.n), e.plan)
+    ponerBorrador({ ...d, ...(plan && { plan }) })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -326,28 +387,66 @@ export function useCotizador(business: Business) {
     const p = ponerPlantilla(antesDe(), todo, draftDePlantilla(state, cfg, kmObra(e, c), servConf), (state as { desc?: string }).desc)
     if (p.aparta) dejar([p.aparta, ...apartadasDe(tira)])
     else mudar(p.suma && !solo ? todo[lines.length]?.id : undefined)
-    ponerBorrador(p.draft)
+    ponerBorrador({ ...p.draft, elegido: true })
     setMsg({ ok: true, text: p.suma ? 'Listo: es un producto más de esta cotización. Revisa las medidas.' : 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
   const ponerMueble = (st: BaseState, nuevo = false) => aplicar({ pon: conMueble(e, c, k, st, nuevo) }, nuevo)
   /** Pone un servicio como el trabajo que se cotiza. */
-  function ponerServicio(s: ServState, mat: number, hrs: number) { aplicar(conServicio(e, c, s, mat, hrs), true); setTab('cotizar') }
+  function ponerServicio(s: ServState, nuevo = false) { const x = calcService(s, cfg, servConf), y = conServicio(e, c, s, x.material, x.hours); aplicar({ pon: { ...y.pon, ...(!nuevo && { desc: e.desc }) } }, nuevo); if (nuevo) setMsg(undefined) }
+  /** Una medida del mueble con despiece: la escribió el dueño, así que ya no se avisa. */
+  const ponerValor = (st: BaseState, campo: string, n: number) => { visto(campo); aplicar({ pon: conMueble(e, c, k, { ...st, values: { ...st.values, [campo]: n } }) }) }
+  const visto = (...ks: string[]) => setVistos((x) => (ks.every((y) => x.includes(y)) ? x : [...new Set([...x, ...ks])]))
   /** Elige qué se cotiza, con la clave del buscador. */
   function elegir(v: string) {
-    if (v.startsWith('srv:')) { const s = serviceOf(v.slice(4)); set({ serv: { key: s.key, values: serviceDefaults(s) } }); setVuelta((n) => n + 1); setTab('servicios'); return }
-    const x = conElegido(e, c, k, v)
-    if (x) { aplicar(x, true); if (!x.msg && (e.baseSnap || e.servSnap || e.partsSnap)) setMsg(undefined) }
+    setVistos([]); setElegido(true)
+    if (v.startsWith('srv:')) { const s = serviceOf(v.slice(4)); ponerServicio({ key: s.key, values: serviceDefaults(s) }, true); return }
+    const y = conSuCalculo(v, business, usados)
+    if (y.form) { ponerForm({ ...y.form, km: num(kmObra(e, c)) }); return }
+    const x = conElegido(e, c, k, y.v)
+    // Se ve en pantalla que ya está puesto y su precio: no hace falta un aviso que la tape.
+    if (x) { aplicar({ pon: x.pon }, true); setMsg(undefined) }
+  }
+  /** Abre «Mis costos» en los servicios, para encender uno. */
+  function verServicios() {
+    setTab('costos')
+    setTimeout(() => { const x = document.getElementById('costos-servicios'); x?.setAttribute('open', ''); x?.scrollIntoView({ block: 'start' }) }, 120)
   }
   /** Pone un trabajo ya armado, de cualquier tipo, como el que se cotiza; lo demás de la cotización se queda. */
-  const ponerForm = (g: QuoterForm) => ponerBorrador({ ...borradorDe(e), ...draftDeForm(g), mine: undefined })
+  const ponerForm = (g: QuoterForm, x: QuoterDraft = {}) => ponerBorrador({ ...borradorDe(e), ...draftDeForm(g), mine: undefined, vistos, ...x })
+  // El mismo mueble con el otro cálculo: siempre a la vista, y se cambia con un toque.
+  const usados = useMemo(() => usadosEn(allQuotes ?? []), [allQuotes])
+  const otro = useMemo(() => { if (solo || c.miss || e.quoteId || form.partido) return undefined; try { return otroCalculo(form, business, e.cutPrefs) } catch { return undefined } }, [form, business, solo, c.miss, e.quoteId, e.cutPrefs])
+  const usarOtro = () => { if (otro) { ponerForm(otro.form, { ...(otro.prefs && { cutPrefs: otro.prefs }) }); if (otro.falta.length) setMsg({ ok: true, text: `Listo. Este cálculo no lleva: ${otro.falta.join(', ')}. Revísalo.` }) } }
+  // Un mueble más grande que la hoja: qué medida es y cómo se arregla.
+  const grande = useMemo(() => (solo || !(form.med || (form.base && !form.base.kitchen && !form.base.design)) ? undefined : noCabe(form, business)), [form, business, solo])
+  // Las demás piezas que no caben (tablas a la medida, otros productos de la lista), cada una con la hoja y la veta de su tablero.
+  const sinHoja = useMemo(() => {
+    const { rows, veta, tableros } = acomodo, de = (que: (i: number) => boolean, v: boolean) => noCaben(cfg, rows.filter((_, i) => que(i)), v)
+    const ya = new Set(grande?.piezas), t = tableros.length ? tableros.flatMap((x) => de((i) => x.idx.includes(i), x.veta)) : de((i) => !rows[i].mdf, veta)
+    return [...new Set([...t, ...de((i) => !!rows[i].mdf, false)])].filter((x) => !ya.has(x))
+  }, [acomodo, cfg, grande])
+  const enDos = useMemo(() => grande && enDosCuerpos(form, grande, business), [grande, form, business])
+  const bajarMedida = () => { if (grande?.k) ponerForm(conMedida(form, grande.k, grande.hasta)) }
+  /** Lo parte en dos cuerpos que caben en la hoja. Es el mismo mueble: el precio se queda igual, repartido entre los dos. */
+  function partirEnDos() {
+    if (!enDos) return
+    const g = precioEnDos(enDos, c.shownName, business), suyo = g?.linea?.priceCents ?? 0
+    if (!g) { setMsg({ ok: false, text: 'Este mueble no se puede partir en dos. Baja la medida.' }); return }
+    // Lo que ya se había dado (guardado o puesto a mano) se respeta: entre los dos cuerpos suman eso mismo. «Mi precio» se reparte en proporción.
+    const dado = c.my ? enProporcion(suyo, c.r0.priceCents, c.my.cents) : suyo
+    ponerForm(g.form, { ...(c.my && { mine: { ...c.my, cents: c.my.cents - dado, ...(c.my.sugCents && { sugCents: c.my.sugCents - suyo }) } }), ...(c.heldCents !== undefined && { held: { key: '*', cents: c.heldCents - suyo } }), ...(g.linea && { lines: [...lines, { ...g.linea, priceCents: dado }] }) })
+    setMsg({ ok: true, text: `${enDos.dice} El precio es el mismo.` })
+  }
+  // Las medidas normales que puso la app y nadie ha tocado.
+  const puestas = useMemo(() => (solo || !form.base ? [] : puestasPorApp(form.base, vistos)), [form.base, solo, vistos])
   const usarCorregidas = () => aplicar(conCorregidas(e, c))
   const usarSinPasar = (si: boolean) => aplicar(si ? conSinPasar(e, c, k, business) : { pon: { sinPasar: undefined } })
   return {
-    ...c, business, k, cfg, types, mats, over, servConf, money, e, set, tab, setTab, msg, setMsg, busy, vuelta, setVuelta, cambiaServicio, setCambiaServicio, customers, products, allQuotes, jobs, today, win, text, acomodo, hojas, setParams, wantCosts,
+    ...c, business, k, cfg, types, mats, over, servConf, money, e, set, tab, setTab, msg, setMsg, busy, vuelta, setVuelta, customers, products, allQuotes, jobs, today, win, text, acomodo, hojas, setParams, wantCosts,
     mueble: solo ? null : { form, label: c.shownName }, lines, quoteId: e.quoteId, sucio, apartado: apartadasDe(tira).length > 0, precio: { cents: c.total, pisoCents: c.costos.costCents, materialCents: c.costos.materialCents, sostenido: c.heldCents !== undefined }, plan: e.plan, buscando,
-    tira, movida, soltarTira, recuperar, borrarApartada, agregarALaAnterior, responder, conPrecios, ponerKm, sumar, sumarTrabajos, ponerDeSiempre, ponerMueble, ponerServicio, usarCorregidas, usarSinPasar, nueva, cargarAqui,
-    soloLoAgregado: () => set({ soloKey: c.soloNow, soloMoved: undefined }),
-    cargar, elegir, ponerForm, agregarOtro, editarLinea, duplicarLinea, quitarLinea, deshacer, guardar,
+    buscarOtro: () => setOtraVez((n) => n + 1), tira, movida, soltarTira, recuperar, borrarApartada, agregarALaAnterior, responder, conPrecios, ponerPlan, ponerKm, sumar, sumarTrabajos, ponerDeSiempre, ponerMueble, ponerServicio, ponerValor, visto, puestas, otro, usarOtro, grande, enDos, sinHoja, bajarMedida, partirEnDos, quitado: quitado?.lines === lines && (!quitado.pantalla || quitado.pantalla === c.soloNow) ? quitado.n ?? '' : undefined, regresarLinea, estiloDeTodos, usarCorregidas, usarSinPasar, nueva, cargarAqui,
+    soloLoAgregado,
+    cargar, elegir, ponerForm, agregarOtro, editarLinea, duplicarLinea, quitarLinea, deshacer, guardar, pide, verServicios,
   }
 }
 export type Cot = ReturnType<typeof useCotizador>

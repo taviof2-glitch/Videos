@@ -79,50 +79,53 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
-- 95e35c6 Remate de la etapa 2: el taller conserva todas las piezas al marcar la primera, y Casa completa respeta regalos, nombres y centavos
-- 0364129 Cierre de la etapa 2: Casa completa y obras empezadas conservan lo cobrado al actualizar, y mejor lectura de puertas y búsquedas
-- 9967a0f Etapa 2 del Cotizador: precios por metro del dueño, mismo acomodo de hojas en todas las pantallas y todo entra directo al Cotizador
-- 69f00f5 «Me la aceptaron»: regresa la opción «Sin anticipo» para pasar la cotización a obra sin cobrar nada
-- ac301f3 Del asistente, la foto y la Biblioteca directo al Cotizador armado con su precio, y un motor de acomodo de cortes nuevo
+- 82634bb Etapa 3 del Cotizador y ventas de las obras juntas; ponerle nombre al cliente ya viaja bien entre teléfonos
+- ec84d05 Merge branch 'arreglo-venta-obra' into ccr-7a4e6d58-c3itnk
+- e7c1077 Merge de los detalles de diseño con la etapa 3 del Cotizador
+- 4b9dae5 Venta y obra entre teléfonos: ningún cobro, precio, factura ni opción se pierde, y avisos claros de pagos de más
+- 3645769 Etapa 3 del Cotizador: lista de cortes y taller con hojas por material, veta y grueso correctos, lector de piezas que entiende títulos, y Mueble 3D al despiece con su tablero
 
-**In-progress files (80):**
+**In-progress files (58):**
 - CLAUDE.md
 - app/scripts/e2e-cotizador.mjs
+- app/scripts/e2e-flows.mjs
 - app/src/data/bases.ts
-- app/src/data/cutProject.ts
+- app/src/data/cotizador2.test.ts
 - app/src/data/cutlist.ts
-- app/src/data/design.ts
-- app/src/data/ficha.test.ts
-- app/src/data/ficha.ts
-- app/src/data/labels.ts
-- app/src/data/library.ts
-- app/src/data/materialUse.ts
-- app/src/data/piecesReader.test.ts
-- app/src/data/piecesReader.ts
+- app/src/data/fieldIssues.test.ts
+- app/src/data/offcuts.ts
 - app/src/data/priceLearning.ts
-- app/src/data/priceLock.json
 - app/src/data/quoter.ts
-- app/src/data/quoterReopen.test.ts
-- app/src/data/repeatJob.ts
-- app/src/data/room.ts
-- app/src/data/services.ts
 - app/src/data/sheetPlan.ts
-- app/src/data/standards.test.ts
-- app/src/data/standards.ts
-- app/src/data/taller.test.ts
+- app/src/data/tableros.test.ts
 - app/src/data/types.ts
 - app/src/data/workshop.ts
 - app/src/index.css
-- app/src/main.tsx
 - app/src/pages/CutPlanner.tsx
-- app/src/pages/Designer.tsx
-- app/src/pages/KitchenDesigner.tsx
-- [truncated — 49 more files]
+- app/src/pages/Quoter.tsx
+- app/src/pages/QuoterCosts.tsx
+- app/src/pages/Shop.tsx
+- app/src/styles/bases.css
+- app/src/styles/cortes.css
+- app/src/styles/cotizador.css
+- app/src/ui/BasesPanel.tsx
+- app/src/ui/FurniturePicker.tsx
+- app/src/ui/Library.tsx
+- app/src/ui/MedFields.tsx
+- app/src/ui/MyPrice.tsx
+- app/src/ui/PhotoQuote.tsx
+- app/src/ui/PriceCard.tsx
+- app/src/ui/ServicesPanel.tsx
+- app/src/ui/StepBar.tsx
+- app/src/ui/cortes/Hojas.tsx
+- app/src/ui/cortes/materiales.ts
+- app/src/ui/cotizador/Cliente.tsx
+- [truncated — 24 more files]
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-23 06:32:02 UTC
+**Hook generated:** 2026-12-23 09:49:28 UTC
 <!-- post-compact-recovery-end -->

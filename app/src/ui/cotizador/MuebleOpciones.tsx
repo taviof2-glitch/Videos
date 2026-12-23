@@ -1,67 +1,87 @@
-import { APOYO_LABEL, CUBIERTA_LABEL, conTablero, cubPrice, TABLERO_LABEL, templateOf, type Apoyo, type BaseState, type CubiertaTipo, type Tablero } from '../../data/bases'
+import { useMemo } from 'react'
+import { APOYO_LABEL, CUBIERTA_LABEL, cubPrice, defaultOpts, fieldMm, templateOf, type Apoyo, type BaseState, type CubiertaTipo } from '../../data/bases'
+import { cmTexto } from '../../data/medida'
+import { opcionesQueCuentan } from '../../data/quoter'
 import StylePicker from '../StylePicker'
+import { Conteo, conteosDeVez, sinCero } from './MuebleCampos'
+import { esAOjo, Extras } from './TrabajoCampos'
 import type { Cot } from './useCotizador'
 
-/** Cómo se arma el mueble con despiece: tablero, fondo, jaladeras, apoyo y cubierta. Cada cambio mueve el precio, las piezas y las hojas. */
+/** Lo que casi nunca se toca: cerrado, y el título dice qué cambió. Cada cambio mueve el precio, las piezas y las hojas. */
 export default function MuebleOpciones({ c }: { c: Cot }) {
-  const { cfg, money } = c, st = c.form.base
-  if (!st) return null
-  const t = templateOf(st.key), o = st.opts
-  const opt = (p: Partial<BaseState['opts']>) => c.ponerMueble({ ...st, opts: { ...o, ...p } })
-  const lleva = [`${TABLERO_LABEL[o.tablero ?? 'melamina'].split(' ')[0]} de ${o.esp} mm`, o.veta && 'con veta', o.fondo === 'ninguno' && 'sin fondo', o.gola ? 'gola' : o.pushOpen ? 'push-open' : '', o.frente === 'shaker' && 'shaker', o.suave && 'cierre suave', t.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta')].filter(Boolean).join(', ')
+  const { cfg, types, money, e, set, form, extra, solo } = c, st = solo ? undefined : form.base, o = st?.opts
+  const cuentan = useMemo(() => opcionesQueCuentan(cfg, types, form), [cfg, types, form])
+  if (solo || esAOjo(c)) return null
+  const conSuave = !st && cuentan.suave, conFondo = !st && cuentan.fondo, extras = extra.mat > 0 || extra.hrs > 0
+  const t = st && templateOf(st.key), normal = t && defaultOpts(cfg, t)
+  const opt = (p: Partial<BaseState['opts']>) => st && c.ponerMueble({ ...st, opts: { ...st.opts, ...p } })
+  const deVez = st && !st.kitchen && !st.design ? conteosDeVez(st) : []
+  const cambio = [
+    ...deVez.map((fd) => { const n = st!.values[fd.k] ?? 0, que = sinCero(fd.label).toLowerCase(); return n > 0 ? (fieldMm(fd) ? `${que} ${cmTexto(n)}` : `${n} ${que}`) : '' }),
+    ...(o && normal ? [
+      o.esp !== normal.esp && `${o.esp} mm`, o.veta && !normal.veta && 'con veta', o.fondo !== normal.fondo && (o.fondo === 'ninguno' ? 'sin fondo' : `fondo ${o.fondo}`),
+      o.gola && !normal.gola && 'gola', o.pushOpen && !normal.pushOpen && 'push-open', o.frente === 'shaker' && normal.frente !== 'shaker' && 'shaker', o.suave && !normal.suave && 'cierre suave',
+      (o.apoyo ?? 'normal') !== (normal.apoyo ?? 'normal') && APOYO_LABEL[o.apoyo ?? 'normal'].split(' (')[0].toLowerCase(), t!.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta'),
+    ] : []),
+    conSuave && e.f.suave && 'cierre suave', conFondo && e.sinFondo && 'sin fondo', extras && 'material u horas extra',
+  ].filter(Boolean).join(', ')
   return (
     <details className="mini-fold cot-opciones">
-      <summary>Opciones del mueble <small className="muted">{lleva}</small></summary>
-      <div className="two">
-        <label className="wide">
-          Material del tablero
-          <select value={o.tablero ?? 'melamina'} onChange={(e) => opt(conTablero(o, e.target.value as Tablero))}>
-            {(Object.keys(TABLERO_LABEL) as Tablero[]).map((k) => <option key={k} value={k}>{TABLERO_LABEL[k]}</option>)}
-          </select>
-        </label>
-        <label>
-          Espesor del tablero
-          <select value={o.esp} onChange={(e) => opt({ esp: Number(e.target.value) })}>
-            {[...new Set([9, 12, 15, 18, 19, 25, cfg.esp, o.esp])].sort((a, b) => a - b).map((x) => <option key={x} value={x}>{x} mm</option>)}
-          </select>
-        </label>
-        <label className="wide">
-          Fondo
-          <select value={o.fondo} onChange={(e) => opt({ fondo: e.target.value as BaseState['opts']['fondo'] })}>
-            <option value="embutido">Embutido en ranura</option>
-            <option value="sobrepuesto">Sobrepuesto por detrás</option>
-            <option value="ninguno">Sin fondo</option>
-          </select>
-        </label>
-        {t.estilo && (
-          <label className="wide">
-            Estructura
-            <select value={o.estilo} onChange={(e) => opt({ estilo: e.target.value as BaseState['opts']['estilo'] })}>
-              <option value="A">A · laterales completos</option>
-              <option value="B">B · techo encima</option>
-            </select>
-          </label>
+      <summary>Más opciones {cambio && <small className="muted">{cambio}</small>}</summary>
+      <div className="grupo">
+        {st && deVez.length > 0 && <div className="two fields">{deVez.map((fd) => <Conteo key={fd.k} c={c} st={st} fd={fd} />)}</div>}
+        {st && o && t && (
+          <>
+            <div className="two">
+              <label>
+                Espesor del tablero
+                <select value={o.esp} onChange={(x) => opt({ esp: Number(x.target.value) })}>
+                  {[...new Set([9, 12, 15, 18, 19, 25, cfg.esp, o.esp])].sort((a, b) => a - b).map((x) => <option key={x} value={x}>{x} mm</option>)}
+                </select>
+              </label>
+              <label>
+                Fondo de atrás
+                <select value={o.fondo} onChange={(x) => opt({ fondo: x.target.value as BaseState['opts']['fondo'] })}>
+                  <option value="embutido">Embutido en ranura</option>
+                  <option value="sobrepuesto">Sobrepuesto por detrás</option>
+                  <option value="ninguno">Sin fondo</option>
+                </select>
+              </label>
+              {t.estilo && (
+                <label className="wide">
+                  Estructura
+                  <select value={o.estilo} onChange={(x) => opt({ estilo: x.target.value as BaseState['opts']['estilo'] })}>
+                    <option value="A">A · laterales completos</option>
+                    <option value="B">B · techo encima</option>
+                  </select>
+                </label>
+              )}
+              <label className="wide">
+                Apoyo en el piso
+                <select value={o.apoyo ?? 'normal'} onChange={(x) => opt({ apoyo: x.target.value as Apoyo })}>
+                  {(Object.keys(APOYO_LABEL) as Apoyo[]).map((k) => <option key={k} value={k}>{APOYO_LABEL[k]}</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="check"><input type="checkbox" checked={o.veta} onChange={(x) => opt({ veta: x.target.checked })} /><span>Color con veta (no girar piezas)</span></label>
+            <label className="check"><input type="checkbox" checked={o.suave} onChange={(x) => opt({ suave: x.target.checked })} /><span>Herrajes de cierre suave</span></label>
+            <StylePicker state={st} onChange={c.ponerMueble} />
+            {t.cubierta && <label className="check"><input type="checkbox" checked={o.cubierta} onChange={(x) => opt({ cubierta: x.target.checked })} /><span>Incluir cubierta ({money(Math.round(cubPrice(cfg, o.cubiertaTipo) * 100))} por metro)</span></label>}
+            {t.cubierta && o.cubierta && (
+              <label>
+                Tipo de cubierta
+                <select value={o.cubiertaTipo ?? 'post'} onChange={(x) => opt({ cubiertaTipo: x.target.value as CubiertaTipo })}>
+                  {(Object.keys(CUBIERTA_LABEL) as CubiertaTipo[]).map((k) => <option key={k} value={k}>{CUBIERTA_LABEL[k]}</option>)}
+                </select>
+              </label>
+            )}
+            {t.tips.length > 0 && <small className="muted">{t.tips.join(' ')}</small>}
+          </>
         )}
-        <label className="wide">
-          Apoyo en el piso
-          <select value={o.apoyo ?? 'normal'} onChange={(e) => opt({ apoyo: e.target.value as Apoyo })}>
-            {(Object.keys(APOYO_LABEL) as Apoyo[]).map((k) => <option key={k} value={k}>{APOYO_LABEL[k]}</option>)}
-          </select>
-        </label>
+        {conSuave && <label className="check"><input type="checkbox" checked={e.f.suave} onChange={(x) => set({ f: { ...e.f, suave: x.target.checked } })} /><span>Herrajes de cierre suave</span></label>}
+        {conFondo && <label className="check"><input type="checkbox" checked={!e.sinFondo} onChange={(x) => set({ sinFondo: !x.target.checked })} /><span>Lleva fondo trasero</span></label>}
+        <Extras c={c} />
       </div>
-      <label className="check"><input type="checkbox" checked={o.veta} onChange={(e) => opt({ veta: e.target.checked })} /><span>Color con veta (no girar piezas)</span></label>
-      <label className="check"><input type="checkbox" checked={o.suave} onChange={(e) => opt({ suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>
-      <StylePicker state={st} onChange={c.ponerMueble} />
-      {t.cubierta && <label className="check"><input type="checkbox" checked={o.cubierta} onChange={(e) => opt({ cubierta: e.target.checked })} /><span>Incluir cubierta ({money(Math.round(cubPrice(cfg, o.cubiertaTipo) * 100))} por metro)</span></label>}
-      {t.cubierta && o.cubierta && (
-        <label>
-          Tipo de cubierta
-          <select value={o.cubiertaTipo ?? 'post'} onChange={(e) => opt({ cubiertaTipo: e.target.value as CubiertaTipo })}>
-            {(Object.keys(CUBIERTA_LABEL) as CubiertaTipo[]).map((k) => <option key={k} value={k}>{CUBIERTA_LABEL[k]}</option>)}
-          </select>
-        </label>
-      )}
-      {t.tips.length > 0 && <small className="muted">{t.tips.join(' ')}</small>}
     </details>
   )
 }

@@ -164,9 +164,9 @@ export default function Costs({ business }: { business: Business }) {
           Con estos valores, un escritorio de {DEFAULT_DESK.largo} × {DEFAULT_DESK.fondo} × {DEFAULT_DESK.alto} cm con {DEFAULT_DESK.cajones} cajones se cobra en <strong>{formatMoney(deskPreview.priceCents, business.currency)}</strong> (no bajes de {formatMoney(deskPreview.costCents, business.currency)}; {Math.round(deskPreview.hours * 10) / 10} h de trabajo).
         </p>
       </details>
-      <details className="card form fold-card">
+      <details className="card form fold-card" id="costos-servicios">
         <summary><h2>Servicios</h2></summary>
-        <p className="muted">Enciende los trabajos de obra que sí haces; salen en la pestaña Servicios. Los precios vienen <strong>estimados: cámbialos por tu precio</strong>.</p>
+        <p className="muted">Enciende los trabajos de obra que sí haces; salen en el buscador del Cotizador. Los precios vienen <strong>estimados: cámbialos por tu precio</strong>.</p>
         {SERVICES.map((s) => {
           const on = isOn(s.key, servConf)
           const prices = servicePrices(s, servConf)

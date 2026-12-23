@@ -351,6 +351,15 @@ describe('lote 23: más cálculos y precios de hoy', () => {
     expect(r.pct).toBeGreaterThan(3)
     expect(r.priceNowCents).toBeGreaterThan(then.priceCents)
   })
+  it('con varios productos compara todos, no solo el que estaba en pantalla', async () => {
+    const { cfg, types, mats, serv, over } = quoterSettings(biz), { lineOf, saveQuoterQuote, DEFAULT_FORM } = await import('./quoter')
+    const form = { ...DEFAULT_FORM, type: 'closet', q: 2, km: 0 }, x = { customer: 'Ana', phone: '', description: '', delivery: '', iva: false, ivaRate: 16, lines: [lineOf(cfg, types, { ...form, q: 6 }, mats, over), lineOf(cfg, types, { ...DEFAULT_FORM, type: 'librero', q: 1, km: 0 }, mats, over)] }
+    const varias = await saveQuoterQuote(biz, form, x), solas = await saveQuoterQuote(biz, { ...DEFAULT_FORM, type: 'otro', q: 1, km: 0 }, { ...x, soloLineas: true } as never)
+    for (const q of [varias, solas]) expect([repriceToday(q, biz)?.pct, repriceToday(q, biz)?.diffCents]).toEqual([0, 0])
+    await saveQuoterSettings(biz.id, { ...cfg, hoja: cfg.hoja * 1.3 }, types, mats, serv, over)
+    const luego = (await db.business.get(biz.id))!
+    for (const q of [varias, solas]) expect(repriceToday(q, luego)!.pct).toBeGreaterThan(3)
+  })
 })
 
 import { doorCut, houseTemplate, houseTotal, linePrice, lineQty, saveHouseQuote } from './house'

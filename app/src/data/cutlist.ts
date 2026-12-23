@@ -1,11 +1,11 @@
 // Despiece: de las medidas de un mueble a la lista de piezas por cortar y su acomodo en las hojas del taller.
 // Todo en centímetros. Es una guía de taller: las fórmulas son las de un mueble de melamina armado «costados por fuera».
 
-import type { BPiece, SheetSpec } from './bases'
+import { tablaKey, type BPiece, type SheetSpec } from './bases'
 import type { OptLayout } from './cutOptimizer'
 import { hojaCorrediza, type ReglaCorrediza } from './corredizas'
 import { PIEZA } from './pieceNames'
-import { improvePlan, mejorPlan, planSheets, planSig, sawSteps, slotsDe, type PlanOpts, type PlanSlot, type SavedPlan, type SheetPlan } from './sheetPlan'
+import { improvePlan, mejorPlan, planSheets, planSig, sawSteps, slotsPara, type PlanOpts, type PlanSlot, type SavedPlan, type SheetPlan } from './sheetPlan'
 
 export const SHEET = { largo: 244, ancho: 122 }
 /** La hoja si no se dicen los costos del taller (mm): sin refilar y con disco de 2 mm. */
@@ -448,10 +448,12 @@ export function lectorPlan(pieces: BPiece[], idx: number[], sheet: SheetSpec, o:
   // Con desempate propio (la obra) no se comparte: la huella no lo distingue.
   const alInstante = () => { const { suya } = huellas(), k = compacto(); return suelto((!o.puntaje && rapidos.get(suya)) || guarda(o.puntaje ? new Map() : rapidos, suya, planSheets(k.list, k.seq, sheet, k.o))) }
   let rapido: SheetPlan | undefined
+  // De quién son: el fondo, o el tablero que dicen sus piezas (las que no dicen van con el primero, como en `tablerosDe`).
+  const dueno = { fondo: idx.length > 0 && idx.every((i) => pieces[i]?.mdf), mat: tablaKey(pieces[idx[0]]?.mat ?? pieces.find((p) => !p.mdf && p.mat)?.mat), otro: pieces.findIndex((p) => !p.mdf) !== idx[0] }
   const guardado = (g?: SavedPlan) => {
     if (!g) return undefined
     const { suya, toda } = huellas()
-    for (const s of slotsDe(g)) if (s && Array.isArray(s.plan?.sheets)) { if (s.sig === suya) return suelto(s.plan); if (s.sig === toda) return s.plan }
+    for (const s of slotsPara(g, dueno)) { if (s.sig === suya) return suelto(s.plan); if (s.sig === toda) return s.plan }
     return undefined
   }
   const visto = (g?: SavedPlan) => {

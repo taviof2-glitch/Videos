@@ -145,13 +145,47 @@ describe('guardar en la obra lo de la Lista de cortes', () => {
     await setPieceStates(id, [tab[1].steps[0].no], 1, b.d)
     expect((await ve(id)).plan.sheets.map((s) => s.steps)).toEqual(b.plan.sheets.map((s) => s.steps))
   })
+  it('una obra empezada abierta y guardada sin mover nada se queda igual, con sus marcas y sus hojas a mano', async () => {
+    const id = await obra()
+    await saveJobPieces(id, piezas)
+    const a = await ve(id), s0 = a.plan.sheets[0]
+    await setPieceStates(id, [s0.steps[0].no], 1, a.d)
+    // La lista trae otra hoja movida (la del roble): la empezada no, así que se guarda lo que se ve.
+    const m = await ve(id), gs = lista(), roble0 = gs[1].plan.sheets[0]
+    gs[1].plan = { ...gs[1].plan, aMano: true, sheets: [{ ...roble0, placed: roble0.placed.map((p) => ({ ...p, y: p.y + 100 })) }] }
+    expect(await guardarLista(id, piezas, { grupos: gs }, m.d, m.j.quote, biz)).toEqual({ acomodo: true })
+    const b = await ve(id)
+    expect(b.j.job.pieceState).toEqual(m.j.job.pieceState)
+    expect(b.plan.sheets[0].steps).toEqual(s0.steps)
+    expect(b.plan.sheets.find((s) => s.mat?.t === roble.t)!.steps.map(sitio).sort()).toEqual(gs[1].plan.sheets[0].placed.map(sitio).sort())
+    // Y seguir cortando no mueve nada.
+    await setPieceStates(id, [b.plan.sheets[1].steps[0].no], 1, b.d)
+    expect((await ve(id)).plan.sheets.map((s) => s.steps)).toEqual(b.plan.sheets.map((s) => s.steps))
+  })
+  it('con las mismas piezas y una hoja empezada movida en la lista, la obra se queda con todas sus hojas', async () => {
+    const id = await obra()
+    await saveJobPieces(id, piezas)
+    const a = await ve(id)
+    await setPieceStates(id, [a.plan.sheets[0].steps[0].no], 1, a.d)
+    // En la obra ya se había movido la del roble a mano.
+    await db.quote.where('id').equals(id).modify((q) => { const s = q.job!.sheetPlan!.otros![0].plan; s.aMano = true; s.sheets[0].placed.forEach((p) => { p.y += 100 }) })
+    const m = await ve(id), gs = lista(), s0 = gs[0].plan.sheets[0]
+    gs[0].plan = { ...gs[0].plan, sheets: [{ ...s0, placed: s0.placed.map((p) => ({ ...p, x: p.x + 50 })) }] }
+    expect(await guardarLista(id, piezas, { grupos: gs }, m.d, m.j.quote, biz)).toEqual({ acomodo: false, igual: true })
+    const b = await ve(id)
+    expect(b.plan.sheets.map((s) => s.steps)).toEqual(m.plan.sheets.map((s) => s.steps))
+    expect(b.j.job.pieceState).toEqual(m.j.job.pieceState)
+  })
   it('si la obra ya tenía cortes que la lista no conoce, sus hojas mandan y se dice', async () => {
     const id = await obra()
     await saveJobPieces(id, piezas)
     const a = await ve(id), s0 = a.plan.sheets[0]
     await setPieceStates(id, [s0.steps[0].no], 1, a.d)
-    const m = await ve(id)
-    expect(await guardarLista(id, piezas, { grupos: lista() }, m.d, m.j.quote, biz)).toEqual({ acomodo: false })
+    const m = await ve(id), gs = lista(), h0 = gs[0].plan.sheets[0]
+    // La lista trae otras piezas y la hoja empezada en otro lugar.
+    gs[0].plan = { ...gs[0].plan, sheets: [{ ...h0, placed: h0.placed.map((p) => ({ ...p, x: p.x + 50 })) }] }
+    const otras = piezas.map((p) => (p.n === 'Puerta' ? { ...p, n: 'Puerta chica' } : p))
+    expect(await guardarLista(id, otras, { grupos: gs }, m.d, m.j.quote, biz)).toEqual({ acomodo: false })
     const b = await ve(id)
     expect(Object.values(b.j.job.pieceState!)).toEqual([1])
     expect(b.plan.sheets[0].steps.map((s) => [s.name, sitio(s)])).toEqual(s0.steps.map((s) => [s.name, sitio(s)]))

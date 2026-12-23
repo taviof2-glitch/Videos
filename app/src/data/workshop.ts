@@ -389,25 +389,26 @@ export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined,
 export type HojasLista = { de: number[]; plan: SheetPlan; hoja: SheetSpec; cortadas: number[] }
 /**
  * Guarda en la obra lo de la Lista de cortes: las piezas con su tablero y su giro, las hojas como se ven allá y las que ya se
- * cortaron. `acomodo` sale en falso si la obra ya llevaba piezas cortadas que la lista no conoce: esas hojas mandan y las
- * de la lista no se guardan.
+ * cortaron. Si la obra ya llevaba piezas cortadas y la lista trae esas mismas hojas sin mover, también se guarda como se ve.
+ * Si no las trae, esas hojas mandan y `acomodo` sale en falso; con las mismas piezas (`igual`) la obra se queda con todas las suyas.
  */
-export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos: HojasLista[]; dir?: QuoteJob['cutDir']; rotate?: boolean }, data: ShopData, q: Quote | undefined, business: Business): Promise<{ acomodo: boolean }> {
+export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos: HojasLista[]; dir?: QuoteJob['cutDir']; rotate?: boolean }, data: ShopData, q: Quote | undefined, business: Business): Promise<{ acomodo: boolean; igual?: boolean }> {
   const clean = pieces.map(limpia), { rows, copies } = rowsOf(clean), { cfg } = quoterSettings(business)
   const fila = new Map(copies.flatMap((c, i) => c.map((u) => [u, i] as const)))
   let u0 = 0
   const renglon = clean.map((p) => { const i = fila.get(u0)!; u0 += p.q; return i })
   // Los materiales que son el mismo tablero (o fondo) van juntos, y todo pasa de los renglones de la lista a los de la obra.
-  const juntos = new Map<string, { hoja: SheetSpec; plan: SheetPlan; cortadas: number[] }>()
+  const juntos: Juntos = new Map()
   for (const g of x.grupos) {
     const p = clean[g.de[0]]
     if (!p) continue
     const k = p.mdf ? 'fondo' : tablaKey(p.mat), y = juntos.get(k), n = y?.plan.sheets.length ?? 0
-    const sheets = [...(y?.plan.sheets ?? []), ...g.plan.sheets.map((s) => ({ ...s, placed: s.placed.map((m) => ({ ...m, i: renglon[g.de[m.i]] })) }))]
+    const sheets = [...(y?.plan.sheets ?? []), ...g.plan.sheets.map((s) => ({ ...s, placed: s.placed.map(({ u: _u, ...m }: Puesta) => ({ ...m, i: renglon[g.de[m.i]] })) })).map(({ num: _n, lugar: _l, fija: _f, ...s }: Hoja) => s)]
     juntos.set(k, { hoja: y?.hoja ?? g.hoja, cortadas: [...(y?.cortadas ?? []), ...g.cortadas.map((i) => i + n)], plan: { ...g.plan, sheets, cuts: [...(y?.plan.cuts ?? []), ...g.plan.cuts], tooBig: [...new Set([...(y?.plan.tooBig ?? []), ...g.plan.tooBig.map((i) => renglon[g.de[i]])])] } })
   }
-  let acomodo = false
+  let acomodo = false, igualita = false
   await mutateJob(jobId, (job) => {
+    igualita = false
     const { rotate: _r, cutDir: _c, ...base } = conPiezas(job, clean, data, false)
     const next: QuoteJob = { ...base, ...(x.dir && { cutDir: x.dir }), ...(x.rotate !== undefined && { rotate: x.rotate }) }
     // Las etiquetas de las hojas que se cortaron en la lista, por renglón.
@@ -415,6 +416,14 @@ export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos:
     const porFila = (us: number[]) => { const m = new Map<number, number[]>(); for (const u of us) { const i = fila.get(u)!; m.set(i, [...(m.get(i) ?? []), u]) } return m }
     const suyas = porFila(listas), marcadas = porFila(Object.keys(next.pieceState ?? {}).map((n) => Number(n) - 1))
     acomodo = [...marcadas].every(([i, us]) => us.length <= (suyas.get(i)?.length ?? 0))
+    const conSuyas = acomodo ? undefined : conEmpezadas(juntos, next, rows)
+    if (conSuyas) {
+      // La lista no movió lo empezado: cada marca sigue en su pieza y las demás hojas quedan como se ven allá.
+      const pieceState = { ...next.pieceState }
+      for (const g of conSuyas.values()) { const t = toUnits(g.plan, copies); for (const i of g.cortadas) for (const p of t.sheets[i].placed) pieceState[String(p.i + 1)] = Math.max(1, pieceState[String(p.i + 1)] ?? 1) }
+      acomodo = true
+      return conHojas(next, conSuyas, { pieceState, conSueltas: true })
+    }
     const pieceState: Record<string, number> = { ...(!acomodo && next.pieceState) }
     for (const [i, us] of suyas) {
       const antes = (marcadas.get(i) ?? []).map((u) => stateOf(next, u + 1)).sort((a, b) => b - a)
@@ -422,7 +431,15 @@ export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos:
       else for (const u of copies[i].filter((u) => !pieceState[String(u + 1)]).slice(0, Math.max(0, us.length - antes.length))) pieceState[String(u + 1)] = 1
     }
     const conMarcas = { ...(Object.keys(pieceState).length && { pieceState, conSueltas: true }) }
-    if (!acomodo) return { ...next, ...conMarcas }
+    const mismas = clean.length === data.pieces.length && clean.every((p, i) => { const o = limpia(data.pieces[i]); return mismaPieza(p, o) && p.q === o.q && !!p.ranura === !!o.ranura && p.giro === o.giro && (!p.mat || !o.mat || tablaKey(p.mat) === tablaKey(o.mat)) })
+    if (!acomodo && job.sheetPlan && mismas && (!x.dir || x.dir === (job.cutDir ?? 'auto')) && (x.rotate === undefined || job.rotate == null || x.rotate === job.rotate)) {
+      igualita = true
+      return { ...job, ...conMarcas, sheetPlan: data.acomodo?.() ?? job.sheetPlan }
+    }
+    return acomodo ? conHojas(next, juntos, conMarcas) : { ...next, ...conMarcas }
+  })
+  /** La obra con las hojas de la lista, y la huella que va a pedir para estas mismas piezas. */
+  function conHojas(next: QuoteJob, juntos: Juntos, conMarcas: Partial<QuoteJob>): QuoteJob {
     const { pieceState: _p, sheetPlan: _s, useOffcuts: habia = [], ...sinPlan } = next, normal = sheetOf(cfg), igual = (a: SheetSpec, b: SheetSpec) => a.l === b.l && a.a === b.a && a.sierra === b.sierra && a.refile === b.refile
     const varios = tablerosDe(rows).length > 1
     // Los retazos que se usaron en la lista, y los que la obra ya había sacado de la retacera.
@@ -438,8 +455,31 @@ export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos:
     const { corridas } = jobPlans(q, business, { ...limpio, sheetPlan: arma(huecos) }, clean)
     const slots = huecos.flatMap(({ k, g, slot }) => { const c = corridas.find((y) => (k === 'fondo' ? y.kind !== 'Tablero' : y.kind === 'Tablero' && (!varios || tablaKey(y.mat) === k))); return c?.lector ? [{ k, slot: { ...slot, ...c.lector.paraGuardar(g.plan) } }] : [] })
     return { ...limpio, ...conMarcas, sheetPlan: arma(slots) }
-  })
-  return { acomodo }
+  }
+  return { acomodo, ...((igualita as boolean) && { igual: true }) }
+}
+type Juntos = Map<string, { hoja: SheetSpec; plan: SheetPlan; cortadas: number[] }>
+/** Las hojas de la lista con las etiquetas de las que la obra ya empezó. Sin nada si alguna de esas hojas no viene igual en la lista. */
+function conEmpezadas(juntos: Juntos, job: QuoteJob, rows: BPiece[]): Juntos | undefined {
+  const tabs = tablerosDe(rows), out: Juntos = new Map(juntos), sp = job.sheetPlan
+  const slots = [...(sp?.tablero ? [sp.tablero] : []), ...(sp?.otros ?? [])].map((s) => ({ s, t: tabs.find((t) => t.key === s.mat) ?? tabs[0] })).map(({ s, t }) => ({ k: t?.key ?? '', idx: t?.idx ?? [], s }))
+  if (sp?.fondo) slots.push({ k: 'fondo', idx: rows.flatMap((p, i) => (p.mdf ? [i] : [])), s: sp.fondo })
+  if (!slots.length) return undefined
+  const de = (s: Hoja) => `${s.size ? `${s.size.l}x${s.size.a}` : ''}:${s.placed.map((p) => [p.i, ...[p.x, p.y, p.w, p.h].map((n) => Math.round(n * 10))].join()).sort().join(';')}`
+  for (const { k, idx, s } of slots) {
+    const g = out.get(k)
+    if (!g) return undefined
+    const sheets: Hoja[] = [...g.plan.sheets], llaves = sheets.map(de), usadas = new Set<number>()
+    for (const h of s.plan.sheets as Hoja[]) {
+      const suya = { ...h, placed: h.placed.map((p) => ({ ...p, i: idx[p.i] })) }, k2 = de(suya), at = llaves[h.lugar ?? -1] === k2 && !usadas.has(h.lugar!) ? h.lugar! : llaves.findIndex((x, i) => x === k2 && !usadas.has(i))
+      if (at < 0) return undefined
+      usadas.add(at)
+      const { lugar: _l, ...igual } = suya
+      sheets[at] = igual
+    }
+    out.set(k, { ...g, plan: { ...g.plan, sheets } })
+  }
+  return out
 }
 
 /**

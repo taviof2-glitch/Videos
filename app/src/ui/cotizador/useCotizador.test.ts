@@ -3,21 +3,28 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { calcBase, defaultOpts, defaultValues, initialBase, TEMPLATES, type BaseState } from '../../data/bases'
+import { calcBase, conTablero, defaultOpts, defaultValues, initialBase, TEMPLATES, type BaseState } from '../../data/bases'
 import { createBusiness, getCurrentBusiness } from '../../data/business'
 import { sellarBase } from '../../data/carpentry'
 import { db } from '../../data/db'
+import { DEFAULT_SPECS } from '../../data/cutlist'
 import { DEFAULT_DESIGN, DESIGN_KEY } from '../../data/design'
+import { restyle, type Style } from '../../data/library'
 import { DEFAULT_KITCHEN } from '../../data/kitchen'
-import { DEFAULT_FORM, guardarAcomodo, lineOf, quoterSettings, saveQuoterQuote, type QLine } from '../../data/quoter'
+import { leerCm } from '../../data/medida'
+import { DEFAULT_FORM, guardarAcomodo, lineOf, linesWithKm, quoterSettings, saveQuoterQuote, TABLAS_KEY, calcQuote, type QLine, type QuoterForm } from '../../data/quoter'
 import type { QuoteInbox } from '../../data/quoteInbox'
 import { getQuote, getQuoteItems } from '../../data/quotes'
 import { serviceDefaults, SERVICES, type Part } from '../../data/services'
 import type { Business, QuoteJob } from '../../data/types'
+import { formDeBase, resolverFicha } from '../../data/ficha'
+import { learnPrices, priceHabits } from '../../data/priceLearning'
 import { huella3D, resumenMueble } from '../../data/resumenMueble'
 import { cutPlan } from '../../data/workshop'
-import { acomodoDe, borradorDe, calcular, conElegido, conMueble, conSinPasar, deVuelta, draftDeGuardada, F0, hojasDe, leerBorrador, lineasDe, mejorAcomodo, planDe, saveQuoterDraft, conLineaEnPantalla, entrar, llevarA3D, quitarDe, sinLinea, type Estado, type QuoterDraft } from '../quoterDraft'
-import { listaDelBuscador, todoLoCotizable } from './catalogo'
+import { acomodoDe, borradorDe, calcular, conElegido, copiaDe, conMueble, conSinPasar, deVuelta, draftDeForm, draftDeGuardada, F0, hojasDe, leerBorrador, lineasDe, mejorAcomodo, planDe, planEnOtroOrden, saveQuoterDraft, conLineaEnPantalla, entrar, llevarA3D, quitarDe, sinLinea, tiraDeNueva, type Estado, type QuoterDraft } from '../quoterDraft'
+import { medForm, NORMAL } from '../MedFields'
+import { conEstilo, conSuCalculo, listaDelBuscador, noCabe, otroCalculo, puestasPorApp, todoLoCotizable, usadosEn } from './catalogo'
+import { cuadrado, enDosCuerpos, precioEnDos } from './cuerpos'
 import { useCotizador, type Cot } from './useCotizador'
 
 const cajon = new Map<string, string>()
@@ -235,5 +242,350 @@ describe('quitar y cambiar productos no mueve lo que no se tocó', () => {
     expect([lleva(), preguntas]).toEqual([true, 0])
     localStorage.setItem(key, JSON.stringify({ state: a, color: 'Blanco' }))
     expect([lleva(), preguntas]).toEqual([false, 1])
+  })
+})
+
+describe('una sola pantalla', () => {
+  it('una pestaña que ya no existe abre en Cotizar, con lo que se llevaba', () => {
+    for (const tab of ['biblioteca', 'servicios', 'despiece', 'bases', 'otra']) {
+      const c = abre({ tab, tv: 3, f: f({ type: 'otro' }), baseSnap: mueble('buro', 3) } as QuoterDraft)
+      expect([c.tab, c.form.base?.key, c.pristine]).toEqual(['cotizar', 'buro', false])
+    }
+  })
+  it('un servicio se cotiza aquí mismo, con su precio', () => {
+    const c = abre({ tab: 'servicios', tv: 3, f: f({ type: 'otro' }), servSnap: servicio() } as QuoterDraft)
+    expect(c.form.serv?.key).toBe(SERVICES[0].key)
+    expect(c.price).toBeGreaterThan(0)
+  })
+  it.each([['librero', 'base:librero'], ['tv', 'base:tv'], ['escritorio', 'base:escritorio'], ['barra', 'base:barra']])('%s: asistente, foto y buscador ponen el mismo cálculo, y el otro se ve con su precio', (clave, exacto) => {
+    const dos = (usados: Record<string, number>) => {
+      const deFicha = (c: string) => { const it = resolverFicha({ accion: 'nuevo', muebles: [{ clave: c, cantidad: 1, datos: [], color: '', material: '', detalles: [] }], cambios: [], falta: [], cliente: {} }, biz, [], usados).items[0]; return it.kind === 'form' ? !!it.form.base : undefined }
+      const b = conSuCalculo(exacto, biz, usados)
+      return [deFicha(clave), deFicha(`cot_${clave}`), b.form ? !!b.form.base : b.v.startsWith('base:')]
+    }
+    expect(dos({})).toEqual([true, true, true])
+    // Si el dueño ya guardó más con el otro, los tres se van a ese.
+    expect(new Set(dos({ [clave]: 9 })).size).toBe(1)
+    const c = abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: mueble(clave, 3) })
+    const otro = otroCalculo(c.form, biz)
+    expect(otro?.exacto).toBe(false)
+    expect(otro!.cents).toBeGreaterThan(0)
+  })
+  it('un costado de 260 no cabe: «Partir en 2» deja piezas que sí caben y cuesta lo mismo', () => {
+    for (const key of ['ropero', 'librero']) {
+      const st = mueble(key, 3), c = abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: { ...st, values: { ...st.values, alto: 2600 } } })
+      const x = noCabe(c.form, biz)!
+      expect([x.k, x.mm, x.hasta]).toEqual(['alto', 2600, 2440])
+      const dos = enDosCuerpos(c.form, x, biz)!
+      expect([noCabe(dos.abajo, biz), dos.arriba && noCabe(dos.arriba, biz)]).toEqual([undefined, undefined])
+      const p = precioEnDos(dos, c.shownName, biz)!, d = enPantalla(p)
+      expect([d.price, d.my]).toEqual([c.price, undefined])
+    }
+    expect(noCabe(abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: mueble('buro', 3) }).form, biz)).toBeUndefined()
+  })
+  const enPantalla = (p: NonNullable<ReturnType<typeof precioEnDos>>, mas: QuoterDraft = {}) => abre({ ...draftDeForm(p.form), lines: p.linea ? [p.linea] : [], ...mas })
+  const parte = (st: BaseState, km = '0') => {
+    const c = abre({ ...draftDeForm({ ...formDeBase(st, biz, +km), tv: 3 }) }), x = noCabe(c.form, biz)!
+    return { c, p: precioEnDos(enDosCuerpos(c.form, x, biz)!, c.shownName, biz)! }
+  }
+  it('partido en dos, el precio sigue al mueble entero: km y medidas lo mueven igual que antes de partirlo', () => {
+    const st = mueble('ropero', 3), alto = { ...st, values: { ...st.values, alto: 2600 } }, { c, p } = parte(alto)
+    const entero = (values: Record<string, number>, km: string) => abre(draftDeForm({ ...formDeBase({ ...alto, values: { ...alto.values, ...values } }, biz, +km), tv: 3 })).price
+    expect(c.price).toBe(entero({}, '0'))
+    expect(enPantalla(p).price).toBe(c.price)
+    const d = draftDeForm(p.form), lejos = enPantalla(p, { f: { ...(d.f as object), km: '40' } as never })
+    expect(lejos.price).toBe(entero({}, '40'))
+    expect(lejos.price).toBeGreaterThan(c.price)
+    const b = p.form.base!, ancho = enPantalla(p, { baseSnap: { ...b, values: { ...b.values, ancho: 1800 } } })
+    expect(ancho.price).toBe(entero({ ancho: 1800 }, '0'))
+    // El de arriba mide lo mismo que el de abajo.
+    expect(ancho.lines[0].form.base!.values.ancho).toBe(1800)
+    expect(ancho.lines[0].name).toBe(p.linea!.name)
+  })
+  it('partir no es «Mi precio»: se guarda sin él, no enseña un descuento y al abrirla vale lo mismo', async () => {
+    const st = mueble('ropero', 3), { c, p } = parte({ ...st, values: { ...st.values, alto: 2600 } }), d = enPantalla(p)
+    const q = await saveQuoterQuote(biz, d.form, { customer: 'Ana', phone: '', description: '', delivery: '', iva: false, ivaRate: 16, lines: d.lines } as never)
+    expect([q.quoter!.mine, q.totalCents]).toEqual([undefined, c.price])
+    const x = draftDeGuardada(biz, q, await getQuoteItems(q.id))!, y = abre(x.draft)
+    expect([y.price, y.form.partido?.menosCents]).toEqual([c.price, p.linea!.priceCents])
+  })
+  it('también se parte a lo ancho un ropero, y uno por medidas; si no se puede, no se ofrece', () => {
+    const st = mueble('ropero', 3), ancho = { ...st, values: { ...st.values, ancho: 2600, puertas: 5 } }, { c, p } = parte(ancho)
+    expect([p.linea, p.form.base!.opts.iguales, enPantalla(p).price]).toEqual([undefined, 2, c.price])
+    const m = abre({ tv: 3, f: f({ type: 'tv', q: '1' }), byMed: true, med: medForm({ ...DEFAULT_SPECS.tv, largo: 280 }) } as QuoterDraft), g = noCabe(m.form, biz)
+    expect(g?.k).toBe('largo')
+    const dos = enDosCuerpos(m.form, g!, biz)!, pm = precioEnDos(dos, m.shownName, biz)!
+    expect([pm.form.q, enPantalla(pm).price]).toEqual([2, m.price])
+    expect(enDosCuerpos(p.form, { k: 'alto', piezas: [], hasta: 2440, mm: 2600 }, biz)).toBeUndefined()
+  })
+  it('una tabla de 300 × 30 avisa que no cabe, aunque ya esté en la lista; los muebles normales no avisan', () => {
+    const tablas = { tablas: [{ n: 'Tabla', largo: 300, ancho: 30, q: 1, e: '----' }] }, c = abre({ tv: 3, f: f({ type: TABLAS_KEY }), tablas } as QuoterDraft)
+    expect(c.sinHoja).toEqual(['Tabla (300 × 30 cm)'])
+    const l = lineOf(k().cfg, k().types, c.form, k().mats, k().over)
+    expect(abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: mueble('buro', 3), lines: [l] }).sinHoja).toEqual(['Tabla (300 × 30 cm)'])
+    // El diseño libre trae un fondo de 240 × 180: ese sí hay que partirlo.
+    for (const t of TEMPLATES.filter((x) => x.key !== DESIGN_KEY)) { const x = abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: mueble(t.key, 3) }); expect([t.key, x.sinHoja]).toEqual([t.key, []]) }
+  })
+  it('«Usar ese» se lleva los extras, el tablero, el grosor y la veta, y los precios se comparan con ellos', () => {
+    const st = mueble('librero', 3), r = calcBase(st, k().cfg), con = abre({ tv: 3, f: f({ type: 'otro', xmat: String(r.material + 500), xhrs: String(r.hours + 4) }), propio: { mat: r.material, hrs: r.hours }, baseSnap: { ...st, opts: { ...st.opts, esp: 18, veta: true } } })
+    const a = otroCalculo(con.form, biz)!, sin = otroCalculo(abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: st }).form, biz)!
+    expect(a.cents).toBeGreaterThan(sin.cents)
+    expect(a.prefs).toEqual({ grosor: 18, girar: false })
+    const v = otroCalculo(a.form, biz, a.prefs)!
+    expect([v.form.base!.opts.esp, v.form.base!.opts.veta, Math.round(v.form.xmat - calcBase(v.form.base!, k().cfg).material)]).toEqual([18, true, Math.round(a.form.xmat)])
+    const mdf = otroCalculo({ ...con.form, base: { ...st, opts: conTablero(st.opts, 'mdf') } }, biz)!
+    expect([mdf.form.mat, mdf.falta]).toEqual(['MDF para pintar', []])
+  })
+  it('«Cambiar el estilo de todos» respeta el precio puesto a mano, los extras y el nombre', () => {
+    const { cfg, types, mats, over } = k(), g = formDeBase(mueble('coc_bajo', 3), biz, 0), l = lineOf(cfg, types, { ...g, xmat: g.xmat + 300 }, mats, over)
+    const [x, y] = [conEstilo({ ...l, priceCents: l.priceCents * 2, name: 'El de Ana' }, { gola: true, pushOpen: false } as never, biz), conEstilo(l, { gola: true, pushOpen: false } as never, biz)]
+    expect([x.suyo, y.suyo, x.linea.name]).toEqual([true, false, 'El de Ana'])
+    expect(Math.abs(x.linea.priceCents - 2 * y.linea.priceCents)).toBeLessThanOrEqual(5000)
+    expect(y.linea.form.xmat - formDeBase(y.linea.form.base!, biz, 0).xmat).toBeCloseTo(300)
+    expect(conEstilo({ ...l, priceCents: 0 }, { gola: true } as never, biz).linea.priceCents).toBe(0)
+  })
+  it('«Nueva cotización» con algo a medias lo aparta con su «Deshacer»; sin cambios, no', () => {
+    const a = { customer: 'Ana' } as QuoterDraft
+    expect(tiraDeNueva(a, undefined)).toMatchObject({ modo: 'nueva', antes: a })
+    expect([tiraDeNueva({ clean: true }, undefined), tiraDeNueva({ vacio: true }, undefined)]).toEqual([undefined, undefined])
+    expect(tiraDeNueva({ customer: 'Luis' }, tiraDeNueva(a, undefined))?.apartadas).toEqual([a])
+  })
+  it('600, 60 y 0.60 son el mismo fondo; 240, 2.40 y 2400 el mismo largo; 240 metros se avisan', () => {
+    expect(['600', '60', '0.60'].map((t) => leerCm(t, NORMAL.fondo)?.mm)).toEqual([600, 600, 600])
+    expect(['240', '2.40', '2400', '3'].map((t) => leerCm(t, NORMAL.corrido)?.mm)).toEqual([2400, 2400, 2400, 3000])
+    expect(['30', '300'].map((t) => leerCm(t, NORMAL.tablaAncho)?.mm)).toEqual([300, 300])
+    expect(abre({ tv: 3, f: f({ type: 'closet', q: '240' }), byMed: false } as QuoterDraft).r0.warn).toMatch(/240 metros/)
+    expect(abre({ tv: 3, f: f({ type: 'closet', q: '2.4' }), byMed: false } as QuoterDraft).r0.warn).toBeUndefined()
+  })
+  it('las medidas que puso la app se avisan una vez y al revisarlas ya no', () => {
+    const st = mueble('librero', 3), todas = puestasPorApp(st, [])
+    expect(todas.some((x) => x.k === 'fondo' && /fondo \d+/.test(x.texto))).toBe(true)
+    expect(puestasPorApp(st, ['fondo']).some((x) => x.k === 'fondo')).toBe(false)
+    expect(puestasPorApp(st, ['*'])).toEqual([])
+    expect(usadosEn([])).toEqual({})
+  })
+})
+
+describe('un mueble partido en dos: los dos cuerpos suman lo del entero, y uno solo se cobra normal', () => {
+  const con = (key: string, v: Record<string, number>, o: Partial<BaseState['opts']> = {}): BaseState => { const b = mueble(key, 3); return { ...b, values: { ...b.values, ...v }, opts: { ...b.opts, ...o } } }
+  const pone = (st: BaseState, km = 0): QuoterDraft => draftDeForm({ ...formDeBase(st, biz, km), tv: 3 })
+  const vale = (st: BaseState, km = 0) => abre(pone(st, km)).price
+  /** Lo que se ve después de un cambio, ya con los dos cuerpos de acuerdo. */
+  const mueve = (e: Estado, pon: Partial<Estado> = {}) => { const x = cuadrado(e, pon, k(), biz), s = { ...e, ...x.pon }; return { e: s, c: calcular(s, k()), aviso: x.aviso, pon: x.pon } }
+  const lee = (d: QuoterDraft) => leerBorrador(d, k())
+  const parte = (st: BaseState, km = 0, mas: QuoterDraft = {}) => {
+    const c = abre({ ...pone(st, km), ...mas }), p = precioEnDos(enDosCuerpos(c.form, noCabe(c.form, biz)!, biz)!, c.shownName, biz)!
+    return { entero: c.price, p, ...mueve(lee({ ...draftDeForm(p.form), lines: p.linea ? [p.linea] : [] })) }
+  }
+  const alto = { alto: 2600 }, cambia = (e: Estado, v: Record<string, number>, o: Partial<BaseState['opts']> = {}) => { const c = calcular(e, k()), b = e.baseSnap!; return mueve(e, conMueble(e, c, k(), { ...b, values: { ...b.values, ...v }, opts: { ...b.opts, ...o } })) }
+  const edita = (e: Estado, i = 0) => mueve(lee(conLineaEnPantalla(e, calcular(e, k()), k(), i)))
+
+  it('quitar el de arriba: el de abajo se cobra como uno puesto desde cero y se avisa; al regresarlo, igual que antes', () => {
+    for (const km of [0, 10]) {
+      const { e, c, entero } = parte(con('ropero', alto), km), q = mueve(e, quitarDe(e, c, k(), 0).pon)
+      expect(c.price).toBe(entero)
+      expect([q.c.price, q.c.form.partido, q.e.lines.length]).toEqual([vale(con('ropero', { alto: 2200 }), km), undefined, 0])
+      expect(q.aviso).toMatch(/ya no va con su otro cuerpo: se cobra como mueble normal/)
+      expect(mueve({ ...q.e, lines: e.lines, partido: e.partido }).c.price).toBe(entero)
+    }
+  })
+  it('quitar el de abajo: el de arriba se cobra normal, esté el de abajo en pantalla o en la lista', () => {
+    const { e, c, p } = parte(con('ropero', alto)), { partido: _p, ...caja } = p.linea!.form, normal = abre(draftDeForm(caja)).price
+    expect(normal).toBeGreaterThan(p.linea!.priceCents)
+    const a = mueve(e, { partido: undefined, soloKey: calcular({ ...e, partido: undefined }, k()).soloNow })
+    expect([a.c.solo, a.c.price, a.aviso !== undefined]).toEqual([true, normal, true])
+    const x = edita(e), i = x.e.lines.findIndex((l) => l.form.partido?.cuerpo === 'abajo'), b = mueve(x.e, quitarDe(x.e, x.c, k(), i).pon)
+    expect([b.c.price, b.c.form.partido, b.e.lines]).toEqual([normal, undefined, []])
+    expect(c.price).toBe(x.c.price)
+  })
+  it('el ropero como viene, de 260 y de 300 de ancho, se parte y dice cuántas puertas lleva', () => {
+    for (const [key, ancho] of [['ropero', 2600], ['ropero', 3000], ['gabinete_multiusos', 2600]] as const) {
+      const { e, c, entero, p } = parte(con(key, { ancho }))
+      expect([key, noCabe(p.form, biz), p.linea, e.baseSnap!.opts.iguales, c.price]).toEqual([key, undefined, undefined, 2, entero])
+      const f0 = formDeBase(con(key, { ancho }), biz, 0)
+      expect(enDosCuerpos(f0, noCabe(f0, biz)!, biz)!.dice).toContain(`con ${p.form.base!.values.puertas} puertas cada uno`)
+      // Quitar una puerta nunca sube el precio; ponerla nunca lo baja.
+      const n = p.form.base!.values.puertas, precios = [0, 1, 2, 3, 4].map((d) => cambia(e, { puertas: d }).c.price)
+      if (key === 'ropero') expect(precios).toEqual([...precios].sort((a, b) => a - b))
+      expect(precios[n]).toBe(entero)
+    }
+  })
+  it('a lo ancho, una mitad sola se cobra como mueble normal y se avisa; tres son un entero y una mitad', () => {
+    const { e, c, entero } = parte(con('ropero', { ancho: 2600 })), uno = cambia(e, {}, { iguales: 1 }), tres = cambia(e, {}, { iguales: 3 }), normal = vale({ ...e.baseSnap!, opts: { ...e.baseSnap!.opts, iguales: 1 } })
+    expect([uno.c.price, tres.c.price, c.r0.warn]).toEqual([normal, entero + normal, undefined])
+    expect(uno.c.r0.warn).toMatch(/falta una mitad/)
+  })
+  it('editar el de arriba no pone «Mi precio» ni enseña un descuento, aunque se guarde', async () => {
+    const { e, entero } = parte(con('ropero', alto)), x = edita(e)
+    expect([x.e.mine, x.c.price, x.c.form.partido?.cuerpo]).toEqual([undefined, entero, 'arriba'])
+    const qs = []
+    for (let i = 0; i < 3; i++) qs.push(await saveQuoterQuote(biz, x.c.form, { customer: 'Ana', phone: '', description: '', delivery: '', iva: false, ivaRate: 16, lines: x.e.lines } as never))
+    expect([qs[0].quoter!.mine, qs[0].totalCents]).toEqual([undefined, entero])
+    // Ni aunque el dueño le ponga su precio a esa parte.
+    const conMio = qs.map((q) => ({ ...q, quoter: { ...q.quoter!, mine: { cents: 100000, sugCents: 130000 } } }))
+    for (const l of [qs, conMio]) expect([priceHabits(l), learnPrices(l)]).toEqual([[], []])
+    const y = mueve(lee(draftDeGuardada(biz, qs[0], await getQuoteItems(qs[0].id))!.draft))
+    expect([y.c.price, y.aviso]).toEqual([entero, undefined])
+  })
+  it('cambiar cualquiera de los dos los mueve a los dos, y suman el entero con ese cambio', () => {
+    const { e } = parte(con('ropero', alto))
+    const casos: [Record<string, number>, Partial<BaseState['opts']>][] = [[{ ancho: 1800 }, {}], [{ fondo: 500 }, {}], [{}, { iguales: 2 }], [{}, { frente: 'shaker' }], [{}, conTablero(e.baseSnap!.opts, 'mdf')]]
+    for (const [v, o] of casos) {
+      const quiere = vale(con('ropero', { ...alto, ...v }, o)), a = cambia(e, v, o), b = cambia(edita(e).e, v, o)
+      expect([v, o, a.c.price, b.c.price]).toEqual([v, o, quiere, quiere])
+      const caja = a.e.lines[0].form.base!, abajo = b.e.lines[0].form.base!
+      for (const [n, x] of Object.entries(v)) expect([caja.values[n], abajo.values[n]]).toEqual([x, x])
+      expect([caja.opts.iguales, abajo.opts.iguales, caja.opts.frente, abajo.opts.frente, caja.opts.tablero, abajo.opts.tablero]).toEqual([o.iguales ?? 1, o.iguales ?? 1, a.e.baseSnap!.opts.frente, a.e.baseSnap!.opts.frente, a.e.baseSnap!.opts.tablero, a.e.baseSnap!.opts.tablero])
+      // De regreso como estaba, cuesta lo de antes.
+      expect(cambia(a.e, e.baseSnap!.values, { frente: undefined, tablero: undefined, ...e.baseSnap!.opts }).c.price).toBe(calcular(e, k()).price)
+    }
+    // Más alto el de arriba: el entero es más alto. Un cajón arriba lo sube y quitarlo lo regresa.
+    const x = edita(e), mas = cambia(x.e, { alto: 600 }), quiere = vale(con('ropero', { alto: 2800 }))
+    expect(mas.c.price).toBe(quiere)
+    const caj = cambia(x.e, { cajones: 2 })
+    expect(caj.c.price).toBeGreaterThan(x.c.price)
+    expect(caj.c.r.priceCents).toBeGreaterThan(x.c.r.priceCents)
+    expect(cambia(caj.e, { cajones: 0 }).c.price).toBe(x.c.price)
+  })
+  it('la distancia se cobra una vez, la lleve el de abajo, el de arriba o la lista', () => {
+    const { e } = parte(con('ropero', alto)), lejos = vale(con('ropero', alto), 40), x = edita(e)
+    expect(mueve(e, { f: { ...e.f, km: '40' } }).c.price).toBe(lejos)
+    expect(mueve(x.e, { f: { ...x.e.f, km: '40' } }).c.price).toBe(lejos)
+    const { cfg, types, mats, over } = k(), c = calcular(e, k()), abajo = lineOf(cfg, types, c.form, mats, over)
+    for (const lines of [[...e.lines, abajo], [abajo, ...e.lines]]) {
+      const s = { ...e, lines, partido: undefined }, solo = { ...s, soloKey: calcular(s, k()).soloNow }
+      expect(mueve(solo, { lines: linesWithKm(cfg, types, lines, 40, mats, over) }).c.price).toBe(lejos)
+    }
+  })
+  it('partido a 40 km: el cuerpo que se edita enseña esa distancia, y cambiarla mueve el flete en vez de sumar otro', () => {
+    const st = con('ropero', alto), { e, entero } = parte(st, 40), x = edita(e), a = x.e.lines.findIndex((l) => l.form.partido?.cuerpo === 'abajo')
+    expect([x.c.form.partido?.cuerpo, x.e.f.km, x.e.lines[a].form.km, x.e.mine, x.pon, x.c.price]).toEqual(['arriba', '40', 0, undefined, {}, entero])
+    for (const km of [40, 10, 0]) expect([km, mueve(x.e, { f: { ...x.e.f, km: String(km) } }).c.price]).toEqual([km, vale(st, km)])
+    // De regreso al de abajo, la distancia se va con él; con 0 ya no hay flete en ninguno.
+    const y = edita(x.e, a)
+    expect([y.c.form.partido?.cuerpo, y.e.f.km, y.e.lines[0].form.km, y.e.mine, y.c.price]).toEqual(['abajo', '40', 0, undefined, entero])
+    expect(edita(mueve(x.e, { f: { ...x.e.f, km: '0' } }).e, a).c.price).toBe(vale(st))
+    // Con los dos en la lista también, y un precio puesto a mano no se pierde.
+    const { cfg, types, mats, over } = k(), abajo = lineOf(cfg, types, calcular(e, k()).form, mats, over), s = { ...e, lines: [{ ...abajo, priceCents: abajo.priceCents - 20000 }, ...e.lines], partido: undefined }, z = edita({ ...s, soloKey: calcular(s, k()).soloNow }, 1)
+    expect([z.e.f.km, z.c.price]).toEqual(['40', entero - 20000])
+    // Al pasar a la lista con el flete en el de arriba, cambiar la distancia sigue moviendo ese mismo.
+    const t = { ...x.e, lines: [...x.e.lines, lineOf(cfg, types, x.c.form, mats, over)], partido: undefined }, solo = { ...t, soloKey: calcular(t, k()).soloNow }
+    for (const km of [10, 0]) expect([km, mueve(solo, { lines: linesWithKm(cfg, types, solo.lines, km, mats, over) }).c.price]).toEqual([km, vale(st, km)])
+  })
+  it('subir los costos y luego editar un cuerpo de una guardada con flete no mueve el total', async () => {
+    const { e, c, entero } = parte(con('ropero', alto), 40), q = await saveQuoterQuote(biz, c.form, { customer: 'Ana', phone: '', description: '', delivery: '', iva: false, ivaRate: 16, lines: e.lines } as never)
+    biz = { ...biz, quoter: { ...biz.quoter, cfg: { ...k().cfg, hoja: 900 } } } as Business
+    const x = edita(lee(draftDeGuardada(biz, q, await getQuoteItems(q.id))!.draft))
+    expect([x.e.f.km, x.c.price]).toEqual(['40', entero])
+  })
+  it('lo que se le agrega al de arriba lo cobra el de arriba', () => {
+    const st = con('ropero', alto), { e } = parte(st), x = edita(e), mas = mueve(x.e, { f: { ...x.e.f, xmat: String(Number(x.e.f.xmat) + 500) } }), a = (s: Estado) => s.lines.find((l) => l.form.partido?.cuerpo === 'abajo')!.priceCents
+    expect(a(mas.e)).toBe(a(x.e))
+    expect(mas.c.price).toBeGreaterThan(x.c.price)
+    expect(mas.c.r.priceCents - x.c.r.priceCents).toBe(mas.c.price - x.c.price)
+    const d = pone(st), f0 = d.f as { xmat: string }
+    expect(mas.c.price).toBe(abre({ ...d, f: { ...f0, xmat: String(Number(f0.xmat) + 500) } } as QuoterDraft).price)
+  })
+  it('en todos los muebles: si sale «Partir en 2», parte y cuesta lo mismo; puertas, cabeceras y paneles no llevan otra caja encima', () => {
+    const { cfg, types, mats, over } = k(), vale1 = (g: QuoterForm) => calcQuote(cfg, types, g, mats, over).priceCents, mal: string[] = [], encima = new Set<string>()
+    for (const t of TEMPLATES) for (const campo of ['ancho', 'alto', 'fondo'].filter((x) => t.fields.some((y) => y.k === x))) for (const mm of [2450, 2600, 3600]) {
+      const g = formDeBase(con(t.key, { [campo]: mm }, { iguales: mm === 2600 ? 2 : 1 }), biz, mm === 2600 ? 40 : 0), x = noCabe(g, biz), dos = x && enDosCuerpos(g, x, biz)
+      if (!dos) continue
+      if (dos.arriba) encima.add(t.key)
+      const p = precioEnDos(dos, t.name, biz)
+      if (!p || vale1(p.form) + (p.linea?.priceCents ?? 0) !== vale1(g)) mal.push(`${t.key} ${campo} ${mm}`)
+    }
+    expect(mal).toEqual([])
+    expect(['puerta_mueble', 'puertas_closet', 'cabecera', 'panel_tv'].filter((x) => encima.has(x))).toEqual([])
+    expect(encima.has('ropero')).toBe(true)
+    // Aunque la cabecera lleve repisa (y con eso, fondo).
+    const cab = formDeBase(con('cabecera', { alto: 2600, repisa: 1 }), biz, 0)
+    expect(enDosCuerpos(cab, noCabe(cab, biz)!, biz)).toBeUndefined()
+  }, 60000)
+  it('editar el de arriba: el cliente sigue leyendo «Ropero: cuerpo de arriba»', async () => {
+    const { e, p } = parte(con('ropero', alto)), x = edita(e), abajo = x.e.lines.find((l) => l.form.partido?.cuerpo === 'abajo')!
+    expect(p.linea!.name).toMatch(/: cuerpo de arriba$/)
+    expect(x.c.shownName).toBe(p.linea!.name)
+    const q = await saveQuoterQuote(biz, x.c.form, { customer: 'Ana', phone: '', description: '', delivery: '', iva: false, ivaRate: 16, lines: x.e.lines } as never)
+    const nombres = [q.title, ...(await getQuoteItems(q.id)).map((i) => i.name)].join(' / ')
+    expect(nombres).toContain('cuerpo de arriba')
+    expect(nombres).not.toMatch(/caja libre|a la medida/i)
+    // De regreso a la lista tampoco pierde su nombre.
+    expect(edita(x.e, x.e.lines.indexOf(abajo)).e.lines[0].name).toBe(p.linea!.name)
+  })
+  it('el clóset corredizo y los que traen puertas sin decirlo en sus medidas llevan puertas en la caja de encima', () => {
+    for (const key of ['closet_corredizo', 'locker', 'cocinero']) {
+      const g = formDeBase(con(key, alto), biz, 0), d = enDosCuerpos(g, noCabe(g, biz)!, biz)!
+      expect([key, d.arriba!.base!.values.puertas > 0]).toEqual([key, true])
+    }
+    // Un librero abierto sigue sin puertas.
+    const l = formDeBase(con('librero', { ...alto, puertas: 0 }), biz, 0)
+    expect(enDosCuerpos(l, noCabe(l, biz)!, biz)!.arriba!.base!.values.puertas).toBe(0)
+  })
+  it('cambiar el ancho desde el de arriba y regresarlo deja las mismas puertas y el mismo precio', () => {
+    const { e, entero } = parte(con('ropero', alto)), x = edita(e), v0 = x.e.baseSnap!.values, a = cambia(x.e, { ancho: 1800 }), b = cambia(a.e, { ancho: v0.ancho })
+    expect(a.e.baseSnap!.values.puertas).toBe(cambia(e, { ancho: 1800 }).e.lines[0].form.base!.values.puertas)
+    expect([b.e.baseSnap!.values.puertas, b.e.baseSnap!.values.divisiones, b.c.price]).toEqual([v0.puertas, v0.divisiones, entero])
+    // Las que puso la persona se quedan.
+    const suya = cambia(x.e, { puertas: v0.puertas + 1 })
+    expect(cambia(suya.e, { ancho: 1800 }).e.baseSnap!.values.puertas).toBe(v0.puertas + 1)
+  })
+  it('las hojas movidas a mano siguen iguales al editar otro producto', () => {
+    const acomodo = (e: Estado) => { const c = calcular(e, k()); return acomodoDe(biz, e, c.form, c.solo, c.type.n) }
+    const otro = parte(con('ropero', alto)).e, buro = { ...lee(pone(con('ropero', {}))), lines: [lineOf(k().cfg, k().types, formDeBase(con('buro', {}), biz, 0))] } as Estado
+    for (const e of [otro, buro]) {
+      const a = acomodo(e), h = hojasDe(a), t = h.tableros[0], ult = t.plan.sheets.length - 1
+      // Se voltea el orden de las hojas: ningún acomodo automático lo deja así.
+      const mano = { ...t.plan, aMano: true, sheets: t.plan.sheets.map((s, i) => (i === ult ? { ...s, placed: s.placed.map((q) => ({ ...q })).reverse() } : s)) }
+      const plan = { at: 'x', tablero: { ...a.tableros[0].lector.paraGuardar(mano), ...(a.tableros.length > 1 && { mat: a.tableros[0].key }) } }
+      expect(hojasDe(a, plan).tableros[0].plan.aMano).toBe(true)
+      const y = lee(conLineaEnPantalla(e, calcular(e, k()), k(), 0)), b = acomodo(y), pasado = planEnOtroOrden(a, b, plan)
+      const ve = (x: typeof a, g: ReturnType<typeof hojasDe>) => g.tableros[0].plan.sheets.map((s) => s.placed.map((q) => [x.rows[q.i].n, q.x, q.y, q.w, q.h]))
+      expect(b.rows.map((r) => r.n)).not.toEqual(a.rows.map((r) => r.n))
+      expect(hojasDe(b, plan).tableros[0].plan.aMano).toBeFalsy()
+      expect(hojasDe(b, pasado).tableros[0].plan.aMano).toBe(true)
+      expect(ve(b, hojasDe(b, pasado))).toEqual(ve(a, hojasDe(a, plan)))
+    }
+    // Si ya no son las mismas piezas no se pasa nada.
+    expect(planEnOtroOrden(acomodo(buro), acomodo(otro), { at: 'x' })).toBeUndefined()
+  })
+  it('duplicar un cuerpo agrega un mueble normal y no toca a los otros dos', () => {
+    const { e, entero, p } = parte(con('ropero', alto)), { partido: _p, ...caja } = p.linea!.form, x = edita(e)
+    const a = mueve(e, { lines: [...e.lines, copiaDe(e.lines[0], k())] }), b = mueve(x.e, { lines: [...x.e.lines, copiaDe(x.e.lines[0], k())] })
+    expect([a.c.price, b.c.price]).toEqual([entero + abre(draftDeForm(caja)).price, entero + vale(con('ropero', { alto: 2200 }))])
+    expect([a.aviso, b.aviso]).toEqual([undefined, undefined])
+  })
+  it('«Cambiar el estilo de todos» deja lo del entero con ese estilo y no habla de un precio que nadie puso', () => {
+    const st = con('ropero', { ...alto, ancho: 1800 }), { e, c } = parte(st), shaker = { frente: 'shaker' } as Style, l = conEstilo(e.lines[0], shaker, biz)
+    const r = mueve(e, { ...conMueble(e, c, k(), restyle(e.baseSnap!, shaker)), lines: [l.linea] })
+    expect([l.suyo, r.c.price]).toEqual([false, vale(restyle(st, shaker))])
+    // Partido ya con ese estilo cuesta lo mismo.
+    expect(parte(restyle(st, shaker)).c.price).toBe(r.c.price)
+  })
+  it('con «Mi precio», al quitar un cuerpo el que queda guarda la misma proporción', () => {
+    const { e, p } = parte(con('ropero', alto)), s = { ...e, mine: { key: 'base:ropero', cents: Math.round((calcular(e, k()).r0.priceCents * 0.9) / 5000) * 5000, extras: [], sugCents: calcular(e, k()).r0.priceCents } }
+    expect(p.linea).toBeDefined()
+    const q = mueve(s, { lines: [] }), normal = vale(con('ropero', { alto: 2200 }))
+    expect(q.c.r0.priceCents).toBe(normal)
+    expect(Math.abs(q.c.price - normal * 0.9)).toBeLessThanOrEqual(5000)
+    expect(q.c.drift).toBe(false)
+  })
+  it('uno por medidas también: cambiar la cantidad o el largo, y quitar el de arriba', () => {
+    const d = { tv: 3, f: f({ type: 'librero', q: '1', km: '0' }), byMed: true, med: medForm({ ...DEFAULT_SPECS.librero, alto: 260 }) } as QuoterDraft, c = abre(d), g = noCabe(c.form, biz)!
+    const p = precioEnDos(enDosCuerpos(c.form, g, biz)!, c.shownName, biz)!, a = mueve(lee({ ...draftDeForm(p.form), lines: [p.linea!] }))
+    expect(a.c.price).toBe(c.price)
+    expect(mueve(a.e, { f: { ...a.e.f, q: '2' } }).c.price).toBe(abre({ ...d, f: f({ type: 'librero', q: '2', km: '0' }) } as QuoterDraft).price)
+    const x = cambia(edita(a.e).e, { ancho: 1200 })
+    expect(x.e.lines[0].form.med!.largo).toBe(120)
+    expect(x.c.price).toBe(abre({ ...d, med: medForm({ ...DEFAULT_SPECS.librero, alto: 260, largo: 120 }) } as QuoterDraft).price)
+    expect(mueve(a.e, { lines: [] }).c.price).toBe(abre({ ...d, med: medForm(p.form.med!) } as QuoterDraft).price)
+  })
+  it('subir los costos no mueve una guardada; lo que no está partido no se toca', async () => {
+    const { e, c, entero } = parte(con('ropero', alto)), q = await saveQuoterQuote(biz, c.form, { customer: 'Ana', phone: '', description: '', delivery: '', iva: false, ivaRate: 16, lines: e.lines } as never)
+    biz = { ...biz, quoter: { ...biz.quoter, cfg: { ...k().cfg, hoja: 900 } } } as Business
+    const y = mueve(lee(draftDeGuardada(biz, q, await getQuoteItems(q.id))!.draft))
+    expect([y.c.price, y.pon, y.aviso]).toEqual([entero, {}, undefined])
+    const z = lee({ ...pone(con('buro', {})), lines: [lineOf(k().cfg, k().types, formDeBase(mueble('comoda', 3), biz, 0))] })
+    expect(mueve(z).pon).toEqual({})
   })
 })

@@ -2,7 +2,7 @@
 // con la misma fórmula del cotizador. Los precios unitarios son estimados: cada taller pone los suyos en Mis costos.
 import type { QuoterConfig } from './quoter'
 
-export type SField = { k: string; label: string; def: number; unit?: string; choices?: [number, string][] }
+export type SField = { k: string; label: string; def: number; unit?: string; /** Lo normal en cm, para entender lo que se escribe en metros o milímetros. */ rango?: [number, number]; choices?: [number, string][] }
 export type SPrice = { k: string; label: string; def: number }
 /** Una línea de material: cantidad × precio unitario (pesos). */
 export type SLine = { n: string; qty: number; unit: string; price: number }
@@ -17,7 +17,7 @@ export type Part = { id: string; name: string; material: number; hours: number; 
 
 const up = Math.ceil
 const r2 = (x: number) => Math.round(x * 100) / 100
-const fld = (k: string, label: string, def: number, unit?: string): SField => ({ k, label, def, ...(unit && { unit }) })
+const fld = (k: string, label: string, def: number, unit?: string, rango?: [number, number]): SField => ({ k, label, def, ...(unit && { unit }), ...(rango && { rango }) })
 const pr = (k: string, label: string, def: number): SPrice => ({ k, label, def })
 const line = (n: string, qty: number, unit: string, price: number): SLine => ({ n, qty: r2(qty), unit, price })
 
@@ -27,7 +27,7 @@ export const SERVICES: Service[] = [
   {
     key: 'espejo', name: 'Espejo a la medida', desc: 'Se cobra por cm²: pon el ancho y el alto.', always: true,
     fields: [
-      fld('ancho', 'Ancho', 60, 'cm'), fld('alto', 'Alto', 100, 'cm'), fld('cantidad', 'Espejos iguales', 1),
+      fld('ancho', 'Ancho', 60, 'cm', [20, 240]), fld('alto', 'Alto', 100, 'cm', [20, 240]), fld('cantidad', 'Espejos iguales', 1),
       { k: 'canto', label: 'Canto', def: 0, choices: [[0, 'Canto matado (normal)'], [1, 'Canto pulido'], [2, 'Biselado']] },
       { k: 'inst', label: 'Colocación', def: 0, choices: [[0, 'Solo el espejo'], [1, 'Pegado en pared o mueble'], [2, 'Con marco de melamina']] },
     ],
@@ -125,7 +125,7 @@ export const SERVICES: Service[] = [
     key: 'resina', name: 'Mesa de resina / río', desc: 'Tabla de madera con río, cubierta de resina o relleno de grietas.',
     fields: [
       { k: 'tipo', label: 'Tipo', def: 1, choices: [[1, 'Mesa de río'], [2, 'Cubierta completa'], [3, 'Solo relleno de grietas']] },
-      fld('largo', 'Largo', 180, 'cm'), fld('ancho', 'Ancho', 90, 'cm'), fld('espesor', 'Espesor', 4, 'cm'), fld('rio', 'Ancho promedio del río', 20, 'cm'),
+      fld('largo', 'Largo', 180, 'cm', [40, 400]), fld('ancho', 'Ancho', 90, 'cm', [30, 150]), fld('espesor', 'Espesor', 4, 'cm', [1, 12]), fld('rio', 'Ancho promedio del río', 20, 'cm', [3, 100]),
       fld('madera', 'Madera (lo que te cuesta la tabla)', 0, '$'), { k: 'base', label: 'Base', def: 0, choices: [[0, 'Sin base'], [1, 'Madera'], [2, 'Metal']] },
     ],
     prices: [

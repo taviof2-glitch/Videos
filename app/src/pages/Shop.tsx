@@ -9,7 +9,7 @@ import { getContact } from '../data/contacts'
 import { findJob, listJobs, type JobItem } from '../data/jobs'
 import { qrSvg } from '../data/qr'
 import type { Business } from '../data/types'
-import { assemblySteps, cutPlan, drillPlans, furnitureWeight, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, type CutSheet, type DrillPlan, type ShopData } from '../data/workshop'
+import { assemblySteps, cutPlan, drillPlans, furnitureWeight, hasMarks, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, type CutSheet, type DrillPlan, type ShopData } from '../data/workshop'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
@@ -66,7 +66,7 @@ export default function Shop({ business }: { business: Business }) {
       {customer && <p className="muted">{customer} · {item.folio}</p>}
       <RefPhotoField id={item.id} r={refs.get(item.id)} readOnly />
       {units.length > 0 && (() => { const w = furnitureWeight(data.pieces, quoterSettings(business).cfg.esp, item.quote?.quoter?.base?.opts.tablero ?? 'melamina'); return <p className="muted">Pesa unos <strong>{w.kg} kg</strong> ya armado: {w.people === 1 ? 'lo carga una persona' : w.people >= 4 ? 'llévalo desarmado o entre 4' : `se carga entre ${w.people}`}.</p> })()}
-      <ToCutsButton pieces={data.pieces} title={item.title} color={item.quote?.color} plan={item.job.sheetPlan ?? item.quote?.quoter?.sheetPlan} {...((tablerosDe(data.pieces).length < 2 || item.job.rotate != null) && { veta: plan.veta })} obra={{ id: item.id, title: item.title }} className="btn ghost small" />
+      <ToCutsButton pieces={data.pieces} title={item.title} color={item.quote?.color} plan={(hasMarks(item.job) ? data.acomodo?.() : undefined) ?? item.job.sheetPlan ?? item.quote?.quoter?.sheetPlan} {...((tablerosDe(data.pieces).length < 2 || item.job.rotate != null) && { veta: plan.veta })} obra={{ id: item.id, title: item.title }} className="btn ghost small" />
       {editing ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing(false)} /></section> : <PiecesSource item={item} business={business} data={data} onEdit={() => setEditing(true)} />}
       {editing || units.length === 0 ? null : (
         <>

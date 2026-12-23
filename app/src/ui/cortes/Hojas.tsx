@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, Lock, Scissors, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Lock, Move, Scissors, Undo2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { edgeText, type BPiece, type Sheet, type SheetSpec } from '../../data/bases'
 import { hojaDe, lectorPlan } from '../../data/cutlist'
-import { pieceCodes, slotsDe, type PlanMode, type PlanOpts, type SavedPlan, type SheetPlan } from '../../data/sheetPlan'
+import { pieceCodes, slotsPara, soloSlot, type PlanMode, type PlanOpts, type SavedPlan, type SheetPlan } from '../../data/sheetPlan'
 import { sheetSvg } from '../sheetSvg'
+import { useAtras } from '../useAtras'
+import { aLaVista, BarraMover, conLugares, firma, lugaresEn, lugarTocado, noGira, poner, type Lugar, type Movida } from './Editor'
 import Pasos from './Pasos'
 
 export type HojasProps = { pieces: BPiece[]; sheet: SheetSpec; fondo?: SheetSpec; opts?: PlanOpts; plan?: SavedPlan; editable?: boolean; onPlan: (p: SavedPlan) => void; onClose?: () => void; titulo: string }
@@ -14,7 +16,6 @@ export type Grupo = { id: string; nombre: string; pieces: (BPiece & { caz?: numb
 export type Cortada = { /** Su lugar entre las hojas. */ n: number; sheet: Sheet }
 export type Slot = { sig: string; plan: SheetPlan }
 
-const savedOf = (s?: Slot): SavedPlan | undefined => s && { at: '', tablero: s }
 export const lectorDe = (g: Grupo) => lectorPlan(g.pieces, g.idx, g.spec, { ...g.opts, ...(g.cortadas?.length && { fijas: g.cortadas.map((c) => c.sheet) }) })
 const huella = (s: Sheet) => s.placed.map((p) => [p.i, p.x, p.y, p.w, p.h].join(',')).sort().join(';')
 
@@ -54,8 +55,8 @@ export function useAcomodo(grupos: Grupo[], guardado: Record<string, Slot | unde
   const igual = grupos.every((g) => previo[g.id] === guardado[g.id])
   if (!igual) setPrevio(guardado)
   const usa = igual ? previo : guardado
-  const planes = useMemo(() => Object.fromEntries(lectores.map(({ g, lector }) => [g.id, enSuLugar(lector(savedOf(usa[g.id])), g.cortadas)])), [lectores, usa])
-  const falta = lectores.find(({ g, lector }) => !lector.guardado(savedOf(guardado[g.id])))
+  const planes = useMemo(() => Object.fromEntries(lectores.map(({ g, lector }) => [g.id, enSuLugar(lector(soloSlot(usa[g.id])), g.cortadas)])), [lectores, usa])
+  const falta = lectores.find(({ g, lector }) => !lector.guardado(soloSlot(guardado[g.id])))
   const clave = falta ? `${falta.g.id} ${falta.lector.huella()}` : ''
   const ahora = useRef({ falta, onSlot })
   useEffect(() => { ahora.current = { falta, onSlot } })
@@ -106,28 +107,48 @@ export type VisorProps = {
   fmt?: (mm: number) => string; unidad?: string
   /** Marca o desmarca una hoja como ya cortada. Sin esto no sale el botón. */ onCortada?: (id: string, si: number, ya: boolean) => void
   /** Sin el botón de los cortes (cuando no se sabe el grueso del disco). */ sinPasos?: boolean
+  /** El acomodo con una pieza movida a mano (o el de antes, al deshacer). Sin esto las piezas no se mueven. */ onMano?: (id: string, plan: SheetPlan) => void
+  /** Olvida lo movido a mano y vuelve a buscar. */ onVolver?: (id: string) => void
   onClose?: () => void; pie?: ReactNode
 }
 
 /** Las hojas a pantalla completa: de pie en el teléfono, se pasa de una a otra con el dedo y se acercan. */
-export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm) => String(Math.round(mm * 10) / 10), unidad = 'mm', onCortada, sinPasos, onClose, pie }: VisorProps) {
+export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm) => String(Math.round(mm * 10) / 10), unidad = 'mm', onCortada, sinPasos, onMano, onVolver, onClose, pie }: VisorProps) {
   const todas = useMemo(() => grupos.flatMap((g) => { const plan = planes[g.id], ya = plan && lasCortadas(plan, g.cortadas); return (plan?.sheets ?? []).map((s, si) => ({ g, si, s, plan, ya: ya.has(si) })) }), [grupos, planes])
   const [quiere, setAt] = useState(() => Math.max(0, inicio ? todas.findIndex((t) => t.g.id === inicio.id && t.si === inicio.si) : 0))
   const [zoom, setZoom] = useState(1)
   const [pasos, setPasos] = useState(false)
-  const [sel, setSel] = useState<{ id: string; i: number }>()
-  const tira = useRef<HTMLDivElement>(null), dedos = useRef<{ d: number; z: number }>(undefined), toque = useRef(0), aqui = useRef(quiere)
+  const [sel, setSel] = useState<{ id: string; i: number; j: number }>()
+  const [movida, setMovida] = useState<Movida & { id: string; firma: string }>()
+  const [aviso, setAviso] = useState<{ t: string; mal?: boolean }>()
+  // Cómo estaba antes de cada movimiento. `sig`: solo sirve con las mismas piezas, opciones y hojas cortadas.
+  const [pila, setPila] = useState<{ id: string; sig: string; plan: SheetPlan }[]>([])
+  const [salto, setSalto] = useState(0)
+  const tira = useRef<HTMLDivElement>(null), dedos = useRef<{ d: number; z: number }>(undefined), toque = useRef(0), aqui = useRef(quiere), enfoca = useRef(''), yendo = useRef(false)
   const { w, h } = useVentana()
   const parada = h > w, at = Math.min(quiere, Math.max(0, todas.length - 1)), hoja = todas[at]
 
-  const ir = (n: number, suave = true) => { const to = Math.min(todas.length - 1, Math.max(0, n)); aqui.current = to; setAt(to); setZoom(1); setSel(undefined); tira.current?.scrollTo({ left: to * tira.current.clientWidth, behavior: suave ? 'smooth' : 'instant' }) }
+  // Si el acomodo cambió por otro lado, lo que se iba a mover ya no está en el mismo lugar.
+  const planM = movida && planes[movida.id], firmaM = useMemo(() => planM && firma(planM), [planM])
+  const mov = movida && firmaM === movida.firma ? movida : undefined, gm = mov && grupos.find((g) => g.id === mov.id)
+  const lugares = useMemo(() => new Map<number, Lugar[]>(mov && gm && planM ? planM.sheets.map((_, si) => [si, lugaresEn(gm, planM, mov, si)]) : []), [mov, gm, planM])
+  const delMov = !!mov && hoja?.g.id === mov.id
+
+  const hayAqui = (delMov && lugares.get(hoja.si)) || [], girada = hayAqui[0]?.girar ?? !!mov?.girar
+  const dejar = (tecla = false) => { if (tecla && mov) enfoca.current = `.hojas-una [data-j="${mov.j}"]`; setMovida(undefined); setAviso(undefined) }
+  const ir = (n: number, suave = true) => { const to = Math.min(todas.length - 1, Math.max(0, n)); aqui.current = to; yendo.current = suave; setAt(to); setZoom(1); setAviso(undefined); if (!mov) setSel(undefined); tira.current?.scrollTo({ left: to * tira.current.clientWidth, behavior: suave ? 'smooth' : 'instant' }) }
   // Al abrir, al regresar de los pasos o al girar el teléfono, la tira se para en la hoja que toca.
-  useEffect(() => { if (!pasos) tira.current?.scrollTo({ left: aqui.current * tira.current.clientWidth, behavior: 'instant' }) }, [pasos, w])
+  useEffect(() => { if (!pasos) tira.current?.scrollTo({ left: aqui.current * tira.current.clientWidth, behavior: 'instant' }) }, [pasos, w, salto])
+  // Con el teclado, el foco sigue a la pieza aunque el dibujo se haya vuelto a hacer.
+  useEffect(() => { if (!enfoca.current) return; const x = [...document.querySelectorAll<HTMLElement>(enfoca.current)].find((e) => !e.closest('[aria-hidden=true]')); enfoca.current = ''; x?.focus({ preventScroll: true }) })
   // Lo de atrás no se alcanza con el teclado ni con el lector de pantalla mientras están abiertas.
-  useEffect(() => { const r = document.getElementById('root'); if (!r || r.inert) return; r.inert = true; return () => { r.inert = false } }, [])
+  // Al cerrar, el foco regresa al botón que las abrió.
+  const [de] = useState(() => document.activeElement as HTMLElement | null)
+  useAtras(true, () => onClose?.())
+  useEffect(() => { const r = document.getElementById('root'), habia = r?.inert; if (r && !habia) r.inert = true; return () => { if (r && !habia) r.inert = false; if (de?.isConnected) de.focus({ preventScroll: true }) } }, [de])
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { if (pasos) setPasos(false); else onClose?.() }
+      if (e.key === 'Escape') { if (pasos) setPasos(false); else if (mov) dejar(true); else onClose?.() }
       else if (!pasos && e.key === 'ArrowRight') ir(at + 1)
       else if (!pasos && e.key === 'ArrowLeft') ir(at - 1)
     }
@@ -139,28 +160,118 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
     const L = t.s.size?.l ?? t.g.spec.l, A = t.s.size?.a ?? t.g.spec.a, [W, H] = parada ? [A, L] : [L, A]
     // 12 px en la pantalla, con lo que está acercado.
     const min = Math.max(18, Math.min(140, (12 * Math.max((W + 120) / (w - 16), (H + 60) / Math.max(200, h - 230))) / (n === at ? zoom : 1)))
-    return sheetSvg({ material: { id: `v${n}`, l: t.g.spec.l, a: t.g.spec.a, veta: !!t.g.opts.veta }, pieces: t.g.pieces, layout: t.plan }, t.si, t.g.cods, { fmt, parada, min, sel: sel?.id === t.g.id ? sel.i : -1, cortada: t.ya })
-  }), [todas, at, parada, w, h, zoom, fmt, sel])
+    const suya = !!mov && t.g.id === mov.id
+    const svg = sheetSvg({ material: { id: `v${n}`, l: t.g.spec.l, a: t.g.spec.a, veta: !!t.g.opts.veta }, pieces: t.g.pieces, layout: t.plan }, t.si, t.g.cods, { fmt, parada, min, sel: !mov && sel?.id === t.g.id ? sel.i : -1, cortada: t.ya, ...(mov && { corte: { n: 0, piezas: suya && mov.de === t.si ? [mov.j] : [] } }) })
+    // Solo la hoja que se ve se toca con el teclado.
+    return onMano && n === at ? conLugares(svg, mov && aLaVista((suya && lugares.get(t.si)) || []), { parada, ancho: A, hoja: nombreHoja(t.plan, t.si), fmt, unidad }) : svg
+  }), [todas, at, parada, w, h, zoom, fmt, unidad, sel, mov, lugares, onMano])
 
   const lejos = (t: React.TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+  const huellaDe = (g: Grupo) => lectorDe(g).huella()
+  /** Guarda el acomodo nuevo, deja cómo volver y se para en la hoja `n` de su material. */
+  const queda = (g: Grupo, antes: SheetPlan | undefined, plan: SheetPlan, si: number) => {
+    if (antes) setPila((p) => [...p.slice(-29), { id: g.id, sig: huellaDe(g), plan: antes }])
+    onMano?.(g.id, plan)
+    aqui.current = todas.findIndex((t) => t.g.id === g.id) + si
+    setAt(aqui.current); setSalto((n) => n + 1); setZoom(1); setMovida(undefined); toque.current = 0
+  }
+  const ponla = (a: number, s: Pick<Lugar, 'x' | 'y' | 'girar'>, tecla = false) => {
+    if (!mov || !gm || !planM) return
+    const r = poner(gm, planM, mov, a, s)
+    if ('error' in r) return setAviso({ t: r.error, mal: true })
+    const antes = planM.sheets.length, hay = r.plan.sheets.length, donde = nombreHoja(r.plan, r.si)
+    queda(gm, planM, r.plan, r.si)
+    setSel({ id: gm.id, i: planM.sheets[mov.de].placed[mov.j].i, j: r.j })
+    if (tecla) enfoca.current = `.hojas-una [data-j="${r.j}"]`
+    setAviso({ t: `Listo, quedó en la ${donde}.${hay === antes ? '' : ` Ahora ${hay === 1 ? 'es 1 hoja' : `son ${hay} hojas`}${hay < antes ? ', una menos' : ', una más'}.`}` })
+  }
+  /** Dónde se tocó, en mm de la hoja, y cuántos mm tapa la punta del dedo. */
+  const enMm = (e: React.MouseEvent) => {
+    const m = e.currentTarget.querySelector('svg')?.getScreenCTM()
+    if (!m) return undefined
+    const d = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse())
+    return { ...(parada ? { x: d.y, y: (hoja.s.size?.a ?? hoja.g.spec.a) - d.x } : { x: d.x, y: d.y }), dedo: 14 / m.a }
+  }
+  /** Tocar la hoja mientras se mueve: el lugar más cercano al dedo, o por qué ahí no se puede. */
+  const tocarLugar = (e: React.MouseEvent) => {
+    if (!mov || !planM) return
+    if (!delMov) return setAviso({ t: 'Esta hoja es de otro material.', mal: true })
+    const d = enMm(e), A = hoja.s.size?.a ?? hoja.g.spec.a
+    if (!d) return
+    const { x, y } = d, hay = lugares.get(hoja.si) ?? [], s = lugarTocado(hay, x, y, d.dedo)
+    if (s) return ponla(hoja.si, s)
+    const q = planM.sheets[mov.de].placed[mov.j]
+    if (hoja.si === mov.de && x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.h) return dejar()
+    const girar = girada, [pw, ph] = girar ? [q.h, q.w] : [q.w, q.h], r = hoja.s.size ? 0 : hoja.g.spec.refile, L = hoja.s.size?.l ?? hoja.g.spec.l
+    const centro = { x: Math.max(r, Math.min(L - r - pw, x - pw / 2)), y: Math.max(r, Math.min(A - r - ph, y - ph / 2)), girar }
+    const p = poner(hoja.g, planM, mov, hoja.si, centro)
+    // Suelta en medio sí se podría, pero se cortaría de más: va pegada en el lugar más cercano.
+    if ('plan' in p) return ponla(hoja.si, lugarTocado(hay, x, y, Infinity) ?? centro)
+    setAviso({ t: p.error, mal: true })
+  }
+  const mover = (tecla: boolean) => {
+    if (!sel || !hoja) return
+    setMovida({ id: hoja.g.id, de: hoja.si, j: sel.j, girar: false, firma: firma(hoja.plan) }); setAviso(undefined)
+    if (tecla) enfoca.current = '.hojas-una .lugar, .hojas-hace .btn'
+  }
+  const girar = () => {
+    if (!mov || !gm || !planM) return
+    const no = noGira(gm, planM, mov)
+    if (no) return setAviso({ t: no, mal: true })
+    // Se gira respecto a como se está viendo: si ya salió girada porque así cabe, vuelve a su sentido.
+    setAviso(undefined); setMovida({ ...mov, girar: !girada })
+  }
+  const teclaEnHoja = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    const x = (e.target as Element).closest('[data-lugar], [data-j]')
+    if (!x) return
+    e.preventDefault()
+    const n = x.getAttribute('data-lugar'), s = n != null && aLaVista(lugares.get(hoja.si) ?? [])[Number(n)]
+    if (s) ponla(hoja.si, s, true)
+    else if (n == null && !mov) { escoge(Number(x.getAttribute('data-j'))); enfoca.current = `.hojas-una [data-j="${x.getAttribute('data-j')}"]` }
+  }
+  const escoge = (j?: number) => {
+    const i = j === undefined ? undefined : hoja.s.placed[j]?.i
+    setAviso(undefined)
+    setSel(i === undefined || j === undefined || (sel?.i === i && sel.j === j && sel.id === hoja.g.id) ? undefined : { id: hoja.g.id, i, j })
+  }
   const tocar = (e: React.MouseEvent) => {
+    if (mov) return tocarLugar(e)
     // Dos toques seguidos acercan y alejan.
     const now = e.timeStamp
     if (now - toque.current < 300) { toque.current = 0; setZoom(zoom > 1 ? 1 : 2.6); return }
     toque.current = now
-    const i = (e.target as Element).closest('[data-i]')?.getAttribute('data-i')
-    setSel(i == null || (sel?.i === Number(i) && sel.id === hoja.g.id) ? undefined : { id: hoja.g.id, i: Number(i) })
+    // Las tiras angostas casi no se atinan: también valen su letra del margen y la pieza más cercana al dedo.
+    const x = (e.target as Element).closest('[data-j], [data-cod], [data-guia]'), n = x?.getAttribute('data-j') ?? x?.getAttribute('data-cod') ?? x?.getAttribute('data-guia'), d = enMm(e)
+    const cerca = n == null && d ? lugarTocado(hoja.s.placed.map((q) => ({ ...q, girar: false })), d.x, d.y, d.dedo) : undefined
+    escoge(n != null ? Number(n) : cerca && hoja.s.placed.findIndex((q) => q.x === cerca.x && q.y === cerca.y))
   }
   const ya = !!hoja?.ya
   const nombre = hoja ? nombreHoja(hoja.plan, hoja.si) : ''
   const delMaterial = hoja ? hoja.plan.sheets.filter((s) => !!s.size === !!hoja.s.size).length : 0
   const p = sel && hoja && sel.id === hoja.g.id ? hoja.g.pieces[sel.i] : undefined
+  const mueve = !!onMano && !!p && !ya
+  const ultima = hoja && pila[pila.length - 1]?.id === hoja.g.id ? pila[pila.length - 1] : undefined
+  const antes = ultima && ultima.sig === huellaDe(hoja.g) ? ultima : undefined
+  const deshacer = () => {
+    if (!antes) return
+    setPila(pila.slice(0, -1)); setSel(undefined)
+    queda(hoja.g, undefined, antes.plan, Math.min(hoja.si, antes.plan.sheets.length - 1))
+    setAviso({ t: 'Listo, se deshizo.' })
+  }
+  const volver = () => {
+    if (!hoja) return
+    setPila([...pila.slice(-29), { id: hoja.g.id, sig: huellaDe(hoja.g), plan: hoja.plan }]); setSel(undefined); setAviso(undefined)
+    onVolver?.(hoja.g.id)
+  }
   const cerca = ZOOMS.find((z) => z > zoom + 0.05), menos = [...ZOOMS].reverse().find((z) => z < zoom - 0.05)
+
+  const nav = todas.length > 1 && <div className="hojas-nav"><button type="button" className="icon-btn" aria-label="Hoja anterior" disabled={at === 0} onClick={() => ir(at - 1)}><ChevronLeft aria-hidden /></button><span className="num">{at + 1} / {todas.length}</span><button type="button" className="icon-btn" aria-label="Hoja siguiente" disabled={at === todas.length - 1} onClick={() => ir(at + 1)}><ChevronRight aria-hidden /></button></div>
 
   return createPortal(
     <div className="hojas" role="dialog" aria-modal="true" aria-label={titulo}>
       <header>
-        <div className="grow"><strong>{pasos ? 'Cortes · ' : ''}{nombre || titulo}{hoja && delMaterial > 1 ? ` de ${delMaterial}` : ''}{ya && <span className="hoja-ya"><Lock aria-hidden /> Cortada</span>}</strong><small className="muted">{hoja ? `${grupos.length > 1 ? `${hoja.g.nombre} · ` : ''}${hoja.s.usedPct} % aprovechado` : titulo}</small></div>
+        <div className="grow"><strong>{pasos ? 'Cortes · ' : ''}{nombre || titulo}{hoja && delMaterial > 1 ? ` de ${delMaterial}` : ''}{ya && <span className="hoja-ya"><Lock aria-hidden /> Cortada</span>}{hoja?.plan.aMano && !pasos && <span className="hoja-mano">A mano</span>}</strong><small className="muted">{hoja ? `${grupos.length > 1 ? `${hoja.g.nombre} · ` : ''}${hoja.s.usedPct} % aprovechado` : titulo}</small></div>
         {!pasos && <><button type="button" className="icon-btn" aria-label="Alejar" disabled={!menos} onClick={() => setZoom(menos ?? 1)}><ZoomOut aria-hidden /></button>
         <button type="button" className="icon-btn" aria-label="Acercar" disabled={!cerca} onClick={() => setZoom(cerca ?? MAX_ZOOM)}><ZoomIn aria-hidden /></button></>}
         {(pasos || onClose) && <button type="button" className="icon-btn" aria-label={pasos ? 'Regresar a la hoja' : 'Cerrar'} autoFocus onClick={() => (pasos ? setPasos(false) : onClose?.())}><X aria-hidden /></button>}
@@ -170,23 +281,36 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
           onListo={() => { setPasos(false); if (!ya) onCortada?.(hoja.g.id, hoja.si, true); aqui.current = Math.min(todas.length - 1, at + 1); setAt(aqui.current) }} />
       ) : <>
         <div className={`hojas-tira ${zoom > 1 ? 'cerca' : ''}`} ref={tira}
-          onScroll={(e) => { if (zoom > 1) return; const n = Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)); if (n !== aqui.current && n < todas.length) { aqui.current = n; setAt(n); setSel(undefined) } }}
-          onTouchStart={(e) => { dedos.current = e.touches.length === 2 ? { d: lejos(e.touches), z: zoom } : undefined }}
+          onScroll={(e) => { if (zoom > 1) return; const n = Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth))
+            // Mientras la tira corre a la hoja pedida, las que pasan de largo no cuentan.
+            if (yendo.current) { if (n === aqui.current) yendo.current = false; return }
+            if (n !== aqui.current && n < todas.length) { aqui.current = n; setAt(n); setAviso(undefined); if (!mov) setSel(undefined) } }}
+          onWheel={() => { yendo.current = false }} onPointerDown={() => { yendo.current = false }}
+          onTouchStart={(e) => { yendo.current = false; dedos.current = e.touches.length === 2 ? { d: lejos(e.touches), z: zoom } : undefined }}
           onTouchMove={(e) => { const x = dedos.current; if (x && e.touches.length === 2) setZoom(Math.min(MAX_ZOOM, Math.max(1, Math.round(((x.z * lejos(e.touches)) / x.d) * 10) / 10))) }}>
           {todas.map((t, n) => (
             <div key={`${t.g.id}${t.si}`} className="hojas-una" aria-hidden={n !== at}>
-              <div style={n === at && zoom > 1 ? { width: `${zoom * 100}%`, height: `${zoom * 100}%` } : undefined} onClick={n === at ? tocar : undefined} dangerouslySetInnerHTML={{ __html: dibujos[n] }} />
+              <div style={n === at && zoom > 1 ? { width: `${zoom * 100}%`, height: `${zoom * 100}%` } : undefined} onClick={n === at ? tocar : undefined} onKeyDown={n === at && onMano ? teclaEnHoja : undefined} dangerouslySetInnerHTML={{ __html: dibujos[n] }} />
             </div>
           ))}
         </div>
         <footer>
-          <p className="hojas-dice" role="status">{p ? <><b>{hoja.g.cods[sel!.i]}</b> {p.n} · {fmt(p.l)} × {fmt(p.a)} {unidad} · {hoja.s.placed.filter((q) => q.i === sel!.i).length} en esta hoja · {edgeText(p.e)}{p.ranura ? ' · ranura' : ''}</> : buscando ? 'Buscando un acomodo mejor…' : 'Toca una pieza para ver cuál es.'}</p>
-          {todas.length > 1 && <div className="hojas-nav"><button type="button" className="icon-btn" aria-label="Hoja anterior" disabled={at === 0} onClick={() => ir(at - 1)}><ChevronLeft aria-hidden /></button><span className="num">{at + 1} / {todas.length}</span><button type="button" className="icon-btn" aria-label="Hoja siguiente" disabled={at === todas.length - 1} onClick={() => ir(at + 1)}><ChevronRight aria-hidden /></button></div>}
-          {!(sinPasos && !onCortada) && <div className="hojas-hace">
+          {mov && gm && planM ? <BarraMover titulo={<>Mover <b>{gm.cods[planM.sheets[mov.de].placed[mov.j].i]}</b> {gm.pieces[planM.sheets[mov.de].placed[mov.j].i].n}</>}
+            dice={aviso?.t ?? (!delMov ? 'Esta hoja es de otro material.' : hayAqui.length ? `${girada !== mov.girar ? `${mov.girar ? 'Girada' : 'Sin girar'} no cabe en esta hoja. ` : ''}Toca un lugar marcado para ponerla${girada ? ' girada' : ''}.` : ya ? 'Esta hoja ya la cortaste.' : `En esta hoja no cabe${mov.de === hoja.si ? ' en otro lugar' : ''}.`)} mal={aviso?.mal} girada={girada}
+            hojas={[...lugares].filter(([, l]) => l.length).map(([si]) => ({ si, nombre: nombreHoja(planM, si) }))} aqui={delMov ? hoja.si : -1}
+            onHoja={(si) => ir(todas.findIndex((t) => t.g.id === mov.id) + si)} onGirar={girar} onCancelar={() => dejar(true)}
+            onNueva={planM.sheets[mov.de].placed.length > 1 || planM.sheets[mov.de].size ? () => { const s = lugaresEn(gm, planM, mov, planM.sheets.length)[0]; if (s) ponla(planM.sheets.length, s); else setAviso({ t: 'No cabe en una hoja nueva.', mal: true }) } : undefined}>{nav}</BarraMover>
+          : <p className="hojas-dice" role="status">{aviso ? aviso.t : p ? <><b>{hoja.g.cods[sel!.i]}</b> {p.n} · {fmt(p.l)} × {fmt(p.a)} {unidad} · {hoja.s.placed.filter((q) => q.i === sel!.i).length} en esta hoja · {edgeText(p.e)}{p.ranura ? ' · ranura' : ''}</> : buscando ? 'Buscando un acomodo mejor…' : onMano && !ya ? 'Toca una pieza para verla o moverla.' : 'Toca una pieza para ver cuál es.'}</p>}
+          {!mov && nav}
+          {!mov && !(sinPasos && !onCortada && !mueve) && <div className="hojas-hace">
             {!sinPasos && <button type="button" className="btn primary" onClick={() => { setZoom(1); setPasos(true) }}><Scissors aria-hidden /> Cortar paso a paso</button>}
-            {onCortada && <button type="button" className="btn ghost" aria-pressed={ya} onClick={() => onCortada(hoja.g.id, hoja.si, !ya)}><Lock aria-hidden /> {ya ? 'Quitar la marca' : 'Ya la corté'}</button>}
+            {mueve ? <button type="button" className="btn ghost" disabled={buscando} onClick={(e) => mover(e.detail === 0)}><Move aria-hidden /> Mover</button> : onCortada && <button type="button" className="btn ghost" aria-pressed={ya} onClick={() => onCortada(hoja.g.id, hoja.si, !ya)}><Lock aria-hidden /> {ya ? 'Quitar la marca' : 'Ya la corté'}</button>}
           </div>}
-          {pie}
+          {!mov && onMano && (antes || hoja.plan.aMano) && <div className="hojas-hace">
+            {antes && <button type="button" className="btn ghost small" onClick={deshacer}><Undo2 aria-hidden /> Deshacer</button>}
+            {hoja.plan.aMano && onVolver && <button type="button" className="btn ghost small wrap" onClick={volver}>Volver al acomodo de la app</button>}
+          </div>}
+          {!mov && pie}
         </footer>
       </>}
     </div>, document.body)
@@ -197,7 +321,8 @@ export function Hojas({ pieces, sheet, fondo, opts, plan, editable = false, onPl
   const [mio, setMio] = useState<{ goal?: 'hojas' | 'cortes'; mode?: PlanMode }>({})
   // El que se traía al abrir se queda para poder regresar a él.
   const [traia] = useState(plan)
-  const [hechos, setHechos] = useState<Record<string, Slot>>({})
+  // `null`: el guardado se soltó para volver al de la app.
+  const [hechos, setHechos] = useState<Record<string, Slot | null>>({})
   const base = useMemo((): Grupo[] => {
     const cods = pieceCodes(pieces), de = (mdf: boolean) => pieces.flatMap((p, i) => (!!p.mdf === mdf && p.q > 0 ? [i] : []))
     const { stock: _s, stockRefile: _r, fijas: _f, ...delFondo } = opts ?? {}
@@ -208,7 +333,7 @@ export function Hojas({ pieces, sheet, fondo, opts, plan, editable = false, onPl
   }, [pieces, sheet, fondo, opts])
   const grupos = useMemo(() => (mio.goal ? base.map((g) => ({ ...g, opts: { ...g.opts, ...mio } })) : base), [base, mio])
   /** El que ya se tiene para estas opciones: el buscado aquí o el que se traía. */
-  const tengo = (g: Grupo): Slot | undefined => { const l = lectorDe(g); return hechos[`${g.id} ${l.huella()}`] ?? slotsDe(traia).find((x) => x && l.guardado({ at: '', tablero: x })) }
+  const tengo = (g: Grupo): Slot | undefined => { const l = lectorDe(g), h = hechos[`${g.id} ${l.huella()}`]; return h !== undefined ? h ?? undefined : slotsPara(traia, { fondo: g.id === 'fondo' }).find((x) => l.guardado(soloSlot(x))) }
   const guardado = Object.fromEntries(grupos.map((g) => [g.id, tengo(g)]))
   const ultimo = useRef<SavedPlan | undefined>(plan)
   // La pantalla que abre las hojas conoce sus piezas con sus opciones de siempre: con esa huella se le regresa.
@@ -218,15 +343,24 @@ export function Hojas({ pieces, sheet, fondo, opts, plan, editable = false, onPl
     ultimo.current = { ...ultimo.current, at: new Date().toISOString(), [id]: lectorDe(g).paraGuardar(p) }
     onPlan(ultimo.current)
   }
-  const { planes, buscando } = useAcomodo(grupos, guardado, (id, s) => {
+  const guarda = (id: string, s: Slot) => {
     const g = grupos.find((x) => x.id === id)!
     setHechos((h) => ({ ...h, [`${id} ${s.sig}`]: s }))
     regresa(id, lectorDe(g).deGuardado(s.plan))
-  })
+  }
+  // Lo que se movió a mano manda: una búsqueda que apenas va terminando no lo cambia.
+  const { planes, buscando } = useAcomodo(grupos, guardado, (id, s) => { if (!hechos[`${id} ${s.sig}`]?.plan.aMano) guarda(id, s) })
+  const volver = (id: string) => {
+    const g = grupos.find((x) => x.id === id)!
+    setHechos((h) => ({ ...h, [`${id} ${lectorDe(g).huella()}`]: null }))
+    // Mientras se busca, quien abrió las hojas ya no se queda con el de a mano.
+    ultimo.current = { ...ultimo.current, at: new Date().toISOString(), [id]: undefined }
+    onPlan(ultimo.current)
+  }
   const elegir = (o: { goal: 'hojas' | 'cortes'; mode: 'auto' | 'largo' | 'ancho' }) => {
     setMio(o)
     // Uno ya buscado con esas opciones se usa de una vez; si no, se busca y se regresa al terminar.
     for (const g of base) { const c = { ...g, opts: { ...g.opts, ...o } }, s = tengo(c); if (s) regresa(g.id, lectorDe(c).deGuardado(s.plan)) }
   }
-  return <VisorHojas titulo={titulo} grupos={grupos} planes={planes} buscando={buscando} onClose={onClose} pie={editable ? <EligeAcomodo goal={mio.goal ?? opts?.goal} mode={mio.mode ?? opts?.mode} onChange={elegir} /> : undefined} />
+  return <VisorHojas titulo={titulo} grupos={grupos} planes={planes} buscando={buscando} onClose={onClose} {...(editable && { onMano: (id: string, plan: SheetPlan) => guarda(id, lectorDe(grupos.find((x) => x.id === id)!).paraGuardar(plan)), onVolver: volver })} pie={editable ? <EligeAcomodo goal={mio.goal ?? opts?.goal} mode={mio.mode ?? opts?.mode} onChange={elegir} /> : undefined} />
 }
