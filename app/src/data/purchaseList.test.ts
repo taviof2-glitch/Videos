@@ -7,7 +7,7 @@ import { startJob, updateJob } from './jobs'
 import { materialNeeds } from './materialNeeds'
 import { createQuote } from './quotes'
 import { saveMaterial } from './materials'
-import { bySupplier, matchingOffcuts, orderMessage, purchaseList, syncQuoterPrices } from './purchaseList'
+import { bySupplier, matchingOffcuts, orderMessage, orderRows, purchaseList, syncQuoterPrices } from './purchaseList'
 import { quoterSettings, saveQuoterQuote } from './quoter'
 
 let bizId: string
@@ -70,5 +70,26 @@ describe('pedido de material', () => {
     // Sin color en el nombre no se adivina, y los herrajes no llevan retazos.
     expect(matchingOffcuts('Hoja de melamina 15 mm', b)).toBe(0)
     expect(matchingOffcuts('Jaladera blanca', b)).toBe(0)
+  })
+})
+
+describe('pedido con lo apuntado a mano', () => {
+  const calc = [
+    { key: 'h', name: 'Hoja de melamina de 15 mm, color Blanco', unit: 'hojas', need: 3, have: 0, buy: 3, materialId: '', supplier: 'Maderas Tepa', priceCents: 0, jobs: [] },
+    { key: 'b', name: 'Bisagras', unit: 'piezas', need: 8, have: 0, buy: 8, materialId: '', supplier: '', priceCents: 0, jobs: [] },
+  ]
+  const mine = [{ id: '1', text: '2 hojas blanco 15', order: 4 }, { id: '2', text: 'resistol', order: 3 }, { id: '3', text: 'lija 100', order: 2, supplier: 'Ferretería' }, { id: '4', text: 'cinta', order: 1, done: '2026-12-20' }]
+
+  it('junta lo del proveedor y no marca lo que parece repetido', () => {
+    expect(orderRows('maderas tepa', calc, mine).map((r) => [r.text, r.from, r.on, r.alike?.key])).toEqual([
+      ['3 hojas de melamina de 15 mm, color Blanco', 'obras', true, undefined], ['8 bisagras', 'obras', false, undefined],
+      ['2 hojas blanco 15', 'lista', false, 'h'], ['resistol', 'lista', true, undefined],
+    ])
+    expect(orderRows('Ferretería', calc, mine).map((r) => r.text)).toEqual(['8 bisagras', '2 hojas blanco 15', 'resistol', 'lija 100'])
+    expect(orderRows('Maderas Tepa', calc, [{ ...mine[0], apart: true }])[2]).toMatchObject({ on: true })
+  })
+
+  it('en el mensaje lo apuntado va como se escribió', () => {
+    expect(orderMessage('House Lite', [calc[1]], ['2 hojas blanco 15']).split('\n').slice(1, 3)).toEqual(['• 8 bisagras', '• 2 hojas blanco 15'])
   })
 })

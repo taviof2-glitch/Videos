@@ -331,6 +331,8 @@ export function entrar(x: QuoteInbox, hoy: Hoy, business: Business, products: Pr
     const base: QuoterDraft = modo === 'puesto' ? { ...d, mine: undefined } : otroCliente ? {} : { iva: d.iva }
     draft = { ...base, ...(first ? pieza(aparte && first.km === 0 ? { ...first, km: aparte } : first, modo === 'puesto') : { soloKey: '*' }), lines: [...(modo === 'puesto' ? lines : []), ...mas], quoteId: undefined }
   }
+  const notas = [...(modo === 'agregado' || modo === 'cambiado' ? (d.notas as string[] | undefined) ?? [] : []), ...(x.nota ? [x.nota] : [])]
+  draft.notas = notas.length ? [...new Set(notas)] : undefined
   // Los datos del cliente solo llenan lo que está vacío.
   const c = x.client
   if (c?.nombre && !llano(draft.customer)) draft.customer = c.nombre
@@ -422,6 +424,8 @@ export type Estado = {
   plan?: SavedPlan
   /** Una guardada de antes: su mueble con veta y el liso siguen en las mismas hojas. */
   juntas?: boolean
+  /** Las notas de medidas de donde salió: al guardar quedan ligadas a la cotización. */
+  notas?: string[]
 }
 export type Conf = ReturnType<typeof quoterSettings>
 
@@ -452,7 +456,7 @@ export function leerBorrador(d: QuoterDraft, k: Conf, px: QuoterExtras = {}, ser
     board: pick(d, 'board', DEFAULT_BOARD), tablas: pick(d, 'tablas', DEFAULT_TABLAS), recep: pick(d, 'recep', DEFAULT_RECEPTION), nido: pick(d, 'nido', DEFAULT_BASE),
     picnic: startSpec(d, 'picnic', DEFAULT_PICNIC, px.picnic), tapiz: startSpec(d, 'tapiz', DEFAULT_TAPIZ, px.tapiz), tarima: startSpec(d, 'tarima', DEFAULT_TARIMA, px.tarima), anuncio: startSpec(d, 'anuncio', DEFAULT_ANUNCIO, px.anuncio),
     baseSnap: pick<BaseState | undefined>(d, 'baseSnap', undefined), serv: sv && SERVICES.some((x) => x.key === sv.key) ? sv : { key: uno.key, values: serviceDefaults(uno) }, servSnap: pick<ServState | undefined>(d, 'servSnap', undefined), partsSnap: pick<Part[] | undefined>(d, 'partsSnap', undefined),
-    sinPasar: sinPasarDe(d, k.cfg), partido: pick<Partido | undefined>(d, 'partido', undefined), mine: pick<Estado['mine']>(d, 'mine', undefined), sinFondo: pick(d, 'sinFondo', false), tv: tvDe(d), propio: pick<Propio | undefined>(d, 'propio', undefined), kmAntes: pick<string | undefined>(d, 'kmAntes', undefined), plan: pick<SavedPlan | undefined>(d, 'plan', undefined), en3D: pick<boolean | undefined>(d, 'en3D', undefined), ...(d.juntas === true && d.quoteId ? { juntas: true } : {}),
+    sinPasar: sinPasarDe(d, k.cfg), partido: pick<Partido | undefined>(d, 'partido', undefined), mine: pick<Estado['mine']>(d, 'mine', undefined), sinFondo: pick(d, 'sinFondo', false), tv: tvDe(d), propio: pick<Propio | undefined>(d, 'propio', undefined), kmAntes: pick<string | undefined>(d, 'kmAntes', undefined), plan: pick<SavedPlan | undefined>(d, 'plan', undefined), en3D: pick<boolean | undefined>(d, 'en3D', undefined), ...(d.juntas === true && d.quoteId ? { juntas: true } : {}), ...(Array.isArray(d.notas) && { notas: d.notas as string[] }),
   }
   // Los de antes no guardaban el material del puro mueble: se saca de sus piezas.
   if (!e.propio && d.f) e.propio = propioDe({ type: f.type, xmat: num(f.xmat), xhrs: num(f.xhrs), base: e.baseSnap, serv: e.servSnap, parts: e.partsSnap }, k.cfg, k.serv)

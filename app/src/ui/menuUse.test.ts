@@ -11,6 +11,6 @@ describe('lo que más usas', () => {
   it('lo usado va primero, sin repetir ni pasarse, y respeta permisos y lo que ya tiene botón', () => {
     const used = { '/agenda': 5, '/corte': 9, '/obras': 20, '/galeria': 1 }
     expect(tos(topMenu(used, { allowed: () => true, count: 4, fill, skip: ['/obras'] }))).toEqual(['/corte', '/agenda', '/material-necesario', '/cotizaciones'])
-    expect(tos(topMenu(used, { allowed: (it) => it.need === undefined, count: 2, fill, skip: ['/obras'] }))).toEqual(['/agenda', '/cotizaciones'])
+    expect(tos(topMenu(used, { allowed: (it) => it.need === undefined, count: 2, fill: ['/material', '/cotizaciones'], skip: ['/obras'] }))).toEqual(['/agenda', '/cotizaciones'])
   })
 })

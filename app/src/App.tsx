@@ -45,6 +45,8 @@ const RoomPlanner = lazy(() => import('./pages/RoomPlanner'))
 const HousePlanner = lazy(() => import('./pages/HousePlanner'))
 const MyMoney = lazy(() => import('./pages/MyMoney'))
 const MaterialNeeds = lazy(() => import('./pages/MaterialNeeds'))
+const Notes = lazy(() => import('./pages/Notes'))
+const NoteEdit = lazy(() => import('./pages/NoteEdit'))
 const Gallery = lazy(() => import('./pages/Gallery'))
 const Trash = lazy(() => import('./pages/Trash'))
 const CashCut = lazy(() => import('./pages/CashCut'))
@@ -172,7 +174,9 @@ export default function App() {
         <Route path="herramientas/:tab" element={<Tools business={business} />} />
         <Route path="modo-taller" element={<WorkMode business={business} />} />
         <Route path="plan" element={<WeekPlan business={business} />} />
-        <Route path="material-necesario" element={<Need perm="inventory"><MaterialNeeds business={business} /></Need>} />
+        <Route path="material-necesario" element={<MaterialNeeds business={business} />} />
+        <Route path="notas" element={<Notes business={business} />} />
+        <Route path="notas/:id" element={<NoteEdit business={business} />} />
         <Route path="galeria" element={<Gallery business={business} />} />
         <Route path="papelera" element={<Need perm="owner"><Trash business={business} /></Need>} />
         <Route path="corte" element={<Need perm="balance"><CashCut business={business} /></Need>} />

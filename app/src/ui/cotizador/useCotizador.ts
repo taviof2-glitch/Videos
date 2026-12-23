@@ -271,7 +271,8 @@ export function useCotizador(business: Business) {
   function agregarALaAnterior() {
     if (!tira) return
     const ahora = antesDe(), todo = todoAhora()
-    ponerBorrador({ ...juntarConAnterior(tira.antes, todo, business), elegido: true })
+    const notas = [...((tira.antes.notas as string[] | undefined) ?? []), ...(e.notas ?? [])]
+    ponerBorrador({ ...juntarConAnterior(tira.antes, todo, business), elegido: true, ...(notas.length && { notas }) })
     ponerTira({ ...mudarPantalla(tira, solo ? '' : todo[lines.length]?.id), modo: 'agregado', nota: undefined, antes: ahora, previa: { draft: ahora, tira, movida } })
   }
   /** Un botón de las preguntas: cambia el mueble al que se refiere (el de pantalla o uno de la lista). */
@@ -366,13 +367,16 @@ export function useCotizador(business: Business) {
       const p: Partial<Estado> = { quoteId: q.id, ...(bueno && { plan: bueno }), held: solo ? undefined : { key: c.heldKey, cents: c.precioDado } }
       // Se borró el nombre pero la cotización sigue siendo de su cliente: se enseña quién es.
       if (!customer.trim() || sinNombrePropio(customer)) { const x = await getContact(q.contactId); if (x) { if (!sinNombrePropio(x.name)) p.customer = x.name; else if (customer.trim()) p.customer = ''; if (x.phone && !phone.trim()) p.phone = x.phone } }
+      // Lo que salió de una nota queda ligado a ella solo. Si no se pudo, la cotización ya está guardada y se vuelve a intentar al guardar otra vez.
+      let sinLiga = false
+      if (e.notas?.length) try { const { linkNotes } = await import('../../data/notes'); await linkNotes(business.id, e.notas, q.id, customer); p.notas = undefined } catch { sinLiga = true }
       set(p)
       suyo.current[q.id] = acomodo; if (busca && !bueno) void busca.then((x) => { if (x && suyo.current[q.id] === acomodo) void guardarAcomodo(q.id, x) })
       haptic()
       setCleanTick((n) => n + 1)
       // Ya quedó guardada: la tira deja de hablar de ella y solo sigue lo que esté a medias.
       soltarTira()
-      setMsg({ ok: true, guardada: true, text: `${e.quoteId ? 'Cotización actualizada.' : o.envio ? 'Guardada en Cotizaciones.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
+      setMsg({ ok: true, guardada: true, text: `${e.quoteId ? 'Cotización actualizada.' : o.envio ? 'Guardada en Cotizaciones.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}${sinLiga ? ' La nota de medidas no se pudo ligar.' : ''}` })
       return { id: q.id }
     } catch (err) {
       const why = err instanceof Error ? err.message : 'No se pudo guardar'

@@ -7,6 +7,7 @@ import { citaDeLaNube } from '../data/citaNube'
 import { db as appDb, type AppDB } from '../data/db'
 import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
+import { forgetBase, mergeDocRow, mergesDoc } from '../data/noteMerge'
 import { juntaRetacera } from '../data/offcuts'
 import { roundQty } from '../data/quantity'
 import { settlePairs, stockWatchKey } from '../data/salePair'
@@ -74,14 +75,17 @@ const fromServer = (tbl: string, data: Data): Data => (tbl === 'appointment' ? c
 /** Lo último que este teléfono subió de cada fila: así, cuando regresa en la descarga, no se confunde con el cambio de otra persona. */
 const sent = new Map<string, string>()
 const CLASH_NAME: Record<string, string> = { quote: 'una cotización', contact: 'un contacto', product: 'un producto', appointment: 'una cita', txn: 'una venta o gasto', order: 'un pedido', doc: 'un plano o diseño' }
+const CLASH_DOC: Record<string, string> = { note: 'una nota', notePhoto: 'una foto de una nota', compra: 'algo de tu lista por comprar' }
 /** `theirs`: se quedó lo del otro teléfono. */
-function noteClash(tbl: string, id: string, local: Data, theirs = false) {
-  const what = CLASH_NAME[tbl]
+function noteClash(tbl: string, id: string, row: Data, theirs = false, both = false) {
+  // Una nota o un renglón de la lista trae su nombre adentro.
+  const local: Data = tbl === 'doc' && row.data && typeof row.data === 'object' ? { name: (row.data as Data).name ?? (row.data as Data).text, kind: row.kind } : row
+  const what = (tbl === 'doc' && CLASH_DOC[String(local.kind)]) || CLASH_NAME[tbl]
   if (!what || typeof localStorage === 'undefined') return
   try {
     const list = (JSON.parse(localStorage.getItem(CLASH_KEY) ?? '[]') as (Clash & { id?: string })[]).filter((c) => c.id !== id).slice(-4)
     const name = typeof local.name === 'string' ? local.name : typeof local.title === 'string' ? local.title : typeof local.concept === 'string' ? local.concept : typeof local.number === 'number' ? `#${local.number}` : ''
-    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now(), ...(theirs && { theirs }) }]))
+    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now(), ...(theirs && { theirs }), ...(both && { both }) }]))
     globalThis.dispatchEvent?.(new Event(CLASH_KEY))
   } catch { /* sin espacio: no se avisa */ }
 }
@@ -326,6 +330,14 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         const local = (await table.get(r.id)) as Data | undefined
         const remoteAt = r.data?.updatedAt as string | undefined
         const two = r.tbl === 'quote' || r.tbl === 'txn' ? r.tbl : undefined
+        if (local && r.data && r.tbl === 'doc' && mergesDoc(local.kind)) {
+          // Notas y lista por comprar: se junta lo de los dos teléfonos.
+          const m = await mergeDocRow(db.syncState, local as never, r.data as never, !!remoteAt && remoteAt === sent.get(rowKey))
+          await table.put(m.row)
+          if (m.copy) { const c = m.copy as { id: string }; await table.put(c); await db.outbox.add({ tbl: 'doc', rowId: c.id }) } // a mano: aquí nada se encola solo
+          if (m.lost) noteClash('doc', r.id, m.row as never, false, true)
+          continue
+        }
         if (local && r.data && r.tbl === 'business') {
           // Los retazos que cada teléfono guardó solo al cortar se juntan. Si aquí no falta subir nada más, lo demás es lo de allá.
           const mine = local as unknown as Business, theirs = r.data as unknown as Business, solo = !!mine.retazosAt && mine.retazosAt === mine.updatedAt
@@ -374,6 +386,7 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         if (cambia) await db.outbox.add({ tbl: 'business', rowId: r.id })
       }
       await table.put(data)
+      if (r.tbl === 'doc' && mergesDoc(data?.kind)) await forgetBase(db.syncState, r.id)
       if (r.tbl === 'product') touched.add(r.id)
       if (r.tbl === 'productVariant' || r.tbl === 'stockMovement') touched.add((data as { productId: string }).productId)
     }

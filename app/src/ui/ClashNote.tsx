@@ -15,7 +15,7 @@ export default function ClashNote() {
   const last = list[list.length - 1]
   return (
     <p className="note-box warn" role="status">
-      Tú y otra persona cambiaron {last.what}{last.name ? ` (${last.name})` : ''} casi al mismo tiempo{list.length > 1 ? ` y ${list.length - 1} cosa${list.length > 2 ? 's' : ''} más` : ''}. {last.theirs ? 'Se quedó lo del otro teléfono' : 'Se quedó lo que guardaste en este teléfono'}: revísalo.{' '}
+      Tú y otra persona cambiaron {last.what}{last.name ? ` (${last.name})` : ''} casi al mismo tiempo{list.length > 1 ? ` y ${list.length - 1} cosa${list.length > 2 ? 's' : ''} más` : ''}. {last.both ? 'Junté lo de los dos y dejé anotado aparte lo que no coincidía' : last.theirs ? 'Se quedó lo del otro teléfono' : 'Se quedó lo que guardaste en este teléfono'}: revísalo.{' '}
       <button type="button" className="link" onClick={() => { try { localStorage.removeItem(CLASH_KEY) } catch { /* nada */ } setList([]) }}>Entendido</button>
     </p>
   )

@@ -4,7 +4,9 @@ import { db } from './db'
 import type { HousePlan } from './houseplan'
 import type { Business } from './types'
 
-export type DocKind = 'room' | 'design' | 'housePlan' | 'cutProject' | 'pmove' | 'worker' | 'shift' | 'campaignSent' | 'corte'
+export type DocKind = 'room' | 'design' | 'housePlan' | 'cutProject' | 'pmove' | 'worker' | 'shift' | 'campaignSent' | 'corte' | 'compra'
+  /** Notas: medidas de una visita o texto libre (`data/notes.ts`), y sus fotos en fila aparte para que la nota viaje ligera. */
+  | 'note' | 'notePhoto'
 export interface Doc {
   id: string
   businessId: string
@@ -18,7 +20,7 @@ export interface Doc {
 }
 
 // Son filas chicas: el tope solo evita que la lista crezca sin fin. Lo que se quite por el tope se avisa (ver `saveDoc`).
-const LIMIT: Record<DocKind, number> = { room: 500, design: 500, housePlan: 500, cutProject: 500, pmove: 100000, worker: 200, shift: 100000, campaignSent: 100000, corte: 100000 }
+const LIMIT: Record<DocKind, number> = { room: 500, design: 500, housePlan: 500, cutProject: 500, pmove: 100000, worker: 200, shift: 100000, campaignSent: 100000, corte: 100000, compra: 100000, note: 100000, notePhoto: 100000 }
 
 /** Los guardados de un tipo, el más reciente primero. */
 export async function listDocs<T>(businessId: string, kind: DocKind): Promise<T[]> {
@@ -26,8 +28,8 @@ export async function listDocs<T>(businessId: string, kind: DocKind): Promise<T[
   return rows.filter((d) => !d.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((d) => d.data as T)
 }
 
-/** Los que se dibujan o arman en pantalla y se pueden recuperar. Los demás (turnos, pagos, cortes) no reviven solos. */
-const PLANS: DocKind[] = ['room', 'design', 'housePlan', 'cutProject']
+/** Los que se dibujan, arman o escriben en pantalla y se pueden recuperar. Los demás (turnos, pagos, cortes) no reviven solos. */
+const PLANS: DocKind[] = ['room', 'design', 'housePlan', 'cutProject', 'note']
 
 /** La copia viva de uno que se borró y se recuperó (una o varias veces). `undefined` si no hay. */
 function liveCopy(rows: Doc[], id: string): Doc | undefined {
@@ -41,6 +43,13 @@ function liveCopy(rows: Doc[], id: string): Doc | undefined {
     for (const x of next) seen.add(x)
   }
   return undefined
+}
+
+/** La fila viva de ese id: la misma, o la copia si se borró y volvió con otro. */
+export async function liveDoc(businessId: string, kind: DocKind, id: string): Promise<Doc | undefined> {
+  const d = await db.doc.get(id)
+  if (!d || d.businessId !== businessId || d.kind !== kind) return undefined
+  return d.deletedAt ? liveCopy(await db.doc.where({ businessId, kind }).toArray(), id) : d
 }
 
 /** Guarda la copia nueva de uno borrado. Si es un cuarto, las casas donde estaba apuntan a la copia. */

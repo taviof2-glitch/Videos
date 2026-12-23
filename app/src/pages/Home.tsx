@@ -30,12 +30,13 @@ import { useToday } from '../ui/useToday'
 import { bumpMenuUse, menuAllowed, readMenuUse, topMenu } from '../ui/menuUse'
 import { COBRADO, GANANCIA, GASTADO, REGISTRAR_GASTO, REGISTRAR_VENTA } from '../ui/words'
 import { useActor, useCan } from '../ui/actor'
+import { abreTeclado } from '../ui/notes/teclado'
 import { useSyncStatus } from '../sync/runner'
 import { InstallBanner } from '../ui/install'
-import { type LucideIcon, Banknote, MessageCircle, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, PartyPopper, Plus, ShoppingCart, TriangleAlert, Wrench, Zap } from 'lucide-react'
+import { type LucideIcon, Banknote, MessageCircle, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, PartyPopper, Plus, Ruler, ShoppingCart, TriangleAlert, Wrench, Zap } from 'lucide-react'
 
 // Lo que sale en «Lo que más usas» mientras no haya uso guardado. Cotizador y Obras no: ya tienen su botón arriba.
-const FIRST_USED = ['/material-necesario', '/cotizaciones', '/plan', '/agenda', '/clientes', '/modo-taller', '/herramientas', '/inventario']
+const FIRST_USED = ['/notas', '/material-necesario', '/cotizaciones', '/plan', '/agenda', '/clientes', '/modo-taller', '/herramientas', '/inventario']
 const HAS_BUTTON = ['/cotizador', '/obras']
 
 /** De aquí se abre el formulario: su flecha regresa a Inicio. */
@@ -186,6 +187,9 @@ export default function Home({ business }: { business: Business }) {
   const shopActs = <>
     <Link to="/cotizador" className="act sale"><i><Zap aria-hidden strokeWidth={2.4} /></i>Cotizar</Link>
     <Link to="/obras" className="act"><i><Hammer aria-hidden strokeWidth={2.4} /></i>Obras</Link>
+    {/* Un toque y a escribir, como el blog de notas: abren con el cursor listo. */}
+    <Link to="/notas/nueva" state={HERE} className="act" onClick={() => abreTeclado('text')}><i><Ruler aria-hidden strokeWidth={2.4} /></i>Voy a medir</Link>
+    <Link to="/material-necesario?apuntar=1" className="act" onClick={() => abreTeclado('text')}><i><ShoppingCart aria-hidden strokeWidth={2.4} /></i>Por comprar</Link>
   </>
   const covered = (t: string) => !!next && ((/obras? atrasadas?|entregas? esta semana/.test(t) && next.more.deliver <= 2) || (/por dar seguimiento/.test(t) && next.more.follow <= 2))
   const rest = alerts.filter((x) => !covered(x.text))

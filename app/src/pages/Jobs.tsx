@@ -152,7 +152,7 @@ export default function Jobs({ business }: { business: Business }) {
       <nav className="link-row" aria-label="Atajos de obras">
         <Link to="/modo-taller" className="chip">Modo taller</Link>
         <Link to="/plan" className="chip">Plan de la semana</Link>
-        {can('inventory') && <Link to="/material-necesario" className="chip">Qué comprar</Link>}
+        <Link to="/material-necesario" className="chip">Qué comprar</Link>
         <Link to="/agenda" className="chip">Agenda</Link>
       </nav>
       {active.length > 0 && (

@@ -4,6 +4,8 @@ import { formatTime } from './agenda'
 import { dayKey, formatDay, formatDayLong } from './dates'
 import { db } from './db'
 import { docNumber } from './folio'
+import { listNotes, noteDetail, noteMatches, noteTitle } from './notes'
+import { listShop } from './shoppingNotes'
 import { listJobs, STAGE_LABEL } from './jobs'
 import { formatMoney } from './money'
 import { ORDER_STATUS_LABEL } from './orders'
@@ -11,7 +13,7 @@ import { datosDeNota, leerPuertas, mueblesConNombre, resolverFicha, usadosDe, ty
 import type { QuoteInbox } from './quoteInbox'
 import type { Business } from './types'
 
-export type Hit = { kind: 'cotizar' | 'cliente' | 'proveedor' | 'cotización' | 'obra' | 'venta' | 'gasto' | 'pedido' | 'producto' | 'cita'; title: string; detail: string; to: string; date?: string; /** Un mueble ya armado: se deja en el buzón del Cotizador al tocarlo. */ entrada?: Omit<QuoteInbox, 'v' | 'id' | 'at'> }
+export type Hit = { kind: 'cotizar' | 'cliente' | 'proveedor' | 'cotización' | 'obra' | 'venta' | 'gasto' | 'pedido' | 'producto' | 'cita' | 'nota' | 'por comprar'; title: string; detail: string; to: string; date?: string; /** Un mueble ya armado: se deja en el buzón del Cotizador al tocarlo. */ entrada?: Omit<QuoteInbox, 'v' | 'id' | 'at'> }
 
 export const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
@@ -88,7 +90,7 @@ export async function searchAll(business: Business, query: string, max = 40): Pr
   if (q.length < 2 && !/^\d$/.test(q)) return []
   const money = (c: number) => formatMoney(c, business.currency)
   const id = business.id
-  const [contacts, quotes, txns, orders, products, appts, jobs] = await Promise.all([
+  const [contacts, quotes, txns, orders, products, appts, jobs, notes, shop] = await Promise.all([
     db.contact.where('[businessId+type]').between([id, ''], [id, '￿']).filter((c) => !c.deletedAt).toArray(),
     db.quote.where('[businessId+status]').between([id, ''], [id, '￿']).filter((x) => !x.deletedAt).toArray(),
     db.txn.where('[businessId+date]').between([id, ''], [id, '￿']).filter((t) => !t.deletedAt).toArray(),
@@ -96,6 +98,8 @@ export async function searchAll(business: Business, query: string, max = 40): Pr
     db.product.where('[businessId+name]').between([id, ''], [id, '\uffff']).filter((p) => !p.deletedAt).toArray(),
     db.appointment.where('businessId').equals(id).filter((a) => !a.deletedAt).toArray(),
     listJobs(id),
+    listNotes(id),
+    listShop(id),
   ])
   const names = new Map(contacts.map((c) => [c.id, c.name]))
   const who = (cid?: string) => (cid && names.get(cid)) || ''
@@ -108,6 +112,8 @@ export async function searchAll(business: Business, query: string, max = 40): Pr
   for (const o of orders) if (matches(q, o.customerName, String(o.number), o.notes)) hits.push({ kind: 'pedido', title: `Pedido #${o.number} · ${o.customerName || 'sin nombre'}`, detail: dots(ORDER_STATUS_LABEL[o.status].toLowerCase(), o.totalCents > 0 && money(o.totalCents)), to: `/pedidos/${o.id}`, date: o.createdAt })
   for (const p of products) if (matches(q, p.name, p.description, p.barcode)) hits.push({ kind: 'producto', title: p.name, detail: money(p.priceCents), to: `/inventario/${p.id}` })
   for (const a of appts) if (matches(q, a.title, who(a.contactId), a.address, a.note)) hits.push({ kind: 'cita', title: a.title || who(a.contactId) || 'Cita', detail: dots(`${formatDayLong(a.date)}${a.time ? `, ${formatTime(a.time)}` : ''}`, a.address), to: `/agenda?dia=${a.date}`, date: a.date })
+  for (const n of notes) if (noteMatches(n, q)) hits.push({ kind: 'nota', title: noteTitle(n), detail: noteDetail(n), to: `/notas/${n.id}`, date: n.updatedAt })
+  for (const l of shop) if (matches(q, l.text, l.supplier)) hits.push({ kind: 'por comprar', title: l.text, detail: dots(l.done ? 'ya comprado' : 'en tu lista', l.supplier), to: '/material-necesario', date: l.done })
   // Primero lo que coincide en el título; luego lo más reciente.
   const inTitle = (h: Hit) => (matches(q, h.title) ? 0 : 1)
   return hits.sort((a, b) => inTitle(a) - inTitle(b) || (b.date ?? '').localeCompare(a.date ?? '')).slice(0, max)

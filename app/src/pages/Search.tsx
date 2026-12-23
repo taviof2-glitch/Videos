@@ -7,9 +7,9 @@ import { putQuoteInbox } from '../data/quoteInbox'
 import { mueblesQueCotizar, searchAll, type Hit } from '../data/search'
 import type { Business } from '../data/types'
 
-const KIND_LABEL: Record<Hit['kind'], string> = { cotizar: 'Cotizar', cliente: 'Cliente', proveedor: 'Proveedor', 'cotización': 'Cotización', obra: 'Obra', venta: 'Venta', gasto: 'Gasto', pedido: 'Pedido', producto: 'Producto', cita: 'Cita' }
+const KIND_LABEL: Record<Hit['kind'], string> = { cotizar: 'Cotizar', cliente: 'Cliente', proveedor: 'Proveedor', 'cotización': 'Cotización', obra: 'Obra', venta: 'Venta', gasto: 'Gasto', pedido: 'Pedido', producto: 'Producto', cita: 'Cita', nota: 'Nota', 'por comprar': 'Por comprar' }
 
-/** Buscador general: clientes, obras, cotizaciones, ventas, pedidos, productos y citas. */
+/** Buscador general: clientes, obras, cotizaciones, ventas, pedidos, productos, citas, notas y lista de compras. */
 export default function Search({ business }: { business: Business }) {
   const here = useHere()
   const [params] = useSearchParams()
@@ -35,7 +35,7 @@ export default function Search({ business }: { business: Business }) {
         <section className="empty-state">
           <SearchIcon aria-hidden strokeWidth={1.75} />
           <h2>Busca en toda la app</h2>
-          <p className="muted">Escribe al menos 2 letras: clientes, proveedores, obras, cotizaciones, ventas, gastos, pedidos, productos y citas. Si escribes un mueble, como «litera», lo abres ya cotizado.</p>
+          <p className="muted">Escribe al menos 2 letras: clientes, proveedores, obras, cotizaciones, ventas, gastos, pedidos, productos, citas, notas y tu lista de compras. Si escribes un mueble, como «litera», lo abres ya cotizado.</p>
         </section>
       ) : hits === undefined ? <p className="loading">Buscando…</p> : hits.length === 0 ? (
         <section className="empty-state">
@@ -50,7 +50,7 @@ export default function Search({ business }: { business: Business }) {
           {hits.map((h, i) => (
             <li key={`${h.to}-${i}`}>
               <Link to={h.to} state={here} className="grow plain" onClick={(e) => { if (h.entrada && !putQuoteInbox(business.id, h.entrada)) { e.preventDefault(); setProblema('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.') } }}>
-                <span className={`badge kind-${h.kind === 'cotización' ? 'cotizacion' : h.kind === 'cotizar' ? 'venta' : h.kind}`}>{KIND_LABEL[h.kind]}</span> <strong>{h.title}</strong>
+                <span className={`badge kind-${h.kind === 'cotización' ? 'cotizacion' : h.kind === 'cotizar' ? 'venta' : h.kind === 'por comprar' ? 'producto' : h.kind}`}>{KIND_LABEL[h.kind]}</span> <strong>{h.title}</strong>
                 {h.detail && <small className="muted"><br />{h.detail}</small>}
               </Link>
             </li>

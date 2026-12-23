@@ -1,0 +1,38 @@
+/* Qué comprar: «Lo que yo apunté» (ui/ShoppingList) y sus hojas de pedido y de gasto. */
+.shop-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.shop-list h2, .shop-h2 { margin: 0; }
+.shop-add { display: flex; align-items: center; gap: var(--sp-2); }
+.shop-add textarea { flex: 1; min-width: 0; min-height: 48px; resize: none; }
+.shop-add .icon-btn[aria-pressed='true'] { background: var(--expense-soft); color: var(--bad-ink); }
+.shop-plus:not(:disabled) { background: var(--brand-solid); color: var(--on-brand); }
+
+.shop-lines, .shop-order { list-style: none; margin: 0; padding: 0; }
+.shop-lines > li, .shop-order > li { border-bottom: 1px solid var(--line); }
+.shop-lines > li:last-child, .shop-order > li:last-child { border-bottom: 0; }
+.shop-line { display: flex; align-items: center; min-height: 48px; }
+.shop-line input[type='checkbox'], .shop-order input[type='checkbox'] { width: 1.5rem; height: 1.5rem; margin: 0; flex: none; }
+.shop-tick { display: grid; place-items: center start; width: var(--tap); min-height: 48px; flex: none; cursor: pointer; }
+.shop-text { all: unset; box-sizing: border-box; flex: 1; min-width: 0; min-height: 48px; display: grid; align-content: center; gap: var(--sp-half); padding: .4rem 0; cursor: pointer; overflow-wrap: anywhere; }
+.shop-text:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: var(--r-sm); }
+label.shop-line.done { gap: var(--sp-3); cursor: pointer; }
+.shop-line.done { color: var(--muted); overflow-wrap: anywhere; }
+.shop-line.done span { text-decoration: line-through; min-width: 0; }
+.shop-group { margin: var(--sp-2) 0 0; font-size: var(--fs-md); }
+.shop-label { display: block; font-weight: 600; font-size: var(--fs-md); color: var(--ink-2); margin-bottom: var(--sp-1); }
+.shop-btns { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* Avisos dentro de la lista: suaves, con sus dos salidas */
+.shop-alike { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: .6rem .75rem; border-radius: var(--r-md); background: var(--info-soft); color: var(--info-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.shop-paid { display: grid; gap: var(--sp-2); padding: .6rem .75rem; border-radius: var(--r-md); background: var(--sale-soft); color: var(--ok-ink); font-weight: 600; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.shop-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-1) 0 var(--sp-3); min-width: 0; }
+.shop-edit > * { min-width: 0; }
+
+.shop-sheet { grid-template-columns: minmax(0, 1fr); max-height: 92dvh; overflow-y: auto; }
+.shop-sheet > * { min-width: 0; }
+.shop-sheet h2, .shop-what { margin: 0; }
+.shop-what { overflow-wrap: anywhere; }
+.shop-order .check { min-height: 48px; font-weight: 400; }
+.shop-order .check span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+/* El aviso no estorba para palomear lo que queda debajo: solo su botón recibe el toque. */
+body:has(.shop-list) .toast { pointer-events: none; }
+body:has(.shop-list) .toast button { pointer-events: auto; }

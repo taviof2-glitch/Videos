@@ -9,6 +9,8 @@ import { listDocs, relinkRooms, removeDoc, restoreDoc, saveDoc } from '../data/d
 import type { HousePlan } from '../data/houseplan'
 import { listOffcuts, removeOffcut, saveOffcuts } from '../data/offcuts'
 import { createQuote, setQuoteStatus } from '../data/quotes'
+import { listNotes, newNote, newPiece, saveNote, type Note } from '../data/notes'
+import { addShop, changeShop, tickShop, type ShopLine } from '../data/shoppingNotes'
 import { CLASH_KEY } from './clash'
 import { type Change, type PullRow, pull, type SyncTransport, syncData, UPLOAD_ORDER, uploadAll, uploadPending } from './engine'
 import { LEDGER_TABLES, ROW_TABLES } from './tables'
@@ -120,6 +122,54 @@ describe('una subida inicial que se corta en el primer envío', () => {
     await uploadAll(db, s.transport, B)
     expect(s.rows.has(`business:${B}`)).toBe(true)
     expect(s.rows.has(`contact:${c.id}`)).toBe(true)
+  })
+})
+
+describe('la misma nota en dos teléfonos sin señal', () => {
+  const nube = (s: ReturnType<typeof fakeServer>, id: string) => structuredClone(s.rows.get(`doc:${id}`)!.data) as { data: Note & ShopLine } & Record<string, unknown>
+  it('junta lo que midió cada uno y sube lo junto', async () => {
+    const s = fakeServer(), p = { ...newPiece('puerta'), id: 'p' }, n = { ...newNote('medidas'), pieces: [p], text: 'Nogal' }
+    const uno = (await saveNote(B, n)).note
+    await syncData(db, s.transport, B)
+    // El otro teléfono agregó un clóset y un renglón.
+    const otro = nube(s, n.id)
+    s.put('doc', { ...otro, updatedAt: '2026-12-20T10:00:00.000Z', data: { ...otro.data, text: 'Nogal\nLleva LED', pieces: [...otro.data.pieces, { ...newPiece('closet'), id: 'c', mm: { fondo: 600 } }] } })
+    // Aquí, sin señal, dos cambios seguidos.
+    const dos = (await saveNote(B, { ...uno, pieces: [{ ...p, mm: { ancho: 800 } }] }, uno)).note
+    await saveNote(B, { ...dos, customer: 'Ana' }, dos)
+    await syncData(db, s.transport, B)
+    for (const d of [nube(s, n.id).data, (await db.doc.get(n.id))!.data as Note]) {
+      expect(d.pieces.map((x) => x.mm)).toEqual([{ ancho: 800 }, { fondo: 600 }])
+      expect([d.text, d.customer]).toEqual(['Nogal\nLleva LED', 'Ana'])
+    }
+  })
+  it('el renglón de compras palomeado en uno y corregido en el otro queda con las dos cosas; si los dos lo corrigen, se guarda lo de allá', async () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) })
+    const s = fakeServer(), [id] = await addShop(B, ['pijas'])
+    await syncData(db, s.transport, B)
+    const a = nube(s, id)
+    s.put('doc', { ...a, updatedAt: '2026-12-20T10:00:00.000Z', data: { ...a.data, text: 'pijas negras' } })
+    await tickShop([id], true)
+    await syncData(db, s.transport, B)
+    expect(nube(s, id).data).toMatchObject({ text: 'pijas negras', done: expect.any(String) })
+    expect(store.get(CLASH_KEY)).toBeUndefined()
+    const c = nube(s, id)
+    s.put('doc', { ...c, updatedAt: '2026-12-21T10:00:00.000Z', data: { ...c.data, text: 'pijas doradas' } })
+    await changeShop([id], { text: 'pijas negras 2 pulgadas' })
+    await syncData(db, s.transport, B)
+    expect(nube(s, id).data).toMatchObject({ text: 'pijas negras 2 pulgadas', other: 'pijas doradas' })
+    expect(JSON.parse(store.get(CLASH_KEY)!)).toMatchObject([{ what: 'algo de tu lista por comprar', name: 'pijas negras 2 pulgadas', both: true }])
+  })
+  it('borrada en el otro teléfono mientras aquí se escribía: lo escrito queda en una copia', async () => {
+    const s = fakeServer(), n = { ...newNote('libre'), text: 'uno' }, one = (await saveNote(B, n)).note
+    await syncData(db, s.transport, B)
+    s.put('doc', { ...nube(s, n.id), updatedAt: '2026-12-20T10:00:00.000Z', deletedAt: '2026-12-20T10:00:00.000Z' })
+    await saveNote(B, { ...one, text: 'uno\ndos' }, one)
+    await syncData(db, s.transport, B)
+    const live = await listNotes(B)
+    expect(live.map((x) => x.text)).toEqual(['uno\ndos'])
+    expect(s.rows.has(`doc:${live[0].id}`)).toBe(true)
   })
 })
 
