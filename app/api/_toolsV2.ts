@@ -60,10 +60,13 @@ const AGREGADOS: Record<string, Record<string, Propiedad>> = {
   proponer_venta: { fecha: FECHA_DINERO, vence: str('Solo si es fiada y dijeron para cuándo paga: AAAA-MM-DD. No la mandes si no lo dijeron.') },
 }
 
+/** Las pantallas de siempre; las nuevas no se le ofrecen al asistente de antes, que sus apps no las traen. */
+const PANTALLA = (toolsFor(true, true).find((t) => t.name === 'abrir_pantalla')!.input_schema.properties as Record<string, Propiedad>).pantalla
+
 const PROPUESTAS: Anthropic.Tool[] = [
   ...toolsFor(true, true).map((t): Anthropic.Tool => ({
     name: t.name, description: t.description,
-    input_schema: { ...t.input_schema, properties: { ...(t.input_schema.properties as Record<string, Propiedad>), ...AGREGADOS[t.name] } },
+    input_schema: { ...t.input_schema, properties: { ...(t.input_schema.properties as Record<string, Propiedad>), ...AGREGADOS[t.name], ...(t.name === 'abrir_pantalla' && { pantalla: { ...PANTALLA, enum: [...PANTALLA.enum!, 'notas', 'mi_calendario'] } }) } },
   })),
   tool('cambiar_pendiente', 'Corrige una tarjeta que todavía no se confirma (las de <por_confirmar>), cuando la persona se corrige: «no, mejor el viernes», «eran 600». Cambia solo lo que dijo y deja lo demás. Para cambiar los productos o renglones de una venta o cotización, usa quitar_pendiente y propón otra completa. No sirve para lo ya guardado.', {
     accion: str('El número de la tarjeta: a1, a2…'),

@@ -1,5 +1,7 @@
+// También entrega la agenda privada al calendario del iPhone (?cal=, ver _cal.ts): el plan de Vercel deja 12 funciones.
 // Galería pública de trabajos terminados (/g/<código>?c=<tipo>): fotos de las obras que el negocio marcó para mostrar.
 import { CATEGORIES, categoryOf } from '../src/data/galleryCats.js'
+import { sendFeed } from './_cal.js'
 import { pageCsp, safeImg, SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
 
 type Req = { query?: Record<string, string | string[] | undefined> }
@@ -24,6 +26,8 @@ main{max-width:760px;margin:0 auto;padding:16px;display:grid;gap:14px}header{dis
 }
 
 export default async function handler(req: Req, res: Res) {
+  // Va antes que nada: la galería se guarda en caché pública y la agenda no debe.
+  if (req.query?.cal !== undefined) return sendFeed(one(req.query.cal), res)
   const token = one(req.query?.t)
   const cat = one(req.query?.c)
   res.setHeader('Content-Type', 'text/html; charset=utf-8')

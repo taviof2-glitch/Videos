@@ -12,6 +12,7 @@ import CutListPanel from '../CutListPanel'
 import CutTeach from '../CutTeach'
 import OffcutTools from '../OffcutTools'
 import { medidasMal, type HojasTablero } from '../quoterDraft'
+import { avisoPuertas } from '../../data/workshop'
 import Plan2D from '../Plan2D'
 import { downloadBlob } from '../share'
 import Sketch from '../Sketch'
@@ -34,10 +35,12 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const base = solo ? undefined : form.base
   const r = useMemo(() => { try { return base && calcBase(base, cfg) } catch { return undefined } }, [base, cfg])
+  // La puerta de un cuarto se cotiza, pero su despiece no sale solo.
+  const puerta = avisoPuertas({ ...(!solo && form), lines })
   const titulo = `${solo ? lines[0].name : base && !form.partido?.nombre ? baseTitle(base) : c.shownName}${lines.length > (solo ? 1 : 0) ? ` y ${lines.length - (solo ? 1 : 0)} más` : ''}`
   const ensena = !solo && <Pliegue titulo="Enséñale tu corte" nota="para que tus piezas salgan como tú las haces">{() => <CutTeach businessId={business.id} learnKey={c.myKey} calc={shop.pieces} veta={veta} title={`${titulo}${e.customer.trim() ? ` · ${e.customer.trim()}` : ''}`} />}</Pliegue>
   // Un trabajo del que la app no saca piezas: aquí se le enseñan.
-  if (!rows.length) return ensena && !c.pristine && !form.serv && !form.board ? <section className="card cot-taller" id="cot-taller"><h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2><small className="muted">De este trabajo no salen piezas solas.</small><div className="cot-plegados">{ensena}</div></section> : null
+  if (!rows.length) return ensena && !c.pristine && !form.serv && !form.board ? <section className="card cot-taller" id="cot-taller"><h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>{puerta ? <p className="note-box warn" role="note">{puerta}</p> : <small className="muted">De este trabajo no salen piezas solas.</small>}<div className="cot-plegados">{ensena}</div></section> : null
   if (medidasMal(c)) return (
     <section className="card cot-taller" id="cot-taller">
       <h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>
@@ -68,6 +71,7 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
     <section className="card cot-taller" id="cot-taller">
       <VerMueble c={c} titulo={titulo} />
       {shop.source === 'propuesto' && <small className="muted">Salen de «{shop.from}»: revísalas.</small>}
+      {puerta && <p className="note-box warn" role="note">{puerta}</p>}
       {c.sinHoja.length > 0 && !(form.tablas && !solo) && <SinHoja piezas={c.sinHoja} />}
       <div className="cot-plegados">
       <Pliegue titulo="Mandar a cortar">{() => (
@@ -78,7 +82,7 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
               <button type="button" className="btn ghost small" onClick={() => c.visto('*')}>Están bien</button>
             </div>
           )}
-          <ToCutsButton pieces={rows} title={conCliente} plan={e.plan} volver={volverACotizar(e.quoteId, c.sucio)} {...(!varios && { veta })} className="btn ghost small" />
+          <ToCutsButton pieces={rows} title={conCliente} {...(puerta && { falta: puerta })} plan={e.plan} volver={volverACotizar(e.quoteId, c.sucio)} {...(!varios && { veta })} className="btn ghost small" />
           <button type="button" className="btn ghost small" onClick={() => void copiar()}>Copiar despiece</button>
           <a className="btn ghost small" href={whatsappLink(texto, '', business.country)} target="_blank" rel="noopener noreferrer">Despiece por WhatsApp</a>
           <button type="button" className="btn ghost small" onClick={() => void baja(labelsPdf(rows, titulo) as Uint8Array<ArrayBuffer>, 'application/pdf', `etiquetas-${archivo}.pdf`, ': imprímelo, recorta y pega cada etiqueta en su pieza.')}>Etiquetas para las piezas (PDF)</button>

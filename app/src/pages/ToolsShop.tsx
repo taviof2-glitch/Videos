@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { Lightbulb, Plus } from 'lucide-react'
 import { calcBase, defaultValues, templateOf } from '../data/bases'
 import { db } from '../data/db'
@@ -11,74 +11,33 @@ import { applyHours, hoursLearning, wasteByJob, whatIf } from '../data/insights'
 import { listJobs } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
-import { listQuotes, openQuotes } from '../data/quotes'
-import { whatsappLink, whatsappNumber } from '../data/reminder'
+import { listQuotes } from '../data/quotes'
+import { whatsappNumber } from '../data/reminder'
 import { qrSvg } from '../data/qr'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { addTimer, leftText, loadTimers, onTimersChange, removeTimer, TIMER_PRESETS } from '../data/timers'
 import { lendTool, listTools, removeTool, saveTool, toolsValue, warrantyEnd } from '../data/toolsInv'
 import type { Business, ShopTool } from '../data/types'
-import { mmPerMeter, saveVisit, VISIT_TEMPLATES, visitTemplate, visitText } from '../data/visitSheet'
 import DateInput from '../ui/DateInput'
 import Msg from '../ui/Msg'
 import { bad, done, fail, type Note } from '../ui/note'
 import { unlockSound } from '../ui/timerSound'
 import { useDraft } from '../ui/useDraft'
-import { useTilt } from '../ui/useTilt'
 
 const num = (s: string) => parseFloat(String(s).replace(',', '.')) || 0
 
-/** Hoja de visita: qué medir y revisar según el mueble; el desplome se mide con el teléfono. */
+/**
+ * La «Hoja de visita» ahora son las notas de medidas. Si aquí había una a medias en este teléfono, se pasa a una nota y se abre;
+ * si no, lleva a Notas.
+ */
 export function Visit({ business }: { business: Business }) {
-  // Lo capturado se queda en el teléfono: una visita se llena a ratos, entre medir y platicar con el cliente.
-  const [draft, setDraft, clear] = useDraft(business.id, 'visita', { kind: 'cocina', values: {} as Record<string, string>, checks: [] as string[], note: '' })
-  const { kind, values, checks, note } = draft
-  const setValues = (v: Record<string, string>) => setDraft((d) => ({ ...d, values: v }))
-  const setChecks = (c: string[]) => setDraft((d) => ({ ...d, checks: c }))
-  const setNote = (n: string) => setDraft((d) => ({ ...d, note: n }))
-  const [quoteId, setQuoteId] = useState('')
-  const [msg, setMsg] = useState<Note>()
-  const tilt = useTilt()
-  const t = visitTemplate(kind)
-  const quotes = useLiveQuery(async () => (await openQuotes(business.id)).slice(0, 40), [business.id])
-  const sheet = { kind, values, checks, note, at: new Date().toISOString() }
-  const text = visitText(sheet)
-  const sensor = (k: string) => k === 'desplome' || k === 'piso'
-  const missing = t.checks.length - checks.filter((c) => t.checks.includes(c)).length
-
-  return (
-    <section className="card form">
-      <label>Qué vas a medir<select value={kind} onChange={(e) => { const k = e.target.value; setDraft((d) => ({ ...d, kind: k, checks: [] })) }}>{VISIT_TEMPLATES.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></label>
-      {t.fields.map((f) => (
-        <label key={f.k}>{f.label}{f.unit ? <small className="muted"> ({f.unit})</small> : null}
-          <div className="fav-row">
-            <input value={values[f.k] ?? ''} onChange={(e) => setValues({ ...values, [f.k]: e.target.value })} inputMode={f.unit ? 'decimal' : 'text'} />
-            {sensor(f.k) && (tilt.on
-              ? <button type="button" className="btn primary small" onClick={() => setValues({ ...values, [f.k]: String(mmPerMeter(tilt.a.flat ? tilt.a.slope : f.k === 'desplome' ? 90 - tilt.a.edge : tilt.a.edge)) })}>Tomar ({mmPerMeter(tilt.a.flat ? tilt.a.slope : f.k === 'desplome' ? 90 - tilt.a.edge : tilt.a.edge)})</button>
-              : <button type="button" className="btn ghost small" onClick={() => void tilt.start()}>Medir con el teléfono</button>)}
-          </div>
-        </label>
-      ))}
-      {tilt.on && <small className="muted">Desplome: apoya el lado largo del teléfono parado contra el muro. Desnivel del piso: acuéstalo en el piso. Luego toca «Tomar».</small>}
-      {tilt.err && <p className="error" role="alert">{tilt.err}</p>}
-      <h3>Que no se te pase <small className="muted">({missing === 0 ? 'todo revisado' : `faltan ${missing}`})</small></h3>
-      {t.checks.map((c) => <label key={c} className="check"><input type="checkbox" checked={checks.includes(c)} onChange={() => setChecks(checks.includes(c) ? checks.filter((x) => x !== c) : [...checks, c])} /><span>{c}</span></label>)}
-      <label>Notas<textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Lo que pidió el cliente, colores, detalles" /></label>
-      <div className="quick">
-        <button type="button" className="btn ghost" onClick={() => void navigator.clipboard.writeText(text).then(() => setMsg(done('Copiada.')), () => setMsg(bad('No se pudo copiar.')))}>Copiar</button>
-        <a className="btn sale" href={whatsappLink(text)} target="_blank" rel="noopener noreferrer">Mandármela por WhatsApp</a>
-      </div>
-      {quotes && quotes.length > 0 && (
-        <div className="fav-row">
-          <select aria-label="Cotización" value={quoteId} onChange={(e) => setQuoteId(e.target.value)}><option value="">Guardar en una cotización…</option>{quotes.map((q) => <option key={q.id} value={q.id}>#{q.number} · {q.title}</option>)}</select>
-          <button type="button" className="btn primary small" disabled={!quoteId} onClick={() => void saveVisit(quoteId, sheet).then(() => setMsg(done('Guardada en la cotización.')), (e) => setMsg(fail(e, 'guardar en la cotización')))}>Guardar</button>
-        </div>
-      )}
-      <small className="muted">Si todavía no hay cotización, mándatela por WhatsApp o cópiala; al cotizar la guardas aquí mismo. Lo que llevas escrito se queda guardado en este teléfono aunque salgas de la pantalla.</small>
-      <button type="button" className="btn ghost small" onClick={() => { clear(); setQuoteId(''); setMsg(undefined) }}>Limpiar la hoja</button>
-      <Msg note={msg} />
-    </section>
-  )
+  const [to, setTo] = useState<string>()
+  useEffect(() => {
+    let on = true
+    void import('../data/notes').then((m) => m.adoptVisitDraft(business.id)).then((id) => { if (on) setTo(id ? `/notas/${id}` : '/notas') }, () => { if (on) setTo('/notas') })
+    return () => { on = false }
+  }, [business.id])
+  return to ? <Navigate to={to} replace /> : <p className="loading">Abriendo…</p>
 }
 
 /** Relojes de secado y pegado. Aquí solo se ponen y se ven: el aviso lo da `TimerAlerts` desde cualquier pantalla de la app. */

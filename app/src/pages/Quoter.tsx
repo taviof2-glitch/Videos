@@ -136,7 +136,7 @@ function Menu({ c, canSeeCosts }: { c: Cot; canSeeCosts: boolean }) {
   useOverlay(abre, () => setAbre(false), caja)
   useAtras(abre, () => setAbre(false))
   const va = (f: () => void) => () => { setAbre(false); f() }
-  const ligas: [string, string][] = [...(c.quoteId ? [[`/cotizaciones/${c.quoteId}`, 'Ver la cotización'] as [string, string]] : []), ['/cotizaciones', 'Todas las cotizaciones'], ['/casa', 'Casa completa'], ['/disenar', 'Mueble 3D'], ['/cocina-3d', 'Cocina 3D'], ['/cortes', 'Lista de cortes']]
+  const ligas: [string, string][] = [...(c.quoteId ? [[`/cotizaciones/${c.quoteId}`, 'Ver la cotización'] as [string, string]] : []), ['/cotizaciones', 'Todas las cotizaciones'], ['/casa', 'Casa completa'], ['/disenar', 'Mueble 3D'], ['/cocina-3d', 'Cocina 3D'], ['/cortes', 'Despiece']]
   return (
     <>
       <button type="button" className="icon-btn" aria-label="Más del Cotizador" aria-haspopup="dialog" aria-expanded={abre} onClick={() => setAbre(true)}><MoreHorizontal aria-hidden /></button>

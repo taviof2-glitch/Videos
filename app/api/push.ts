@@ -1,14 +1,30 @@
 // Avisos push a los teléfonos del equipo (p. ej. «Closet de Marta: en armado»).
+// Con ?google=… atiende el calendario de Google (api/_google.ts): aquí para no pasar de 12 funciones en Vercel.
 // GET: la clave pública para suscribirse. POST: manda un aviso a los teléfonos suscritos del negocio, menos el de quien lo manda.
 import webpush from 'web-push'
 import { SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
+import { googleHandler, RECONNECT_NOTICE, type Sub } from './_google.js'
 
-type Req = { method?: string; headers: Record<string, string | string[] | undefined>; body?: unknown }
-type Res = { status: (n: number) => Res; json: (b: unknown) => void; setHeader: (k: string, v: string) => void }
+type Req = { method?: string; headers: Record<string, string | string[] | undefined>; query?: Record<string, string | string[] | undefined>; body?: unknown }
+type Res = { status: (n: number) => Res; json: (b: unknown) => void; send?: (b: string) => void; setHeader: (k: string, v: string) => void }
 
 const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '')
 
+// La primera vez el calendario puede llevar decenas de citas.
+export const config = { maxDuration: 60 }
+
+/** Avisa a los teléfonos del dueño que Google dejó de aceptar la conexión. */
+export async function warnReconnect(subs: Sub[]): Promise<void> {
+  const pub = process.env.VAPID_PUBLIC_KEY
+  const priv = process.env.VAPID_PRIVATE_KEY
+  if (!pub || !priv) return
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:avisos@houselite.app', pub, priv)
+  await Promise.all(subs.map((s) => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, RECONNECT_NOTICE, { TTL: 60 * 60 * 24 }).catch(() => undefined)))
+}
+
 export default async function handler(req: Req, res: Res) {
+  const google = req.query?.google
+  if (google) return googleHandler(String(Array.isArray(google) ? google[0] : google), req, res, warnReconnect)
   const pub = process.env.VAPID_PUBLIC_KEY
   const priv = process.env.VAPID_PRIVATE_KEY
   if (!pub || !priv) return res.status(503).json({ message: 'Los avisos todavía no están configurados.' })

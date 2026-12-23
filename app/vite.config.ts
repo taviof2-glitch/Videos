@@ -22,7 +22,7 @@ export default defineConfig({
             registerType: 'autoUpdate',
             includeAssets: ['icon.svg', 'apple-touch-icon.png'],
             // La página pública del catálogo (/catalogo/) es otra página: no debe abrir la app.
-            workbox: { importScripts: ['push-sw.js'], navigateFallbackDenylist: [/^\/catalogo\//, /^\/api\//, /^\/s\//, /^\/g\//, /^\/c\//, /^\/v\//, /^\/cotiza\//], globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'] },
+            workbox: { importScripts: ['push-sw.js'], navigateFallbackDenylist: [/^\/catalogo\//, /^\/api\//, /^\/s\//, /^\/g\//, /^\/c\//, /^\/v\//, /^\/cotiza\//, /^\/cal\//, /^\/google\//], globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff2}'] },
             manifest: {
               name: 'Houselite',
               short_name: 'Houselite',
@@ -41,6 +41,9 @@ export default defineConfig({
                 { name: 'Nueva venta', url: '/venta/nueva', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
                 { name: 'Nuevo gasto', url: '/gasto/nuevo', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
                 { name: 'Cotizar', url: '/cotizador', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+                // Android enseña cuatro: lo que se apunta parado va antes que Obras.
+                { name: 'Voy a medir', url: '/notas/nueva', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
+                { name: 'Por comprar', url: '/material-necesario?apuntar=1', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
                 { name: 'Obras', url: '/obras', icons: [{ src: 'icon-192.png', sizes: '192x192' }] },
               ],
               scope: '/',

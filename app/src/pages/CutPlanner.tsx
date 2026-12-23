@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { memo, startTransition, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ChevronDown, Copy, Lock, Plus, Undo2, X } from 'lucide-react'
 import { calcBase, defaultOpts, defaultValues, edgeText, TEMPLATES, tablaKey, tablerosDe, type BPiece, type Edges } from '../data/bases'
 import { cutList, DEFAULT_SPECS, KIND_LABEL, lectorPlan, type FurnitureKind } from '../data/cutlist'
@@ -9,21 +9,28 @@ import { listQuotes } from '../data/quotes'
 import { readSct } from '../data/priceLearning'
 import { readPieces } from '../data/piecesReader'
 import { sawSteps, slotsDe, soloSlot, type PlanSlot, type SavedPlan, type SheetPlan } from '../data/sheetPlan'
-import { cortecloudJson, cutSize, edgesOf, fmtLen, ladosDe, MAX_QTY, newMaterial, newPiece, newProject, orderText, planDxf, planLightburn, planSct, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, toMm, UNIT_LABEL, type CutMaterial, type CutPiece, type CutPrices, type CutQuote, type StockSheet, type Unit } from '../data/cutProject'
-import { droppedNote } from '../data/docs'
+import { cortecloudJson, cutSize, edgesOf, fmtLen, ladosDe, MAX_QTY, newMaterial, newPiece, newProject, orderText, planDxf, planLightburn, planSct, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, toMm, UNIT_LABEL, type CutMaterial, type CutPiece, type CutPrices, type CutQuote, type StockSheet, type Unit } from '../data/cutProject'
+import { alAbrir, duplicaDespiece, renombraDespiece, tituloDe } from '../data/despieces'
+import { restoreDoc } from '../data/docs'
+import type { SobraAviso } from '../data/avisoSobrantes'
 import { colorLimpio, conSuVeta, listOffcuts, sabeVeta, setOffcutVeta } from '../data/offcuts'
-import { guardaDeLista } from '../data/sobrantes'
+import { despieceDe, guardaDeLista } from '../data/sobrantes'
 import { useRetazosPropios } from '../ui/useRetazosPropios'
-import { listJobs } from '../data/jobs'
+import { listJobs, nombreObra, type JobItem } from '../data/jobs'
 import { bestPrice, listMaterials } from '../data/materials'
 import { formatMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
-import { cutPlan, guardarLista, hasMarks, hojasEmpezadas, shopData, type HojaEmpezada, type HojasLista } from '../data/workshop'
-import Captura, { VistaPrevia, type Nueva } from '../ui/cortes/Captura'
-import { EligeAcomodo, cuantas, lasCortadas, lectorDe, nombreHoja, useAcomodo, VisorHojas, type Grupo, type Slot } from '../ui/cortes/Hojas'
-import { aBase, edgeDe, enLista, esFondo, fondoNuevo, gruposDe, materialesDeMueble, materialLeido, slotsDeGrupos, tablasDe, type HojaCortada, type Lista } from '../ui/cortes/materiales'
+import { avisoPuertas, cutPlan, guardarLista, hasMarks, hojasEmpezadas, hojasSueltas, shopData, type HojaEmpezada, type HojasLista } from '../data/workshop'
+import Captura, { VistaPrevia, type Nueva, type Pendiente } from '../ui/cortes/Captura'
+import { avanceDe } from '../ui/cortes/avance'
+import { EligeAcomodo, cuantas, lasCortadas, lectorDe, lugaresHechos, nombreHoja, useAcomodo, VisorHojas, type Grupo, type Slot } from '../ui/cortes/Hojas'
+import { aBase, edgeDe, enLista, esFondo, conSobras, fondoNuevo, gruposDe, hojasDe, materialesDeMueble, materialLeido, slotsDeGrupos, tablaDe, tablasDe, type HojaCortada, type Lista } from '../ui/cortes/materiales'
+import MisDespieces from '../ui/cortes/MisDespieces'
+import { leeBorrador, useGuardado } from '../ui/cortes/useGuardado'
+import { PasoAPaso } from '../ui/WorkCuts'
+import { useAtras } from '../ui/useAtras'
 import PiezaDibujo from '../ui/cortes/PiezaDibujo'
 import NumField from '../ui/NumField'
 import { escHtml, openPrint } from '../ui/printHtml'
@@ -32,9 +39,6 @@ import { pieceSvg, sheetSvg } from '../ui/sheetSvg'
 import { useToast } from '../ui/Toast'
 import { putCutReturn, takeCutInbox } from '../ui/ToCuts'
 import VetaRetazo from '../ui/VetaRetazo'
-import { useDocs } from '../ui/useDocs'
-
-const DRAFT = (b: Business) => `houselite-cortes-${b.id}`
 
 /** Cuántas copias de cada pieza están ya en hojas cortadas. */
 const yaCortadas = (p: Lista) => { const m = new Map<string, number>(); for (const h of Object.values(p.cortadas ?? {}).flat()) for (const id of h.ids) m.set(id, (m.get(id) ?? 0) + 1); return m }
@@ -42,7 +46,7 @@ const yaCortadas = (p: Lista) => { const m = new Map<string, number>(); for (con
 /** La lista con las hojas que la obra ya empezó, quietas en su número. `ids`: qué pieza de la lista es cada una de las que se trajeron. Una hoja que ya no cuadra con sus piezas no se pone. */
 function conEmpezadas(q: Lista, ids: string[], hojas: HojaEmpezada[], sierra: number, refile: number): Lista {
   const usa = yaCortadas(q), nuevas: Record<string, HojaCortada[]> = {}
-  for (const { n, sheet, parte } of hojas) {
+  for (const { n, sheet, parte, hechas } of hojas) {
     const suyas = sheet.placed.map((s) => q.pieces.find((x) => x.id === ids[s.i])), va = new Map(usa), mat = suyas[0]?.materialId
     const cuadra = suyas.every((x, k) => {
       if (!x || x.materialId !== mat) return false
@@ -53,7 +57,7 @@ function conEmpezadas(q: Lista, ids: string[], hojas: HojaEmpezada[], sierra: nu
     })
     if (!mat || !cuadra) continue
     for (const [id, c] of va) usa.set(id, c)
-    ;(nuevas[mat] ??= []).push({ n, sheet, ids: suyas.map((x) => x!.id), deObra: true, ...(parte && { parte }) })
+    ;(nuevas[mat] ??= []).push({ n, sheet, ids: suyas.map((x) => x!.id), deObra: true, num: sheet.size ? n + 1 : hojas.filter((h) => !h.sheet.size && h.n < n).length + 1, ...(parte && { parte, hechas: hechas ?? [], deAlla: hechas ?? [] }) })
   }
   if (!Object.keys(nuevas).length) return q
   const next: Lista = { ...q, cortadas: { ...q.cortadas, ...Object.fromEntries(Object.entries(nuevas).map(([m, hs]) => [m, [...(q.cortadas?.[m] ?? []), ...hs]])) } }
@@ -65,6 +69,14 @@ function conEmpezadas(q: Lista, ids: string[], hojas: HojaEmpezada[], sierra: nu
   }))
   return { ...next, planes: { ...next.planes, ...planes } }
 }
+
+/** El número con que se ve la hoja, para llamarla siempre igual. Si otra ya empezada lo tiene, el que sigue. */
+function numeroDe(plan: SheetPlan, si: number, ya: HojaCortada[]): number {
+  const r = !!plan.sheets[si].size, n = plan.sheets.slice(0, si + 1).filter((s) => !!s.size === r).length, usados = ya.filter((h) => !!h.sheet.size === r).map((h) => h.num ?? h.n + 1)
+  return usados.includes(n) ? Math.max(...usados) + 1 : n
+}
+
+const obraYFolio = (j: Pick<JobItem, 'title' | 'folio'>) => (j.title.trim() ? `${j.title} · ${j.folio}` : nombreObra(j))
 
 const CALMA_MS = 350
 /** El valor más nuevo, pero solo cuando el teclado descansa: acomodar las hojas a media tecla traba lo que se escribe. `prepara` parte el trabajo pesado para que entre una parte y otra quepa una tecla. */
@@ -144,19 +156,24 @@ const Fila = memo(function Fila({ x, cod, abierta, marcada, u, mats, hace }: { x
 export default function CutPlanner({ business }: { business: Business }) {
   const { cfg } = quoterSettings(business)
   const navigate = useNavigate()
-  const nuevo = (): Lista => ({ ...newProject(cfg), pieces: [] })
-  const [p, setPRaw] = useState<Lista>(() => { try { const d = JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as Lista | null; return d?.materials?.length ? { ...d, pieces: d.pieces.filter((x) => enLista(x) || x.name) } : nuevo() } catch { return nuevo() } })
+  const nuevo = (): Lista => ({ ...newProject(cfg), pieces: [], creado: new Date().toISOString(), sobras: {} })
+  const [inicio] = useState(() => leeBorrador(business))
+  const [p, setPRaw] = useState<Lista>(() => inicio?.p ?? nuevo())
   // Deshacer: guarda cómo estaba antes de cada cambio (los que llegan seguidos, como teclear, cuentan como uno).
   const [past, setPast] = useState<Lista[]>([])
   const lastAt = useRef(0)
-  const setP = (next: Lista, suelto = false) => { const now = Date.now(); if (suelto || now - lastAt.current > 1200) setPast((h) => [...h.slice(-29), p]); lastAt.current = suelto ? 0 : now; setPRaw(next) }
+  const setP = (next: Lista, suelto = false, /** Solo se trajo a ver: no se guarda hasta que se cambie. */ ver = false) => { if (!ver) toca(next.id); const now = Date.now(); if (suelto || now - lastAt.current > 1200) setPast((h) => [...h.slice(-29), p]); lastAt.current = suelto ? 0 : now; setPRaw(next) }
+  /** Deja la lista como estaba, y así se guarda. */
+  const vuelve = (x: Lista) => { toca(x.id); setPRaw({ ...x, id: real(x.id), ...(real(x.id) === p.id && { retazos: p.retazos, obra: p.obra }) }) }
   const { toast, say } = useToast()
-  const undo = () => { const prev = past[past.length - 1]; if (!prev) return; setPast(past.slice(0, -1)); lastAt.current = 0; setPRaw(prev.id === p.id && p.retazos ? { ...prev, retazos: p.retazos } : prev); setOpen(''); say('Listo, se deshizo el último cambio.') }
+  const enPantalla = useRef<{ id: string; hojas: number }>(undefined)
+  const { saved, error: sinGuardar, toca, tocado, guarda, suelta, abierto, real, olvida } = useGuardado(business, inicio, p, setPRaw, say, (x) => avanceDe(x, enPantalla.current?.id === x.id ? enPantalla.current.hojas : undefined))
+  const undo = () => { const prev = past[past.length - 1]; if (!prev) return; setPast(past.slice(0, -1)); lastAt.current = 0; vuelve(prev); setOpen(''); say('Listo, se deshizo el último cambio.') }
   const [open, setOpen] = useState('')
   const [sel, setSel] = useState('')
   const [prices, setPrices] = useState<CutPrices>(pricesOf(business, cfg))
   /** Lo que se trajo de un archivo, una obra o un mueble y falta revisar. */
-  const [porEntrar, setPorEntrar] = useState<{ titulo: string; filas: Nueva[]; malas?: ReturnType<typeof readPieces>['malas']; color?: string; mueble?: boolean; obra?: string; veta?: boolean; empezadas?: HojaEmpezada[] }>()
+  const [porEntrar, setPorEntrar] = useState<{ titulo: string; filas: Nueva[]; malas?: ReturnType<typeof readPieces>['malas']; color?: string; mueble?: boolean; obra?: string; veta?: boolean; falta?: string; empezadas?: HojaEmpezada[] }>()
   const [matNueva, setMatNueva] = useState('')
   const [visor, setVisor] = useState<{ id: string; si: number }>()
   const [kept, setKept] = useState('')
@@ -164,9 +181,15 @@ export default function CutPlanner({ business }: { business: Business }) {
   const [guardada, setGuardada] = useState('')
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const quotes = useLiveQuery(() => listQuotes(business.id), [business.id])
-  const saved = useDocs<Lista>(business.id, 'cutProject')
+  const [mis, setMis] = useState(false)
+  useAtras(mis, () => setMis(false))
+  const [guiado, setGuiado] = useState<number>()
+  useAtras(guiado !== undefined, () => setGuiado(undefined))
   const shopMats = listMaterials(business).filter((m) => /hoja/i.test(m.unit))
-  const propio = useRetazosPropios(business, guardada || p.obra), yard = listOffcuts(business).filter((o) => !propio(o))
+  const propio = useRetazosPropios(business, guardada || p.obra || p.id), yard = listOffcuts(business).filter((o) => !propio(o))
+  /** Los de la retacera que le quedan y que la lista todavía no tiene. */
+  const deRetacera = (m: CutMaterial) => { const ya = new Set(p.materials.flatMap((x) => (x.stock ?? []).map((s) => s.de))); return yard.filter((o) => o.esp === m.esp && !ya.has(o.id)) }
+  const titulo = tituloDe(p, business.timezone)
 
   // ── Medidas ──
   const u: Unit = p.unit ?? 'mm'
@@ -186,8 +209,10 @@ export default function CutPlanner({ business }: { business: Business }) {
     const mio = p.planes?.[id]
     // Lo movido a mano no lo cambia una búsqueda; si cambiaron las piezas o las opciones, se acomoda de nuevo y se avisa.
     if (mio?.plan.aMano) { if (mio.sig === s.sig) return; say('Cambió la lista y las hojas se acomodaron de nuevo. Lo que moviste a mano vuelve con «Deshacer».') }
+    if (tocado(p.id)) toca(p.id)
     setPRaw((x) => ({ ...x, planes: { ...x.planes, [id]: s } }))
   })
+  useEffect(() => { enPantalla.current = { id: q.id, hojas: grupos.reduce((n, g) => n + planes[g.id].sheets.length, 0) } })
   const aMano = (id: string, plan: SheetPlan) => { const g = grupos.find((x) => x.id === id); if (g) setP({ ...p, planes: { ...p.planes, [id]: lectorDe(g).paraGuardar(plan) } }, true) }
   /** Suelta el acomodo hecho a mano; la app vuelve a buscar el suyo. */
   const volverApp = (id: string) => {
@@ -222,11 +247,32 @@ export default function CutPlanner({ business }: { business: Business }) {
   // Las tarjetas: con una pieza marcada, se resalta en todas.
   const tarjetas = useMemo(() => grupos.map((g) => { const plan = planes[g.id], ya = lasCortadas(plan, g.cortadas); return { g, plan, ya, svgs: plan.sheets.map((_, si) => sheetSvg({ material: { ...g.mat, id: `t${g.id}` }, pieces: g.pieces, layout: plan }, si, g.cods, { fmt: f, min: 84, sel: g.ids.indexOf(sel), cortada: ya.has(si) })) } }), [grupos, planes, f, sel])
 
-  // ── Guardar el borrador, un momento después de cada cambio ──
-  const ultimo = useRef(p)
-  const guardaBorrador = useRef(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify(ultimo.current)) } catch { /* sin espacio */ } })
-  useEffect(() => { ultimo.current = p; const t = setTimeout(() => guardaBorrador.current(), 400); return () => clearTimeout(t) }, [p])
-  useEffect(() => { const g = guardaBorrador.current; window.addEventListener('pagehide', g); return () => { window.removeEventListener('pagehide', g); g() } }, [])
+  // ── Nuevo y Mis despieces: el que está en pantalla se guarda solo antes de cambiar a otro ──
+  const captura = useRef<HTMLElement>(null), pendiente = useRef<Pendiente>(undefined)
+  const alCuadro = () => captura.current?.querySelector('textarea')?.focus()
+  const [foco, setFoco] = useState(() => (inicio?.p.pieces.length ? 0 : 1))
+  useEffect(() => { if (foco) alCuadro() }, [foco])
+  const pon = (x: Lista) => { setPast([]); lastAt.current = 0; setPRaw(x); setOpen(''); setSel(''); setObraId(''); setGuardada(''); setKept(''); setMatNueva(''); setPorEntrar(undefined); setMis(false) }
+  const empieza = () => {
+    const habia = p.pieces.some(enLista)
+    void suelta(); pon(nuevo())
+    if (habia) say('Despiece nuevo. El anterior quedó en «Mis despieces».')
+    window.scrollTo({ top: 0 })
+    // Aquí mismo, para que el teléfono abra el teclado; si venía de «Mis despieces», al pintarse la caja.
+    alCuadro(); setFoco((n) => n + 1)
+  }
+  const abreGuardado = (d: Lista) => {
+    if (d.id === real(p.id)) return setMis(false)
+    void suelta(); abierto(d); pon(conSobras(alAbrir(d)))
+    window.scrollTo({ top: 0 })
+  }
+  const borra = async (d: Lista) => {
+    const suyo = d.id === real(p.id)
+    await suelta(); olvida(d.id)
+    await removeProject(business.id, d.id)
+    if (suyo) { pon(nuevo()); setMis(true) }
+    say(`Se borró «${d.name || 'Sin nombre'}».`, () => void restoreDoc(business.id, d.id).then(() => say('Listo, regresó a «Mis despieces».'), () => say('No se pudo regresar. Búscalo en la papelera.')))
+  }
 
   // ── Cambios de la lista ──
   const setMat = (id: string, patch: Partial<CutMaterial>) => { if (p.cortadas?.[id]?.length && Object.keys(patch).some((k) => k !== 'name' && k !== 'price')) return say(`Ya cortaste hojas de este material. ${porQue(p.cortadas[id], 'Quítales la marca para cambiarlo.')}`); setP({ ...p, materials: p.materials.map((x) => (x.id === id ? { ...x, ...patch } : x)) }) }
@@ -249,7 +295,7 @@ export default function CutPlanner({ business }: { business: Business }) {
       if (yaCortadas(p).get(id)) return say(`Esa pieza ya está en una hoja cortada. ${porQue(deEsa(id), 'Quita la marca de la hoja para quitarla.')}`)
       const antes = p
       setP({ ...p, pieces: p.pieces.filter((x) => x.id !== id) }, true)
-      say('Se quitó la pieza.', () => setPRaw(antes))
+      say('Se quitó la pieza.', () => vuelve(antes))
     },
   }
   const hace = useRef(acciones)
@@ -271,41 +317,42 @@ export default function CutPlanner({ business }: { business: Business }) {
     const n = nuevas.reduce((s, x) => s + x.qty, 0)
     const otros = mats.filter((m) => !p.materials.includes(m) && !(esFondo(m) && /^(fondo )?mdf$/i.test(m.name))).map((m) => `«${m.name}»`)
     const aviso = otros.length ? ` ${otros.join(' y ')} ${otros.length > 1 ? 'son materiales nuevos: revisa su grueso, su precio y si llevan veta.' : 'es un material nuevo: revisa su grueso, su precio y si lleva veta.'}` : ''
-    if (filas.length > 1 || aviso) say(`${n === 1 ? 'Se agregó 1 pieza.' : `Se agregaron ${n} piezas.`}${aviso}`, () => setPRaw(p))
+    if (filas.length > 1 || aviso) say(`${n === 1 ? 'Se agregó 1 pieza.' : `Se agregaron ${n} piezas.`}${aviso}`, () => vuelve(p))
   }
   /** Un mueble con sus cantos: cada tablero y el fondo van en su material. */
-  function meteMueble(pcs: BPiece[], titulo: string, color?: string, fresh?: { veta?: boolean } & Partial<Lista>, veta?: boolean, empezadas: HojaEmpezada[] = []) {
+  function meteMueble(pcs: BPiece[], titulo: string, color?: string, fresh?: { veta?: boolean } & Partial<Lista>, veta?: boolean, empezadas: HojaEmpezada[] = [], falta?: string) {
     const base: Lista = fresh ? { ...nuevo(), name: titulo } : p
     const { veta: suVeta, ...resto } = fresh ?? {}
     const board = base.materials.find((m) => m.id === matNueva && !esFondo(m)) ?? base.materials.find((m) => !esFondo(m))
     const x = materialesDeMueble(pcs, { mats: base.materials, pieces: base.pieces, board }, cfg, { color, nueva: !!fresh, veta: fresh ? suVeta : veta, plan: fresh?.sheetPlan })
     const disco = slotsDe(fresh?.sheetPlan).find((y) => y?.hoja && y !== fresh?.sheetPlan?.fondo)?.hoja
-    setP(conEmpezadas({ ...base, ...(disco && { sierra: disco.sierra, refile: disco.refile }), ...resto, name: base.name || titulo, materials: x.mats, pieces: [...base.pieces, ...x.pieces] }, x.pieces.map((y) => y.id), empezadas, cfg.sierra, cfg.refile), true)
+    setP(conEmpezadas({ ...base, ...(disco && { sierra: disco.sierra, refile: disco.refile }), ...resto, ...(falta && { falta }), name: base.name || titulo, materials: x.mats, pieces: [...base.pieces, ...x.pieces] }, x.pieces.map((y) => y.id), empezadas, cfg.sierra, cfg.refile), true, !!fresh)
   }
-  const propone = (pcs: BPiece[], titulo: string, extra: { color?: string; obra?: string; veta?: boolean; empezadas?: HojaEmpezada[] } = {}) => {
-    if (!pcs.some((x) => x.q > 0)) return say('Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
+  const propone = (pcs: BPiece[], titulo: string, extra: { color?: string; obra?: string; veta?: boolean; falta?: string; empezadas?: HojaEmpezada[] } = {}) => {
+    if (!pcs.some((x) => x.q > 0)) return say(extra.falta || 'Eso no tiene despiece de tablero (se cotizó sin medidas o es de madera sólida).')
     setPorEntrar({ titulo, mueble: true, ...extra, filas: pcs.filter((x) => x.q > 0).map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, cantos: edgesOf(x.e), ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })) })
   }
   const revisado = (filas: Nueva[]) => {
     if (!porEntrar) return
     if (porEntrar.mueble) {
-      meteMueble(filas.map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, e: ['c1', 'c2', 'l1', 'l2'].map((k) => x.cantos[k as 'c1'] || '-').join('') as Edges, ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true as const }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })), porEntrar.titulo, porEntrar.color, undefined, porEntrar.veta, filas.length === porEntrar.filas.length ? porEntrar.empezadas : [])
+      meteMueble(filas.map((x) => ({ n: x.n, l: x.l, a: x.a, q: x.q, e: ['c1', 'c2', 'l1', 'l2'].map((k) => x.cantos[k as 'c1'] || '-').join('') as Edges, ...(x.mdf && { mdf: true }), ...(x.ranura && { ranura: true }), ...(x.fiel && { fiel: true as const }), ...(x.mat && { mat: x.mat }), ...(x.giro && { giro: x.giro }) })), porEntrar.titulo, porEntrar.color, undefined, porEntrar.veta, filas.length === porEntrar.filas.length ? porEntrar.empezadas : [], porEntrar.falta)
       say(`Se agregaron ${filas.reduce((s, x) => s + x.q, 0)} piezas de «${porEntrar.titulo}».`)
     } else entra(filas)
     if (porEntrar.obra) setObraId(porEntrar.obra)
     setPorEntrar(undefined)
   }
 
-  // Un mueble mandado desde el Cotizador o la obra: abre una lista nueva con sus piezas y el acomodo que ya traía (lo anterior queda en «Deshacer»).
+  // Un mueble mandado desde el Cotizador o la obra: abre una lista nueva con sus piezas y el acomodo que ya traía (lo anterior queda guardado y en «Deshacer»).
   useEffect(() => {
     const x = takeCutInbox()
     if (!x) return
     // Con varios tableros, cada uno trae la suya.
     const veta = x.veta ?? (tablerosDe(x.pieces).length > 1 ? undefined : [false, true].find((v) => { const idx = x.pieces.flatMap((y, i) => (!y.mdf && y.q > 0 ? [i] : [])); return !!lectorPlan(x.pieces, idx, { l: cfg.hojaL, a: cfg.hojaA, sierra: cfg.sierra, refile: cfg.refile }, { veta: v }).guardado(x.plan) }) ?? false)
     const habia = p.pieces.length > 0
-    meteMueble(x.pieces, x.title, x.color, { veta, ...(x.plan && { sheetPlan: x.plan }), ...(x.volver && { vuelta: { a: x.volver, pieces: x.pieces, ...(veta !== undefined && { veta }) } }), ...(x.obra && { obra: x.obra.id }) }, undefined, x.empezadas)
-    if (habia) say(`Aquí está «${x.title}». Lo que tenías antes vuelve con «Deshacer».`)
-  }, [])
+    void suelta()
+    meteMueble(x.pieces, x.title, x.color, { veta, ...(x.plan && { sheetPlan: x.plan }), ...(x.volver && { vuelta: { a: x.volver, pieces: x.pieces, ...(veta !== undefined && { veta }) } }), ...(x.obra && { obra: x.obra.id }) }, undefined, x.empezadas, x.falta)
+    if (habia) say(`Aquí está ${x.title.trim() ? `«${x.title}»` : 'el despiece'}. Lo que tenías antes está en «Mis despieces».`)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const leeArchivo = async (file?: File) => {
     if (!file) return
@@ -332,30 +379,38 @@ export default function CutPlanner({ business }: { business: Business }) {
   }
   function fromJob(id: string) {
     const j = jobs?.find((x) => x.id === id), x = j?.quote ?? quotes?.find((y) => y.id === id)
-    if (j) { const data = shopData(x, business, j.job, j.title), { pieces } = data, conf = cutPlan(x, business, j.job, j.title); propone(pieces, j.title, { obra: j.id, color: x?.color, empezadas: hojasEmpezadas(j.job, data), ...((tablerosDe(pieces).length < 2 || j.job.rotate != null) && { veta: conf.veta }) }) }
-    else if (x) propone(shopData(x, business).pieces, x.title || `Cotización ${x.number}`, { color: x.color })
+    if (j) { const data = shopData(x, business, j.job, j.title), { pieces } = data, conf = cutPlan(x, business, j.job, j.title); propone(pieces, nombreObra(j), { obra: j.id, falta: data.source === 'guardado' ? '' : avisoPuertas(x?.quoter), color: x?.color, empezadas: hojasEmpezadas(j.job, data), ...((tablerosDe(pieces).length < 2 || j.job.rotate != null) && { veta: conf.veta }) }) }
+    else if (x) propone(shopData(x, business).pieces, x.title || `Cotización ${x.number}`, { color: x.color, falta: avisoPuertas(x.quoter) })
   }
 
   // ── Hojas ya cortadas ──
-  const cortada = (id: string, si: number, ya: boolean) => {
-    const g = grupos.find((x) => x.id === id)
-    if (!g || q !== p) return
-    const plan = planes[id], antes = p.cortadas?.[id] ?? [], at = lasCortadas(plan, g.cortadas).get(si)
-    const deObra = at !== undefined && antes[at]?.deObra
-    // La que viene empezada de la obra se puede terminar, pero no se suelta: allá ya tiene piezas cortadas.
-    if (deObra) {
-      if (ya !== !!antes[at].parte) return
-      if (!ya) say('Esta hoja ya se empezó en la obra: se queda en su lugar.')
-      return setP({ ...p, cortadas: { ...p.cortadas, [id]: antes.map((h, k) => { if (k !== at) return h; const { parte: _p, ...listo } = h; return ya ? listo : { ...listo, parte: true } }) } }, true)
+  /** Marca (o desmarca) esos lugares como cortados y lo guarda. Marcar no mueve nada: el acomodo que se ve se queda tal cual. */
+  const marca = async (lugares: { id: string; si: number; j: number }[], ya: boolean): Promise<SobraAviso | undefined> => {
+    if (q.pieces !== p.pieces || q.materials !== p.materials) { say('Se están acomodando las hojas. Vuelve a tocar en un momento.'); return undefined }
+    let next = p, deAlla = false
+    const hojas = lugares.filter((x, k) => lugares.findIndex((y) => y.id === x.id && y.si === x.si) === k)
+    for (const { id, si } of hojas) {
+      const js = lugares.filter((x) => x.id === id && x.si === si)
+      const g = gruposDe(next, cfg.sierra, cfg.refile).find((x) => x.id === id), plan = planes[id], s = plan?.sheets[si]
+      if (!g || !s) continue
+      const antes = next.cortadas?.[id] ?? [], at = lasCortadas(plan, g.cortadas).get(si), h = at === undefined ? undefined : antes[at], van = lugaresHechos(s, at === undefined ? undefined : g.cortadas![at])
+      // Lo que la obra ya traía cortado no se suelta desde aquí.
+      const fijos = h?.deObra ? new Set(h.deAlla ?? (h.parte ? [] : h.sheet.placed.map((_, k) => k))) : undefined
+      const enSuya = (j: number) => (h ? h.sheet.placed.findIndex((x) => x.x === s.placed[j].x && x.y === s.placed[j].y) : j)
+      for (const { j } of js) { if (ya) van.add(j); else if (fijos?.has(enSuya(j))) deAlla = true; else van.delete(j) }
+      const base: HojaCortada = h ?? { n: si, sheet: s, ids: s.placed.map((x) => g.ids[x.i]), num: numeroDe(plan, si, antes) }, { parte: _p, hechas: _h, ...entera } = base
+      const nueva = van.size >= s.placed.length ? entera : { ...entera, parte: true as const, hechas: [...van].map(enSuya).sort((a, b) => a - b) }
+      const mias = !van.size && !h?.deObra ? antes.filter((_, k) => k !== at) : h ? antes.map((x, k) => (k === at ? nueva : x)) : [...antes, nueva]
+      next = { ...next, cortadas: { ...next.cortadas, [id]: mias } }
+      const suyo = gruposDe(next, cfg.sierra, cfg.refile).find((x) => x.id === id)!
+      if (guardado[id]) next = { ...next, planes: { ...next.planes, [id]: lectorDe(suyo).paraGuardar(plan) } }
     }
-    if (ya === (at !== undefined)) return
-    const s = plan.sheets[si]
-    const mias = ya ? [...antes, { n: si, sheet: s, ids: s.placed.map((x) => g.ids[x.i]) }] : antes.filter((_, k) => k !== at)
-    const fijas = ya ? [...(g.cortadas ?? []), { n: si, sheet: s }] : (g.cortadas ?? []).filter((_, k) => k !== at)
-    // Marcar no mueve nada: el acomodo que se ve se queda tal cual con sus hojas marcadas (si ya se terminó de buscar).
-    const listo = guardado[id] ? { planes: { ...p.planes, [id]: lectorDe({ ...g, cortadas: fijas }).paraGuardar(plan) } } : {}
-    setP({ ...p, ...listo, cortadas: { ...p.cortadas, [id]: mias } }, true)
+    if (deAlla) say('Esta hoja ya se empezó en la obra: lo que allá se cortó se queda marcado.')
+    if (next === p) return undefined
+    setP(next, true)
+    return guarda(next)
   }
+  const cortada = (id: string, si: number, ya: boolean) => { void marca((planes[id]?.sheets[si]?.placed ?? []).map((_, j) => ({ id, si, j })), ya) }
 
   // ── Regresar a la cotización con el acomodo ──
   const regresar = () => {
@@ -381,10 +436,6 @@ export default function CutPlanner({ business }: { business: Business }) {
   const cambiaronPiezas = !!p.vuelta && p.vuelta.pieces.filter((x) => x.q > 0).reduce((s, x) => s + x.q, 0) !== p.pieces.reduce((s, x) => s + x.qty, 0)
 
   // ── Guardar, imprimir y archivos ──
-  const guardaLista = () => {
-    const t = grupos.find((g) => !esFondo(g.mat)), b = grupos.find((g) => esFondo(g.mat))
-    void saveProject(business.id, { ...p, sheetPlan: { at: new Date().toISOString(), ...(t && { tablero: paraTodos(t) }), ...(b && { fondo: paraTodos(b) }) } } as Lista).then((gone) => say(`Lista guardada.${droppedNote(gone)}`), () => say('No se pudo guardar. Vuelve a intentar.'))
-  }
   const obra = vivas.find((j) => j.id === (obraId || p.obra))
   const guardaObra = async () => {
     if (!obra) return
@@ -395,21 +446,27 @@ export default function CutPlanner({ business }: { business: Business }) {
       const m = p.materials.find((y) => y.id === x.materialId), { caz: _c, ...b } = aBase(p, x, m), giro = x.giro ?? (x.fijo ? 'largo' as const : undefined)
       return { ...b, ...(!b.mdf && m && (varios || m.tabla) && { mat: tablas.get(m.id) }), ...(!b.mdf && giro && { giro }), ...(((m?.veta && !b.mdf) || giro) && { fiel: true as const }) }
     })
-    const hojas = grupos.map((g): HojasLista => ({ de: g.ids.map((id) => at.get(id)!), plan: planes[g.id], hoja: g.spec, cortadas: [...lasCortadas(planes[g.id], g.cortadas)].flatMap(([si, c]) => (g.cortadas![c].parte ? [] : [si])) }))
+    const hojas = grupos.map((g): HojasLista => ({ de: g.ids.map((id) => at.get(id)!), plan: planes[g.id], hoja: g.spec, cortadas: [...lasCortadas(planes[g.id], g.cortadas)].flatMap(([si, c]) => (g.cortadas![c].parte ? [] : [si])), partes: [...lasCortadas(planes[g.id], g.cortadas)].flatMap(([si, c]) => (g.cortadas![c].parte ? [{ si, hechas: [...lugaresHechos(planes[g.id].sheets[si], g.cortadas![c])], ...(p.cortadas?.[g.id]?.[c]?.deObra && { deObra: true as const }) }] : [])) }))
     try {
-      const { acomodo, igual } = await guardarLista(obra.id, piezas, { grupos: hojas, dir: p.dir, ...(!varios && { rotate: !tableros.some((g) => g.mat.veta) }), retazos: p.retazos }, shopData(obra.quote, business, obra.job, obra.title), obra.quote, business)
+      // Lo que ya dejaron sus hojas pasa a la obra: allá no se guarda otra vez.
+      if (!p.obra) await guarda(p)
+      const suelto = p.obra ? undefined : { id: real(p.id), hojas: hojasDe(p).map((h) => { const t = tablas.get(h.k.split('|')[1]); return { k: h.k, hoja: h.hoja, ...(t && { mat: tablaKey(t) }) } }) }
+      const { acomodo, igual } = await guardarLista(obra.id, piezas, { grupos: hojas, dir: p.dir, ...(!varios && { rotate: !tableros.some((g) => g.mat.veta) }), retazos: p.retazos, suelto }, shopData(obra.quote, business, obra.job, obra.title), obra.quote, business)
       setGuardada(obra.id)
-      say(acomodo ? `Las piezas y las hojas quedaron en «${obra.title}».` : igual ? `«${obra.title}» ya tenía hojas empezadas y aquí se movieron, así que se quedó con las suyas.` : `Las piezas quedaron en «${obra.title}». Esa obra ya tenía piezas cortadas: sus hojas empezadas se quedan como estaban y lo demás se acomoda allá.`)
+      toca(p.id)
+      setPRaw((x) => ({ ...x, obra: obra.id }))
+      say(acomodo ? `Las piezas y las hojas quedaron en «${nombreObra(obra)}».` : igual ? `«${nombreObra(obra)}» ya tenía hojas empezadas y aquí se movieron, así que se quedó con las suyas.` : `Las piezas quedaron en «${nombreObra(obra)}». Esa obra ya tenía piezas cortadas: sus hojas empezadas se quedan como estaban y lo demás se acomoda allá.`)
     } catch { say('No se pudo guardar en la obra. Vuelve a intentar.') }
   }
   const offKey = quote.plans.map((pl) => pl.offcuts.map((o) => `${o.w}x${o.h}`).join(',')).join('|')
   const keepOffcuts = async () => {
     // Los de una obra se guardan solos al cortarla: aquí no se repiten, y la obra anota los que se guardan desde aquí.
     const suya = vivas.find((j) => j.id === (guardada || p.obra))
-    const son = quote.plans.flatMap((pl) => pl.offcuts.map((o) => ({ l: o.w, a: o.h, ...(pl.material.veta && { veta: true as const }), esp: pl.material.esp, color: colorLimpio(pl.material.name) || 'Sin color', kind: (esFondo(pl.material) ? 'fondo' : 'tablero') as 'fondo' | 'tablero', from: p.name || 'Lista de cortes' })))
-    const { nuevos, ids } = await guardaDeLista(business.id, suya?.id, son, p.retazos)
+    const son = quote.plans.flatMap((pl) => pl.offcuts.map((o) => ({ l: o.w, a: o.h, ...(pl.material.veta && { veta: true as const }), esp: pl.material.esp, color: colorLimpio(pl.material.name) || 'Sin color', kind: (esFondo(pl.material) ? 'fondo' : 'tablero') as 'fondo' | 'tablero', from: titulo })))
+    const { nuevos, ids } = await guarda(p).then(async () => guardaDeLista(business.id, suya?.id, son, p.retazos, suya ? undefined : (await despieceDe<Lista>(real(p.id)))))
     say(nuevos.length || !son.length ? `${nuevos.length === 1 ? 'Se guardó 1 retazo' : `Se guardaron ${nuevos.length} retazos`} en Mis retazos.` : 'Esos retazos ya se habían guardado en Mis retazos.')
     setKept(offKey)
+    toca(p.id)
     setPRaw((x) => ({ ...x, retazos: ids }))
   }
   const file = async (text: string, name: string, type: string) => {
@@ -461,13 +518,47 @@ export default function CutPlanner({ business }: { business: Business }) {
               )), [tarjetas, f, u, grupos.length])
   const vacia = !quote.pieceCount
 
+  // ── Cortar paso a paso: lo mismo que en una obra, con las hojas de aquí ──
+  const guia = useMemo(() => {
+    const tablas = tablasDe(grupos.map((g) => g.mat))
+    return hojasSueltas(grupos.map((g) => ({ id: g.id, pieces: g.pieces, cods: g.cods, spec: g.spec, plan: planes[g.id], mat: tablas.get(g.id) ?? tablaDe(g.mat), veta: !!g.mat.veta && !esFondo(g.mat), fondo: esFondo(g.mat) })))
+  }, [grupos, planes])
+  const vivos = useMemo(() => new Map(gruposDe(p, cfg.sierra, cfg.refile).map((g) => { const plan = planes[g.id], ya = plan && lasCortadas(plan, g.cortadas); return [g.id, plan ? plan.sheets.map((s, si) => lugaresHechos(s, g.cortadas?.[ya!.get(si) ?? -1])) : []] })), [p, planes, cfg.sierra, cfg.refile])
+  const yaNo = (no: number) => { const x = guia.lugar.get(no); return !!x && !!vivos.get(x.id)?.[x.si]?.has(x.j) }
+  const lleva = [...guia.lugar.keys()].filter(yaNo).length, todas = guia.lugar.size, listas = guia.sheets.filter((s) => s.steps.every((x) => yaNo(x.no))).length
+  const acomodando = buscando || q.pieces !== p.pieces || q.materials !== p.materials
+  const abreGuia = (id?: string, si = 0) => { say(''); let n = 0; for (const g of grupos) { if (g.id === id) break; n += planes[g.id].sheets.length } setGuiado(id ? n + si : Math.max(0, guia.sheets.findIndex((s) => s.steps.some((x) => !yaNo(x.no))))) }
+  const ligada = p.obra ? jobs?.find((j) => j.id === p.obra) : undefined
+
+  if (mis) return (
+    <>
+      <MisDespieces items={saved ?? []} abierto={real(p.id)} timezone={business.timezone} onCerrar={() => setMis(false)} onAbrir={abreGuardado}
+        onNombre={(d, name) => void suelta().then(() => renombraDespiece(d.id, name)).catch(() => say('No se pudo cambiar el nombre.'))}
+        onCopia={(d) => void duplicaDespiece(business.id, d).then(() => say(`Listo, se hizo una copia de «${d.name || 'Sin nombre'}».`), () => say('No se pudo copiar.'))}
+        onBorra={(d) => void borra(d).catch(() => say('No se pudo borrar.'))} onNuevo={empieza} />
+      {toast}
+    </>
+  )
+
   return (
     <>
       {p.vuelta && <div className="corte-vuelta">
         <button type="button" className="btn ghost" onClick={regresar}><ArrowLeft aria-hidden /> Regresar a la cotización</button>
         <small className="muted">{cambiaronPiezas ? 'Cambiaste piezas aquí: la cotización se queda con las suyas.' : 'Se lleva este acomodo.'}</small>
       </div>}
-      <h1>Lista de cortes</h1>
+      <div className="despiece-top">
+        <h1>Despiece</h1>
+        <span className="quick">
+          <button type="button" className="btn ghost small" onClick={() => { void suelta(); say(''); setMis(true); window.scrollTo({ top: 0 }) }}>Mis despieces{saved?.length ? ` (${saved.length})` : ''}</button>
+          <button type="button" className="btn primary small" onClick={empieza}><Plus size={16} aria-hidden /> Nuevo</button>
+        </span>
+      </div>
+      {p.pieces.length > 0 && <div className="despiece-nombre">
+        <input aria-label="Nombre del despiece" value={p.name} placeholder={titulo} onChange={(e) => setP({ ...p, name: e.target.value })} />
+        <small className={sinGuardar ? 'despiece-error' : 'muted'} role="status">{sinGuardar ? 'No se pudo guardar en este teléfono. Se intenta otra vez con el siguiente cambio.' : ligada ? <>Es de la obra <Link to={`/taller/${ligada.id}`}>{nombreObra(ligada)}</Link>. Lo que cambies aquí pasa allá con «Guardar en la obra».</> : p.obra ? 'Se guarda solo.' : 'Se guarda solo en «Mis despieces». No necesita obra.'}</small>
+      </div>}
+
+      {p.falta && <p className="note-box warn" role="note">{p.falta} <button type="button" className="link-btn" onClick={() => setP({ ...p, falta: undefined })}>Ya quedó</button></p>}
 
       <div className="cortes-fijo" role="status" aria-label="Resumen del corte">
         {vacia ? <span className="muted">Agrega piezas y aquí salen tus hojas.</span> : <>
@@ -478,22 +569,21 @@ export default function CutPlanner({ business }: { business: Business }) {
 
       <div className="cortes">
         <div className="cortes-lista">
-          <section className="card form">
+          <section className="card form" ref={captura}>
             <div className="row-between"><h2>Agrega tus piezas</h2>
               <select className="corte-unidad" aria-label="Unidad de las medidas" value={u} onChange={(e) => setP({ ...p, unit: e.target.value as Unit })}><option value="mm">mm</option><option value="cm">cm</option><option value="in">pulgadas</option></select>
             </div>
             {p.materials.length > 1 && <label>Van en<select value={matDe.id} onChange={(e) => setMatNueva(e.target.value)}>{p.materials.map((m) => <option key={m.id} value={m.id}>{m.name} {m.esp} mm</option>)}</select></label>}
             {porEntrar
               ? <VistaPrevia titulo={`${porEntrar.titulo}: ${porEntrar.filas.reduce((s, x) => s + x.q, 0)} piezas.`} filas={porEntrar.filas} malas={porEntrar.malas} unidad={u} onAgregar={revisado} onCancelar={() => setPorEntrar(undefined)} />
-              : <Captura unidad={u} veta={matDe.veta} materiales={p.materials.map((m) => m.name).join('\n')} actual={matDe.name} onAgregar={entra} />}
+              : <Captura unidad={u} veta={matDe.veta} materiales={p.materials.map((m) => m.name).join('\n')} actual={matDe.name} pendiente={pendiente} onAgregar={entra} />}
             <details className="mini-fold"><summary>Traer de una obra, un mueble o un archivo</summary>
               <div className="corte-traer">
                 {(vivas.length > 0 || openQuotes.length > 0) && <label>Una obra o cotización<select value="" onChange={(e) => fromJob(e.target.value)}><option value="">Elige…</option>
-                  {vivas.length > 0 && <optgroup label="Obras">{vivas.map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</optgroup>}
+                  {vivas.length > 0 && <optgroup label="Obras">{vivas.map((j) => <option key={j.id} value={j.id}>{obraYFolio(j)}</option>)}</optgroup>}
                   {openQuotes.length > 0 && <optgroup label="Cotizaciones">{openQuotes.map((x) => <option key={x.id} value={x.id}>#{x.number} · {x.title || 'Sin título'}</option>)}</optgroup>}
                 </select></label>}
                 <label>Un mueble de medida estándar<select value="" onChange={(e) => fromProduct(e.target.value)}><option value="">Elige…</option>{opciones}</select></label>
-                {saved.length > 0 && <label>Una lista guardada<select value="" onChange={(e) => { const s = saved.find((x) => x.id === e.target.value); if (s) { const { businessId: _b, ...limpio } = structuredClone(s) as Lista & { businessId?: string }; setP(limpio, true) } }}><option value="">Elige…</option>{saved.map((s) => <option key={s.id} value={s.id}>{s.name || 'Sin nombre'} · {s.pieces.length} renglones</option>)}</select></label>}
                 <label className="btn ghost">Abrir archivo (SketchCut, Excel en CSV o texto)<input type="file" accept=".sct,.csv,.txt,.tsv,text/plain,text/csv,*/*" hidden onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ''; void leeArchivo(x) }} /></label>
               </div>
             </details>
@@ -506,7 +596,6 @@ export default function CutPlanner({ business }: { business: Business }) {
             <ul className="corte-filas">
               {p.pieces.map((x) => <Fila key={x.id} x={x} cod={cods.get(x.id) ?? '·'} abierta={open === x.id} marcada={sel === x.id} u={u} mats={p.materials} hace={hace} />)}
             </ul>
-            {p.pieces.length > 0 && <button type="button" className="link" onClick={() => { setP(nuevo(), true); setObraId(''); setGuardada(''); say('Lista nueva.', () => setPRaw(p)) }}>Empezar una nueva</button>}
           </section>}
 
           <details className="card form fold-card">
@@ -529,15 +618,15 @@ export default function CutPlanner({ business }: { business: Business }) {
                   {m.veta && (m.stock ?? []).map((s, i) => s.duda && <VetaRetazo key={`v${i}`} medida={`${f(s.l)} × ${f(s.a)} ${UNIT_LABEL[u]}`} onResponde={(x) => { const { duda: _d, veta: _v, ...dicho } = conSuVeta(s, x); setStock(m.id, m.stock!.map((y, j) => (j === i ? dicho : y))); if (s.de) void setOffcutVeta(business.id, s.de, x).catch(() => {}) }} />)}
                   {(m.stock ?? []).map((s, i) => (
                     <div key={i} className="cut-stock">
-                      <label><small>Largo</small>{len(s.l, (l) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, l } : y))), { empty: true })}</label>
-                      <label><small>Ancho</small>{len(s.a, (a) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, a } : y))), { empty: true })}</label>
+                      <label><small>Largo</small>{len(s.l, (l) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, l, de: undefined } : y))), { empty: true })}</label>
+                      <label><small>Ancho</small>{len(s.a, (a) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, a, de: undefined } : y))), { empty: true })}</label>
                       <label><small>Cuántos</small><NumField value={s.q || undefined} min={0} max={99} placeholder="0" onCommit={(n) => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, q: n } : y)))} onClear={() => setStock(m.id, m.stock!.map((y, j) => (j === i ? { ...y, q: 0 } : y)))} /></label>
                       <button type="button" className="icon-btn" aria-label="Quitar retazo" onClick={() => setStock(m.id, m.stock!.filter((_, j) => j !== i))}><X aria-hidden /></button>
                     </div>
                   ))}
                   <div className="chips wrap">
                     <button type="button" className="chip" onClick={() => setStock(m.id, [...(m.stock ?? []), { l: 0, a: 0, q: 1 }])}><Plus size={14} aria-hidden /> Retazo</button>
-                    {yard.some((o) => o.esp === m.esp) && <button type="button" className="chip" onClick={() => { const mine = yard.filter((o) => o.esp === m.esp); setStock(m.id, [...(m.stock ?? []), ...mine.map((o): StockSheet => ({ l: o.l, a: o.a, q: 1, ...(!sabeVeta(o) && { duda: true, de: o.id }) }))]); say(`Se trajeron ${mine.length} retazos de ${m.esp} mm de tu retacera. Quita los que no sean de este color.`) }}>Traer de mi retacera ({yard.filter((o) => o.esp === m.esp).length})</button>}
+                    {deRetacera(m).length > 0 && <button type="button" className="chip" onClick={() => { const mine = deRetacera(m); setStock(m.id, [...(m.stock ?? []), ...mine.map((o): StockSheet => ({ l: o.l, a: o.a, q: 1, de: o.id, ...(!sabeVeta(o) && { duda: true }) }))]); say(`Se trajeron ${mine.length} retazos de ${m.esp} mm de tu retacera. Quita los que no sean de este color.`) }}>Traer de mi retacera ({deRetacera(m).length})</button>}
                   </div>
                 </details>
               </div>
@@ -561,11 +650,15 @@ export default function CutPlanner({ business }: { business: Business }) {
 
         <div className="cortes-hojas">
           <section className="card form">
-            <h2>Hojas</h2>
+            <h2>Hojas{listas ? <small className="muted"> · {listas} de {guia.sheets.length} {guia.sheets.length === 1 ? 'cortada' : 'cortadas'}</small> : ''}</h2>
             {vacia ? <p className="muted">Pon tus piezas y aquí ves cómo van acomodadas.</p> : <>
               <EligeAcomodo goal={p.goal} mode={p.dir} onChange={(o) => setP({ ...p, goal: o.goal, dir: o.mode }, true)} />
               {grupos.filter((g) => planes[g.id].aMano).map((g) => <p key={g.id} className="hojas-a-mano"><span className="hoja-mano">A mano</span> <button type="button" className="link-btn" onClick={() => volverApp(g.id)}>Volver al acomodo de la app{grupos.length > 1 ? ` · ${g.nombre}` : ''}</button></p>)}
-              {noAhorran.map((g) => <div key={g.id} className="note-box warn" role="note"><span>Tus retazos{grupos.length > 1 ? ` de ${g.nombre}` : ''} no te ahorran hojas: sin ellos también {cuantas(planes[g.id]).hojas === 1 ? 'sale 1' : `salen ${cuantas(planes[g.id]).hojas}`}, y cada retazo cobra su corte.</span> <button type="button" className="btn ghost small" onClick={() => { const antes = p; setP({ ...p, materials: p.materials.map((x) => (x.id === g.id ? { ...x, stock: undefined } : x)) }, true); say('Sin retazos.', () => setPRaw(antes)) }}>No usarlos</button></div>)}
+              {noAhorran.map((g) => <div key={g.id} className="note-box warn" role="note"><span>Tus retazos{grupos.length > 1 ? ` de ${g.nombre}` : ''} no te ahorran hojas: sin ellos también {cuantas(planes[g.id]).hojas === 1 ? 'sale 1' : `salen ${cuantas(planes[g.id]).hojas}`}, y cada retazo cobra su corte.</span> <button type="button" className="btn ghost small" onClick={() => { const antes = p; setP({ ...p, materials: p.materials.map((x) => (x.id === g.id ? { ...x, stock: undefined } : x)) }, true); say('Sin retazos.', () => vuelve(antes)) }}>No usarlos</button></div>)}
+              {todas > 0 && <div className="despiece-corta">
+                {lleva > 0 && <span className="wm-bar" role="img" aria-label={`${lleva} de ${todas} piezas cortadas`}><i style={{ width: `${(lleva / todas) * 100}%` }} /></span>}
+                <button type="button" className={`btn ${lleva >= todas ? 'ghost' : 'primary'}`} disabled={acomodando} onClick={() => abreGuia()}>{acomodando ? 'Acomodando las hojas…' : lleva >= todas ? 'Todo cortado: ver los cortes' : lleva ? `Seguir cortando · ${lleva} de ${todas}` : 'Empezar a cortar'}</button>
+              </div>}
               {dibujos}
               <small className="muted cut-legend"><i className="ley-d" /> canto delgado <i className="ley-g" /> canto grueso <i className="hatch" /> retazo</small>
               {quote.plans.some((pl) => pl.offcuts.length > 0) && <small className="muted">Retazos que sirven: {quote.plans.flatMap((pl) => pl.offcuts).slice(0, 5).map((o) => `${f(o.w)} × ${f(o.h)}`).join(', ')}.</small>}
@@ -578,9 +671,11 @@ export default function CutPlanner({ business }: { business: Business }) {
           </section>
 
           {!vacia && <>
+            {!vivas.length && <p className="muted despiece-obra">Si después se vuelve obra, aquí mismo la pasas con sus hojas y lo que ya cortaste.</p>}
             {vivas.length > 0 && <section className="card form">
               <h2>Guardar en la obra</h2>
-              <label>Obra<select value={obra?.id ?? ''} onChange={(e) => { setObraId(e.target.value); setGuardada('') }}><option value="">Elige…</option>{vivas.map((j) => <option key={j.id} value={j.id}>{j.title} · {j.folio}</option>)}</select></label>
+              {!p.obra && <small className="muted">Solo si es de una obra. Se lleva las piezas, las hojas como las ves y lo que ya cortaste.</small>}
+              <label>Obra<select value={obra?.id ?? ''} onChange={(e) => { setObraId(e.target.value); setGuardada('') }}><option value="">Elige…</option>{vivas.map((j) => <option key={j.id} value={j.id}>{obraYFolio(j)}</option>)}</select></label>
               {obra && <small className="muted">Estas piezas se quedan en lugar de las que tiene esa obra.{hasMarks(obra.job) ? ' Las que no cambian conservan su palomita.' : ''}</small>}
               <button type="button" className="btn ghost" disabled={!obra} onClick={() => void guardaObra()}>Guardar en la obra</button>
               {obra && guardada === obra.id && <button type="button" className="link" onClick={() => navigate(`/taller/${obra.id}`)}>Ver la obra en el taller</button>}
@@ -609,14 +704,11 @@ export default function CutPlanner({ business }: { business: Business }) {
           </>}
 
           {!vacia && <details className="card form fold-card">
-            <summary><h2>Guardar o mandar al proveedor</h2></summary>
+            <summary><h2>Mandar al proveedor</h2></summary>
             <div className="two">
-              <label>Proyecto<input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Ej. Closet recámara" /></label>
               <label>Cliente<input value={p.customer} onChange={(e) => setP({ ...p, customer: e.target.value })} /></label>
             </div>
             <div className="quick">
-              <button type="button" className="btn ghost" onClick={guardaLista}>Guardar lista</button>
-              {saved.some((x) => x.id === p.id) && <button type="button" className="btn ghost" onClick={() => void removeProject(business.id, p.id).then(() => { setPRaw((x) => ({ ...x, id: crypto.randomUUID() })); say('Se borró de las guardadas.') })}>Borrar de guardadas</button>}
               <a className="btn sale" href={whatsappLink(orderText(p, quote, business.name))} target="_blank" rel="noopener noreferrer">Pedir por WhatsApp</a>
               {quote.plans.map((pl) => <button key={pl.material.id} type="button" className="btn ghost" onClick={() => void bajaSct(pl)}>Archivo SketchCut{quote.plans.length > 1 ? ` · ${pl.material.name}` : ''}</button>)}
               <button type="button" className="btn ghost" onClick={() => void file(projectCsv(p), `${nombre}.csv`, 'text/csv')}>Lista en Excel (CSV)</button>
@@ -628,7 +720,8 @@ export default function CutPlanner({ business }: { business: Business }) {
           </details>}
         </div>
       </div>
-      {visor && <VisorHojas titulo="Hojas" grupos={grupos} planes={planes} buscando={buscando} inicio={visor} fmt={f} unidad={UNIT_LABEL[u]} onCortada={cortada} onMano={aMano} onVolver={volverApp} onClose={() => setVisor(undefined)} />}
+      {visor && <VisorHojas titulo="Hojas" grupos={grupos} planes={planes} buscando={buscando} inicio={visor} fmt={f} unidad={UNIT_LABEL[u]} onCortada={cortada} onPieza={(id, si, j, ya) => { void marca([{ id, si, j }], ya) }} onPasos={(id, si) => { setVisor(undefined); abreGuia(id, si) }} onMano={aMano} onVolver={volverApp} onClose={() => setVisor(undefined)} />}
+      {guiado !== undefined && guia.sheets.length > 0 && <PasoAPaso id={p.id} sheets={guia.sheets} start={guiado} suelto fmt={f} unidad={UNIT_LABEL[u]} isCut={yaNo} marca={(nos, ya) => marca(nos.flatMap((n) => guia.lugar.get(n) ?? []), ya)} fin={p.obra ? 'Toca «Guardar en la obra» para que allá también quede.' : 'Tu despiece quedó guardado con todo marcado.'} onClose={() => setGuiado(undefined)} />}
       {toast}
     </>
   )

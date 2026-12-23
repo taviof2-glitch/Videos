@@ -15,7 +15,7 @@ export const TRASH_DAYS = 30
 export type TrashKind = 'quote' | 'contact' | 'product' | 'appointment' | 'doc' | 'txn'
 export type TrashItem = { kind: TrashKind; id: string; title: string; detail: string; deletedAt: string }
 
-const DOC_NAME: Record<string, string> = { room: 'Plano', design: 'Diseño 3D', housePlan: 'Plano de casa', cutProject: 'Despiece' }
+const DOC_NAME: Record<string, string> = { room: 'Plano', design: 'Diseño 3D', housePlan: 'Plano de casa', cutProject: 'Despiece', note: 'Nota', compra: 'Por comprar' }
 const KIND_NAME: Record<TrashKind, string> = { quote: 'Cotización', contact: 'Contacto', product: 'Producto', appointment: 'Cita', doc: 'Guardado', txn: 'Dinero' }
 export const trashKindName = (k: TrashKind) => KIND_NAME[k]
 
@@ -44,7 +44,8 @@ export async function listTrash(businessId: string, now = Date.now()): Promise<T
     ...recent(appts).map((a): TrashItem => ({ kind: 'appointment', id: a.id, title: a.title || names.get(a.contactId ?? '') || 'Cita', detail: `Cita del ${formatDayLong(a.date)}${a.time ? `, ${formatTime(a.time)}` : ''}`, deletedAt: a.deletedAt! })),
     // Ventas y gastos; lo que nació en Compras, Pedidos o nómina se vuelve a anotar desde ahí.
     ...recent(txns).filter(restorable).map((t): TrashItem => ({ kind: 'txn', id: t.id, title: `${t.type === 'sale' ? 'Venta' : 'Gasto'} de ${formatMoney(t.amountCents, business?.currency ?? 'MXN')}${t.concept ? ` · ${t.concept}` : ''}`, detail: names.get(t.contactId ?? '') ?? '', deletedAt: t.deletedAt! })),
-    ...recent(docs).filter((d) => d.kind in DOC_NAME).map((d): TrashItem => ({ kind: 'doc', id: d.id, title: (d.data as { name?: string } | null)?.name || DOC_NAME[d.kind], detail: DOC_NAME[d.kind], deletedAt: d.deletedAt! })),
+    // De la lista de compras, solo lo que se quitó sin comprar: lo ya comprado que se limpia no llena la Papelera.
+    ...recent(docs).filter((d) => d.kind in DOC_NAME && !(d.kind === 'compra' && (d.data as { done?: string } | null)?.done)).map((d): TrashItem => ({ kind: 'doc', id: d.id, title: (d.data as { name?: string; text?: string } | null)?.name || (d.kind === 'compra' && (d.data as { text?: string } | null)?.text) || DOC_NAME[d.kind], detail: DOC_NAME[d.kind], deletedAt: d.deletedAt! })),
   ]
   return out.filter((x) => !done.has(x.id)).sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
 }

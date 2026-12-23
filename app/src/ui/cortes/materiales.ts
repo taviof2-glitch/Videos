@@ -1,6 +1,10 @@
 import { tablaBase, tablaKey, tablerosDe, type BPiece, type Edges, type Sheet, type SheetSpec, type Tabla } from '../../data/bases'
 import { cutSize, fromBases, newMaterial, stockDe, type CutMaterial, type CutPiece, type CutProject } from '../../data/cutProject'
+import { usefulOffcuts } from '../../data/cutOptimizer'
+import type { Despiece } from '../../data/despieces'
+import { colorLimpio } from '../../data/offcuts'
 import type { QuoterConfig } from '../../data/quoter'
+import { matSuelto, type HojaSuelta } from '../../data/sobrantes'
 import { pieceCodes, slotsDe, soloSlot, type PlanSlot, type SavedPlan } from '../../data/sheetPlan'
 import { lectorDe, type Grupo, type Slot } from './Hojas'
 
@@ -42,9 +46,26 @@ export function slotsDeGrupos(grupos: (Grupo & { mat: CutMaterial })[], plan?: S
 }
 
 /** Una hoja ya cortada: `ids` dice qué pieza de la lista es cada lugar, para que no se pierda al agregar o quitar otras. */
-export type HojaCortada = { n: number; sheet: Sheet; ids: string[]; /** La obra ya la tenía empezada: no se suelta desde aquí. */ deObra?: true; /** Todavía le faltan piezas por cortar. */ parte?: true }
+export type HojaCortada = { n: number; sheet: Sheet; ids: string[]; /** La obra ya la tenía empezada: no se suelta desde aquí. */ deObra?: true; /** Todavía le faltan piezas por cortar. */ parte?: true; /** Si va a medias, los lugares de `sheet` que ya se cortaron. */ hechas?: number[]; /** Los que ya traía cortados la obra: esos no se sueltan aquí. */ deAlla?: number[]; /** El número con que se veía al empezarla («Hoja 2»): es suyo aunque cambien las demás. */ num?: number }
 /** El despiece con lo de esta pantalla: el acomodo de cada material, las hojas ya cortadas y de dónde vino. */
-export type Lista = CutProject & { planes?: Record<string, Slot>; cortadas?: Record<string, HojaCortada[]>; vuelta?: { a: string; pieces: BPiece[]; veta?: boolean }; obra?: string; /** Los retazos que esta lista ya guardó en la retacera: al guardarlos otra vez se cambian por los nuevos. */ retazos?: string[] }
+export type Lista = Despiece & { planes?: Record<string, Slot>; cortadas?: Record<string, HojaCortada[]>; /** Algo de la cotización que no trajo piezas (una puerta): se dice hasta que se quita. */ falta?: string; vuelta?: { a: string; pieces: BPiece[]; veta?: boolean } }
+
+/** La clave de una hoja empezada, para saber qué sobrantes dejó. Con dos del mismo número, la segunda lleva una letra. */
+export function claveDe(materialId: string, hs: HojaCortada[], at: number, fondo: boolean): string {
+  const de = (h: HojaCortada) => `${h.sheet.size ? 'r' : 'h'}${h.num ?? h.n + 1}`, k = de(hs[at]), antes = hs.slice(0, at).filter((h) => de(h) === k).length
+  return `${fondo ? 'f' : 't'}|${materialId}|${k}${antes ? String.fromCharCode(97 + antes) : ''}`
+}
+/** Las hojas empezadas del despiece con lo que dejan, para guardarlo. Las que vienen de una obra son de la obra. */
+export const hojasDe = (p: Lista): HojaSuelta[] => p.materials.flatMap((m) => (p.cortadas?.[m.id] ?? []).flatMap((h, at, hs): HojaSuelta[] => {
+  if (h.deObra) return []
+  const fondo = esFondo(m), veta = m.veta && !fondo, { l, a } = h.sheet.size ?? m
+  const rest = usefulOffcuts(h.sheet.free, undefined, undefined, veta).map((f) => ({ l: f.w, a: f.h, ...(veta && { veta: true as const }) }))
+  return [{ k: claveDe(m.id, hs, at, fondo), completa: !h.parte, color: colorLimpio(m.name) || 'Sin color', esp: m.esp, hoja: { kind: fondo ? 'Fondo 3 mm' : 'Tablero', mat: matSuelto(m.id), index: h.num ?? h.n + 1, l, a, usedPct: h.sheet.usedPct, ...(h.sheet.size && { offcut: true }), steps: h.sheet.placed.map((s, j) => ({ no: j, name: '', l: s.w, a: s.h, edges: '', x: s.x, y: s.y, w: s.w, h: s.h })), rest, cuts: [], sections: [] } }]
+}))
+/** Un despiece de antes de que los sobrantes se guardaran solos: lo que ya tenía cortado no se toca. */
+export const conSobras = (p: Lista): Lista => (p.sobras ? p : { ...p, sobras: Object.fromEntries(hojasDe(p).filter((h) => h.completa).map((h) => [h.k, { antes: true as const }])) })
+/** Qué lugares de la hoja ya se cortaron. */
+export const hechasDe = (h: HojaCortada): number[] => (h.parte ? h.hechas ?? [] : h.sheet.placed.map((_, j) => j))
 
 export const enLista = (x: CutPiece) => x.l > 0 && x.a > 0 && x.qty > 0
 export const edgeDe = (x: CutPiece) => `${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}` as Edges
@@ -63,7 +84,7 @@ export function gruposDe(q: Lista, sierra: number, refile: number): (Grupo & { i
       pieces: suyas.map((s) => aBase(q, s.x, m)), idx: suyas.map((_, i) => i),
       spec: { l: m.l, a: m.a, sierra: q.sierra ?? sierra, refile: esFondo(m) ? 0 : (q.refile ?? refile) },
       opts: { lock: suyas.map((s) => !!s.x.fijo), turn: suyas.map((s) => s.x.giro), goal: q.goal, stock: stockDe(m), mode: q.dir, veta: m.veta },
-      cortadas: (q.cortadas?.[m.id] ?? []).filter((h) => h.ids.every((id) => at.has(id))).map((h) => ({ n: h.n, ...(h.parte && { parte: true as const }), sheet: { ...h.sheet, placed: h.sheet.placed.map((s, k) => ({ ...s, i: at.get(h.ids[k])! })) } })),
+      cortadas: (q.cortadas?.[m.id] ?? []).filter((h) => h.ids.every((id) => at.has(id))).map((h) => ({ n: h.n, ...(h.parte && { parte: true as const, hechas: h.hechas }), sheet: { ...h.sheet, placed: h.sheet.placed.map((s, k) => ({ ...s, i: at.get(h.ids[k])! })) } })),
     }]
   })
 }

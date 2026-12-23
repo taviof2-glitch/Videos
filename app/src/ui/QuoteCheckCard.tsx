@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Link } from 'react-router-dom'
 import { Check, OctagonAlert, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { formatMoney } from '../data/money'
 import { removeMeasurePhoto } from '../data/measurePhotos'
@@ -8,6 +9,7 @@ import { listJobs } from '../data/jobs'
 import { refreshQuoteDelivery } from '../data/quoter'
 import { listQuotes } from '../data/quotes'
 import { repriceToday } from '../data/reprice'
+import { getNote } from '../data/notes'
 import { saveVisit, visitText } from '../data/visitSheet'
 import type { Business, Contact, Quote, QuoteItem } from '../data/types'
 
@@ -18,6 +20,8 @@ export default function QuoteCheckCard({ business, quote, items, contact, today 
   const auto = !!quote.quoter?.deliveryAuto
   const jobs = useLiveQuery(async () => (auto ? listJobs(business.id) : undefined), [business.id, auto])
   const deliveryNow = auto && all && jobs ? deliveryWindow(business, jobs, today, quoteHours(business, quote), all, quote.id) : undefined
+  // Las medidas salieron de una nota que sigue viva: se abre para corregirlas o ver sus otras piezas.
+  const note = useLiveQuery(async () => { const n = quote.visit?.noteId ? await getNote(business.id, quote.visit.noteId) : undefined; return n === 'borrada' ? undefined : n }, [business.id, quote.visit?.noteId])
   const warns = all ? checkQuote({ quote, items, business, all, today, hasPhone: !!contact?.phone, fmt: (c) => formatMoney(c, business.currency), deliveryNow }) : []
   const open = quote.status === 'pending' || quote.status === 'accepted'
   const rp = open && !quote.job ? repriceToday(quote, business) : undefined
@@ -44,7 +48,10 @@ export default function QuoteCheckCard({ business, quote, items, contact, today 
         <section className="card">
           <h2>Hoja de visita</h2>
           <p style={{ whiteSpace: 'pre-wrap' }}>{visitText(quote.visit).replace(/\*/g, '')}</p>
+          <div className="tool-acts">
+          {note && <Link className="btn ghost small" to={`/notas/${note.id}`} state={{ from: `/cotizaciones/${quote.id}` }}>Abrir la nota de medidas</Link>}
           <button type="button" className="link danger-link" onClick={() => void saveVisit(quote.id, undefined)}>Quitar</button>
+          </div>
         </section>
       )}
       {(quote.measurePhotos?.length ?? 0) > 0 && (

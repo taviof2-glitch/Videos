@@ -2,8 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, CloudRain, CloudSun, MapPin, Navigation, Phone, Sun, TriangleAlert } from 'lucide-react'
-import { alarmLabel, avisosPorSonar, avisosTexto, calendarEvent, calendarPending, calendarState, createAppointment, forgetCalendar, formatTime, KIND_LABEL, kindLabel, KINDS, listAppointments, mapsLink, markInCalendar, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput, type CalendarPending } from '../data/agenda'
+import { CalendarCheck, CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, CloudRain, CloudSun, MapPin, Navigation, Phone, Ruler, Sun, TriangleAlert } from 'lucide-react'
+import { alarmLabel, avisosPorSonar, avisosTexto, calendarEvent, calendarPending, calendarState, createAppointment, forgetCalendar, formatTime, handAdded, KIND_LABEL, kindLabel, KINDS, listAppointments, mapsLink, markInCalendar, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput, type CalendarPending } from '../data/agenda'
 import { getContact, listContacts, updateContact } from '../data/contacts'
 import { addDays, dayKey, formatDay, isValidDayKey, weekdayShort, weekStart } from '../data/dates'
 import { dayRoute, installChecklist } from '../data/fieldwork'
@@ -15,8 +15,12 @@ import type { Appointment, AppointmentKind, Business, Contact } from '../data/ty
 import { notifyTeam } from '../sync/push'
 import { useActor } from '../ui/actor'
 import { defaultAlarms, MAX_ALARMS } from '../data/ics'
+import { arrivesAlone, detectPhone, linkWorks, useAutoReady, usePendingCalendar, usePhoneLink } from '../data/phoneCalendar'
+import { checkPhoneCalendar } from '../sync/phoneCalendar'
+import { useSyncStatus } from '../sync/runner'
 import { forecast, weatherWarn, type DayWeather } from '../data/weather'
 import CalendarButton, { ALARM_TRUTH } from '../ui/CalendarButton'
+import { abreTeclado } from '../ui/notes/teclado'
 import ContactSelect from '../ui/ContactSelect'
 import { resolveContactId } from '../ui/forms'
 
@@ -66,9 +70,20 @@ export default function Agenda({ business }: { business: Business }) {
   const [calTick, setCalTick] = useState(0)
   const calChanged = () => setCalTick((n) => n + 1)
   const pending = useLiveQuery(() => calendarPending(business.id, today), [business.id, today, calTick]) ?? []
+  const actor = useActor()
+  const link = usePhoneLink(business.id)
+  const alone = linkWorks(link)
+  const st = useSyncStatus()
+  const online = !!st.session && st.link?.businessId === business.id
+  useEffect(() => { if (online) void checkPhoneCalendar(business.id) }, [business.id, online])
+  const auto = useAutoReady(business.id, detectPhone())
+  const unsent = usePendingCalendar(business.id)
+  // Conectado: lo agregado a mano sale dos veces; se arregla en «Mi calendario». (Las de iPhone de hoy y mañana sí van a mano.)
+  const byHand = useLiveQuery(() => handAdded(business.id, today), [business.id, today, calTick]) ?? []
+  const twice = alone ? byHand.filter((e) => arrivesAlone(link, e.date, business.timezone) && !unsent.ids.includes(e.id)).length : 0
   // Las que cambiaron y están a la vista ya lo dicen en su propia tarjeta.
   const shown = new Set([...(list ?? []), ...late].map((a) => a.id))
-  const news = list ? pending.filter((p) => p.why === 'cancelada' || !shown.has(p.id)) : []
+  const news = list ? pending.filter((p) => p.why === 'cancelada' || (!shown.has(p.id) && !arrivesAlone(link, p.event.date, business.timezone))) : []
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
   // Clima de Tepatitlán para los próximos 7 días (si hay internet); avisa en los días con instalación o entrega.
   const [wx, setWx] = useState<DayWeather[]>([])
@@ -101,6 +116,18 @@ export default function Agenda({ business }: { business: Business }) {
         {!editing && <button type="button" className="btn primary small" onClick={() => setEditing('new')}><CalendarPlus aria-hidden /> Nueva cita</button>}
       </section>
       <p className="muted">Visitas para medir, instalaciones, entregas y recordatorios. Toca la dirección para abrir el mapa.</p>
+
+      {actor.role === 'owner' && (link || auto) && (
+        <Link className={`note-box ${link && !alone ? 'warn' : 'info'} cal-entry`} to="/mi-calendario" state={{ from: '/agenda' }}>
+          <CalendarCheck aria-hidden />
+          <span>{twice > 0 ? `Calendario conectado, pero ${twice === 1 ? 'una cita te sale' : `${twice} citas te salen`} dos veces. Toca para arreglarlo.`
+            : alone && unsent.some ? 'Faltan citas por mandar a tu calendario. Deja la app abierta y con internet.'
+            : alone ? 'Tus citas llegan solas al calendario de este teléfono.'
+              : link ? 'El calendario de este teléfono no se está poniendo al día. Toca para revisarlo.'
+                : 'Haz que tus citas lleguen solas al calendario de tu teléfono, con su aviso.'}</span>
+          <ChevronRight aria-hidden />
+        </Link>
+      )}
 
       {editing === 'new' && form()}
 
@@ -158,7 +185,9 @@ function Item({ a, contact, job, business, today, showDay, onCalendar, onEdit }:
   const phone = contact?.phone ?? ''
   const event = calendarEvent(a, contact?.name)
   const inCalendar = calendarState(a)
-  const stale = inCalendar === 'cambio' && !a.done && a.date >= today
+  // Si llega sola, el calendario conectado ya trae el cambio.
+  const alone = arrivesAlone(usePhoneLink(business.id), a.date, business.timezone)
+  const stale = inCalendar === 'cambio' && !a.done && a.date >= today && !alone
   const added = () => { markInCalendar(a, event); onCalendar() }
   const hello = `Hola ${contact?.name ?? ''}, le escribo de ${business.name}`
   return (
@@ -177,6 +206,7 @@ function Item({ a, contact, job, business, today, showDay, onCalendar, onEdit }:
       {a.address && <a className="agenda-map" href={mapsLink(a.address)} target="_blank" rel="noopener noreferrer"><MapPin className="i-inline" aria-hidden /> {a.address}</a>}
       {a.note && <p className="muted">{a.note}</p>}
       {stale && <p className="note-box warn">Esta cita cambió y en tu calendario sigue como estaba. Vuelve a agregarla.</p>}
+      {a.kind === 'medir' && <Link className={`btn ${a.done ? 'ghost' : 'primary'}`} to={`/notas/nueva?cita=${a.id}`} state={{ from: '/agenda' }} onClick={() => abreTeclado('text')}><Ruler aria-hidden /> Anotar medidas</Link>}
       <div className="quick">
         {phone && <a className="btn ghost small" href={`tel:${phone.replace(/[^\d+]/g, '')}`}><Phone aria-hidden /> Llamar</a>}
         {phone && <a className="btn ghost small" href={whatsappLink(a.kind === 'recordatorio' ? `${hello}.` : `${hello} para confirmar la cita: ${kindLabel(a.kind).toLowerCase()} el ${dayTitle(a.date, today).toLowerCase()}${a.time ? ` a las ${formatTime(a.time)}` : ''}.`, phone, business.country)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
@@ -222,7 +252,7 @@ function InstallList({ a, job, business }: { a: Appointment; job?: JobItem; busi
 }
 
 /** Cuándo avisa el calendario: se prende y se apaga con un toque. Sin tocar nada van los de su tipo. */
-function AlarmPicker({ value, usual, date, time, timeZone, onChange }: { value?: number[]; usual: number[]; date: string; time: string; timeZone: string; onChange: (v?: number[]) => void }) {
+function AlarmPicker({ value, usual, date, time, timeZone, alone, onChange }: { /** Llega sola al calendario conectado. */ alone: boolean; value?: number[]; usual: number[]; date: string; time: string; timeZone: string; onChange: (v?: number[]) => void }) {
   const on = value ?? usual
   const options = [...new Set([...(time ? [0, 15, 30, 60, 120, 1440, 2880] : [0, 60, 1440, 2880]), ...usual, ...on])].sort((a, b) => a - b)
   const full = on.length >= MAX_ALARMS
@@ -237,7 +267,7 @@ function AlarmPicker({ value, usual, date, time, timeZone, onChange }: { value?:
         })}
       </div>
       {tarde.length > 0 && <p className="note-box warn" role="status">{suenan.length ? `Ya no alcanza a sonar: ${avisosTexto(tarde, time)}.` : `No va a sonar ningún aviso: ya pasó su hora. ${time ? 'Escoge uno más cercano o cambia la hora.' : 'Ponle una hora.'}`}</p>}
-      <small className="hint">{on.length === 0 ? 'Sin avisos.' : full ? `Son máximo ${MAX_ALARMS} avisos.` : suenan.length ? 'Después de guardar, toca «Agregar con alarma» en la cita.' : ''} {ALARM_TRUTH}</small>
+      <small className="hint">{on.length === 0 ? 'Sin avisos.' : full ? `Son máximo ${MAX_ALARMS} avisos.` : suenan.length ? alone ? 'Llega sola a tu calendario al guardar.' : 'Después de guardar, toca «Agregar con alarma» en la cita.' : ''} {ALARM_TRUTH}</small>
       {value && <button type="button" className="btn ghost small" onClick={() => onChange(undefined)}>Poner los de siempre</button>}
     </fieldset>
   )
@@ -245,6 +275,7 @@ function AlarmPicker({ value, usual, date, time, timeZone, onChange }: { value?:
 
 function AppointmentForm({ business, today, current, draft, onDone }: { business: Business; today: string; current?: Appointment; draft?: AgendaDraft; onDone: (a?: Appointment) => void }) {
   const actor = useActor()
+  const link = usePhoneLink(business.id)
   const init = current ?? draft
   const [kind, setKind] = useState<AppointmentKind>(init?.kind ?? 'medir')
   const [date, setDate] = useState(init?.date ?? today)
@@ -316,7 +347,7 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
         : <label>Qué se va a hacer <small className="muted">(o a quién, si no es cliente guardado)</small><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Closet de recámara, cocina" /></label>}
       <label>Dirección<input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Calle, número, colonia" autoComplete="street-address" /></label>
       <label>Nota <small className="muted">(opcional)</small><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej. llevar muestras de color, tocar en la casa azul" /></label>
-      <AlarmPicker value={alarms} usual={defaultAlarms(kind, time)} date={date} time={time} timeZone={business.timezone} onChange={setAlarms} />
+      <AlarmPicker value={alarms} usual={defaultAlarms(kind, time)} date={date} time={time} timeZone={business.timezone} alone={arrivesAlone(link, date, business.timezone)} onChange={setAlarms} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="quick">
         <button type="button" className="btn ghost" disabled={busy} onClick={() => onDone()}>Cancelar</button>

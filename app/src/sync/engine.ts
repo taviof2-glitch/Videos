@@ -5,12 +5,15 @@ import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
 import { citaDeLaNube } from '../data/citaNube'
 import { db as appDb, type AppDB } from '../data/db'
+import { liveCopy, type Doc } from '../data/docs'
 import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
+import { mergesDoc, receiveDoc, rememberBase, stampDoc } from '../data/noteMerge'
 import { juntaRetacera } from '../data/offcuts'
 import { roundQty } from '../data/quantity'
 import { settlePairs, stockWatchKey } from '../data/salePair'
 import { invoiceLocked, lineKey } from '../data/transactions'
+import { juntaDespiece } from '../data/versiones'
 import type { Business, ProductVariant, Quote, StockMovement, Transaction, TransactionItem } from '../data/types'
 import { diag } from './diag'
 import { markRemote } from './outbox'
@@ -74,14 +77,18 @@ const fromServer = (tbl: string, data: Data): Data => (tbl === 'appointment' ? c
 /** Lo último que este teléfono subió de cada fila: así, cuando regresa en la descarga, no se confunde con el cambio de otra persona. */
 const sent = new Map<string, string>()
 const CLASH_NAME: Record<string, string> = { quote: 'una cotización', contact: 'un contacto', product: 'un producto', appointment: 'una cita', txn: 'una venta o gasto', order: 'un pedido', doc: 'un plano o diseño' }
+const CLASH_DOC: Record<string, string> = { note: 'una nota', notePhoto: 'una foto de una nota', compra: 'algo de tu lista por comprar' }
 /** `theirs`: se quedó lo del otro teléfono. */
-function noteClash(tbl: string, id: string, local: Data, theirs = false) {
-  const what = CLASH_NAME[tbl]
+function noteClash(tbl: string, id: string, row: Data, theirs = false, o: { copia?: string; both?: boolean } = {}) {
+  // Una nota o un renglón de la lista trae su nombre adentro.
+  const local: Data = tbl === 'doc' && row.data && typeof row.data === 'object' ? { name: (row.data as Data).name ?? (row.data as Data).text, kind: row.kind } : row
+  const { copia, both } = o
+  const what = copia ? 'un despiece' : (tbl === 'doc' && CLASH_DOC[String(local.kind)]) || CLASH_NAME[tbl]
   if (!what || typeof localStorage === 'undefined') return
   try {
     const list = (JSON.parse(localStorage.getItem(CLASH_KEY) ?? '[]') as (Clash & { id?: string })[]).filter((c) => c.id !== id).slice(-4)
     const name = typeof local.name === 'string' ? local.name : typeof local.title === 'string' ? local.title : typeof local.concept === 'string' ? local.concept : typeof local.number === 'number' ? `#${local.number}` : ''
-    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now(), ...(theirs && { theirs }) }]))
+    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now(), ...(theirs && { theirs }), ...(copia && { copia }), ...(both && { both }) }]))
     globalThis.dispatchEvent?.(new Event(CLASH_KEY))
   } catch { /* sin espacio: no se avisa */ }
 }
@@ -130,6 +137,15 @@ interface Unit {
 }
 
 const unitOf = (changes: Change[], seqs: number[] = []): Unit => ({ changes, seqs, size: JSON.stringify(changes).length })
+
+/** Las notas y la lista por comprar viajan con la marca de lo que este teléfono ya vio (ver noteMerge.ts). Se guarda antes de mandar. */
+async function stampUnits(db: AppDB, units: Unit[]) {
+  const rows = units.flatMap((u) => u.changes).flatMap((c) => ('row' in c && c.tbl === 'doc' && mergesDoc(c.row.kind) ? [c] : []))
+  if (!rows.length) return
+  await db.transaction('rw', db.syncState, async () => {
+    for (const c of rows) c.row = { ...c.row, vv: await stampDoc(db.syncState, c.row as never) }
+  })
+}
 
 /** Parte las filas en envíos de hasta `PUSH_MAX_CHARS`; una fila más pesada que eso viaja sola. */
 function byWeight(units: Unit[]): Unit[][] {
@@ -205,6 +221,7 @@ export async function push(db: AppDB, transport: SyncTransport, businessId: stri
       return { units: [...byRow.values()], gone }
     })
     if (gone.length) await applyAssigned(db, [], gone)
+    await stampUnits(db, units)
     for (const group of byWeight(units)) {
       step(`push:enviar-${group.length}`)
       for (const u of group) for (const c of u.changes) if ('row' in c && typeof c.row.updatedAt === 'string') sent.set(`${c.tbl}:${String(c.row.id)}`, c.row.updatedAt)
@@ -320,6 +337,50 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         if (held.mine) delete held.mine[rowKey]
         // Los dos cambiaron una venta que no salió de cotización: su inventario se cuadra después de bajar.
         if (r.tbl === 'txn' && local && r.data && !(local as Transaction).fromQuote && (editUnseen(local, r.data) || ((wasPending || retry) && editUnseen(r.data, local)))) await watchStock(db, businessId, r.id)
+      }
+      if (r.tbl === 'doc' && r.data) {
+        // Un despiece sabe de qué versiones viene: se queda el más nuevo, y si cada teléfono lo cambió por su lado, los dos.
+        const j = juntaDespiece((await db.doc.get(r.id)) as Doc | undefined, r.data as unknown as Doc, crypto.randomUUID(), pending.has(rowKey))
+        if (j) {
+          await db.doc.bulkPut([j.queda, ...(j.aparte ? [j.aparte] : [])] as Doc[])
+          await db.outbox.where('[tbl+rowId]').equals(['doc', r.id]).delete()
+          // A mano: lo que se escribe aquí no se encola solo.
+          for (const rowId of [...(j.sube ? [r.id] : []), ...(j.aparte ? [j.aparte.id] : [])]) await db.outbox.add({ tbl: 'doc', rowId })
+          if (j.sube) pending.add(rowKey); else pending.delete(rowKey)
+          const nombre = (d: unknown) => ({ name: (d as { name?: string }).name ?? '' })
+          if (j.aparte) noteClash('doc', r.id, nombre(r.data.data), false, { copia: nombre(j.aparte.data).name })
+          else if (j.avisa) noteClash('doc', r.id, nombre(j.queda.data))
+          continue
+        }
+      }
+      if (r.tbl === 'doc' && r.data && mergesDoc(r.data.kind)) {
+        // Notas y lista por comprar: se junta lo de los dos teléfonos, aunque lo de aquí ya se hubiera subido y lo pisaran.
+        const local = await db.doc.get(r.id)
+        const restored = async () => {
+          const here = await db.doc.where({ businessId, kind: local!.kind }).toArray()
+          const known = liveCopy(here, r.id)
+          if (known || local!.deletedAt) return known
+          // La copia que hizo el otro teléfono viene más adelante en esta misma página.
+          const next = liveCopy([...here, ...rows.flatMap((x) => (x.tbl === 'doc' && x.data?.kind === local!.kind ? [x.data as unknown as Doc] : []))], r.id)
+          if (!next) return undefined
+          const { row } = await receiveDoc<Doc>(db.syncState, undefined, next, false, false)
+          await table.put(row)
+          return row
+        }
+        const at = r.data.updatedAt
+        const m = await receiveDoc<Doc>(db.syncState, local, r.data as never, pending.has(rowKey), !!at && at === sent.get(rowKey), restored)
+        await table.put(m.row)
+        if (m.copy) {
+          const was = await db.doc.get(m.copy.id)
+          if (was) await rememberBase(was)
+          await table.put(m.copy)
+          pending.add(`doc:${m.copy.id}`)
+        }
+        // A mano: aquí nada se encola solo.
+        for (const rowId of [...(m.up ? [r.id] : []), ...(m.copy ? [m.copy.id] : [])]) await db.outbox.add({ tbl: 'doc', rowId })
+        if (m.up) pending.add(rowKey)
+        if (m.lost) noteClash('doc', (m.copy ?? m.row).id, (m.copy ?? m.row) as never, false, { both: true })
+        continue
       }
       if (pending.has(rowKey)) {
         // Otra persona cambió esto mismo mientras aquí había un cambio sin subir: gana el de este teléfono, pero se avisa.
@@ -525,6 +586,7 @@ export async function uploadAll(db: AppDB, transport: SyncTransport, businessId:
       if (mine.length) {
         const units: Unit[] = []
         for (const r of mine) units.push(unitOf(await buildChanges(db, businessId, [{ tbl, rowId: r.id as string }])))
+        await stampUnits(db, units)
         for (const group of byWeight(units)) {
           const failed = await sendUnits(transport, businessId, group, async () => undefined)
           if (failed !== undefined) throw failed
