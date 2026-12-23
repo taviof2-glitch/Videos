@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backupStatus } from '../data/backup'
 import { balanceForRange, changeVsYesterday } from '../data/balance'
-import { debtSummary } from '../data/debts'
+import { debtSummary, orphanPayments } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
 import { dueThisWeek, isDelivered, isLate, listJobs, pendingJobs, summarizeJobs } from '../data/jobs'
 import { addDays, dayNumber, formatDay, periodRange, shiftAnchor, weekdayLong, weekdayShort } from '../data/dates'
@@ -22,7 +22,7 @@ import { formatMoney, formatMoneyShort } from '../data/money'
 import { PRICES_STALE_DAYS, pricesAgeDays } from '../data/quoterPrices'
 import { listProducts } from '../data/products'
 import { listOrders } from '../data/orders'
-import { deletingSoon, listQuotes, needsAttention, purgeStaleQuotes } from '../data/quotes'
+import { deletingSoon, editableSales, listQuotes, needsAttention, purgeStaleQuotes } from '../data/quotes'
 import { docNumber } from '../data/folio'
 import { optionsToApply } from '../data/quoteOptions'
 import type { Business } from '../data/types'
@@ -74,7 +74,7 @@ export default function Home({ business }: { business: Business }) {
       loadIncoming(business.id, today, { quotes, jobs: js }), pendingJobs(business.id, today, quotes),
       listContacts(business.id, 'customer'), listAppointments(business.id, today, addDays(today, 6)),
     ])
-    return { quotes, jobs: js, inc, sinObra: pending.length, customers, ap }
+    return { quotes, jobs: js, inc, sinObra: pending.length, customers, ap, unpaid: await editableSales(quotes) }
   }, [business.id, today])
   const tz = business.timezone
   const soonDeleted = useMemo(() => (desk ? deletingSoon(desk.quotes, today, tz).length : 0), [desk, today, tz])
@@ -84,8 +84,8 @@ export default function Home({ business }: { business: Business }) {
   const jobs = useMemo(() => (desk ? summarizeJobs(desk.jobs, today) : undefined), [desk, today])
   const owed = desk?.inc.totalCents
   // El cliente eligió una opción en su enlace: el precio no se cambia solo, se avisa para que el dueño lo ponga.
-  const picked = useMemo(() => (desk ? optionsToApply(desk.quotes) : []), [desk])
-  const noAdvance = useMemo(() => (desk ? awaitingAdvance(desk.quotes, today, tz).length : 0), [desk, today, tz])
+  const picked = useMemo(() => (desk ? optionsToApply(desk.quotes, desk.unpaid) : []), [desk])
+  const noAdvance = useMemo(() => (desk ? awaitingAdvance(desk.quotes, today, tz, 3, desk.unpaid).length : 0), [desk, today, tz])
   const sinObra = desk?.sinObra ?? 0
   const goal = useLiveQuery(() => (business.monthGoalCents && can('balance') ? monthGoal(business.id, business.monthGoalCents, today, business.timezone) : Promise.resolve(undefined)), [business.id, business.monthGoalCents, today])
   const openOrders = useLiveQuery(async () => (await listOrders(business.id)).filter((o) => o.status === 'pending').length, [business.id]) ?? 0
@@ -134,6 +134,7 @@ export default function Home({ business }: { business: Business }) {
   const [used] = useState(readMenuUse)
   const tiles = topMenu(used, { allowed: (it) => menuAllowed(it, isOwner, can), fill: FIRST_USED, skip: HAS_BUTTON })
   const backup = useLiveQuery(() => backupStatus(), [])
+  const orphans = useLiveQuery(() => orphanPayments(business.id), [business.id]) ?? []
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
   const short = (c: number) => formatMoneyShort(c, business.currency)
@@ -144,6 +145,7 @@ export default function Home({ business }: { business: Business }) {
   const alerts: { pri: number; to: string; icon: ReactNode; text: string; act: string }[] = []
   if (crm?.dates.length) alerts.push({ pri: 3, to: `/clientes/${crm.dates[0].contactId}`, icon: I(CalendarClock), act: 'Ver', text: crm.dates.length === 1 ? `${crm.dates[0].text} (${crm.dates[0].day === today ? 'hoy' : formatDay(crm.dates[0].day)})` : `${crm.dates[0].text} y ${crm.dates.length - 1} fecha${crm.dates.length > 2 ? 's' : ''} más esta semana` })
   if (crm?.stuck.length) alerts.push({ pri: 2, to: `/obras?abrir=${crm.stuck[0].id}`, icon: I(Hammer), act: 'Ver', text: crm.stuck.length === 1 ? `«${crm.stuck[0].title}» lleva ${crm.stuck[0].days} días en la misma etapa` : `${crm.stuck.length} obras llevan más de 10 días en la misma etapa` })
+  if (can('void') && orphans.length) alerts.push({ pri: 1, to: orphans.length === 1 && !orphans[0].gone ? `/deudas/${orphans[0].contactId}` : orphans.some((o) => o.type === 'sale') ? '/deudas' : '/deudas?t=pagar', icon: I(TriangleAlert), act: 'Revisar', text: `Hay ${money(orphans.reduce((sum, o) => sum + o.cents, 0))} en ${orphans.some((o) => o.type === 'sale') ? 'abonos de una venta' : 'pagos de un gasto'} que se borró` })
   const lowMats = can('inventory') ? listMaterials(business).filter(isLow) : []
   const machineTasks = dueTasks(listMachines(business), today)
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })

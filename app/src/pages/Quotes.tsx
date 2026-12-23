@@ -5,7 +5,9 @@ import { useMemo, useState, useEffect } from 'react'
 import FollowUps from '../ui/FollowUps'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import SwipeRow from '../ui/SwipeRow'
-import { startJob } from '../data/jobs'
+import { passToJob } from '../data/accept'
+import { useActor } from '../ui/actor'
+import { notifyNewJob, notifySale } from '../ui/jobNotify'
 import { whatsappLink } from '../data/reminder'
 import { docNumber } from '../data/folio'
 import { listContacts } from '../data/contacts'
@@ -30,6 +32,7 @@ const normalize = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '
 export default function Quotes({ business }: { business: Business }) {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
+  const actor = useActor()
   const [swipeErr, setSwipeErr] = useState('')
   const refs = useRefs(business.id)
   const [search, setSearch] = useState('')
@@ -115,7 +118,7 @@ export default function Quotes({ business }: { business: Business }) {
             <section className="card list">
               {view.shown.slice(0, limit).map((x) => (
                 <SwipeRow key={x.id} actions={<>
-                  {!x.job && x.status !== 'converted' && x.status !== 'rejected' && <button type="button" className="swipe-act pay" onClick={() => sinNombrePropio(view.names.get(x.contactId) ?? '') ? navigate(`/cotizaciones/${x.id}`, { state: { nombre: true } }) : void startJob(x.id).then(() => navigate(`/obras?abrir=${x.id}`), (e) => setSwipeErr(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>}
+                  {!x.job && x.status !== 'converted' && x.status !== 'rejected' && <button type="button" className="swipe-act pay" onClick={() => sinNombrePropio(view.names.get(x.contactId) ?? '') ? navigate(`/cotizaciones/${x.id}`, { state: { nombre: true } }) : void passToJob(x.id).then(({ sale }) => { if (sale) void notifySale(business, sale.id, actor); void notifyNewJob(business.id, x.id, actor); navigate(`/obras?abrir=${x.id}`) }, (e) => setSwipeErr(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>}
                   <a className="swipe-act msg" href={whatsappLink(`Hola ${(view.names.get(x.contactId) ?? '').split(/\s+/)[0]}, te escribo de ${business.name} por la cotización ${docNumber(x)}${x.title ? ` (${x.title})` : ''} de ${money(x.totalCents)}. ¿Qué te pareció? Cualquier duda aquí estoy.`, (customers ?? []).find((c) => c.id === x.contactId)?.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>
                 </>}>
                 <Link to={`/cotizaciones/${x.id}`} className="quote-row">
@@ -129,7 +132,7 @@ export default function Quotes({ business }: { business: Business }) {
                       <small className="muted">{docNumber(x)} · {view.names.get(x.contactId) ?? 'Cliente'}</small>
                       <div className="row-between">
                         <QuoteBadge quote={x} today={today} />
-                        <small className="muted">{quoteState(x, today) === 'converted' ? 'Vendida' : `Vigencia ${formatDay(x.validUntil)}`}</small>
+                        <small className="muted">{quoteState(x, today) === 'converted' ? (x.job ? 'Vendida · en Obras' : 'Vendida') : `Vigencia ${formatDay(x.validUntil)}`}</small>
                       </div>
                     </div>
                   </div>

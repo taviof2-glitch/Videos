@@ -8,8 +8,9 @@ import { formatMoney } from '../data/money'
 import { buildReceipt, receiptFileName, receiptImageName, receiptText } from '../data/receipt'
 import { whatsappLink } from '../data/reminder'
 import { getItems, getTransaction } from '../data/transactions'
+import { passToJob } from '../data/accept'
 import { listQuotes } from '../data/quotes'
-import { startJob, warrantyUntil } from '../data/jobs'
+import { warrantyUntil } from '../data/jobs'
 import type { Business } from '../data/types'
 import ShareFiles, { WhatsAppImage } from '../ui/ShareFiles'
 import DocPreview from '../ui/DocPreview'
@@ -74,7 +75,7 @@ export default function Receipt({ business }: { business: Business }) {
       <div className="quick">
         <Link to={`/venta/${sale.id}`} state={state} className="btn ghost">Ver detalle</Link>
         {jobId ? <Link to={`/obras?abrir=${jobId}`} className="btn primary">Ir a la obra</Link>
-          : quote ? <button type="button" className="btn primary" onClick={() => void startJob(quote.id).then(() => navigate(`/obras?abrir=${quote.id}`), (e) => setError(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>
+          : quote ? <button type="button" className="btn primary" onClick={() => void passToJob(quote.id).then(() => navigate(`/obras?abrir=${quote.id}`), (e) => setError(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>
             : <Link to="/venta/nueva" state={state} className="btn primary">Registrar otra venta</Link>}
       </div>
     </>

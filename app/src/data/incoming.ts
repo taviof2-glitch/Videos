@@ -133,9 +133,10 @@ export function collectMessage(item: Pick<IncomingItem, 'kind' | 'title' | 'cent
 
 /**
  * Cotizaciones aceptadas hace `days` días o más que siguen sin venta, o sea, sin anticipo recibido. Solo para avisarte a ti.
- * `advanceCents` es el anticipo que se pide, no lo recibido: cuando el cliente paga, la cotización ya tiene `transactionId`.
+ * `advanceCents` es el anticipo que se pide, no lo recibido. `unpaid`: las que ya son venta por cobrar sin ningún abono
+ * (pasaron a obra sin anticipo, ver `editableSales`).
  */
-export function awaitingAdvance(quotes: Quote[], today: string, timeZone: string, days = 3): Quote[] {
+export function awaitingAdvance(quotes: Quote[], today: string, timeZone: string, days = 3, unpaid: Set<string> = new Set()): Quote[] {
   const limit = addDays(today, -days)
-  return quotes.filter((q) => !q.deletedAt && q.status === 'accepted' && !q.transactionId && !q.job?.paid && dayKey(q.acceptedAt ?? q.updatedAt ?? q.createdAt, timeZone) <= limit)
+  return quotes.filter((q) => !q.deletedAt && ((q.status === 'accepted' && !q.transactionId) || (unpaid.has(q.id) && !!q.job && q.totalCents > 0)) && !q.job?.paid && dayKey(q.acceptedAt ?? q.updatedAt ?? q.createdAt, timeZone) <= limit)
 }

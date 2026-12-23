@@ -1,11 +1,14 @@
 import { isValidDayKey } from './dates'
 import { db } from './db'
+import { derivedId } from './derivedId'
+import { stamped } from './edits'
 import { addPayment, advanceDate } from './debts'
 import { docNumber, quoteSaleConcept } from './folio'
 import { jobKey, unsettled } from './jobState'
 import { actorId } from './team'
 import { adjustStock, unitCost } from './products'
 import { roundQty } from './quantity'
+import { quoteSaleInput } from './quotes'
 import type { PaymentMethod, ProductVariant, Quote, Transaction, TransactionItem } from './types'
 
 export type ItemInput = {
@@ -23,6 +26,8 @@ export type ItemInput = {
 }
 
 export type SaleInput = {
+  /** Interno: el id de la venta, si no es al azar (la de una cotización, ver quotes.ts). */
+  id?: string
   /** Interno: quién lo registró cuando lo llama otra operación que ya lo averiguó (p. ej. cobrar un pedido). */
   createdBy?: string
   /** Con productos. Si va vacío o falta, es una venta rápida y se usa `amountCents`. */
@@ -39,6 +44,12 @@ export type SaleInput = {
   credit?: boolean
   /** Fecha límite de pago, 'YYYY-MM-DD'. Solo con `credit`. */
   dueDate?: string
+  /** Interno: la cotización de la que sale; la venta se mantiene igual a ella (ver salePair.ts). */
+  fromQuote?: string
+  /** Interno, con `fromQuote` al editar: conserva un cliente o un concepto escritos a mano en la venta. */
+  saleApart?: boolean
+  /** Interno, al editar: no mueve existencias (quien llama las cuadra después). */
+  keepStock?: boolean
   /** Solo al registrar un fiado: lo que dejó de anticipo. Se guarda junto con la venta, o no se guarda ninguno de los dos. */
   advanceCents?: number
 }
@@ -187,10 +198,13 @@ function saleTotal(input: SaleInput, lines: Line[]): number {
   return lines.length ? lines.reduce((sum, l) => sum + lineNet(l), 0) : checkAmount(input.amountCents)
 }
 
+/** Los renglones como los ve el cliente, para saber si dos listas son iguales. */
+export const lineKey = (lines: ItemInput[]) => JSON.stringify(lines.map((l) => [l.name?.trim(), roundQty(l.quantity), l.unitPriceCents, l.discountCents ?? 0]))
+
 type StockQty = { productId: string; variantId?: string; qty: number }
 
 /** Stock que debe quedar descontado, por producto (y variante). */
-function qtyByStock(lines: { productId?: string; variantId?: string; quantity: number }[]): Map<string, StockQty> {
+export function qtyByStock(lines: { productId?: string; variantId?: string; quantity: number }[]): Map<string, StockQty> {
   const m = new Map<string, StockQty>()
   for (const l of lines) {
     if (!l.productId) continue
@@ -216,7 +230,7 @@ export async function createSale(businessId: string, input: SaleInput): Promise<
     const lines = await buildLines(businessId, input.items ?? [])
     const credit = creditFields(input, 'sale')
     const sale: Transaction = {
-      id: crypto.randomUUID(),
+      id: input.id ?? crypto.randomUUID(),
       businessId,
       type: 'sale',
       amountCents: saleTotal(input, lines),
@@ -226,13 +240,14 @@ export async function createSale(businessId: string, input: SaleInput): Promise<
       ...credit,
       contactId: input.contactId || undefined,
       ...(input.orderId && { orderId: input.orderId }),
+      ...(input.fromQuote && { fromQuote: input.fromQuote }),
       ...(by && { createdBy: by }),
       createdAt: now,
       updatedAt: now,
     }
     await db.txn.add(sale)
     await db.txnItem.bulkAdd(lines.map((l, position) => ({ ...l, position, id: crypto.randomUUID(), transactionId: sale.id })))
-    for (const q of qtyByStock(lines).values()) await adjustStock(q.productId, -q.qty, 'sale', sale.id, q.variantId)
+    for (const [n, q] of [...qtyByStock(lines).values()].entries()) await adjustStock(q.productId, -q.qty, 'sale', sale.id, q.variantId, input.id && derivedId(input.id, n + 1))
     if (advance > sale.amountCents) throw new Error('El anticipo no puede superar el total')
     if (advance > 0) await addPayment(sale.contactId!, advance, { method: sale.paymentMethod, transactionId: sale.id, date: advanceDate(sale.date, now), createdBy: by })
     return sale
@@ -261,18 +276,24 @@ export async function updateSale(id: string, input: SaleInput): Promise<Transact
     await guardPaid(old, { amountCents, status: credit.status, contactId: input.contactId || undefined })
     const before = qtyByStock(oldItems)
     const after = qtyByStock(lines)
-    for (const k of new Set([...before.keys(), ...after.keys()])) {
+    if (!input.keepStock) for (const k of new Set([...before.keys(), ...after.keys()])) {
       const ref = (before.get(k) ?? after.get(k))!
       const diff = roundQty((before.get(k)?.qty ?? 0) - (after.get(k)?.qty ?? 0))
       if (diff !== 0) await adjustStock(ref.productId, diff, 'sale', id, ref.variantId)
     }
     await db.txnItem.where({ transactionId: id }).delete()
     await db.txnItem.bulkAdd(lines.map((l, position) => ({ ...l, position, id: crypto.randomUUID(), transactionId: id })))
+    const concept = saleConcept(input, lines)
+    // Cambiada a mano en Ventas: ya no se iguala sola a su cotización.
+    const byHand = !!old.fromQuote && (amountCents !== old.amountCents || concept !== old.concept || (input.contactId || undefined) !== old.contactId || lineKey(lines) !== lineKey(oldItems))
     const next: Transaction = {
       ...old,
       ...credit,
+      ...(input.fromQuote && { fromQuote: input.fromQuote }),
+      saleApart: (input.fromQuote ? input.saleApart : old.saleApart || byHand) || undefined,
+      edits: stamped(old.edits),
       amountCents,
-      concept: saleConcept(input, lines),
+      concept,
       date: checkDate(input.date, old.date),
       paymentMethod: input.paymentMethod ?? old.paymentMethod,
       contactId: input.contactId || undefined,
@@ -362,8 +383,9 @@ export async function voidLinkedTransaction(id: string): Promise<void> {
   await db.transaction('rw', VOID_STORES(), async () => {
     const t = await db.txn.get(id)
     if (!t || t.deletedAt) throw new Error('El movimiento no existe')
-    if (t.status === 'credit' && (await db.payment.where({ transactionId: id }).filter((p) => !p.deletedAt).count()) > 0) {
-      throw new Error('Primero anula los abonos de esta deuda')
+    // Sin su venta, los abonos seguirían contando como dinero cobrado.
+    if ((await db.payment.where({ transactionId: id }).filter((p) => !p.deletedAt).count()) > 0) {
+      throw new Error(t.status === 'credit' ? 'Primero anula los abonos de esta deuda' : t.type === 'sale' ? 'Esta venta ya está pagada y además tiene un abono: primero quita el abono repetido' : 'Este gasto ya está pagado y además tiene un abono: primero quita el abono repetido')
     }
     const now = new Date().toISOString()
     let links: Transaction['voidLinks']
@@ -385,7 +407,7 @@ export async function voidLinkedTransaction(id: string): Promise<void> {
       for (const x of spent) await db.txn.update(x.id, { jobId: home, updatedAt: now })
       // Se apunta qué se soltó, para que «Deshacer» y la Papelera lo vuelvan a ligar.
       const q = quotes[0]
-      if (q || spent.length) links = { ...(q && { quoteId: q.id, ...(q.job?.paid && { quotePaid: true }), ...(q.job?.stage === 'liquidado' && { quoteSettled: { at: q.job.stageAt } }) }), ...(!home && spent.length && { expenseIds: spent.map((x) => x.id) }) }
+      if (q || spent.length) links = { ...(q && { quoteId: q.id, ...(q.totalCents === t.amountCents && { quoteCents: q.totalCents }), ...(q.job?.paid && { quotePaid: true }), ...(q.job?.stage === 'liquidado' && { quoteSettled: { at: q.job.stageAt } }) }), ...(!home && spent.length && { expenseIds: spent.map((x) => x.id) }) }
     }
     await db.txn.update(id, { deletedAt: now, updatedAt: now, ...(links && { voidLinks: links }) })
   })
@@ -434,7 +456,7 @@ async function quoteOfVoided(old: Transaction): Promise<Quote | undefined> {
  * venta, no se recupera: sería el mismo ingreso dos veces. La factura no se copia.
  */
 export async function restoreTransaction(id: string): Promise<Transaction> {
-  return db.transaction('rw', [...VOID_STORES(), db.appointment], async () => {
+  return db.transaction('rw', [...VOID_STORES(), db.quoteItem, db.appointment], async () => {
     const old = await db.txn.get(id)
     if (!old?.deletedAt) throw new Error('Ese movimiento no está borrado')
     if (!restorable(old)) throw new Error('Este movimiento se vuelve a anotar desde donde se hizo (Compras, Pedidos o nómina)')
@@ -451,7 +473,7 @@ export async function restoreTransaction(id: string): Promise<Transaction> {
     }
     const q = await quoteOfVoided(old)
     if (q?.status === 'converted' && q.transactionId && q.transactionId !== id && !(await db.txn.get(q.transactionId))?.deletedAt) throw new Error('Esta cotización ya se cobró otra vez: recuperar esta venta anotaría el mismo dinero dos veces')
-    const items: ItemInput[] = []
+    let items: ItemInput[] = []
     for (const i of await getItems(id)) {
       // Un producto que ya se borró del inventario vuelve como renglón escrito a mano.
       const p = i.productId ? await db.product.get(i.productId) : undefined
@@ -459,8 +481,15 @@ export async function restoreTransaction(id: string): Promise<Transaction> {
       const alive = !!p && !p.deletedAt && (i.variantId ? !!v && !v.deletedAt : !p.hasVariants)
       items.push({ ...(alive && { productId: i.productId, variantId: i.variantId }), name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, unitCostCents: i.unitCostCents, discountCents: i.discountCents })
     }
-    const sale = await createSale(old.businessId, { ...common, items, amountCents: old.amountCents })
-    const extra: Partial<Transaction> = { restoredFrom: id, ...(old.job && !q?.job && q?.jobRemoved !== jobKey(old.job) && { job: old.job }), ...(old.refPhoto && { refPhoto: old.refPhoto }), ...(old.refMore && { refMore: old.refMore }), ...(old.noJob && { noJob: true }) }
+    // La cotización pudo cambiar mientras su venta por cobrar estaba borrada: vuelve como está hoy, no como estaba.
+    if (q && old.status === 'credit' && old.voidLinks?.quoteCents === old.amountCents && (q.totalCents !== old.amountCents || !old.saleApart)) {
+      const now = await quoteSaleInput(q)
+      if (lineKey(now.items) !== lineKey(items)) items = now.items // iguales: se quedan los de la venta, con el costo de ese día
+      if (q.totalCents !== old.amountCents || quoteSaleConcept(old.concept)) common.concept = now.concept
+      if (q.totalCents !== old.amountCents || old.fromQuote) common.contactId = q.contactId
+    }
+    const sale = await createSale(old.businessId, { ...common, items, amountCents: old.amountCents, fromQuote: q?.id })
+    const extra: Partial<Transaction> = { restoredFrom: id, ...(old.job && !q?.job && q?.jobRemoved !== jobKey(old.job) && { job: old.job }), ...(old.refPhoto && { refPhoto: old.refPhoto }), ...(old.refMore && { refMore: old.refMore }), ...(old.noJob && { noJob: true }), ...(old.saleApart && q?.totalCents === old.amountCents && { saleApart: true }) }
     await db.txn.update(sale.id, extra)
     const now = new Date().toISOString()
     if (q) {

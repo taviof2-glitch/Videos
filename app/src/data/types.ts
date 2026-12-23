@@ -109,6 +109,8 @@ export interface SaleInvoice {
   at: string
   test?: boolean
   canceled?: boolean
+  /** Los renglones que ampara. Los pone la sincronización al subir la venta, para el teléfono que los haya cambiado sin saber de la factura. */
+  lines?: TransactionItem[]
 }
 
 /** Un material del taller. */
@@ -310,9 +312,17 @@ export interface Transaction extends Row {
     quoteId?: string; quotePaid?: boolean; expenseIds?: string[]
     /** La obra de esa cotización estaba «Liquidada» (y desde qué día): al borrar el cobro regresó a «Instalado». */
     quoteSettled?: { at?: string }
+    /** El total de la cotización al borrar la venta, si eran iguales: si después cambió, la venta vuelve con el nuevo. */
+    quoteCents?: number
   }
   /** Es la copia con la que se recuperó un movimiento borrado (el id del borrado). */
   restoredFrom?: string
+  /** Solo ventas: la cotización de la que salió. Mientras nadie pague nada, la venta se mantiene igual a ella (ver salePair.ts). */
+  fromQuote?: string
+  /** Esa venta se cambió a mano en Ventas: ya no se iguala sola a su cotización. */
+  saleApart?: boolean
+  /** Marcas de cada cambio de monto, cliente o artículos (ver `mergeEdits`). */
+  edits?: string[]
 }
 
 /** Línea de una venta, con precio y costo "congelados" al momento de vender. */
@@ -390,6 +400,8 @@ export interface Quote extends Row {
   validUntil: string
   /** Se marcó que no es obra (no sale en «Aceptado, falta pasarlo a obra»). */
   noJob?: boolean
+  /** Es obra sin venta y se pidió no avisar más (obras de cuando pasar a obra no anotaba la venta). */
+  noSale?: boolean
   /** Día en que se espera cobrar (anticipo o total), 'YYYY-MM-DD'; para «Cuánto dinero viene». */
   payDate?: string
   /** Cuándo se marcó como aceptada (ISO). */
@@ -437,6 +449,10 @@ export interface Quote extends Row {
   acceptedOnline?: string
   /** Por qué no se concretó (al rechazarla). */
   lostReason?: string
+  /** Marcas de cada cambio de precio, cliente o artículos, para saber cuál teléfono trae lo último (ver `mergeEdits`). */
+  edits?: string[]
+  /** Igual, para la lista de opciones: va aparte del precio. */
+  optionEdits?: string[]
 }
 
 export interface View3D { token?: string; title: string; boxes: number[][]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina'; /** Jaladeras del 3D (barra si falta). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Frentes shaker (con marco). */ shaker?: boolean }

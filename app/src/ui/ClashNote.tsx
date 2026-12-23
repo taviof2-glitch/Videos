@@ -3,7 +3,7 @@ import { CLASH_KEY, type Clash } from '../sync/clash'
 
 const read = (): Clash[] => { try { return (JSON.parse(localStorage.getItem(CLASH_KEY) ?? '[]') as Clash[]).filter((c) => Date.now() - c.at < 86_400_000) } catch { return [] } }
 
-/** Aviso cuando dos teléfonos cambiaron lo mismo: se quedó lo de este teléfono y conviene revisarlo. */
+/** Aviso cuando dos teléfonos cambiaron lo mismo: dice cuál se quedó, para revisarlo. */
 export default function ClashNote() {
   const [list, setList] = useState(read)
   useEffect(() => {
@@ -15,7 +15,7 @@ export default function ClashNote() {
   const last = list[list.length - 1]
   return (
     <p className="note-box warn" role="status">
-      Tú y otra persona cambiaron {last.what}{last.name ? ` (${last.name})` : ''} casi al mismo tiempo{list.length > 1 ? ` y ${list.length - 1} cosa${list.length > 2 ? 's' : ''} más` : ''}. Se quedó lo que guardaste en este teléfono: revísalo.{' '}
+      Tú y otra persona cambiaron {last.what}{last.name ? ` (${last.name})` : ''} casi al mismo tiempo{list.length > 1 ? ` y ${list.length - 1} cosa${list.length > 2 ? 's' : ''} más` : ''}. {last.theirs ? 'Se quedó lo del otro teléfono' : 'Se quedó lo que guardaste en este teléfono'}: revísalo.{' '}
       <button type="button" className="link" onClick={() => { try { localStorage.removeItem(CLASH_KEY) } catch { /* nada */ } setList([]) }}>Entendido</button>
     </p>
   )

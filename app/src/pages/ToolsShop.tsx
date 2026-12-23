@@ -11,7 +11,7 @@ import { applyHours, hoursLearning, wasteByJob, whatIf } from '../data/insights'
 import { listJobs } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
-import { listQuotes } from '../data/quotes'
+import { listQuotes, openQuotes } from '../data/quotes'
 import { whatsappLink, whatsappNumber } from '../data/reminder'
 import { qrSvg } from '../data/qr'
 import { escHtml, openPrint } from '../ui/printHtml'
@@ -40,7 +40,7 @@ export function Visit({ business }: { business: Business }) {
   const [msg, setMsg] = useState<Note>()
   const tilt = useTilt()
   const t = visitTemplate(kind)
-  const quotes = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => q.status === 'pending' || q.status === 'accepted').slice(0, 40), [business.id])
+  const quotes = useLiveQuery(async () => (await openQuotes(business.id)).slice(0, 40), [business.id])
   const sheet = { kind, values, checks, note, at: new Date().toISOString() }
   const text = visitText(sheet)
   const sensor = (k: string) => k === 'desplome' || k === 'piso'

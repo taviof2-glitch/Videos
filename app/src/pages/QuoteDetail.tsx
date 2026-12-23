@@ -4,8 +4,9 @@ import { LOST_REASONS, setLostReason } from '../data/crm'
 import RenderCard from '../ui/RenderCard'
 import ContractCard from '../ui/ContractCard'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useActor } from '../ui/actor'
-import { notifyNewJob } from '../ui/jobNotify'
+import { passToJob } from '../data/accept'
+import { useActor, useCan } from '../ui/actor'
+import { notifyNewJob, notifySale } from '../ui/jobNotify'
 import AcceptPanel from '../ui/AcceptPanel'
 import QuoteExtras from '../ui/QuoteExtras'
 import Quote3D from '../ui/Quote3D'
@@ -16,21 +17,25 @@ import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { docNumber } from '../data/folio'
 import { getContact } from '../data/contacts'
+import { overpaidCents } from '../data/debts'
 import { dayKey, formatDay } from '../data/dates'
 import { formatMoney } from '../data/money'
 import { listProducts } from '../data/products'
 import { cantidad, formatQuantity } from '../data/quantity'
 import { buildQuoteDoc, quoteFileName, quoteImageName, quoteText } from '../data/quote-document'
-import { billedQuantity, deleteQuote, getQuote, getQuoteItems, isAreaItem, quoteLineDiscount, quoteLineGross, quoteLineNet, setQuoteStatus, saleGone, reopenQuote, autoDeletable, deleteOn, keepQuote } from '../data/quotes'
+import { billedQuantity, deleteQuote, getQuote, getQuoteItems, isAreaItem, quoteLineDiscount, quoteLineGross, quoteLineNet, setQuoteStatus, quoteLock, saleGone, reopenQuote, autoDeletable, deleteOn, keepQuote } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
+import Overpaid from '../ui/Overpaid'
+import SaleMismatch from '../ui/SaleMismatch'
+import { getTransaction } from '../data/transactions'
 import QuoteBadge from '../ui/QuoteBadge'
 import ShareFiles, { WhatsAppImage } from '../ui/ShareFiles'
 import { CutListResults } from '../ui/CutListPanel'
 import { projectTitle } from '../data/cutlist'
 import { setQuoteSketch, sinNombrePropio } from '../data/quoter'
 import PonleNombre from '../ui/PonleNombre'
-import { STAGE_LABEL, startJob } from '../data/jobs'
+import { STAGE_LABEL } from '../data/jobs'
 import Sketch from '../ui/Sketch'
 import DocPreview from '../ui/DocPreview'
 import { quoteDesignedPdf, quoteImage } from '../ui/documents'
@@ -45,6 +50,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
   const fresh = navState?.nueva === true
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const actor = useActor()
+  const canVoid = useCan()('void')
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   // Con `convertir` llega con el panel del cobro ya abierto.
@@ -55,7 +61,8 @@ export default function QuoteDetail({ business }: { business: Business }) {
   const data = useLiveQuery(async () => {
     const quote = await getQuote(id)
     if (!quote) return null
-    return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined, orphan: await saleGone(quote) }
+    const sale = quote.transactionId ? await getTransaction(quote.transactionId) : undefined
+    return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined, orphan: await saleGone(quote), lock: await quoteLock(quote), sale, overCents: sale && (await overpaidCents(sale)) }
   }, [id])
   const products = useLiveQuery(() => listProducts(business.id), [business.id])
   const [english, setEnglish] = useState(false)
@@ -75,6 +82,9 @@ export default function QuoteDetail({ business }: { business: Business }) {
   const { quote, items, contact } = data
   const money = (c: number) => formatMoney(c, business.currency)
   const open = quote.status === 'pending' || quote.status === 'accepted'
+  // Ya es obra y venta por cobrar, pero no han pagado nada: se sigue editando y su venta cambia con ella.
+  const owed = quote.status === 'converted' && !data.lock
+  const editable = open || owed
   const advance = quote.advanceCents ?? 0
   const text = quoteText(doc)
 
@@ -87,7 +97,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
     }
   }
 
-  const aObra = () => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate(`/obras?abrir=${quote.id}`) })
+  const aObra = () => void run(async () => { const { sale } = await passToJob(quote.id); if (sale) void notifySale(business, sale.id, actor); void notifyNewJob(business.id, quote.id, actor); navigate(`/obras?abrir=${quote.id}`) })
   /** Sin el nombre del cliente se pregunta antes de seguir. */
   const conNombre = (que: 'obra' | 'aceptar') => { if (contact && sinNombrePropio(contact.name)) setNombre(que); else if (que === 'obra') aObra(); else setAccepting(true) }
 
@@ -156,10 +166,15 @@ export default function QuoteDetail({ business }: { business: Business }) {
         image={async () => ({ blob: await quoteImage(doc, business.logo), filename: quoteImageName(doc) })}
       />
       <Link to={`/presentar/${quote.id}`} className="btn ghost">Enseñar al cliente (sin costos)</Link>
-      {quote.house && open && <Link to={`/casa?id=${quote.id}`} className="btn ghost">Seguir editando la casa</Link>}
+      {quote.house && editable && <Link to={`/casa?id=${quote.id}`} className="btn ghost">Seguir editando la casa</Link>}
       <h2 className="step-h out"><b>2</b>¿Qué sigue?</h2>
       {nombre && <PonleNombre business={business} quoteId={quote.id} onCancel={() => setNombre(undefined)} onListo={() => { setNombre(undefined); if (nombre === 'obra') aObra(); else setAccepting(true) }} />}
       {quote.status === 'converted' && quote.transactionId && !data.orphan && <Link to={`/venta/${quote.transactionId}`} state={{ from: `/cotizaciones/${quote.id}` }} className="btn primary">Ver la venta</Link>}
+      {owed && <p className="muted">Todavía no te pagan nada. Si cambias la cotización, su venta por cobrar cambia igual.</p>}
+      {owed && quote.job && !canVoid && <p className="muted">¿Ya no se va a hacer? Pídele al dueño que quite la obra y su venta.</p>}
+      {owed && quote.job && canVoid && <p className="muted">¿Ya no se va a hacer? <Link to={`/obras?abrir=${quote.id}`} className="link">Ábrela en Obras</Link> y, hasta abajo, quita la obra y su venta.</p>}
+      <Overpaid business={business} sale={data.sale} overCents={data.overCents} quote={quote} />
+      {!data.orphan && <SaleMismatch business={business} quote={quote} sale={data.sale} />}
       {data.orphan && (
         <p className="notice warn">La venta de esta cotización se borró. <button type="button" className="link" onClick={() => void run(() => reopenQuote(quote.id))}>Dejarla como aceptada</button> para poder cobrarla o cambiarla.</p>
       )}
@@ -200,7 +215,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       {quote.job && (
         <Link to={`/obras?abrir=${quote.id}`} className="alert">Obra en el taller: {STAGE_LABEL[quote.job.stage]}{quote.job.deliveryDate ? ` · entrega ${formatDay(quote.job.deliveryDate)}` : ''}<span>Ver</span></Link>
       )}
-      {(open || quote.status === 'rejected') && !!quote.quoter && <Link to={`/cotizador?q=${quote.id}`} className="btn ghost">Editar en el Cotizador</Link>}
+      {(editable || quote.status === 'rejected') && !!quote.quoter && <Link to={`/cotizador?q=${quote.id}`} className="btn ghost">Editar en el Cotizador</Link>}
       {open ? (
         <details className="more-fold">
           <summary>Más opciones</summary>
@@ -208,15 +223,14 @@ export default function QuoteDetail({ business }: { business: Business }) {
             {quote.status === 'pending'
               ? <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'accepted'))}>Aceptada, todavía sin anticipo</button>
               : <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'pending'))}>Volver a pendiente</button>}
-            {!quote.job && <button type="button" className="btn ghost" onClick={() => conNombre('obra')}>Solo pasar a obra (sin cobrar todavía)</button>}
+            {!quote.job && <button type="button" className="btn ghost" onClick={() => conNombre('obra')}>Pasar a obra sin anticipo (queda por cobrar)</button>}
             <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">{quote.quoter ? 'Editar a mano' : 'Editar la cotización'}</Link>
           </div>
         </details>
-      ) : quote.status === 'rejected' ? (
+      ) : quote.status === 'rejected' || owed ? (
         <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">{quote.quoter ? 'Editar a mano' : 'Editar la cotización'}</Link>
-      ) : !quote.job && !data.orphan ? (
-        <button type="button" className="btn ghost" onClick={() => conNombre('obra')}>Pasar a obra (seguimiento en el taller)</button>
       ) : null}
+      {!open && quote.status !== 'rejected' && !quote.job && !data.orphan && <button type="button" className="btn ghost" onClick={() => conNombre('obra')}>Pasar a obra (seguimiento en el taller)</button>}
 
       <details className="more-fold">
         <summary>Más: color, imagen con IA, contrato, opciones y 3D</summary>
@@ -224,7 +238,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
           <QuoteColor business={business} quote={quote} />
           <RenderCard quote={quote} />
           <ContractCard business={business} quote={quote} items={items} contact={contact} today={today} />
-          <QuoteExtras business={business} quote={quote} contact={contact} />
+          <QuoteExtras business={business} quote={quote} contact={contact} open={editable} />
           <Quote3D business={business} quote={quote} contact={contact} />
         </div>
       </details>

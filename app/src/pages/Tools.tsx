@@ -8,7 +8,7 @@ import { listJobs } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import { addMeasurePhoto, MAX_MEASURE_PHOTOS } from '../data/measurePhotos'
 import { calcQuote, quoterSettings, type QuoterForm } from '../data/quoter'
-import { listQuotes } from '../data/quotes'
+import { openQuotes } from '../data/quotes'
 import { calcDoor, calcDrawer, calcSpaces, DOOR_GAPS, DOOR_KIND, type DoorKind } from '../data/shopCalc'
 import type { Business } from '../data/types'
 import { worth } from '../data/worth'
@@ -190,7 +190,7 @@ function Calc({ business }: { business: Business }) {
 
 function WorthIt({ business }: { business: Business }) {
   const money = (x: number) => formatMoney(x, business.currency)
-  const quotes = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => q.quoter && (q.status === 'pending' || q.status === 'accepted')).slice(0, 40), [business.id])
+  const quotes = useLiveQuery(async () => (await openQuotes(business.id)).filter((q) => q.quoter).slice(0, 40), [business.id])
   const jobs = useLiveQuery(() => listJobs(business.id), [business.id])
   const [pick, setPick] = useState('')
   const [offer, setOffer] = useState('')
@@ -254,7 +254,7 @@ function MeasurePhoto({ business }: { business: Business }) {
   const [text, setText] = useState('')
   const [msg, setMsg] = useState<Note>()
   const [quoteId, setQuoteId] = useState('')
-  const quotes = useLiveQuery(async () => (await listQuotes(business.id)).filter((q) => q.status === 'pending' || q.status === 'accepted').slice(0, 40), [business.id])
+  const quotes = useLiveQuery(async () => (await openQuotes(business.id)).slice(0, 40), [business.id])
 
   useEffect(() => {
     const c = canvas.current

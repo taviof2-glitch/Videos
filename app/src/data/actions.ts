@@ -1,4 +1,5 @@
 // Acciones que prepara el asistente (además de la venta, ver assistant.ts): se describen para confirmarlas y solo se hacen al confirmar.
+import { passToJob } from './accept'
 import { addChange } from './changes'
 import { settleJob } from './settle'
 import { ensureCategory, listCategories } from './categories'
@@ -6,7 +7,7 @@ import { createContact, listContacts, updateContact } from './contacts'
 import { addDays, dayKey, formatDayLong } from './dates'
 import { addPayment } from './debts'
 import { listFixed, payFixed } from './fixed'
-import { listJobs, setJobPaid, setJobStage, STAGE_LABEL, startJob, updateJob } from './jobs'
+import { listJobs, setJobPaid, setJobStage, STAGE_LABEL, updateJob } from './jobs'
 import { formatMoney } from './money'
 import { createProduct, listProducts, updateProduct } from './products'
 import { createQuote, listQuotes, setQuoteStatus } from './quotes'
@@ -129,9 +130,9 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
       const label = a.estado === 'obra' ? 'Pasarla a obra' : a.estado === 'aceptada' ? 'Marcarla aceptada' : 'Marcarla rechazada'
       return {
         title: `Cotización #${q.number}`,
-        lines: [`${q.title || 'Cotización'} · ${money(q.totalCents)}`, label],
+        lines: [`${q.title || 'Cotización'} · ${money(q.totalCents)}`, label, ...(a.estado === 'obra' && q.status !== 'converted' ? ['Se anota la venta por cobrar.'] : [])],
         run: async () => {
-          if (a.estado === 'obra') await startJob(q.id)
+          if (a.estado === 'obra') await passToJob(q.id)
           else await setQuoteStatus(q.id, a.estado === 'aceptada' ? 'accepted' : 'rejected')
           return { message: `Listo: ${label.toLowerCase()}.`, link: a.estado === 'obra' ? '/obras' : `/cotizaciones/${q.id}`, ...(a.estado === 'obra' && { job: { customer: q.contactId ? ((await listContacts(business.id, 'customer')).find((c) => c.id === q.contactId)?.name ?? '') : '', title: q.title || `Cotización #${q.number}`, stageLabel: STAGE_LABEL.anticipo, isNew: true } }) }
         },

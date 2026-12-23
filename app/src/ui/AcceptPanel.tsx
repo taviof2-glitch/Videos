@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useNavigate } from 'react-router-dom'
 import { TriangleAlert } from 'lucide-react'
-import { acceptQuote, type Accepted } from '../data/accept'
-import { autoDeliveryDate, startJob } from '../data/jobs'
+import { acceptQuote, passToJob, type Accepted } from '../data/accept'
+import { autoDeliveryDate } from '../data/jobs'
 import { formatMoney, parseMoney } from '../data/money'
 import type { Business, PaymentMethod, Quote } from '../data/types'
 import { useActor } from './actor'
@@ -15,7 +15,7 @@ import { notifyNewJob, notifySale } from './jobNotify'
 
 /**
  * «Me la aceptaron»: cuánto dio el cliente, cómo pagó y cuándo se entrega. Al confirmar queda la venta, el anticipo
- * anotado y la obra en el taller, todo de una vez. «Sin anticipo»: pasa a Obras sin cobrar nada, y se cobra después. No manda nada al cliente: el recibo sale solo si se toca su botón.
+ * anotado y la obra en el taller, todo de una vez. «Sin anticipo»: la venta queda completa por cobrar. No manda nada al cliente: el recibo sale solo si se toca su botón.
  */
 export default function AcceptPanel({ business, quote, today, lowStock = [], stock = false, onCancel, onDone }: {
   business: Business
@@ -51,7 +51,8 @@ export default function AcceptPanel({ business, quote, today, lowStock = [], sto
     if (none) {
       setBusy(true)
       try {
-        await startJob(quote.id, { deliveryDate: delivery || undefined })
+        const { sale } = await passToJob(quote.id, { deliveryDate: delivery || undefined })
+        if (sale) void notifySale(business, sale.id, actor)
         void notifyNewJob(business.id, quote.id, actor)
         navigate(`/obras?abrir=${quote.id}`)
       } catch (err) {
@@ -103,8 +104,8 @@ export default function AcceptPanel({ business, quote, today, lowStock = [], sto
           <DateInput value={due} onChange={(e) => setDue(e.target.value)} />
         </label>
       )}
-      {!none && lowStock.map((w) => <p key={w} className="notice warn"><TriangleAlert className="i-inline" aria-hidden /> {w}. Puedes seguir: el inventario quedará en negativo.</p>)}
-      <p className="muted">{none ? `Pasa a Obras sin cobrar nada: quedan por cobrar ${money(total)}. Cuando te dé dinero, lo anotas en la obra` : <>Se anota la venta{stock ? ', se descuenta el inventario' : ''}{quote.job ? '' : ' y pasa a Obras'}</>}. Al cliente no se le manda nada.</p>
+      {lowStock.map((w) => <p key={w} className="notice warn"><TriangleAlert className="i-inline" aria-hidden /> {w}. Puedes seguir: el inventario quedará en negativo.</p>)}
+      <p className="muted">{none ? <>Pasa a Obras y se anota la venta por cobrar: {money(total)}{stock ? '. Se descuenta el inventario' : ''}. Cuando te dé dinero, lo anotas en la obra</> : <>Se anota la venta{stock ? ', se descuenta el inventario' : ''}{quote.job ? '' : ' y pasa a Obras'}</>}. Al cliente no se le manda nada.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="quick">
         <button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button>

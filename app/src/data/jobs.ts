@@ -2,6 +2,7 @@
 // El seguimiento vive en la misma cotización o venta (`job`), así viaja con ella entre aparatos.
 import { addDays, dayKey, weekStart } from './dates'
 import { db } from './db'
+import { overpaidBy } from './debts'
 import { jobKey, unsettled } from './jobState'
 import { listQuotes } from './quotes'
 import { softTitle } from './reminder'
@@ -62,6 +63,19 @@ export async function autoDeliveryDate(quote: Quote | undefined): Promise<string
  * salió de una cotización, la obra vive en la cotización: ahí están sus medidas, su despiece y sus horas.
  */
 export async function startJob(id: string, input: { deliveryDate?: string } = {}): Promise<string> {
+  const deliveryDate = input.deliveryDate || (await autoDeliveryDate(await quoteBehind(id)))
+  return db.transaction('rw', db.quote, db.txn, async () => startJobIn(id, deliveryDate))
+}
+
+/** La cotización de esta obra: la del id, o de la que salió esa venta. */
+async function quoteBehind(id: string): Promise<Quote | undefined> {
+  const q = await db.quote.get(id)
+  const sale = q ? undefined : await db.txn.get(id)
+  return q ?? (sale && (await quoteOfSale(sale)))
+}
+
+/** Lo mismo, dentro de una transacción que ya trae cotizaciones y ventas (la fecha de entrega se calcula antes). Una cotización se pasa con `passToJob` (accept.ts), que además anota su venta. */
+export async function startJobIn(id: string, deliveryDate: string | undefined): Promise<string> {
   const q = await db.quote.get(id)
   // Una cotización ya convertida en venta y la venta son el mismo trabajo: solo puede ser obra una de las dos.
   if (q?.transactionId && (await db.txn.get(q.transactionId))?.job) throw new Error('La venta de esa cotización ya es una obra')
@@ -69,7 +83,6 @@ export async function startJob(id: string, input: { deliveryDate?: string } = {}
   const src = sale && (await quoteOfSale(sale))
   if (src?.job) throw new Error('La cotización de esa venta ya es una obra')
   const at = src?.id ?? id
-  const deliveryDate = input.deliveryDate || (await autoDeliveryDate(src ?? q))
   await patchJob(at, (h) => {
     if (h.job) throw new Error('Eso ya es una obra')
     return { stage: 'anticipo', startedAt: new Date().toISOString(), ...(deliveryDate && { deliveryDate }) }
@@ -133,6 +146,15 @@ export function keepJob<T extends Holder>(local: T, remote: Holder, voided?: Hol
     else if (fresh && voided?.job && jobKey(next.job) === jobKey(remote.job)) next.job = clean(mergeJobs(remote.job, next.job, true))
   }
   return JSON.stringify(next) === JSON.stringify(local) ? undefined : next
+}
+
+/**
+ * Igual que `keepJob`, para la venta: un cambio de aquí hecho antes de saber que la cotización ya era venta no le quita el
+ * enlace (saldría «sin venta» y se anotaría dos veces). `voided`: esa venta se borró. undefined si no hay nada que cambiar.
+ */
+export function keepSale<T extends Partial<Pick<Quote, 'status' | 'transactionId' | 'deletedAt'>>>(local: T, remote: Partial<Quote>, voided = false): T | undefined {
+  if (voided || local.deletedAt || local.status === 'converted' || remote.status !== 'converted' || !remote.transactionId) return undefined
+  return { ...local, status: 'converted', transactionId: remote.transactionId }
 }
 
 /**
@@ -283,6 +305,8 @@ export type JobItem = {
   incomeCents: number
   /** Lo que falta cobrar. Si hay venta fiada, sale de los abonos reales; si no, total menos anticipo. */
   balanceCents: number
+  /** Lo que ya pagó de más: el total bajó después de un abono, o un teléfono anotó el abono y el otro que pagó todo. */
+  overCents?: number
   quote?: Quote
   sale?: Transaction
   /** Gastos y compras registrados para esta obra (suman a su costo real). */
@@ -296,6 +320,11 @@ async function paidBySale(businessId: string): Promise<Map<string, number>> {
 }
 
 const saleBalance = (t: Transaction, paid: Map<string, number>) => (t.status === 'credit' ? Math.max(0, t.amountCents - (paid.get(t.id) ?? 0)) : 0)
+
+const overpaid = (t: Transaction | undefined, paid: Map<string, number>) => {
+  const over = t ? overpaidBy(t, paid.get(t.id) ?? 0) : 0
+  return over > 0 && { overCents: over }
+}
 
 /** Ventas que se pueden volver obra: vivas, sin obra y que no vienen de una cotización que ya es obra. */
 async function liveSales(businessId: string): Promise<Transaction[]> {
@@ -326,7 +355,7 @@ export async function listJobs(businessId: string, known?: Quote[]): Promise<Job
     if (!q.job) continue
     const sale = q.transactionId ? byId.get(q.transactionId) : undefined
     const spentCents = (spent.get(q.id) ?? 0) + (sale ? (spent.get(sale.id) ?? 0) : 0)
-    out.push({ id: q.id, kind: 'quote', job: q.job, title: q.title, hint: [q.title, ...(itemNames.get(q.id) ?? [])].join(' · '), contactId: q.contactId, folio: docNumber(q), totalCents: q.totalCents, incomeCents: q.subtotalCents, balanceCents: q.job.paid ? 0 : sale ? saleBalance(sale, paid) : balanceDue(q), quote: q, ...(sale && { sale }), ...(spentCents && { spentCents }) })
+    out.push({ id: q.id, kind: 'quote', job: q.job, title: q.title, hint: [q.title, ...(itemNames.get(q.id) ?? [])].join(' · '), contactId: q.contactId, folio: docNumber(q), totalCents: q.totalCents, incomeCents: q.subtotalCents, balanceCents: q.job.paid ? 0 : sale ? saleBalance(sale, paid) : balanceDue(q), quote: q, ...(sale && { sale }), ...overpaid(sale, paid), ...(spentCents && { spentCents }) })
   }
   const bySale = new Map(quotes.filter((q) => q.transactionId).map((q) => [q.transactionId!, q]))
   for (const t of sales) {
@@ -335,7 +364,7 @@ export async function listJobs(businessId: string, known?: Quote[]): Promise<Job
     const q = bySale.get(t.id)
     // Si llegó en las dos, ya salió arriba con su cotización: aquí sería la misma obra (y el mismo saldo) dos veces.
     if (q?.job) continue
-    out.push({ id: t.id, kind: 'sale', job: t.job, title: t.concept || q?.title || 'Venta', hint: q ? [q.title, ...(itemNames.get(q.id) ?? [])].join(' · ') : (t.concept ?? ''), contactId: t.contactId, folio: q ? docNumber(q) : `Venta del ${t.date.slice(8, 10)}/${t.date.slice(5, 7)}`, totalCents: t.amountCents, incomeCents: q ? q.subtotalCents : t.amountCents, balanceCents: t.job.paid ? 0 : saleBalance(t, paid), sale: t, ...(q && { quote: q }), ...(spent.get(t.id) && { spentCents: spent.get(t.id) }) })
+    out.push({ id: t.id, kind: 'sale', job: t.job, title: t.concept || q?.title || 'Venta', hint: q ? [q.title, ...(itemNames.get(q.id) ?? [])].join(' · ') : (t.concept ?? ''), contactId: t.contactId, folio: q ? docNumber(q) : `Venta del ${t.date.slice(8, 10)}/${t.date.slice(5, 7)}`, totalCents: t.amountCents, incomeCents: q ? q.subtotalCents : t.amountCents, balanceCents: t.job.paid ? 0 : saleBalance(t, paid), sale: t, ...overpaid(t, paid), ...(q && { quote: q }), ...(spent.get(t.id) && { spentCents: spent.get(t.id) }) })
   }
   return out
 }

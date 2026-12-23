@@ -1,11 +1,13 @@
 import { addDays, dayKey, daysBetween, isValidDayKey } from './dates'
 import { addPayment, advanceDate } from './debts'
 import { db } from './db'
-import { docNumber, isLinked } from './folio'
+import { derivedId } from './derivedId'
+import { stamped } from './edits'
+import { docNumber, isLinked, quoteSaleConcept } from './folio'
 import { unsettled } from './jobState'
 import { actorId } from './team'
 import { formatQuantity, roundQty } from './quantity'
-import { createSale, lineTotal, type ItemInput } from './transactions'
+import { createSale, getItems, invoiceLocked, lineTotal, listTransactions, updateSale, type ItemInput } from './transactions'
 import type { PaymentMethod, ProductVariant, Quote, QuoteItem, QuoteStatus, QuoterSnapshot, Transaction } from './types'
 
 export type Discount = { type: 'percent' | 'amount'; value: number }
@@ -53,6 +55,8 @@ export const DEFAULT_VALIDITY_DAYS = 15
 export const EXPIRING_DAYS = 3
 
 const STORES = () => [db.quote, db.quoteItem, db.product, db.productVariant, db.contact]
+/** Lo que hace falta para anotar o cambiar la venta de una cotización en la misma transacción. */
+export const QUOTE_SALE_STORES = () => [...STORES(), db.txn, db.txnItem, db.stockMovement, db.payment]
 
 type Priced = Pick<QuoteItem, 'quantity' | 'unitPriceCents'> & Partial<Pick<QuoteItem, 'width' | 'height' | 'discountType' | 'discountValue'>>
 
@@ -196,11 +200,50 @@ async function liveQuote(id: string): Promise<Quote> {
   return q
 }
 
-/** Reemplaza los datos y los artículos. No se edita una cotización ya convertida en venta. */
+const SOLD = 'Ya se convirtió en venta: no se puede editar'
+
+/** Una venta que todavía puede cambiar con su cotización: por cobrar, sin factura (los abonos se revisan aparte). */
+export const openSale = (t: Transaction | undefined): t is Transaction => !!t && !t.deletedAt && t.status === 'credit' && !t.orderId && !invoiceLocked(t)
+
+/** Las ventas de esta lista que ya tienen algún abono. */
+export async function withPayments(ids: string[]): Promise<Set<string>> {
+  return new Set((await db.payment.where('transactionId').anyOf(ids).filter((p) => !p.deletedAt).toArray()).map((p) => p.transactionId))
+}
+
+/**
+ * Por qué ya no se puede editar una cotización; undefined = sí se puede. La que pasó a obra sin que hayan pagado nada se
+ * sigue editando, y su venta por cobrar cambia con ella. Con abonos, de contado o con factura, ya no.
+ */
+export async function quoteLock(q: Pick<Quote, 'status' | 'transactionId' | 'totalCents'>): Promise<string | undefined> {
+  if (q.status !== 'converted') return undefined
+  const sale = await db.txn.get(q.transactionId ?? '')
+  if (!openSale(sale) || (await withPayments([sale.id])).size) return SOLD
+  // Alguien le sumó o quitó algo a la venta: editar la cotización lo borraría sin avisar.
+  return sale.amountCents === q.totalCents ? undefined : 'Su venta se cambió aparte y ya no es igual a la cotización: haz el cambio en Ventas'
+}
+
+/** De estas cotizaciones, las que son venta por cobrar y todavía no reciben ni un abono (sus ids). */
+export async function editableSales(quotes: Quote[]): Promise<Set<string>> {
+  const sold = quotes.filter((q) => q.status === 'converted' && !!q.transactionId)
+  const sales = await db.txn.bulkGet(sold.map((q) => q.transactionId!))
+  const open = sold.filter((q, i) => { const t = sales[i]; return openSale(t) && t.amountCents === q.totalCents })
+  const paid = await withPayments(open.map((q) => q.transactionId!))
+  return new Set(open.filter((q) => !paid.has(q.transactionId!)).map((q) => q.id))
+}
+
+/** Cotizaciones que todavía se pueden cambiar: pendientes, aceptadas y las obras por las que no han pagado nada. */
+export async function openQuotes(businessId: string): Promise<Quote[]> {
+  const quotes = await listQuotes(businessId)
+  const editable = await editableSales(quotes)
+  return quotes.filter((q) => q.status === 'pending' || q.status === 'accepted' || editable.has(q.id))
+}
+
+/** Reemplaza los datos y los artículos. Si ya es venta por cobrar y nadie ha pagado nada, la venta queda igual a la cotización; si no, no se edita. */
 export async function updateQuote(id: string, input: QuoteInput): Promise<Quote> {
-  return db.transaction('rw', STORES(), async () => {
+  return db.transaction('rw', QUOTE_SALE_STORES(), async () => {
     const old = await liveQuote(id)
-    if (old.status === 'converted') throw new Error('Ya se convirtió en venta: no se puede editar')
+    const lock = await quoteLock(old)
+    if (lock) throw new Error(lock)
     const taxRate = await checkHeader(old.businessId, input)
     const before = await getQuoteItems(id)
     const lines = await buildLines(old.businessId, input.items, before)
@@ -213,11 +256,12 @@ export async function updateQuote(id: string, input: QuoteInput): Promise<Quote>
     const kept = { ...rest, ...(keep && chosenOption !== undefined && { chosenOption, ...(optionApplied && { optionApplied }), ...(optionBase && { optionBase }) }) }
     const next: Quote = {
       ...kept, title: input.title?.trim() ?? '', contactId: input.contactId, validUntil: input.validUntil, taxRate,
-      ...totalsFields(totals), ...checkPayment(input, totals.totalCents), notes: input.notes?.trim() ?? '', ...(input.quoter && { quoter: input.quoter }), ...(input.noSketch !== undefined && { noSketch: input.noSketch || undefined }), updatedAt: new Date().toISOString(),
+      ...totalsFields(totals), ...checkPayment(input, totals.totalCents), notes: input.notes?.trim() ?? '', ...(input.quoter && { quoter: input.quoter }), ...(input.noSketch !== undefined && { noSketch: input.noSketch || undefined }), edits: stamped(old.edits), updatedAt: new Date().toISOString(),
     }
     await db.quoteItem.where({ quoteId: id }).delete()
     await db.quoteItem.bulkAdd(lines.map((l) => ({ ...l, id: crypto.randomUUID(), quoteId: id })))
     await db.quote.put(next)
+    if (next.status === 'converted') await followQuote(old, next)
     return next
   })
 }
@@ -291,40 +335,121 @@ export async function reopenQuote(id: string): Promise<void> {
 }
 
 /**
+ * Los renglones y el concepto que lleva la venta de esta cotización. Una línea por área pasa con sus m² como cantidad; su
+ * descuento viaja como descuento de línea. Con `loose`, un producto que ya no está en el inventario (y no venía en `kept`,
+ * los que la venta ya tenía) pasa como renglón escrito a mano en vez de detener todo.
+ */
+export async function quoteSaleInput(q: Quote, loose = true, kept: Set<string> = new Set()): Promise<{ items: ItemInput[]; concept: string }> {
+  const items: ItemInput[] = []
+  for (const i of await getQuoteItems(q.id)) {
+    const discountCents = quoteLineDiscount(i) || undefined
+    if (isAreaItem(i)) {
+      const size = `${formatQuantity(i.quantity)} pza de ${formatQuantity(i.width!)} × ${formatQuantity(i.height!)} m`
+      items.push({ name: `${i.name} (${size})`, quantity: billedQuantity(i), unitPriceCents: i.unitPriceCents, discountCents })
+      continue
+    }
+    const linked = !!i.productId && (!loose || kept.has(i.productId) || (await inStock(i)))
+    items.push({ ...(linked && { productId: i.productId, variantId: i.variantId }), name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, discountCents })
+  }
+  // El IVA es dinero que se cobra pero no ganancia: su costo es igual a su precio.
+  if (q.taxCents > 0) items.push({ name: `IVA ${q.taxRate}%`, quantity: 1, unitPriceCents: q.taxCents, unitCostCents: q.taxCents })
+  return { items, concept: q.title ? `Cotización ${docNumber(q)} · ${q.title}` : `Cotización ${docNumber(q)}` }
+}
+
+/** ¿El producto (y su variante) de este renglón sigue en el inventario? */
+async function inStock(i: QuoteItem): Promise<boolean> {
+  const p = await db.product.get(i.productId!)
+  if (!p || p.deletedAt) return false
+  if (!i.variantId) return !p.hasVariants
+  const v = await db.productVariant.get(i.variantId)
+  return !!v && !v.deletedAt
+}
+
+/** Deja la venta por cobrar igual a su cotización recién editada. Solo escribe si de verdad cambió algo de la venta. */
+async function followQuote(old: Quote, next: Quote): Promise<void> {
+  const sale = (await db.txn.get(next.transactionId!))!
+  const before = await getItems(sale.id)
+  const { items, concept } = await quoteSaleInput(next, true, new Set(before.flatMap((i) => i.productId ?? [])))
+  const input = {
+    items,
+    // Un concepto o un cliente escritos a mano en la venta se respetan.
+    concept: quoteSaleConcept(sale.concept) ? concept : sale.concept,
+    contactId: next.contactId === old.contactId ? sale.contactId : next.contactId,
+    credit: true, dueDate: sale.dueDate === old.payBy ? next.payBy : sale.dueDate,
+  }
+  const what = (ls: ItemInput[]) => JSON.stringify(ls.map((l) => [l.productId ?? '', l.variantId ?? '', l.name, l.quantity, l.unitPriceCents, l.discountCents ?? 0]))
+  if (what(items) === what(before) && input.concept === sale.concept && input.contactId === sale.contactId && input.dueDate === sale.dueDate) return
+  const saved = await updateSale(sale.id, { ...input, fromQuote: next.id, saleApart: input.contactId !== next.contactId || input.concept !== concept })
+  if (saved.amountCents !== next.totalCents) throw new Error('El total de la venta no coincide con la cotización')
+}
+
+/**
  * Convierte la cotización en una venta con los mismos artículos y precios (el IVA entra como una línea más).
  * Descuenta el stock de los productos. Todo o nada: si algo falla no queda venta ni cambio de estado.
  */
 export async function convertQuote(id: string, opts: ConvertOptions = {}): Promise<{ sale: Transaction; quote: Quote }> {
-  const advance = opts.advanceCents ?? 0
   const by = await actorId((await db.quote.get(id))?.businessId ?? '')
-  return db.transaction('rw', [...STORES(), db.txn, db.txnItem, db.stockMovement, db.payment], async () => {
-    const q = await liveQuote(id)
-    // Una «convertida» cuya venta ya no existe (se borró antes de que borrar la soltara) se puede volver a cobrar.
-    if (q.status === 'converted' && !(await saleGone(q))) throw new Error('Ya se convirtió en venta')
-    if (q.status === 'rejected') throw new Error('La cotización está rechazada: márcala como pendiente para convertirla')
-    if (advance !== 0 && (!Number.isInteger(advance) || advance < 0)) throw new Error('El anticipo no es válido')
-    if (advance > 0 && !opts.credit) throw new Error('Un anticipo solo aplica a una venta fiada')
-    if (advance > q.totalCents) throw new Error('El anticipo no puede superar el total')
+  return db.transaction('rw', QUOTE_SALE_STORES(), async () => convertIn(id, opts, by))
+}
 
-    // Una línea por área pasa a la venta con sus m² como cantidad; su descuento viaja como descuento de línea.
-    const items: ItemInput[] = (await getQuoteItems(id)).map((i) => {
-      const discountCents = quoteLineDiscount(i) || undefined
-      if (!isAreaItem(i)) return { productId: i.productId, variantId: i.variantId, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, discountCents }
-      const size = `${formatQuantity(i.quantity)} pza de ${formatQuantity(i.width!)} × ${formatQuantity(i.height!)} m`
-      return { name: `${i.name} (${size})`, quantity: billedQuantity(i), unitPriceCents: i.unitPriceCents, discountCents }
-    })
-    // El IVA es dinero que se cobra pero no ganancia: su costo es igual a su precio.
-    if (q.taxCents > 0) items.push({ name: `IVA ${q.taxRate}%`, quantity: 1, unitPriceCents: q.taxCents, unitCostCents: q.taxCents })
-    const sale = await createSale(q.businessId, {
-      items, concept: q.title ? `Cotización ${docNumber(q)} · ${q.title}` : `Cotización ${docNumber(q)}`, contactId: q.contactId,
-      paymentMethod: opts.method, credit: opts.credit, dueDate: opts.dueDate, date: opts.date, createdBy: by,
-    })
-    if (sale.amountCents !== q.totalCents) throw new Error('El total de la venta no coincide con la cotización')
-    if (advance > 0) await addPayment(q.contactId, advance, { method: opts.method, transactionId: sale.id, createdBy: by, ...(opts.date && { date: advanceDate(sale.date) }) })
-    const quote: Quote = { ...q, status: 'converted', transactionId: sale.id, updatedAt: new Date().toISOString() }
-    await db.quote.put(quote)
-    return { sale, quote }
-  })
+/**
+ * Lo mismo, dentro de una transacción que ya trae `QUOTE_SALE_STORES` (ver accept.ts); `by` = quién la registra.
+ * `loose`: un producto que ya se borró del inventario no la detiene (pasa como renglón a mano).
+ */
+export async function convertIn(id: string, opts: ConvertOptions, by: string | undefined, loose = false): Promise<{ sale: Transaction; quote: Quote }> {
+  const advance = opts.advanceCents ?? 0
+  const q = await liveQuote(id)
+  // Una «convertida» cuya venta ya no existe (se borró antes de que borrar la soltara) se puede volver a cobrar.
+  if (q.status === 'converted' && !(await saleGone(q))) throw new Error('Ya se convirtió en venta')
+  if (q.status === 'rejected') throw new Error('La cotización está rechazada: márcala como pendiente para convertirla')
+  if (advance !== 0 && (!Number.isInteger(advance) || advance < 0)) throw new Error('El anticipo no es válido')
+  if (advance > 0 && !opts.credit) throw new Error('Un anticipo solo aplica a una venta fiada')
+  if (advance > q.totalCents) throw new Error('El anticipo no puede superar el total')
+
+  const input = { ...(await quoteSaleInput(q, loose)), contactId: q.contactId, paymentMethod: opts.method, credit: opts.credit, dueDate: opts.dueDate, date: opts.date, fromQuote: id }
+  const { saleId, live } = await saleSlot(q)
+  let sale: Transaction
+  if (!live) sale = await createSale(q.businessId, { ...input, id: saleId, createdBy: by })
+  // Su venta sigue viva pero la cotización perdió el enlace (la pisó una copia atrasada del otro teléfono): es la misma.
+  else if (openSale(live) && !(await withPayments([live.id])).size) sale = await updateSale(live.id, { ...input, date: opts.date && live.date })
+  else if (opts.credit && !advance) sale = live
+  else throw new Error('Esta cotización ya tiene su venta: anota el cobro ahí, en Ventas')
+  if (sale !== live && sale.amountCents !== q.totalCents) throw new Error('El total de la venta no coincide con la cotización')
+  if (advance > 0) await addPayment(q.contactId, advance, { method: opts.method, transactionId: sale.id, createdBy: by, ...(opts.date && { date: advanceDate(sale.date) }) })
+  const quote: Quote = { ...q, status: 'converted', transactionId: sale.id, updatedAt: new Date().toISOString() }
+  await db.quote.put(quote)
+  return { sale, quote }
+}
+
+/**
+ * El id que le toca a la venta de esta cotización (el siguiente, si ya se borró alguna), y la venta si ya existe y sigue
+ * viva. Una que se borró y se recuperó lleva otro id: también es la suya.
+ */
+async function saleSlot(q: Quote): Promise<{ saleId: string; live?: Transaction }> {
+  const gone = new Set(q.transactionId ? [q.transactionId] : [])
+  for (let n = 0; n < 200; n++) {
+    const saleId = derivedId(q.id, n * 256)
+    const t = await db.txn.get(saleId)
+    if (t?.deletedAt) { gone.add(t.id); continue }
+    if (t || !gone.size) return { saleId, ...(t && { live: t }) }
+    const live = await restoredSale(q, gone)
+    return { saleId: live?.id ?? saleId, ...(live && { live }) }
+  }
+  return { saleId: crypto.randomUUID() }
+}
+
+/** La copia viva con la que se recuperó alguna de esas ventas borradas de la cotización (o la copia de la copia). */
+async function restoredSale(q: Quote, gone: Set<string>): Promise<Transaction | undefined> {
+  const sales = await listTransactions(q.businessId, { type: 'sale' })
+  const own = sales.find((t) => t.fromQuote === q.id)
+  if (own) return own
+  for (const t of sales) {
+    for (let from = t.restoredFrom, hops = 0; from && hops < 20; hops++) {
+      if (gone.has(from)) return t
+      from = (await db.txn.get(from))?.restoredFrom
+    }
+  }
+  return undefined
 }
 
 // ——— Limpieza automática ———

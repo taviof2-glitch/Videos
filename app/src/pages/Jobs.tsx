@@ -5,6 +5,8 @@ import { canRecordVideo, progressVideo } from '../ui/progressVideo'
 import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { QuickPayment } from '../ui/AdvanceField'
+import Overpaid from '../ui/Overpaid'
+import SaleMismatch from '../ui/SaleMismatch'
 import AcceptPanel from '../ui/AcceptPanel'
 import PonleNombre from '../ui/PonleNombre'
 import { sinNombrePropio } from '../data/quoter'
@@ -13,11 +15,13 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
 import { weekdayShort, addDays, addMonths, dayKey, dayNumber, formatDay, monthStart, periodLabel, weekStart } from '../data/dates'
 import { docNumber } from '../data/folio'
-import { deliverStep, parseHours, addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, findJob, isDelivered, isLate, listJobs, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, pendingJobs, setNoJob, trackUrl, setJobPaid, STAGE_LABEL, STAGES, startJob, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
+import { deliverStep, parseHours, addJobPhoto, awaitingPayment, balanceReminder, dueThisWeek, findJob, isDelivered, isLate, listJobs, MAX_JOB_PHOTOS, newTrackToken, removeJob, removeJobPhoto, salesForJobs, pendingJobs, setNoJob, trackUrl, setJobPaid, STAGE_LABEL, STAGES, updateJob, warrantyUntil, type JobItem } from '../data/jobs'
+import { dismissJobSales, jobsWithoutSale, passToJob, registerJobSale, removeJobAndSale } from '../data/accept'
 import { jobProfit, profitVerdict } from '../data/jobProfit'
 import { formatMoney, formatMoneyTiny, parseMoney } from '../data/money'
 import { fillReply } from '../data/quickReplies'
 import { listQuotes } from '../data/quotes'
+import { invoiceLocked } from '../data/transactions'
 import { cantidad } from '../data/quantity'
 import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
@@ -31,7 +35,7 @@ import { capacity, deliveryLoad, hoursAssumed, jobHours } from '../data/capacity
 import { beforeAfterImage } from '../ui/beforeAfter'
 import { afterSaleMessage } from '../data/aftersale'
 import ShareLink from '../ui/ShareLink'
-import { advanceJob, notifyNewJob } from '../ui/jobNotify'
+import { advanceJob, notifyNewJob, notifySale } from '../ui/jobNotify'
 import { celebrate } from '../ui/celebrate'
 import MaterialUseCard from '../ui/MaterialUseCard'
 import { JobCostList, JobTimerCard } from '../ui/JobTimer'
@@ -161,6 +165,7 @@ export default function Jobs({ business }: { business: Business }) {
       )}
       {jobs.length === 0 && <p className="muted">Lo que ya te aceptaron (cotizaciones o ventas fiadas): en qué etapa va cada obra, cuándo se entrega y cuánto falta cobrar.</p>}
       <PendingJobs business={business} names={names} today={today} onOpen={setOpen} />
+      <JobsNoSale business={business} jobs={jobs} names={names} money={money} />
 
       {jobs.length > 0 && active.length === 0 && !adding && <p className="muted">No hay obras en curso. Las terminadas están abajo.</p>}
       {jobs.length === 0 && !adding && (
@@ -283,7 +288,7 @@ export default function Jobs({ business }: { business: Business }) {
 /** Lo que se anotó al liquidar una obra, para avisarlo con el enlace a la venta. */
 type SettledNote = { id: string; text: string; saleId?: string }
 /** Anticipo o pago recién anotado con «Se recibió el anticipo», para ofrecer el recibo. */
-type Cobro = { id: string; saleId: string; paidCents: number; restCents: number }
+type Cobro = { id: string; saleId: string; paidCents: number; restCents: number; abono?: boolean }
 /** Avisos de una obra que deben sobrevivir al cambio de etapa: material descontado, pregunta del material y error. */
 type Flash = { cut?: CutNote; askMat?: boolean; error?: string }
 
@@ -374,17 +379,21 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, peek,
   )
   // Anotar un abono o el anticipo. Cotización que aún no es venta: se registra al convertirla en venta fiada.
   const payPart = item.balanceCents <= 0 ? undefined
-    : item.sale?.status === 'credit' && item.sale.contactId ? <QuickPayment business={business} contactId={item.sale.contactId} transactionId={item.sale.id} totalCents={item.sale.amountCents} paidCents={item.sale.amountCents - item.balanceCents} remainingCents={item.balanceCents} currency={business.currency} />
+    : item.sale?.status === 'credit' && item.sale.contactId ? <QuickPayment business={business} contactId={item.sale.contactId} transactionId={item.sale.id} totalCents={item.sale.amountCents} paidCents={item.sale.amountCents - item.balanceCents} remainingCents={item.balanceCents} currency={business.currency} askedCents={item.quote?.advanceCents} onDone={(r) => setCobro({ id: item.id, saleId: item.sale!.id, paidCents: r.paidCents, restCents: r.restCents, abono: !r.first })} />
     : item.quote && !item.sale && item.quote.status !== 'converted' ? (paying
       ? <AcceptPanel business={business} quote={item.quote} today={today} onCancel={() => setPaying(false)} onDone={(r) => { setPaying(false); setCobro({ id: item.id, saleId: r.sale.id, paidCents: r.paidCents, restCents: r.restCents }) }} />
       : <button type="button" className="btn sale" onClick={() => setPaying(true)}>{isDelivered(job) ? 'Registrar un abono' : 'Se recibió el anticipo'}</button>)
     : undefined
+  const cobroNote = cobro?.id === item.id && (
+    <p className="notice ok" role="status">✓ {cobro.restCents > 0 ? `${cobro.abono ? 'Abono' : 'Anticipo'} de ${money(cobro.paidCents)} recibido · resta ${money(cobro.restCents)}` : `${money(cobro.paidCents)} cobrados: quedó liquidado`}. <Link to={`/venta/${cobro.saleId}/comprobante`} state={{ from: `/obras?abrir=${item.id}` }} className="link">Mandar recibo</Link></p>
+  )
   // Mientras se entrega solo se ve el paso a paso; lo demás de la obra vuelve al cerrarlo.
   if (step !== undefined) return (
     <li className="card job-full" id={`obra-${item.id}`}>
       <div className="row-between"><strong>{customer}</strong><strong className="money">{money(item.totalCents)}</strong></div>
       <small className="muted">{item.title} · {STAGE_LABEL[job.stage]}</small>
       {paidNote}
+      {cobroNote}
       {error && <p className="error" role="alert">{error}</p>}
       <JobDeliver business={business} item={item} customer={customer} phone={phone} today={today} money={money} step={step} onStep={onGuide} partial={payPart}
         onPay={() => onAskPay('etapa')} onClose={() => onGuide(undefined)} onFinish={() => { onGuide(undefined); if (job.stage === 'instalado' && item.balanceCents <= 0) onStage('liquidado') }} />
@@ -426,14 +435,14 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, peek,
       {item.balanceCents > 0 ? <small className="muted">Falta cobrar {money(item.balanceCents)}</small> : (
         <p className="note-box">✓ Ya está <strong>liquidado</strong>{isDelivered(job) ? '.' : ': solo falta entregarlo.'}</p>
       )}
+      <Overpaid business={business} sale={item.sale} overCents={item.overCents} quote={item.quote} />
+      {job.stage !== 'liquidado' && <SaleMismatch business={business} quote={item.quote} sale={item.sale} />}
       {awaitingPayment(job) && item.balanceCents > 0 && (
         <a className="btn sale" href={whatsappLink(balanceReminder({ customer, businessName: business.name, title: item.title, balanceCents: item.balanceCents, currency: business.currency }), phone, business.country)} target="_blank" rel="noopener noreferrer">Recordar saldo de {money(item.balanceCents)} por WhatsApp</a>
       )}
       <QuickReplies business={business} phone={phone} context={{ customer, title: item.title, balanceCents: item.balanceCents, date: job.deliveryDate }} />
       {payPart}
-      {cobro?.id === item.id && (
-        <p className="notice ok" role="status">✓ {cobro.restCents > 0 ? `Anticipo de ${money(cobro.paidCents)} recibido · resta ${money(cobro.restCents)}` : `${money(cobro.paidCents)} cobrados: quedó liquidado`}. <Link to={`/venta/${cobro.saleId}/comprobante`} state={{ from: `/obras?abrir=${item.id}` }} className="link">Mandar recibo</Link></p>
-      )}
+      {cobroNote}
       {/* Sin venta fiada con abonos: se marca a mano que ya pagó todo, aunque no se haya entregado. */}
       {!(item.sale?.status === 'credit') && job.stage !== 'liquidado' && (
         job.paid
@@ -459,6 +468,10 @@ function JobDetails({ business, item, customer, phone, money, showCosts, onError
   const [note, setNote] = useState(job.note ?? '')
   const [warranty, setWarranty] = useState(job.warrantyMonths ? String(job.warrantyMonths) : '')
   const [confirm, setConfirm] = useState(false)
+  // Su venta por cobrar puede irse con ella si nadie ha pagado nada.
+  const canVoid = useCan()('void')
+  const owes = item.sale?.status === 'credit' && item.balanceCents > 0
+  const unpaid = canVoid && !!quote && item.sale?.status === 'credit' && !invoiceLocked(item.sale) && item.balanceCents > 0 && item.balanceCents === item.sale.amountCents
   const [msg, setMsg] = useState('')
   const profit = jobProfit(business, item)
   const until = warrantyUntil(job)
@@ -611,11 +624,12 @@ function JobDetails({ business, item, customer, phone, money, showCosts, onError
       )}
       {confirm ? (
         <div className="card confirm">
-          <p>¿Quitar de Obras? {quote ? 'La cotización' : 'La venta'} se queda.</p>
+          <p>¿Quitar de Obras? {quote ? 'La cotización' : 'La venta'} se queda.{owes && ` ${quote ? 'Su venta sigue' : 'Sigue'} por cobrar en Ventas: ${money(item.balanceCents)}${unpaid ? '. Si ya no se va a hacer, quita las dos.' : canVoid ? '.' : '; pídele al dueño que la quite.'}`}</p>
           <div className="quick">
             <button type="button" className="btn ghost" onClick={() => setConfirm(false)}>Cancelar</button>
-            <button type="button" className="btn expense" onClick={() => void removeJob(item.id)}>Sí, quitar</button>
+            <button type="button" className={`btn ${unpaid ? 'ghost' : 'expense'}`} onClick={() => void removeJob(item.id)}>{unpaid ? 'Solo la obra' : 'Sí, quitar'}</button>
           </div>
+          {unpaid && <button type="button" className="btn expense" onClick={() => void removeJobAndSale(item.id).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo quitar'))}>Quitar la obra y su venta</button>}
         </div>
       ) : (
         <button type="button" className="btn danger-text" onClick={() => setConfirm(true)}>Quitar de Obras</button>
@@ -636,7 +650,7 @@ function AddJob({ business, names, onDone }: { business: Business; names: Map<st
   const money = (c: number) => formatMoney(c, business.currency)
   const empty = from === 'sale' ? sales.length === 0 : quotes.length === 0
   const [nombre, setNombre] = useState(false)
-  const pasar = () => void startJob(id, { deliveryDate: date || undefined }).then((jobId) => { void notifyNewJob(business.id, jobId, actor); onDone() }, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))
+  const pasar = () => void passToJob(id, { deliveryDate: date || undefined }).then(({ jobId, sale }) => { if (sale) void notifySale(business, sale.id, actor); void notifyNewJob(business.id, jobId, actor); onDone() }, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))
   return (
     <section className="card form">
       <h2>Agregar obra</h2>
@@ -679,12 +693,12 @@ function PendingJobs({ business, names, today, onOpen }: { business: Business; n
   const [done, setDone] = useState('')
   const [nombre, setNombre] = useState<string>()
   const money = (c: number) => formatMoney(c, business.currency)
-  const pasar = (p: { id: string; title: string }) => { setErr(''); void startJob(p.id).then((jobId) => { void notifyNewJob(business.id, jobId, actor); setDone(`«${p.title}» ya está en Obras.`); onOpen(jobId) }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo pasar a obra')) }
+  const pasar = (p: { id: string; title: string }) => { setErr(''); void passToJob(p.id).then(({ jobId, sale }) => { if (sale) void notifySale(business, sale.id, actor); void notifyNewJob(business.id, jobId, actor); setDone(`«${p.title}» ya está en Obras${sale ? ' y en Ventas, por cobrar' : ''}.`); onOpen(jobId) }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo pasar a obra')) }
   if (!list?.length) return null
   return (
     <section className="card" id="sin-obra">
       <h2>Aceptado, falta pasarlo a obra ({list.length})</h2>
-      <p className="muted">Lo que ya vendiste o te aceptaron y todavía no está en Obras. Si es una venta de mostrador que no lleva trabajo, toca «No es obra» y deja de salir.</p>
+      <p className="muted">Lo que ya vendiste o te aceptaron y todavía no está en Obras. Al pasar una cotización se anota su venta por cobrar. Si es una venta de mostrador que no lleva trabajo, toca «No es obra» y deja de salir.</p>
       <ul className="moves">
         {list.map((p) => (
           <li key={p.id} className="pending-job">
@@ -700,6 +714,47 @@ function PendingJobs({ business, names, today, onOpen }: { business: Business; n
       {done && <p className="success" role="status">{done}</p>}
       {err && <p className="error" role="alert">{err}</p>}
     </section>
+  )
+}
+
+/** Obras de cuando pasar a obra no anotaba la venta: se registran si el dueño quiere, o deja de avisar. */
+function JobsNoSale({ business, jobs, names, money }: { business: Business; jobs: JobItem[]; names: Map<string, string>; money: (c: number) => string }) {
+  // «No avisar» vale para todos los teléfonos: solo lo decide el dueño (o quien puede borrar).
+  const can = useCan()
+  const list = useLiveQuery(() => jobsWithoutSale(business.id, jobs), [business.id, jobs])
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState('')
+  const label = (j: JobItem) => [names.get(j.contactId ?? '') ?? 'Cliente', j.title].filter(Boolean).join(' · ')
+  const run = (fn: () => Promise<unknown>, ok: string) => { setBusy(true); setErr(''); setMsg(''); void fn().then(() => setMsg(ok), (e) => setErr(explicar(e, 'anotar la venta'))).finally(() => setBusy(false)) }
+  const add = (l: JobItem[]) => run(async () => { for (const j of l) await registerJobSale(j.id) }, l.length === 1 ? `«${label(l[0])}» ya está en Ventas, por cobrar.` : 'Ya están en Ventas, por cobrar.')
+  if (!list?.length) return msg ? <p className="success" role="status">{msg}</p> : null
+  return (
+    <details className="more-fold" id="sin-venta">
+      <summary>{list.length === 1 ? '1 obra no está en Ventas' : `${list.length} obras no están en Ventas`}</summary>
+      <div className="more-fold-body">
+        <p className="muted">Estas obras no tienen venta anotada. Al registrarlas quedan por cobrar, con la fecha en que pasaron a obra.</p>
+        <ul className="moves">
+          {list.map((j) => (
+            <li key={j.id} className="pending-job">
+              <span>{label(j)}<br /><small className="muted">{j.folio} · {formatDay(dayKey(j.job.startedAt, business.timezone))} · {money(j.totalCents)}</small></span>
+              <span className="row-end">
+                <button type="button" className="btn primary small" disabled={busy} onClick={() => add([j])}>Registrar</button>
+                {can('void') && <button type="button" className="btn ghost small" disabled={busy} onClick={() => run(() => dismissJobSales([j.id]), `«${label(j)}» ya no sale aquí.`)}>No avisar</button>}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {list.length > 1 && (
+          <div className="quick">
+            {can('void') && <button type="button" className="btn ghost" disabled={busy} onClick={() => run(() => dismissJobSales(list.map((j) => j.id)), 'Listo, ya no se avisa de esas obras.')}>No avisar de ninguna</button>}
+            <button type="button" className="btn primary" disabled={busy} onClick={() => add(list)}>Registrar las {list.length}</button>
+          </div>
+        )}
+        {msg && <p className="success" role="status">{msg}</p>}
+        {err && <p className="error" role="alert">{err}</p>}
+      </div>
+    </details>
   )
 }
 

@@ -2,10 +2,11 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { dayKey, formatDay } from '../data/dates'
-import { debtSummary, type DebtKind } from '../data/debts'
+import { debtSummary, debtTxnType, type DebtKind, orphanPayments } from '../data/debts'
 import { loadIncoming } from '../data/incoming'
 import { formatMoney } from '../data/money'
 import type { Business } from '../data/types'
+import { useCan } from '../ui/actor'
 import { ReceiptText, TriangleAlert } from 'lucide-react'
 import IncomingCard from '../ui/IncomingCard'
 import SwipeRow from '../ui/SwipeRow'
@@ -33,6 +34,8 @@ export default function Debts({ business }: { business: Business }) {
   // «Cuánto dinero viene» también cuenta obras y cotizaciones aceptadas: si hay algo ahí, no se dice «Nadie te debe».
   const incoming = useLiveQuery(() => loadIncoming(business.id, today), [business.id, today])
   const coming = kind === 'receivable' ? incoming?.totalCents : 0
+  const can = useCan()
+  const orphans = useLiveQuery(() => orphanPayments(business.id), [business.id])?.filter((o) => o.type === debtTxnType(kind)) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
 
   return (
@@ -47,6 +50,10 @@ export default function Debts({ business }: { business: Business }) {
       </div>
 
       {kind === 'receivable' && <IncomingCard business={business} today={today} />}
+
+      {can('void') && orphans.map((o) => (
+        <p key={o.contactId} className="note-box warn">Hay {money(o.cents)} {o.type === 'sale' ? `en abonos de ${o.name || 'un cliente'} de una venta` : `en pagos a ${o.name || 'un proveedor'} de un gasto`} que se borró. Si ese dinero no se movió, anúlalo. {o.gone ? 'Para verlo, primero recupera el contacto en Más → Papelera.' : <Link to={`/deudas/${o.contactId}`} className="link">Ver sus {o.type === 'sale' ? 'abonos' : 'pagos'}</Link>}</p>
+      ))}
 
       {!summary || coming === undefined ? (
         <p className="loading">Cargando…</p>
