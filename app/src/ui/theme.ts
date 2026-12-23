@@ -33,7 +33,10 @@ export function initTheme(): void {
 // Letra grande: para usar la app en el taller sin acercarse. Sube toda la letra (la app mide casi todo en rem).
 const BIG = 'houselite-letra-grande'
 export const getBigText = (): boolean => { try { return localStorage.getItem(BIG) === '1' } catch { return false } }
-export function applyBigText(on: boolean = getBigText()): void { document.documentElement.style.fontSize = on ? '18.5px' : '' }
+export function applyBigText(on: boolean = getBigText()): void {
+  document.documentElement.style.fontSize = on ? '18.5px' : ''
+  if (on) document.documentElement.dataset.big = '1'; else delete document.documentElement.dataset.big // la hoja de estilos ajusta lo que ya no cabe
+}
 export function setBigText(on: boolean): void {
   try { if (on) localStorage.setItem(BIG, '1'); else localStorage.removeItem(BIG) } catch { /* solo esta vez */ }
   applyBigText(on)

@@ -17,7 +17,7 @@ OWN-WORLD: Ink text, sage (`--brand`) for links, focus and the primary action, g
 
 STORY: She opens the app, sees today's money in one glance, taps "Registrar venta" with her thumb, and the form feels native: big amount field, no zoom, instant press feedback, nothing ever scrolls sideways.
 
-FORM: Category standard, played straight. Phone first: one column, floating glass tab bar, floating «+». From 768 px the same app with more air; from 1024 px the tab bar becomes a left rail (tabs, assistant and up to 8 most-used shortcuts) and content keeps a 760 px reading width (1100 px for boards, side-by-side editors and the menu).
+FORM: Category standard, played straight. Phone first: one column, floating near-solid tab bar with a fade of the ground behind it, «+» in the header next to search (its menu opens downwards; nothing floats over content). From 768 px the same app with more air; from 1024 px the tab bar becomes a left rail (tabs, assistant and up to 8 most-used shortcuts) and content keeps a 760 px reading width (1100 px for boards, side-by-side editors and the menu).
 
 SIGNATURE: none by contract. Craft lives in press feedback, safe areas, tabular figures, AA contrast in both themes and one consistent set of primitives.
 
@@ -36,14 +36,14 @@ Area rules go in `app/src/styles/<área>.css`. The cheat sheet for agents (token
 ## The 12 visual rules
 
 1. One `h1` per screen, in a `.page-head`; the browser title is taken from it.
-2. One black card (`.hero`) per screen at most, for the main figure.
+2. One black card (`.hero`) per screen at most, for the main figure. Its secondary figures sit on the card split by hairlines (`--hero-fill-strong`), never in boxes.
 3. One `btn primary` per screen; everything else is `ghost`. Every button carries `btn` plus a variant.
 4. Money never wraps: `.money` (or `.money-fit` inside `.money-box`), tabular, green `pos` / red `neg`.
 5. State is a soft background plus its ink (`badge` / `notice` with `ok`, `warn`, `bad`, `info`), never a bare colored word.
 6. The chosen option looks the same everywhere: solid sage with white text (`chip on`), or the raised pill of `seg` / `tabs`.
 7. Text is at least 12 px and reaches 4.5:1 in light and dark; `--faint` is for decoration only.
 8. Anything tappable is at least 44 px; focus is a 2 px sage ring.
-9. Cards have no border, radius 22, one soft shadow; controls are grey-filled with radius 12; pills only for chips and badges.
+9. Cards have no border, radius 22, one soft shadow; controls are grey-filled with radius 12; pills only for chips and badges. No decorative grey boxes inside a card: rows are split by a hairline and menu icons (52 px) sit straight on the card. Section titles are sentence case, ink and bold, never grey capitals.
 10. Empty states use `empty-state` (icon, short title, one line, one action) or `empty-line` inside a card.
 11. Foldables use the CSS-drawn chevron on the right; never typed arrows.
 12. No lateral overflow at 360 px: tables go inside `.table-scroll`, long words break, grids use `minmax(0, 1fr)`.

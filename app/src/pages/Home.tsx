@@ -258,12 +258,12 @@ export default function Home({ business }: { business: Business }) {
           <h3>Qué sigue hoy · {steps.length + rest.length}</h3>
           <div className="todo-list">
             {steps.map((x) => <Link key={x.to + x.text} to={x.to} className={`alert step ${x.late ? 'late' : ''}`}><i className={`al-ic ${x.color}`}><x.icon aria-hidden strokeWidth={2.1} /></i><b>{x.text}<small>{x.sub}</small></b><span className="go">{x.act}</span></Link>)}
-            {rest.slice(0, Math.max(2, 5 - steps.length)).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}
+            {rest.slice(0, Math.max(2, 5 - steps.length)).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span className="sr-only">{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}
           </div>
           {rest.length > Math.max(2, 5 - steps.length) && (
             <details className="todo-more">
               <summary>Ver {rest.length - Math.max(2, 5 - steps.length)} más</summary>
-              <div className="todo-list">{rest.slice(Math.max(2, 5 - steps.length)).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span>{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}</div>
+              <div className="todo-list">{rest.slice(Math.max(2, 5 - steps.length)).map((x) => <Link key={x.text} to={x.to} className="alert">{x.icon}<b>{x.text}</b><span className="sr-only">{x.act}</span><ChevronRight aria-hidden className="chev" /></Link>)}</div>
             </details>
           )}
         </section>
