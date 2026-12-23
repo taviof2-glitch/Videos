@@ -102,17 +102,27 @@ export function mergeNote(base: Note | undefined, mine: Note, theirs: Note, quie
   return { note, lost }
 }
 
+/** Varios textos de otros teléfonos sin contestar caben en el mismo dato. */
+const OTHERS = ' · '
+const others = (l: ShopLine | undefined) => l?.other?.split(OTHERS) ?? []
+
 /** Junta dos versiones de un renglón por comprar: palomearlo en uno y corregirlo en otro no se estorban. */
 export function mergeShop(base: ShopLine | undefined, mine: ShopLine, theirs: ShopLine): { line: ShopLine; lost: boolean } {
   const line: Bag = { id: mine.id }, b = (base ?? {}) as unknown as Bag, m = mine as unknown as Bag, t = theirs as unknown as Bag
-  let lost = false
+  let lost = false, clash: string | undefined
   for (const k of new Set([...Object.keys(m), ...Object.keys(t)])) {
+    if (k === 'other') continue
     // La paloma se compara por sí o no: la hora distinta no es otro dato.
     const x = k === 'done' && b[k] === undefined ? { v: m[k] ?? t[k], lost: undefined } : k === 'id' ? { v: mine.id, lost: undefined } : same(m[k], t[k]) || same(t[k], b[k]) ? { v: m[k], lost: undefined } : same(m[k], b[k]) ? { v: t[k], lost: undefined } : { v: m[k], lost: t[k] }
     if (x.v !== undefined) line[k] = x.v
-    if (k === 'text' && x.lost) { line.other = x.lost; lost = true }
-    else if (x.lost !== undefined) lost = true
+    if (k === 'text' && x.lost) clash = x.lost as string
+    if (x.lost !== undefined) lost = true
   }
+  // Lo que se acaba de encontrar distinto va primero, y lo que seguía sin contestar no se pierde. Sobra lo que ya dice el renglón y
+  // el texto del que partió lo de aquí: ese lo corrigió la misma persona.
+  const old = same(mine.text, base?.text) ? undefined : base?.text
+  const other = [...new Set([...(clash ? [clash] : []), ...mergeSet(others(base), others(mine), others(theirs)).filter((x) => x !== old)])].filter((x) => x !== line.text)
+  if (other.length) line.other = other.join(OTHERS)
   return { line: line as unknown as ShopLine, lost }
 }
 
@@ -120,11 +130,11 @@ export function mergeShop(base: ShopLine | undefined, mine: ShopLine, theirs: Sh
 
 const BASE = (id: string) => `base:${id}`
 /** Antes del primer cambio sin subir se guarda cómo estaba la fila (solo en este teléfono). Va en la misma transacción del cambio. */
-export async function rememberBase(id: string, data: unknown): Promise<void> {
-  if (await db.outbox.where({ tbl: 'doc', rowId: id }).count()) return
-  await db.syncState.put({ key: BASE(id), value: data })
+export async function rememberBase(row: Row): Promise<void> {
+  if (!(await db.outbox.where({ tbl: 'doc', rowId: row.id }).count())) await db.syncState.put({ key: BASE(row.id), value: row.data })
+  await firstSight(db.syncState, row)
 }
-type Row = { id: string; kind?: string; data?: unknown; deletedAt?: string; updatedAt?: string }
+type Row = { id: string; kind?: string; data?: unknown; deletedAt?: string; updatedAt?: string; vv?: Vv }
 type Kv = { get: (k: string) => Promise<{ value: unknown } | undefined>; put: (r: { key: string; value: unknown }) => Promise<unknown>; delete: (k: string) => Promise<void> }
 export const mergesDoc = (kind: unknown): boolean => kind === 'note' || kind === 'compra'
 
@@ -143,12 +153,28 @@ const within = (a: Vv, b: Vv) => Object.entries(a).every(([k, n]) => (b[k] ?? 0)
 const equal = (a: Vv, b: Vv) => within(a, b) && within(b, a)
 const join = (a: Vv, b: Vv): Vv => { const out = { ...a }; for (const [k, n] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, n); return out }
 const seenOf = async (state: Kv, id: string): Promise<Seen> => ((await state.get(SEEN(id)))?.value as Seen | undefined) ?? { vv: {}, hist: [] }
+/**
+ * La app de antes bajaba las notas sin entenderlas y sin anotar que las vio; la marca de la nube se quedó en la fila (`vv`).
+ * Mientras no haya nada anotado, la fila está como se bajó: de ahí sale qué vio este teléfono y de dónde parte su primer cambio.
+ */
+async function firstSight(state: Kv, row: Row): Promise<void> {
+  const seen = (await state.get(SEEN(row.id)))?.value as Seen | undefined
+  if (seen) {
+    // Una pestaña abierta con la app de antes bajó algo más nuevo: la fila trae una marca que aquí no se ha visto.
+    if (row.vv && within(seen.vv, row.vv) && !within(row.vv, seen.vv)) await saveSeen(state, row.id, row.vv, [...seen.hist, { vv: row.vv, data: row.data, ...(row.deletedAt && { gone: true }) }])
+    return
+  }
+  const base = (await state.get(BASE(row.id)))?.value ?? row.data
+  await state.put({ key: BASE(row.id), value: base })
+  if (row.vv) await saveSeen(state, row.id, row.vv, [{ vv: row.vv, data: base }])
+}
 const saveSeen = (state: Kv, id: string, vv: Vv, hist: Version[]) => state.put({ key: SEEN(id), value: { vv, hist: hist.slice(-KEEP) } })
 
 /** Justo antes de subir una nota o un renglón: anota aquí lo que se va a mandar y regresa la marca con la que viaja. */
 export async function stampDoc(state: Kv, row: Row): Promise<Vv> {
   let device = (await state.get(DEVICE))?.value as string | undefined
   if (!device) await state.put({ key: DEVICE, value: (device = crypto.randomUUID().slice(0, 8)) })
+  if (row.vv) await firstSight(state, row)
   const seen = await seenOf(state, row.id), hist = [...seen.hist], last = hist[hist.length - 1]
   // Otro intento de lo mismo (se perdió la respuesta): no es otra versión.
   if (last && equal(last.vv, seen.vv) && (last.vv[device] ?? 0) > 0 && !last.gone === !row.deletedAt && same(last.data, row.data)) return seen.vv
@@ -165,10 +191,17 @@ const shopSign = (l: unknown) => canon({ ...(l as object), done: undefined, orde
 export type Received<T> = { row: T; /** Se guarda además: lo que se escribió aquí de algo que allá se borró, o lo recuperado con «Deshacer». */ copy?: T; lost: boolean; /** Hay que volver a subirla. */ up: boolean }
 /**
  * Llegó de la nube una nota o un renglón. `pending`: aquí tiene un cambio sin subir. `own`: solo para filas sin marca, es lo que
- * este teléfono acaba de subir. `restored`: la copia viva de una que aquí se borró y se recuperó.
+ * este teléfono acaba de subir. `restored`: busca la copia viva de una que se borró (aquí o allá) y se recuperó.
  */
-export async function receiveDoc<T extends Row>(state: Kv, local: T | undefined, incoming: T & { vv?: Vv }, pending: boolean, own: boolean, restored?: T): Promise<Received<T>> {
+export async function receiveDoc<T extends Row>(state: Kv, had: T | undefined, incoming: T, pending: boolean, own: boolean, restored?: () => Promise<T | undefined>): Promise<Received<T>> {
   const { vv, ...rest } = incoming, remote = rest as unknown as T, id = remote.id
+  let local = had
+  if (had) {
+    await firstSight(state, had)
+    // Ya quedó anotada: en la fila no se guarda, porque dejaría de ser cierta con el primer cambio.
+    const { vv: _vv, ...bare } = had
+    local = bare as unknown as T
+  }
   const seen = await seenOf(state, id)
   const take = async (): Promise<Received<T>> => {
     // Lo que había aquí antes también se recuerda: otro teléfono pudo haber partido de ahí.
@@ -191,8 +224,19 @@ export async function receiveDoc<T extends Row>(state: Kv, local: T | undefined,
     if (own) return { row: local, lost: false, up: !pending }
     await saveSeen(state, id, join(seen.vv, vv), [...seen.hist.filter((h) => !equal(h.vv, vv)), { vv, data: remote.data, ...(remote.deletedAt && { gone: true }) }])
   }
+  const mix = (mine: unknown, theirs: unknown): { data: unknown; lost: boolean } => {
+    if (remote.kind === 'compra') { const r = mergeShop(base as ShopLine | undefined, mine as ShopLine, theirs as ShopLine); return { data: r.line, lost: r.lost } }
+    const r = mergeNote(base as Note | undefined, mine as Note, theirs as Note)
+    return { data: r.note, lost: r.lost.length > 0 }
+  }
+  const sign = local.kind === 'note' ? (x: unknown) => noteSign(x as Note) : shopSign
   if (remote.deletedAt) {
-    const sign = local.kind === 'note' ? (x: unknown) => noteSign(x as Note) : shopSign
+    // Allá la recuperaron («Deshacer»): lo de aquí, aunque solo sea la paloma, se junta con esa copia en vez de hacer otra.
+    const alive = base !== undefined && same(base, local.data) ? undefined : await restored?.()
+    if (alive) {
+      const m = mix({ ...(local.data as object), id: alive.id }, alive.data)
+      return { row: remote, copy: { ...alive, data: m.data }, lost: m.lost, up: false }
+    }
     if (base !== undefined && sign(base) === sign(local.data)) return { row: remote, lost: false, up: false }
     // Una fila borrada ya no revive en la nube: lo que se escribió aquí queda en una copia.
     const copy = crypto.randomUUID()
@@ -200,14 +244,17 @@ export async function receiveDoc<T extends Row>(state: Kv, local: T | undefined,
   }
   await state.put({ key: BASE(id), value: remote.data })
   if (own) return { row: local, lost: false, up: false }
-  const mix = (mine: unknown): { data: unknown; lost: boolean } => {
-    if (local.kind === 'compra') { const r = mergeShop(base as ShopLine | undefined, mine as ShopLine, remote.data as ShopLine); return { data: r.line, lost: r.lost } }
-    const r = mergeNote(base as Note | undefined, mine as Note, remote.data as Note)
-    return { data: r.note, lost: r.lost.length > 0 }
-  }
-  const m = mix(local.data), row = { ...local, data: m.data }
+  const m = mix(local.data, remote.data), row = { ...local, data: m.data }
   // Aquí se borró: se queda borrada, pero «Deshacer» trae también lo que cambió allá.
-  if (local.deletedAt) return { row, ...(restored && { copy: { ...restored, data: { ...(mix({ ...(restored.data as object), id }).data as object), id: restored.id } } }), lost: false, up: !pending }
+  if (local.deletedAt) {
+    const alive = await restored?.()
+    // Aquí se quitó sin haber visto lo que allá se corrigió: la corrección queda en una copia, igual que cuando el borrado llega primero.
+    if (!alive && base !== undefined && sign(base) !== sign(remote.data)) {
+      const copy = crypto.randomUUID()
+      return { row, copy: { ...remote, id: copy, data: { ...(remote.data as object), id: copy }, restoredFrom: id }, lost: false, up: !pending }
+    }
+    return { row, ...(alive && { copy: { ...alive, data: { ...(mix({ ...(alive.data as object), id }, remote.data).data as object), id: alive.id } } }), lost: false, up: !pending }
+  }
   if (!pending && same(m.data, remote.data)) return { row: remote, lost: false, up: false }
   return { row, lost: m.lost, up: !pending }
 }

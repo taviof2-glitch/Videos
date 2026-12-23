@@ -200,7 +200,8 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string): Applied
       pieces = pieces.map((x) => (x.id === next.id ? next : x))
       used.add(next.id); pieceId = next.id
     }
-    warnings.push(...r.avisos)
+    // Las mismas dudas que impiden que lo dictado se anote solo: aquí ya se anotó, así que hay que decirlas.
+    warnings.push(...readDoubts(r, active?.kind ?? ''), ...r.medidas.filter((m) => m.otra && !m.aviso?.startsWith('Dijiste')).map((m) => `${m.nombre}: ¿${cmTexto(m.mm)} cm o ${cmTexto(m.otra!)} cm?`), ...r.medidas.flatMap((m) => (m.otra && m.aviso?.startsWith('Dijiste') ? [m.aviso] : [])))
   }
   return { note: { ...n, pieces, quick: undefined, text: [n.text.trimEnd(), words].filter(Boolean).join('\n') }, pieceId, changed, warnings: [...new Set(warnings)] }
 }
@@ -232,7 +233,7 @@ export async function saveNote(businessId: string, n: Note, base?: Note): Promis
     if (row) {
       const now = clean(row)
       if (base && noteSign({ ...now, id: n.id }) !== noteSign({ ...base, id: n.id })) ({ note, lost } = mergeNote(base, n, now))
-      await rememberBase(row.id, row.data)
+      await rememberBase(row)
     }
     const { createdAt: _c, updatedAt: _u, ...data } = { ...note, id: row?.id ?? n.id } as Note & Partial<NoteRow>
     await saveDoc(businessId, 'note', { ...data, name: noteTitle(note) })
@@ -244,7 +245,7 @@ export async function removeNote(businessId: string, id: string): Promise<void> 
   dropDraft(businessId, id)
   await db.transaction('rw', db.doc, db.outbox, db.syncState, async () => {
     const row = await liveDoc(businessId, 'note', id)
-    if (row) await rememberBase(row.id, row.data)
+    if (row) await rememberBase(row)
     await removeDoc(row?.id ?? id)
   })
 }

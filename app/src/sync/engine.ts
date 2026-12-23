@@ -5,10 +5,10 @@ import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
 import { citaDeLaNube } from '../data/citaNube'
 import { db as appDb, type AppDB } from '../data/db'
-import type { Doc } from '../data/docs'
+import { liveCopy, type Doc } from '../data/docs'
 import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
-import { mergesDoc, receiveDoc, stampDoc } from '../data/noteMerge'
+import { mergesDoc, receiveDoc, rememberBase, stampDoc } from '../data/noteMerge'
 import { juntaRetacera } from '../data/offcuts'
 import { roundQty } from '../data/quantity'
 import { settlePairs, stockWatchKey } from '../data/salePair'
@@ -356,15 +356,30 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
       if (r.tbl === 'doc' && r.data && mergesDoc(r.data.kind)) {
         // Notas y lista por comprar: se junta lo de los dos teléfonos, aunque lo de aquí ya se hubiera subido y lo pisaran.
         const local = await db.doc.get(r.id)
-        const restored = local?.deletedAt ? await db.doc.where({ businessId, kind: local.kind }).filter((d) => d.restoredFrom === r.id && !d.deletedAt).first() : undefined
+        const restored = async () => {
+          const here = await db.doc.where({ businessId, kind: local!.kind }).toArray()
+          const known = liveCopy(here, r.id)
+          if (known || local!.deletedAt) return known
+          // La copia que hizo el otro teléfono viene más adelante en esta misma página.
+          const next = liveCopy([...here, ...rows.flatMap((x) => (x.tbl === 'doc' && x.data?.kind === local!.kind ? [x.data as unknown as Doc] : []))], r.id)
+          if (!next) return undefined
+          const { row } = await receiveDoc<Doc>(db.syncState, undefined, next, false, false)
+          await table.put(row)
+          return row
+        }
         const at = r.data.updatedAt
         const m = await receiveDoc<Doc>(db.syncState, local, r.data as never, pending.has(rowKey), !!at && at === sent.get(rowKey), restored)
         await table.put(m.row)
-        if (m.copy) await table.put(m.copy)
+        if (m.copy) {
+          const was = await db.doc.get(m.copy.id)
+          if (was) await rememberBase(was)
+          await table.put(m.copy)
+          pending.add(`doc:${m.copy.id}`)
+        }
         // A mano: aquí nada se encola solo.
         for (const rowId of [...(m.up ? [r.id] : []), ...(m.copy ? [m.copy.id] : [])]) await db.outbox.add({ tbl: 'doc', rowId })
         if (m.up) pending.add(rowKey)
-        if (m.lost) noteClash('doc', r.id, m.row as never, false, { both: true })
+        if (m.lost) noteClash('doc', (m.copy ?? m.row).id, (m.copy ?? m.row) as never, false, { both: true })
         continue
       }
       if (pending.has(rowKey)) {

@@ -17,6 +17,8 @@ export interface Doc {
   deletedAt?: string
   /** Copia de uno borrado: el id de aquel. En la nube una fila borrada no revive, por eso vuelve con otro id. */
   restoredFrom?: string
+  /** Solo en notas y lista por comprar que bajó la app de antes: la marca de la nube, cierta mientras no se cambie la fila (ver noteMerge.ts). */
+  vv?: Record<string, number>
 }
 
 // Son filas chicas: el tope solo evita que la lista crezca sin fin. Lo que se quite por el tope se avisa (ver `saveDoc`).
@@ -32,7 +34,7 @@ export async function listDocs<T>(businessId: string, kind: DocKind): Promise<T[
 const PLANS: DocKind[] = ['room', 'design', 'housePlan', 'cutProject', 'note']
 
 /** La copia viva de uno que se borró y se recuperó (una o varias veces). `undefined` si no hay. */
-function liveCopy(rows: Doc[], id: string): Doc | undefined {
+export function liveCopy(rows: Doc[], id: string): Doc | undefined {
   const seen = new Set([id])
   let next = [id]
   while (next.length) {
@@ -120,7 +122,7 @@ export function droppedNote(names: string[]): string {
 /** Quitar uno (queda marcado como borrado para que se borre también en el otro teléfono). */
 export async function removeDoc(id: string): Promise<void> {
   const now = new Date().toISOString()
-  await db.doc.update(id, { deletedAt: now, updatedAt: now })
+  await db.doc.update(id, { deletedAt: now, updatedAt: now, vv: undefined })
 }
 
 const FIELDS: [keyof Business, DocKind][] = [['rooms', 'room'], ['designs', 'design'], ['housePlans', 'housePlan'], ['cutProjects', 'cutProject']]

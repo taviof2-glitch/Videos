@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { leerNota } from './noteReader'
+import { readDoubts } from './notes'
 
 /** «ancho=800 alto=2100 abre=Corrediza +nicho=450», una línea por pieza: fácil de leer cuando algo falla. */
 const di = (texto: string, base = '') =>
@@ -281,4 +282,171 @@ describe('medidas que se iban a otro campo', () => {
     ['cocina con isla de 1.80 por 90 muro 3.20', ['cocina +Isla=1800 +Isla=900 largo1=3200']],
     ['centro de entretenimiento 2.40 por 2.40 por 40', ['tv ancho=2400 alto=2400 fondo=400']],
   ])('otra palabra de mueble en la frase: %s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)) })
+})
+
+/** Lo que impide que una frase dictada se anote sola (lo mismo que revisa `QuickBox`). */
+const dudas = (t: string, base = '') => leerNota(t, base).flatMap((p) => [...readDoubts(p, base), ...p.medidas.filter((m) => m.otra).map((m) => `¿${m.mm} o ${m.otra}?`)])
+
+describe('el nombre antes o después del número: se compara la frase completa', () => {
+  it.each([
+    ['ventana 1.50 ancho 1.20 alto 90 del piso muro 15', ['ventana ancho=1500 alto=1200 antepecho=900 grueso=150']],
+    ['ventana 1.50 ancho 1.20 alto 90 del piso grueso 15', ['ventana ancho=1500 alto=1200 antepecho=900 grueso=150']],
+    ['ventana 150 por 120 90 del piso muro 15', ['ventana ancho=1500 alto=1200 antepecho=900 grueso=150']],
+    ['ventana altura del piso 90 ancho 150 alto 120', ['ventana ancho=1500 alto=1200 antepecho=900']],
+    ['mueble tv 180 ancho 240 alto fondo 40 zoclo 10', ['tv ancho=1800 alto=2400 fondo=400 zoclo=100']],
+    ['mueble tv 180 ancho 240 alto tele 55 fondo 40', ['tv ancho=1800 alto=2400 fondo=400 tele=55']],
+    ['cocina 320 largo 240 alto ventana 110 estufa 76 agua 50', ['cocina largo1=3200 alto=2400 ventana=1100 estufa=760 agua=500']],
+    ['puerta 210 alto 80 ancho muro 15', ['puerta ancho=800 alto=2100 grueso=150']],
+    ['puerta muro 15 de grueso 80 de ancho 210 de alto', ['puerta ancho=800 alto=2100 grueso=150']],
+    ['puerta ancho del muro 320, 2.40 alto, muro 20, 90 ancho', ['puerta ancho=900 alto=2400 grueso=200 muro=3200']],
+    ['cocina 3 metros refri 80', ['cocina largo1=3000 refri=80']],
+    ['1 buró de 45 x 50 x 40', ['general(Buró) ancho=450 alto=500 fondo=400']],
+    ['1 puerta 80 por 210', ['puerta ancho=800 alto=2100']],
+    ['puerta 80 por 210, cabecera 1.60 por 1.20', ['puerta ancho=800 alto=2100', 'general(Cabecera) ancho=1600 alto=1200']],
+  ])('sin duda: %s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)); expect(dudas(t)).toEqual([]) })
+
+  // Con dos medidas, el segundo número de un buró puede ser el alto o el fondo: se separan bien las piezas y eso se pregunta.
+  it.each([
+    ['dos burós de 45 por 50 y una cabecera de 1.60 por 1.20', ['general*2(Buró) ancho=450 alto=500', 'general(Cabecera) ancho=1600 alto=1200']],
+    ['puerta 80 por 210 y una jardinera de 1.60 por 40', ['puerta ancho=800 alto=2100', 'general(Jardinera) ancho=1600 alto=400']],
+  ])('dos muebles: %s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)); expect(dudas(t).join()).toContain('es «Alto» o «Fondo»?') })
+
+  // En el clóset siempre se avisa que falta medir los otros lados; aquí importa que cada una quede en su campo.
+  it.each([
+    ['closet 250 de alto a la izquierda y 248 a la derecha y 180 de ancho', ['closet altoIzq=2500 altoDer=2480 anchoMed=1800']],
+    ['closet 240 arriba 238 abajo 60', ['closet anchoArr=2400 anchoAba=2380 fondo=600']],
+    ['closet 240 ancho 250 alto fondo 60 zoclo 10', ['closet anchoMed=2400 altoIzq=2500 fondo=600 zoclo=100']],
+    ['closet 250 izquierda 248 derecha 240', ['closet altoIzq=2500 altoDer=2480 anchoMed=2400']],
+    ['closet 240 de ancho 250 de alto a la izquierda y 249 a la derecha', ['closet anchoMed=2400 altoIzq=2500 altoDer=2490']],
+  ])('clóset: %s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)) })
+})
+
+describe('no se anota sola si algo no cuadra', () => {
+  it.each([
+    ['closet 250 izquierda 248 derecha 240', '¿«250» es «Alto izquierda» o «Ancho en medio»?'],
+    ['cocina 3 metros por 2.40', '¿«2.40» es «Largo del segundo muro» o «Alto de piso a techo»?'],
+    ['ventana muro 15 120', '¿«120» es «Ancho» o «Alto»?'],
+    ['puerta 2.40 ancho del muro 2.80', '¿«2.40» es «Ancho» o «Alto»?'],
+    ['puerta 80 ancho 210 alto muro', 'Dijiste «muro» y no le vi su medida'],
+    ['puerta ancho y alto 80 por 210', 'Dijiste «ancho» y no le vi su medida'],
+    ['puerta 80 210 15 320', 'lo puse aparte'],
+    ['puerta 80 por 2.10, nicho 45', 'lo puse aparte'],
+    ['3 puertas 80x210 70x210', 'Dijiste 3 y vi medidas de 2'],
+    ['puerta 80 por 210 son 12', '¿Son 12 iguales?'],
+    ['2 baños, puerta 80 por 210', 'Dijiste «2 baños»'],
+    ['puerta y closet 240 por 250', 'De esta no vi medidas'],
+    ['puerta 12, alto 200', 'como su número'],
+    ['mueble 1 por 45 por 50', '¿Es una medida o cuántos son?'],
+    ['puerta 80 por 210 y jardinera 160 x 40', '¿«Jardinera» es otro mueble?'],
+    ['puerta setenta y dos diez', '¿700 o 720?'],
+    ['puerta 80 por dos ocho', '¿2080 o 2800?'],
+  ])('%s', (t, duda) => { expect(dudas(t).join(' | ')).toContain(duda) })
+
+  it.each([
+    'puerta 80 por 2.10', 'puerta 80 por 210 muro 15', 'puerta ancho 80 alto 210 muro 15', 'puerta 80 ancho 210 alto', 'puerta de 80 de ancho por 2.10 de alto', 'puerta 80 de ancho 2.10 de alto y 15 de grueso',
+    'puerta 80 por 2.10 con muro de 12', 'puerta 80 alto 210', 'puerta de baño 70 por 2.10', 'puerta 80 por 2.10 abre a la izquierda', 'puerta 80 por 2.10 en color nogal', 'dos puertas de 80 por 2.10', 'una puerta de 80 por 2.10 y otra de 70 por 2.10',
+    'puerta 80 por 2.10 y ventana 1.50 por 1.20', 'ventana 1.50 por 1.20 del piso 90', 'ventana 1.50 por 1.20 a 90 del piso', 'ventana 1.50 de ancho, 1.20 de alto, 90 del piso', 'cocina 3 metros por 2 metros', 'cocina 3.20 por 1.80',
+    'cocina largo 3.20 alto 2.40 ventana 1.10 agua 1 metro', 'cocina 3 metros por 2 metros alto 2.40', 'cocina 3.20 estufa 76', 'cocina 3 metros con tarja y estufa', 'mueble de baño 90 por 50 alto 85', 'mueble de tele 1.80 fondo 40', 'tele de 65 mueble 2.20',
+    'librero 80 por 1.80 por 30', 'escritorio 1.20 ancho 75 alto 60 fondo', 'dos burós de 45 por 50 por 40', 'muro 3.20 por 2.40', 'cuarto 3 por 4 alto 2.40', 'recepción 2 metros por 60 retorno 1.20', 'mueble 1.20 por 90 por 40',
+    'closet arriba 240 en medio 239 abajo 238 alto izquierda 250 derecha 249 fondo 60', 'closet ancho 240 239 238 fondo 60',
+  ])('las frases de siempre no preguntan: %s', (t) => { expect(dudas(t)).toEqual([]) })
+})
+
+describe('metros y centímetros seguidos, y otra pieza después de «y»', () => {
+  it.each([
+    ['escritorio 75 de alto y un metro veinte de ancho', ['general(Escritorio) alto=750 ancho=1200']],
+    ['mueble 90 de alto y 2 metros 40 de largo', ['general alto=900 ancho=2400']],
+    ['ventana 1.20 de alto y un metro cincuenta de ancho', ['ventana alto=1200 ancho=1500']],
+    ['barra 1.10 de alto y dos metros cuarenta de largo', ['general(Barra) alto=1100 ancho=2400']],
+    ['puerta 80 de ancho y dos metros diez de alto', ['puerta ancho=800 alto=2100']],
+    ['muro 3 metros 20 de largo y 2 metros 40 de alto', ['muro largo=3200 alto=2400']],
+    ['cocina 2.40 de alto y 3 metros 20 de largo', ['cocina alto=2400 largo1=3200']],
+    ['recepción 60 de fondo y dos metros cuarenta de largo', ['recepcion fondo=600 largo=2400']],
+    ['mueble tv ancho de dos metros veinte alto de 2.50', ['tv ancho=2200 alto=2500']],
+    ['mueble 1 metro 20 de alto', ['general alto=1200']],
+    ['puerta de 80 por dos metros y una ventana de 1.50 por 1.20', ['puerta ancho=800 alto=2000', 'ventana ancho=1500 alto=1200']],
+    ['puerta de 80 por 2 metros y dos ventanas de 1.50 por 1.20', ['puerta ancho=800 alto=2000', 'ventana*2 ancho=1500 alto=1200']],
+    ['puerta de 80 por 2.00 m y una ventana de 1.50 por 1.20', ['puerta ancho=800 alto=2000', 'ventana ancho=1500 alto=1200']],
+    ['puerta de ochenta por dos cuarenta y una ventana de 1.50 por 1.20', ['puerta ancho=800 alto=2400', 'ventana ancho=1500 alto=1200']],
+    ['cocina de tres metros y una puerta de 80 por 2.10', ['cocina largo1=3000', 'puerta ancho=800 alto=2100']],
+    ['3 ventanas de uno cincuenta por un metro y dos escritorios de uno cincuenta por noventa por sesenta', ['ventana*3 ancho=1500 alto=1000', 'general*2(Escritorio) ancho=1500 alto=900 fondo=600']],
+    ['3 ventanas de 1.80 por 60, cocina 3 metros por 1.50', ['ventana*3 ancho=1800 alto=600', 'cocina largo1=3000 largo2=1500']],
+    ['puerta 80 por 210 ventanas de 1.50 por 1.20', ['puerta ancho=800 alto=2100', 'ventana ancho=1500 alto=1200']],
+    ['puerta 1.00 m de ancho 2.00 de alto 10 cm muro cocina 4.00 por 1.80', ['puerta ancho=1000 alto=2000 grueso=100', 'cocina largo1=4000 largo2=1800']],
+    ['puerta 70 cm por 2.00 m y 20 cm de muro', ['puerta ancho=700 alto=2000 grueso=200']],
+    ['ventana de 1.80 m por 1.00 m 90 cm antepecho', ['ventana ancho=1800 alto=1000 antepecho=900']],
+    ['escritorio 1.00 m 45 cm fondo', ['general(Escritorio) ancho=1000 fondo=450']],
+    ['puerta 1.00 m 20 cm muro', ['puerta ancho=1000 grueso=200']],
+    ['puerta doce de grueso del muro dos cero cinco de altura', ['puerta grueso=120 alto=2050']],
+    ['mueble de tele 240 por 250 por 35 contactos a 45', ['tv ancho=2400 alto=2500 fondo=350 contacto=450']],
+    ['mueble de tele 240 por 250 con 2 contactos a 45', ['tv ancho=2400 alto=2500 contacto=450']],
+    ['mueble de tele 240 alto de 250 contacto 110', ['tv ancho=2400 alto=2500 contacto=1100']],
+    ['mueble de tele 220 de ancho y 45 contacto', ['tv ancho=2200 contacto=450']],
+    ['mueble tv ancho 240 alto 250 fondo 35 contacto 45', ['tv ancho=2400 alto=2500 fondo=350 contacto=450']],
+    ['ventana 1.80 de largo 1.20 de alto altura del piso 1 metro', ['ventana ancho=1800 alto=1200 antepecho=1000']],
+    ['cocina 3 metros 20 largo 2 metros 40 alto 1 metro 10 ventana 1 metro 50 agua', ['cocina largo1=3200 alto=2400 ventana=1100 agua=1500']],
+    ['mueble tv 180 zoclo 10 contacto 40', ['tv ancho=1800 zoclo=100 contacto=400']],
+    ['mueble tv de 3.20 zoclo de 8 contacto de 40', ['tv ancho=3200 zoclo=80 contacto=400']],
+    ['mueble tv 240 por 250 cuarenta y cinco contacto', ['tv ancho=2400 alto=2500 contacto=450']],
+    ['ventana 1.80 altura del piso 1.10', ['ventana ancho=1800 antepecho=1100']],
+    ['ventana 180 altura del piso 90', ['ventana ancho=1800 antepecho=900']],
+    ['ventana 2.00 altura del piso 90 muro de 15', ['ventana ancho=2000 antepecho=900 grueso=150']],
+    ['ventana ancho 1.50 alto 1.20 altura del piso 90', ['ventana ancho=1500 alto=1200 antepecho=900']],
+    ['dos ventanas 90 por 1.50 altura del piso de cuarenta y closet 2.40 por 2.50 por 60', ['ventana*2 ancho=900 alto=1500 antepecho=400', 'closet anchoMed=2400 altoIzq=2500 fondo=600']],
+    ['dos puertas: una de 80 por 2.10 y una de 70 por 2.10', ['puerta ancho=800 alto=2100', 'puerta ancho=700 alto=2100']],
+    ['tres puertas, dos de 80 por 2.10 y una de 70 por 2.10', ['puerta*2 ancho=800 alto=2100', 'puerta ancho=700 alto=2100']],
+    ['ventana 1.20 alto 1.50', ['ventana ancho=1200 alto=1500']],
+    ['mueble de baño 80 alto 85', ['bano ancho=800 alto=850']],
+    ['mueble tv 2.40 alto 2.50', ['tv ancho=2400 alto=2500']],
+    ['escritorio 1.20 alto 75 fondo 60', ['general(Escritorio) ancho=1200 alto=750 fondo=600']],
+    ['cocina 4 metros alto 2.40', ['cocina largo1=4000 alto=2400']],
+    ['muro 3.20 alto 2.40 grueso 15', ['muro largo=3200 alto=2400 grueso=150']],
+    ['puerta 80 muro 15', ['puerta ancho=800 grueso=150']],
+    ['ventana 90 por 90', ['ventana ancho=900 alto=900']],
+    ['ventana de noventa por noventa', ['ventana ancho=900 alto=900']],
+  ])('sin duda: %s', (t, esperado) => { expect(orden(di(t))).toEqual(orden(esperado)); expect(dudas(t).filter((d) => !d.includes('mide también'))).toEqual([]) })
+
+  it.each([
+    ['dos puertas de 80 por 2.10 y una de 70 por 2.10', ['puerta*2 ancho=800 alto=2100', 'puerta ancho=700 alto=2100'], '¿Son 3 o 2 en total?'],
+    ['tres puertas: una de 80 por 2.10 y una de 70 por 2.10', ['puerta ancho=800 alto=2100', 'puerta ancho=700 alto=2100'], 'Dijiste 3 y vi medidas de 2'],
+    ['puerta 70 cm por 2 metros y 20 cm de muro', ['puerta ancho=700 alto=2000 grueso=200'], '¿«2 metros y 20 cm» es una sola medida o son dos?'],
+    ['escritorio 1 metro 45 de fondo', ['general(Escritorio) ancho=1000 fondo=450'], 'es una sola medida o son dos?'],
+    ['ventana de 1.50 por un metro cuarenta del piso', ['ventana ancho=1500 antepecho=1400'], 'es una sola medida o son dos?'],
+    ['recepción de 1.80 retorno un metro y 50 cm de fondo', ['recepcion largo=1800 retorno=1000 fondo=500'], 'es una sola medida o son dos?'],
+    ['closet largo un metro ochenta y ocho de zoclo', ['closet anchoMed=1000 zoclo=88'], 'es una sola medida o son dos?'],
+    ['mesa de comedor 1.80 por 90', ['general(Mesa comedor) ancho=1800 alto=900'], '¿«90» es «Alto» o «Fondo»?'],
+    ['repisa de 1.20 por 25', ['general(Repisa) ancho=1200 alto=250'], '¿«25» es «Alto» o «Fondo»?'],
+    ['cama matrimonial 1.35 por 1.90', ['general(Cama matrimonial) ancho=1350 alto=1900'], '¿«1.90» es «Alto» o «Fondo»?'],
+    ['escritorio 1.20 por 60 por 75', ['general(Escritorio) ancho=1200 alto=600 fondo=750'], '¿«60» es «Alto» o «Fondo»?'],
+    ['cocina 3 metros, ventana 1.80', ['cocina largo1=3000 ventana=1800'], 'empieza la ventana o cuánto mide?'],
+    ['cocina 3 metros y una ventana de 90', ['cocina largo1=3000 ventana=900'], 'empieza la ventana o cuánto mide?'],
+  ])('pregunta: %s', (t, esperado, duda) => { expect(orden(di(t))).toEqual(orden(esperado)); expect(dudas(t).join(' | ')).toContain(duda) })
+  it('«escritorio 1.20 por 60 y dos puertas sesenta»: no se sabe de quién es', () => { expect(dudas('escritorio altura 75, 50 de fondo y dos puertas sesenta').join()).toContain('¿De quién es la medida') })
+})
+
+/** Se arman frases sabiendo qué se quiso decir, con el nombre antes o después: ninguna debe quedar mal sin decirlo. */
+it('frases armadas al azar: nunca un número mal sin preguntar', () => {
+  let s = 11
+  const azar = () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+  const de = <T,>(xs: T[]) => xs[Math.floor(azar() * xs.length)]
+  const PIEZAS: [string, Record<string, [string, number[]]>][] = [
+    ['puerta', { ancho: ['ancho', [70, 80, 100]], alto: ['alto', [200, 210, 240]], grueso: ['grueso', [12, 15]], muro: ['ancho del muro', [280, 320]] }],
+    ['ventana', { ancho: ['ancho', [120, 150, 200]], alto: ['alto', [100, 120]], antepecho: ['del piso', [40, 90, 100]], grueso: ['muro', [12, 15]] }],
+    ['mueble tv', { ancho: ['ancho', [180, 240]], alto: ['alto', [240, 250]], fondo: ['fondo', [35, 40]], zoclo: ['zoclo', [8, 10]], contacto: ['contacto', [40, 45, 110]] }],
+    ['cocina', { largo1: ['largo', [280, 320]], alto: ['alto', [240, 260]], ventana: ['ventana', [100, 110]], estufa: ['estufa', [60, 76]], agua: ['agua', [50, 120]], gas: ['gas', [40, 150]] }],
+    ['closet', { anchoArr: ['arriba', [240, 241]], anchoMed: ['en medio', [239, 240]], anchoAba: ['abajo', [237, 238]], altoIzq: ['izquierda', [250, 251]], altoDer: ['a la derecha', [248, 249]], fondo: ['fondo', [55, 60]], zoclo: ['zoclo', [8, 10]] }],
+    ['escritorio', { ancho: ['ancho', [120, 150]], alto: ['alto', [75, 90]], fondo: ['fondo', [50, 60]] }],
+  ]
+  const mal: string[] = []
+  let preguntas = 0
+  for (let i = 0; i < 1500; i++) {
+    const [w, campos] = de(PIEZAS), ks = Object.keys(campos).sort(() => azar() - 0.5).slice(0, 2 + Math.floor(azar() * 4)), dicho: string[] = []
+    const partes = ks.map((k) => { const cm = de(campos[k][1]), m = Math.floor(cm / 100), modo = azar(), n = cm < 100 || modo < 0.4 ? String(cm) : modo < 0.7 ? (cm / 100).toFixed(2) : `${m} metro${m > 1 ? 's' : ''}${cm % 100 ? ` ${cm % 100}` : ''}`; dicho.push(`${k}=${cm * 10}`); return azar() < 0.5 ? `${campos[k][0]} ${n}` : `${n}${azar() < 0.4 && !campos[k][0].startsWith('del') && !campos[k][0].startsWith('a la') ? ' de' : ''} ${campos[k][0]}` })
+    const frase = `${w} ${partes.join(de([' ', ' ', ' y ', ', ']))}`, r = leerNota(frase)
+    if (dudas(frase).some((d) => !d.includes('mide también'))) { preguntas++; continue }
+    const leido = r.flatMap((p) => p.medidas.map((m) => `${m.k}=${m.mm}`))
+    if (r.length !== 1 || leido.sort().join() !== dicho.sort().join()) mal.push(`${frase} → ${leido.join(' ')}`)
+  }
+  expect(mal).toEqual([])
+  expect(preguntas).toBeLessThan(120)
 })

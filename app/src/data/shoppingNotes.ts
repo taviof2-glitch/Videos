@@ -310,10 +310,10 @@ export async function changeShop(ids: string[], patch: Partial<Omit<ShopLine, 'i
     for (const id of ids) {
       const d = await db.doc.get(id)
       if (!d || d.deletedAt || d.kind !== KIND) continue
-      await rememberBase(id, d.data)
+      await rememberBase(d)
       const data = { ...(d.data as ShopLine), ...patch } as Record<string, unknown>
       for (const k of Object.keys(data)) if (data[k] === undefined || data[k] === '') delete data[k]
-      await db.doc.update(id, { data, updatedAt: nowIso() })
+      await db.doc.update(id, { data, updatedAt: nowIso(), vv: undefined })
     }
   })
 }
@@ -328,8 +328,8 @@ export async function removeShop(ids: string[]): Promise<void> {
     for (const id of ids) {
       const d = await db.doc.get(id)
       if (!d || d.deletedAt) continue
-      await rememberBase(id, d.data)
-      await db.doc.update(id, { deletedAt: now, updatedAt: now })
+      await rememberBase(d)
+      await db.doc.update(id, { deletedAt: now, updatedAt: now, vv: undefined })
     }
   })
 }

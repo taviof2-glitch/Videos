@@ -9,7 +9,7 @@ import { listDocs, relinkRooms, removeDoc, restoreDoc, saveDoc } from '../data/d
 import type { HousePlan } from '../data/houseplan'
 import { listOffcuts, removeOffcut, saveOffcuts } from '../data/offcuts'
 import { createQuote, setQuoteStatus } from '../data/quotes'
-import { listNotes, newNote, newPiece, saveNote, type Note } from '../data/notes'
+import { listNotes, newNote, newPiece, removeNote, restoreNote, saveNote, type Note } from '../data/notes'
 import { addShop, changeShop, listShop, removeShop, restoreShop, tickShop, type ShopLine } from '../data/shoppingNotes'
 import { CLASH_KEY } from './clash'
 import { type Change, type PullRow, pull, type SyncTransport, syncData, UPLOAD_ORDER, uploadAll, uploadPending } from './engine'
@@ -298,6 +298,152 @@ describe('dos teléfonos que suben casi al mismo tiempo', () => {
       await settle()
       for (const x of ['A', 'B']) { await enTelefono(x); expect((await listShop(B)).map((l) => l.text)).toEqual(['cola 4 L']) }
     }
+  })
+  it('quitado y recuperado allá, sin señal, mientras aquí se corregía: queda uno solo', async () => {
+    for (const pages of [false, true]) {
+      let ids: string[] = []
+      const n = { ...newNote('libre'), text: 'uno' }
+      const { s, settle, clash } = await start(async () => { ids = await addShop(B, ['cola', 'pijas']); await saveNote(B, n) })
+      await enTelefono('B'); await removeShop(ids); await restoreShop(B, ids); await removeNote(B, n.id); await restoreNote(B, n.id)
+      await enTelefono('A'); await changeShop([ids[0]], { text: 'cola 4 L' }); await tickShop([ids[1]], true); await edit(n.id, () => ({ text: 'uno\ndos' }))
+      await enTelefono('B'); await syncData(db, s.transport, B)
+      // Con las copias primero: la fila borrada llega cuando la copia ya está aquí.
+      if (pages) for (const [k, r] of [...s.rows]) if (r.data?.deletedAt) s.put(k.split(':')[0], r.data)
+      await enTelefono('A'); await syncData(db, s.transport, B)
+      await settle()
+      for (const x of ['A', 'B']) {
+        await enTelefono(x)
+        expect((await listShop(B)).map((l) => [l.text, !!l.done, l.other])).toEqual([['cola 4 L', false, undefined], ['pijas', true, undefined]])
+        expect((await listNotes(B)).map((y) => y.text)).toEqual(['uno\ndos'])
+      }
+      expect(clash()).toBeUndefined()
+      const calls = s.calls.length
+      await settle()
+      expect(s.calls.slice(calls)).not.toContain('push')
+    }
+  })
+  it('allá lo corrigieron, lo quitaron y lo recuperaron; aquí se corrigió distinto: uno solo, con lo de los dos', async () => {
+    let ids: string[] = []
+    const { s, settle, clash } = await start(async () => { ids = await addShop(B, ['cola']) })
+    await enTelefono('B'); await changeShop(ids, { text: 'cola blanca' }); await removeShop(ids); await restoreShop(B, ids)
+    await enTelefono('A'); await changeShop(ids, { text: 'cola 4 L' })
+    await enTelefono('B'); await syncData(db, s.transport, B)
+    await enTelefono('A'); await syncData(db, s.transport, B)
+    expect(JSON.parse(clash()!)).toMatchObject([{ name: 'cola 4 L', both: true }])
+    await settle()
+    for (const x of ['A', 'B']) { await enTelefono(x); expect(await listShop(B)).toMatchObject([{ text: 'cola 4 L', other: 'cola blanca' }]) }
+  })
+  it('dos choques seguidos en el mismo renglón: lo que escribió el otro sigue a la vista', async () => {
+    for (const undone of [false, true]) {
+      let ids: string[] = []
+      const { s, settle } = await start(async () => { ids = await addShop(B, ['cola']) })
+      const go = async (x: string) => { await enTelefono(x); await syncData(db, s.transport, B) }
+      const fix = async (text: string) => changeShop([(await listShop(B))[0].id], { text })
+      await enTelefono('A')
+      if (undone) { await removeShop(ids); await restoreShop(B, ids) }
+      await fix('cola blanca')
+      await enTelefono('B'); await fix('cola 4 L')
+      await go('A'); await go('B')
+      await enTelefono('A'); await fix('cola blanca Resistol')
+      await settle()
+      for (const x of ['A', 'B']) { await enTelefono(x); expect((await listShop(B)).map((l) => [l.text, l.other])).toEqual([['cola blanca Resistol', 'cola 4 L']]) }
+      const calls = s.calls.length
+      await settle()
+      expect(s.calls.slice(calls)).not.toContain('push')
+    }
+  })
+  it('aquí se quitó sin ver lo que allá ya se había corregido: la corrección queda; si allá solo se palomeó, se quita', async () => {
+    for (const undone of [false, true]) {
+      let ids: string[] = []
+      const n = { ...newNote('libre'), text: 'uno' }
+      const { s, settle } = await start(async () => { ids = await addShop(B, ['cola', 'pijas']); await saveNote(B, n) })
+      if (undone) { await enTelefono('B'); await removeShop([ids[0]]); await restoreShop(B, [ids[0]]); await syncData(db, s.transport, B) }
+      await enTelefono('A'); await changeShop([ids[0]], { text: 'cola 4 L' }); await tickShop([ids[1]], true); await edit(n.id, () => ({ text: 'uno\ndos' })); await syncData(db, s.transport, B)
+      await enTelefono('B'); await removeShop((await listShop(B)).map((l) => l.id)); await removeNote(B, n.id)
+      await settle()
+      for (const x of ['A', 'B']) {
+        await enTelefono(x)
+        expect((await listShop(B)).map((l) => l.text)).toEqual(['cola 4 L'])
+        expect((await listNotes(B)).map((y) => y.text)).toEqual(['uno\ndos'])
+      }
+    }
+  })
+  it('una pestaña abierta con la app de antes bajó el cambio: lo que se quita después no regresa', async () => {
+    const n = { ...newNote('libre'), text: 'uno\ndos' }
+    const { s, settle, clash } = await start(() => saveNote(B, n))
+    await enTelefono('B'); await edit(n.id, () => ({ text: 'uno\ndos\ntres' })); await syncData(db, s.transport, B)
+    await enTelefono('A'); await syncData(db, s.transport, B); await edit(n.id, () => ({ text: 'uno\ndos\ntres\ncuatro' })); await syncData(db, s.transport, B)
+    // La de antes guarda la fila de la nube con todo y su marca, y ya no se vuelve a bajar.
+    await enTelefono('B')
+    const marks = await db.syncState.filter((x) => /^(visto|base):/.test(x.key)).toArray()
+    await syncData(db, s.transport, B)
+    await db.syncState.filter((x) => /^(visto|base):/.test(x.key)).delete()
+    await db.syncState.bulkPut(marks)
+    await db.doc.put(structuredClone(s.rows.get(`doc:${n.id}`)!.data) as never)
+    await edit(n.id, () => ({ text: 'uno\ndos\ntres' }))
+    await settle()
+    await same(n.id, (x) => x.text, 'uno\ndos\ntres')
+    expect(clash()).toBeUndefined()
+  })
+
+  // La app de antes guardaba la fila tal como venía de la nube (con su marca) y no anotaba que la vio.
+  describe.each([['con marca', true, false], ['sin marca', false, false], ['con marca y otra vez en la cola', true, true], ['sin marca y otra vez en la cola', false, true]])('el teléfono que bajó las notas con la app de antes (%s)', (_t, marked, queued) => {
+    const setup = async () => {
+      let ids: string[] = []
+      const n = { ...newNote('medidas'), text: 'uno\ndos', pieces: [{ ...p, mm: { ancho: 80, alto: 2100 } }] }, gone = { ...newNote('libre'), text: 'vieja' }
+      const t = await start(async () => { ids = await addShop(B, ['cola', 'pijas']); await tickShop([ids[0]], true); await saveNote(B, n); await saveNote(B, gone) })
+      if (!marked) {
+        for (const r of t.s.rows.values()) if (r.tbl === 'doc') delete r.data!.vv
+        await enTelefono('A')
+        await db.syncState.filter((x) => /^(visto|base):/.test(x.key)).delete()
+      }
+      await enTelefono('B')
+      await db.syncState.filter((x) => /^(visto|base):/.test(x.key)).delete()
+      await db.doc.clear()
+      await db.doc.bulkPut([...t.s.rows.values()].filter((r) => r.tbl === 'doc').map((r) => structuredClone(r.data)) as never[])
+      await db.outbox.clear()
+      if (queued) for (const d of await db.doc.toArray()) await db.outbox.add({ tbl: 'doc', rowId: d.id })
+      return { ...t, ids, n, gone }
+    }
+    const change = async (ids: string[], n: Note, gone: Note) => {
+      await edit(n.id, () => ({ text: 'dos', pieces: [{ ...p, mm: { ancho: 90 } }] }))
+      await tickShop([ids[0]], false); await removeShop([ids[1]]); await removeNote(B, gone.id)
+    }
+    const check = async (n: Note, gone: Note, text: string, customer?: string) => {
+      for (const x of ['A', 'B']) {
+        await enTelefono(x)
+        const y = await note(n.id)
+        expect([y.text, y.pieces[0].mm, y.pieces[0].own, y.customer]).toEqual([text, { ancho: 90 }, [], customer])
+        expect((await listShop(B)).map((l) => [l.text, !!l.done])).toEqual([['cola', false]])
+        expect((await listNotes(B)).map((z) => z.id)).toEqual([n.id])
+        expect(await note(gone.id)).toBeUndefined()
+      }
+    }
+    it('su primer cambio vale: lo que quita se queda quitado', async () => {
+      const { settle, clash, ids, n, gone } = await setup()
+      await enTelefono('B'); await change(ids, n, gone)
+      await settle()
+      await check(n, gone, 'dos')
+      expect(clash()).toBeUndefined()
+    })
+    it('y se junta con lo que el otro cambió mientras tanto', async () => {
+      for (const together of [false, true]) {
+        const { s, race, settle, clash, ids, n, gone } = await setup()
+        await enTelefono('A'); await edit(n.id, () => ({ customer: 'Ana', text: 'uno\ndos\ntres' }))
+        if (!together) await syncData(db, s.transport, B)
+        await enTelefono('B'); await change(ids, n, gone)
+        if (together) await race('A', () => syncData(db, s.transport, B))
+        await settle()
+        await check(n, gone, 'dos\ntres', 'Ana')
+        expect(clash()).toBeUndefined()
+      }
+    })
+    it('sin cambiar nada, no regresa lo que el otro quitó', async () => {
+      const { s, settle, ids, n, gone } = await setup()
+      await enTelefono('A'); await change(ids, n, gone); await syncData(db, s.transport, B)
+      await settle()
+      await check(n, gone, 'dos')
+    })
   })
 })
 

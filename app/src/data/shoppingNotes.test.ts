@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
 import { db } from './db'
-import { addShop, alike, alikeCalc, changeShop, doneShop, groupShop, listShop, pendingShop, readShop, removeShop, restoreShop, shopAmount, splitLines, splitSpoken, tickShop, unpaidShop } from './shoppingNotes'
+import { mergeShop } from './noteMerge'
+import { addShop, alike, alikeCalc, changeShop, doneShop, groupShop, listShop, pendingShop, readShop, removeShop, restoreShop, shopAmount, splitLines, splitSpoken, tickShop, unpaidShop, type ShopLine } from './shoppingNotes'
 
 beforeEach(async () => { await Promise.all(db.tables.map((t) => t.clear())) })
 
@@ -173,4 +174,23 @@ describe('cantidades que se leían mal', () => {
     ['dos hojas de blanco quince de arauco', ['dos hojas de blanco quince de arauco']], ['diez pijas de dos pulgadas', ['diez pijas de dos pulgadas']], ['dos y media hojas de blanco', ['dos y media hojas de blanco']],
     ['un taladro dos baterías', ['un taladro dos baterías']], ['una caja de cien pijas', ['una caja de cien pijas']], ['diez y seis bisagras', ['diez y seis bisagras']], ['closet con dos puertas', ['closet con dos puertas']],
   ])('dictado: %s', (t, out) => expect(splitSpoken(t)).toEqual(out))
+})
+
+describe('mergeShop: lo que se escribió en otro teléfono', () => {
+  const l = (text: string, other?: string): ShopLine => ({ id: 'a', order: 1, text, ...(other && { other }) })
+  const mix = (b: ShopLine | undefined, m: ShopLine, t: ShopLine) => { const r = mergeShop(b, m, t).line; return [r.text, r.other] }
+  it('el choque nuevo no lo encima el que venía en la fila', () => {
+    expect(mix(l('blanca'), l('Resistol'), l('4 L', 'blanca'))).toEqual(['Resistol', '4 L'])
+    expect(mix(undefined, l('Resistol'), l('4 L', 'blanca'))).toEqual(['Resistol', '4 L · blanca'])
+  })
+  it('uno sin contestar se junta con el nuevo, y no se repite al volver a juntar', () => {
+    const b = l('4 L', 'blanca'), r = mergeShop(b, l('5 L', 'blanca'), l('6 L', 'blanca')).line
+    expect([r.text, r.other]).toEqual(['5 L', '6 L · blanca'])
+    expect(mix(b, r, l('6 L', 'blanca'))).toEqual(['5 L', '6 L · blanca'])
+  })
+  it('sin choque se conserva, y si uno ya lo contestó no regresa', () => {
+    expect(mix(l('blanca'), { ...l('blanca'), done: 'x' }, l('4 L', 'blanca'))).toEqual(['4 L', 'blanca'])
+    expect(mix(l('4 L', 'blanca'), l('4 L'), { ...l('4 L', 'blanca'), done: 'x' })).toEqual(['4 L', undefined])
+    expect(mix(l('4 L', 'blanca'), l('blanca'), l('4 L', 'blanca'))).toEqual(['blanca', undefined])
+  })
 })
