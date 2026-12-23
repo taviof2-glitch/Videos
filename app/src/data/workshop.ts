@@ -86,7 +86,7 @@ export function newSheets(q: Quote, business: Business): { name: string; qty: nu
     const t = b.opts.tablero ?? 'melamina', esp = b.opts.esp
     junta(t, esp, t === 'mdf' ? `Hoja de MDF de ${esp} mm` : t === 'madera' ? `Tablero de madera de ${esp} mm` : `Hoja de melamina de ${esp} mm`, calcBase(b, cfg).built.pieces)
   }
-  const resto = d.source === 'medidas' ? [...extraPieces(q, cfg), ...(hasMarks(q.job) ? [] : lineasSueltas(q, business))] : []
+  const resto = d.source === 'medidas' ? [...extraPieces(q, cfg), ...(llevaSueltas(q.job) ? lineasSueltas(q, business) : [])] : []
   const camas = [s, ...(s.lines ?? []).map((l) => l.form)].filter((f) => f.type === NIDO_KEY && f.nido)
   if (resto.length) {
     const m = camas.length ? camas[0].nido!.material ?? 'melamina' : 'melamina'
@@ -171,6 +171,9 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
 /** Si la obra ya tiene avance guardado por número de pieza o por paso del armado. */
 export const hasMarks = (job?: QuoteJob) => !!job && (Object.keys(job.pieceState ?? {}).length > 0 || !!job.assemblyDone?.length)
 
+/** Una obra empezada antes de que contaran las piezas de `lineasSueltas` sigue sin ellas; las demás las llevan, con marcas o sin ellas. */
+const llevaSueltas = (job?: QuoteJob) => !hasMarks(job) || !!job?.conSueltas
+
 /** Todas las piezas y herrajes de la cotización (Bases y despiece de Cotizar). */
 export function shopData(q: Quote | undefined, business: Business, job: QuoteJob | undefined = q?.job, title = q?.title ?? ''): ShopData {
   const d = shopPieces(q, business, job, title)
@@ -181,7 +184,7 @@ export function shopData(q: Quote | undefined, business: Business, job: QuoteJob
 function shopPieces(q: Quote | undefined, business: Business, job: QuoteJob | undefined, title: string): ShopData {
   const out = computedShop(q, business)
   // Los escritorios y clósets sencillos que van como «otro producto» también se cortan. Una obra con marcas no cambia de piezas.
-  if (q && out.pieces.length && !hasMarks(job)) out.pieces.push(...lineasSueltas(q, business))
+  if (q && out.pieces.length && llevaSueltas(job)) out.pieces.push(...lineasSueltas(q, business))
   if (job?.pieces?.length && !job.piecesAuto) return { ...out, pieces: job.pieces, source: 'guardado' }
   if (out.pieces.length) return { ...out, ...(job?.pieces?.length && { pieces: job.pieces }), source: 'medidas' }
   // Una obra de antes con piezas ya marcadas sigue con las de siempre: las marcas van por número de pieza.
@@ -236,7 +239,7 @@ export const shopUnits = (q: Quote | undefined, business: Business, job?: QuoteJ
 export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined): Promise<void> {
   const clean = (pieces ?? []).map((p) => ({ ...p, n: p.n.trim(), l: Math.round(p.fiel ? p.l : Math.max(p.l, p.a)), a: Math.round(p.fiel ? p.a : Math.min(p.l, p.a)), q: Math.round(p.q) })).filter((p) => p.n && p.l > 0 && p.a > 0 && p.q > 0)
   await mutateJob(jobId, (job) => {
-    const { pieces: _p, piecesAuto: _a, pieceState: _s, assemblyDone: _d, sheetPlan: _h, ...rest } = job
+    const { pieces: _p, piecesAuto: _a, pieceState: _s, assemblyDone: _d, sheetPlan: _h, conSueltas: _c, ...rest } = job
     return { ...rest, ...(clean.length && { pieces: clean }) }
   })
 }
@@ -254,11 +257,11 @@ function keepPieces(job: QuoteJob, data?: ShopData): QuoteJob {
   return { ...job, pieces: data.pieces, piecesAuto: true }
 }
 
-/** La primera marca también guarda el acomodo que se está viendo: desde ahí las hojas de la obra ya no se mueven solas. */
+/** La primera marca también guarda el acomodo que se está viendo y con qué piezas se empezó: desde ahí la obra ya no se mueve sola. */
 function keepPlan(job: QuoteJob, data?: ShopData): QuoteJob {
   if (hasMarks(job)) return job
   const sheetPlan = data?.acomodo?.()
-  return sheetPlan ? { ...job, sheetPlan } : job
+  return { ...job, conSueltas: true, ...(sheetPlan && { sheetPlan }) }
 }
 
 /**

@@ -1,7 +1,7 @@
 // Más para «Cotizar una casa»: plantillas, cuartos, varias casas, precio por m², plan de instalación y etiquetas.
 import { addDays } from './dates'
 import { db } from './db'
-import { houseTemplate, houseTotal, lineCost, linePrice } from './house'
+import { casaSubtotal, houseTemplate, lineCost, linePrice, vaAparte } from './house'
 import { quoterSettings } from './quoter'
 import type { Business, HouseLine, HouseTemplate, Quote } from './types'
 
@@ -39,7 +39,7 @@ export async function saveHouseTemplate(businessId: string, name: string, lines:
   if (!n) throw new Error('Ponle nombre a la plantilla')
   if (!lines.length) throw new Error('La lista está vacía')
   // Se guarda sin notas ni precios a mano: es la forma de la casa, no la cotización de un cliente.
-  const clean = lines.map(({ note: _n, manualCents: _m, cobrado: _c, ...l }) => ({ ...l, note: '' }))
+  const clean = lines.map(({ note: _n, manualCents: _m, cobrado: _c, suelto: _s, ...l }) => ({ ...l, note: '' }))
   await db.transaction('rw', db.business, async () => {
     const b = await db.business.get(businessId)
     if (!b) throw new Error('Negocio no encontrado')
@@ -90,17 +90,18 @@ export function moveLine(lines: HouseLine[], id: string, dir: -1 | 1): HouseLine
 /** Descuento sugerido por volumen. */
 export const volumeDiscount = (casas: number) => (casas >= 20 ? 12 : casas >= 10 ? 10 : casas >= 5 ? 7 : casas >= 3 ? 5 : 0)
 
-export function multiHouse(business: Business, lines: HouseLine[], casas: number, descPct: number): { oneCents: number; totalCents: number; savedCents: number; materialCents: number; hours: number; weeks: number } {
-  const n = Math.max(1, Math.round(casas))
+/** `oneCents`: una casa sin descuento. `aparteCents`: lo que va una sola vez entre todas (ya incluido en `totalCents`). */
+export function multiHouse(business: Business, lines: HouseLine[], casas: number, descPct: number): { oneCents: number; aparteCents: number; totalCents: number; savedCents: number; materialCents: number; hours: number; weeks: number } {
+  const n = Math.max(1, Math.round(casas)), desc = Math.max(0, descPct)
   const on = lines.filter((l) => l.on)
-  const one = houseTotal(business, lines)
-  const gross = one * n
-  const total = Math.round(gross * (1 - Math.max(0, descPct) / 100))
+  const veces = (l: HouseLine) => (l.suelto ? 1 : n), aparte = (l: HouseLine) => vaAparte(l, n)
+  const suma = (ls: HouseLine[]) => ls.reduce((s, l) => s + linePrice(business, l, on).cents * veces(l), 0)
+  const total = casaSubtotal(business, on, n, desc)
   let hours = 0, material = 0
-  for (const l of on) { const c = lineCost(business, l, on); hours += c.hours; material += c.materialCents }
+  for (const l of on) { const c = lineCost(business, l, on); hours += c.hours * veces(l); material += c.materialCents * veces(l) }
   const { cfg } = quoterSettings(business)
   const perWeek = Math.max(1, (cfg.hDia || 8) * 6)
-  return { oneCents: one, totalCents: total, savedCents: gross - total, materialCents: material * n, hours: Math.round(hours * n), weeks: Math.round(((hours * n) / perWeek) * 10) / 10 }
+  return { oneCents: Math.round(suma(on.filter((l) => !aparte(l))) / n), aparteCents: casaSubtotal(business, on, n, desc, aparte), totalCents: total, savedCents: suma(on) - total, materialCents: material, hours: Math.round(hours), weeks: Math.round((hours / perWeek) * 10) / 10 }
 }
 
 // ── Precio por m² de casa ───────────────────────────────────────────────────────────────────────────────────────────

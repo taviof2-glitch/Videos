@@ -533,6 +533,8 @@ export interface QuoteJob {
   rotate?: boolean
   /** El acomodo con que se está cortando esta obra: se guarda con la primera marca para que las hojas ya no se muevan. */
   sheetPlan?: import('./sheetPlan').SavedPlan & { /** La hoja y el disco de ese día: aunque cambien en «Mis costos», una obra empezada no se mueve. */ hoja?: import('./bases').SheetSpec }
+  /** La primera marca se hizo ya con los escritorios y clósets sencillos de la lista entre sus piezas: siguen contando. Las obras empezadas antes no lo traen. */
+  conSueltas?: boolean
   /** Avance de cada pieza del despiece (clave = número de etiqueta): 1 cortada, 2 enchapada, 3 armada. */
   pieceState?: Record<string, number>
   /** Pasos de la hoja de armado ya palomeados (su lugar en la lista, desde 0). */
@@ -812,6 +814,11 @@ export interface HouseLine {
   corners?: number
   /** Cajas o paquetes en que se lleva (para las etiquetas). */
   cajas?: number
+  /**
+   * En varias casas iguales: `qty` es el total de todas juntas, no por casa (lo que se agregó o se contó a mano en la cotización).
+   * Se conserva aunque sea una sola casa, para que no se multiplique si después son más.
+   */
+  suelto?: boolean
   /** Solo al reabrir una casa guardada (no se guarda): lo que ya se cobró por el renglón, que se respeta mientras siga igual. */
   cobrado?: { cents: number; de: string; titulo: string; casas: string; item: import('./quotes').QuoteItemInput }
 }

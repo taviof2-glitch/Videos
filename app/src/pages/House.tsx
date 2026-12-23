@@ -10,7 +10,7 @@ import { shrinkPhoto } from '../ui/photoShrink'
 import { escHtml, openPrint } from '../ui/printHtml'
 import DateInput from '../ui/DateInput'
 import { getContact } from '../data/contacts'
-import { abrirCasa, casaDeHoy, doorCut, houseTemplate, houseText, houseTotal, linePrice, lineQty, newHouseLine, saveHouseQuote, viajeCents, type Viaje } from '../data/house'
+import { abrirCasa, casaDeHoy, casaSubtotal, doorCut, faltaPrecio, houseTemplate, houseText, linePrice, lineQty, newHouseLine, saveHouseQuote, trabajosTexto, vaAparte, viajeCents, type Viaje } from '../data/house'
 import { formatMoney, parseMoney } from '../data/money'
 import { quoterSettings } from '../data/quoter'
 import { getQuote, getQuoteItems, listQuotes } from '../data/quotes'
@@ -78,10 +78,9 @@ export default function House({ business }: { business: Business }) {
   const nCasas = Math.max(1, Math.round(num(casas)))
   const descPct = nCasas > 1 ? (desc.trim() ? Math.max(0, Math.min(50, num(desc))) : volumeDiscount(nCasas)) : 0
   const multi = multiHouse(business, lines, nCasas, descPct)
-  const subDe = (ls: HouseLine[]) => (nCasas > 1 ? multiHouse(business, ls, nCasas, descPct).totalCents : houseTotal(business, ls))
-  const sub = nCasas > 1 ? multi.totalCents : houseTotal(business, lines)
+  const sub = multi.totalCents
   const travel = viajeCents(business, num(km), viaje)
-  const perM2 = num(m2) > 0 ? Math.round(houseTotal(business, lines) / num(m2)) : 0
+  const perM2 = num(m2) > 0 ? Math.round(multi.oneCents / num(m2)) : 0
   const avgM2 = allQuotes ? pricePerM2(allQuotes) : { avgCents: 0, n: 0 }
   const own = listHouseTemplates(business)
   const days = installPlan(business, lines, start, cfg.hDia || 8, Math.max(5, Math.min(100, num(instPct) || 25)))
@@ -120,7 +119,7 @@ export default function House({ business }: { business: Business }) {
   const conIva = (c: number) => Math.round(c * (iva ? 1 + ivaRate / 100 : 1))
   const total = conIva(sub + travel)
   // Una casa guardada conserva lo que ya se cobró; si hoy sale en otra cosa, se dice.
-  const hoy = quoteId ? conIva(subDe(casaDeHoy(lines)) + viajeCents(business, num(km))) : total
+  const hoy = quoteId ? conIva(casaSubtotal(business, casaDeHoy(lines), nCasas, descPct) + viajeCents(business, num(km))) : total
   const on = lines.filter((l) => l.on)
   const ADD: [string, string][] = [['puerta', 'Puerta'], ['closet', 'Closet'], ['cocina_inf', 'Cocina: bajos'], ['cocina_sup', 'Alacenas'], ['tv', 'Mueble de TV'], ['barra', 'Barra'], ['otro', 'Mueble de baño'], ['otro', 'Otro']]
   const extra = Object.entries(types).filter(([k]) => !ADD.some(([t]) => t === k) && k !== 'otro').map(([k, t]) => [k, t.n] as [string, string])
@@ -137,7 +136,7 @@ export default function House({ business }: { business: Business }) {
   /** Lleva a lo que no dejó guardar: el nombre del cliente o el renglón prendido que no tiene precio. */
   function showWhatFails() {
     if (!customer.trim()) { const el = document.getElementById('casa-cliente'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus({ preventScroll: true }); return }
-    const zero = lines.find((l) => l.on && linePrice(business, l, lines).cents <= 0)
+    const zero = lines.find((l) => faltaPrecio(business, l, lines))
     if (!zero) return
     const room = byRoom(business, lines).find((g) => g.lines.some((l) => l.id === zero.id))?.room
     if (room !== undefined) setClosed((c) => { const n = new Set(c); n.delete(room); return n })
@@ -204,10 +203,10 @@ export default function House({ business }: { business: Business }) {
           <section key={l.id} id={`casa-${l.id}`} className={`card form house-line ${l.on ? '' : 'off'}`}>
             <div className="row-between">
               <label className="check house-head"><input type="checkbox" checked={l.on} aria-label={`Se pone: ${l.name}`} onChange={(e) => set(l.id, { on: e.target.checked })} /><span>{l.name || 'Mueble'}</span></label>
-              <strong className="house-price">{l.on ? (p.cents > 0 ? money(p.cents) : 'Falta precio') : 'No va'}</strong>
+              <strong className="house-price">{l.on ? (faltaPrecio(business, l, lines) ? 'Falta precio' : money(p.cents)) : 'No va'}</strong>
               <button type="button" className="btn ghost small" aria-label={`Quitar ${l.name}`} onClick={() => setLines(lines.filter((x) => x.id !== l.id))}><X size={16} aria-hidden /></button>
             </div>
-            {editing !== l.id && l.on && <button type="button" className="house-sum" onClick={() => setEditing(l.id)}>{l.ancho > 0 ? `${l.ancho}${l.alto > 0 ? ` × ${l.alto}` : ''} m` : 'Sin medida'}{l.qty > 1 ? ` · ${l.qty} piezas` : ''}{l.note.trim() ? ` · ${l.note.trim()}` : ''} <span className="link">Editar</span></button>}
+            {editing !== l.id && l.on && <button type="button" className="house-sum" onClick={() => setEditing(l.id)}>{l.ancho > 0 ? `${l.ancho}${l.alto > 0 ? ` × ${l.alto}` : ''} m` : 'Sin medida'}{l.qty > 1 ? ` · ${l.qty} piezas` : ''}{vaAparte(l, nCasas) ? ` para las ${nCasas} casas` : ''}{l.note.trim() ? ` · ${l.note.trim()}` : ''} <span className="link">Editar</span></button>}
             {editing === l.id && <div className="house-tools">
               <button type="button" className="link" onClick={() => setLines(duplicateLine(lines, l.id))}><Copy size={16} aria-hidden /> Otro igual</button>
               <button type="button" className="link" aria-label="Subir" onClick={() => setLines(moveLine(lines, l.id, -1))}><ArrowUp size={18} aria-hidden /></button>
@@ -221,7 +220,7 @@ export default function House({ business }: { business: Business }) {
                 <div className="house-nums">
                   <label>Ancho (m)<input defaultValue={l.ancho || ''} onChange={(e) => set(l.id, { ancho: num(e.target.value) })} inputMode="decimal" data-unit="m" /></label>
                   <label>Alto (m)<input defaultValue={l.alto || ''} onChange={(e) => set(l.id, { alto: num(e.target.value) })} inputMode="decimal" data-unit="m" /></label>
-                  <label>Cuántos<input defaultValue={l.qty} onChange={(e) => set(l.id, { qty: Math.max(0, Math.round(num(e.target.value))) })} inputMode="numeric" /></label>
+                  <label>{vaAparte(l, nCasas) ? 'En total' : 'Cuántos'}<input defaultValue={l.qty} onChange={(e) => set(l.id, { qty: Math.max(0, Math.round(num(e.target.value))) })} inputMode="numeric" /></label>
                 </div>
                 {l.type === 'puerta' && l.ancho > 0 && l.alto > 0 && <small className="muted">{doorCut(l)}</small>}
                 {kitchen(l.type) && <label>Forma<select value={l.corners ?? 0} onChange={(e) => set(l.id, { corners: +e.target.value || undefined })}><option value={0}>Recta</option><option value={1}>En L (ancho = los dos muros)</option><option value={2}>En U (ancho = los tres muros)</option></select></label>}
@@ -240,7 +239,7 @@ export default function House({ business }: { business: Business }) {
 
       <div className="sticky-total house-bar">
         {err && <p className="error" role="alert">{err}</p>}
-        <span>{on.length} {on.length === 1 ? 'trabajo' : 'trabajos'}<br /><strong>{money(total)}</strong></span>
+        <span>{trabajosTexto(lines, nCasas)}<br /><strong>{money(total)}</strong></span>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar' : 'Guardar'}</button>
       </div>
 
@@ -265,7 +264,8 @@ export default function House({ business }: { business: Business }) {
         {nCasas > 1 && (
           <ul className="moves">
             <li><span>Cada casa</span><span>{money(Math.round(multi.oneCents * (1 - descPct / 100)))}</span></li>
-            <li><span>{nCasas} casas{descPct ? ` con ${descPct} % menos` : ''}</span><strong>{money(multi.totalCents)}</strong></li>
+            <li><span>{nCasas} casas{descPct ? ` con ${descPct} % menos` : ''}</span><strong>{money(multi.totalCents - multi.aparteCents)}</strong></li>
+            {multi.aparteCents > 0 && <li><span>Aparte, una sola vez</span><span>{money(multi.aparteCents)}</span></li>}
             {multi.savedCents > 0 && <li><span>Le ahorras al cliente</span><span>{money(multi.savedCents)}</span></li>}
             <li><span>Material de todas</span><span>{money(multi.materialCents)}</span></li>
             <li><span>Trabajo</span><span>{multi.hours} h · unas {multi.weeks} semanas</span></li>
@@ -293,14 +293,14 @@ export default function House({ business }: { business: Business }) {
           <label className="check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={iva} onChange={(e) => setIva(e.target.checked)} /><span>Con IVA</span></label>
         </div>
         <ul className="moves">
-          <li><span>{on.length} {on.length === 1 ? 'trabajo' : 'trabajos'}{nCasas > 1 ? ` × ${nCasas} casas` : ''}</span><span>{money(sub)}</span></li>
+          <li><span>{trabajosTexto(lines, nCasas)}</span><span>{money(sub)}</span></li>
           {travel > 0 && <li><span>Traslado</span><span>{money(travel)}</span></li>}
           {iva && <li><span>IVA {ivaRate}%</span><span>{money(total - sub - travel)}</span></li>}
         </ul>
         <p className="present-total"><span>Total</span><strong>{money(total)}</strong></p>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar como cotización'}</button>
         <div className="quick">
-          <a className="btn ghost" href={whatsappLink(houseText(business, customer, lines, money))} target="_blank" rel="noopener noreferrer">Mandarme la lista</a>
+          <a className="btn ghost" href={whatsappLink(houseText(business, customer, lines, money, nCasas, descPct))} target="_blank" rel="noopener noreferrer">Mandarme la lista</a>
           {!quoteId && <button type="button" className="btn ghost" onClick={() => { setLines(blankHouse()); setCustomer(''); setPhone(''); setKm('0'); setM2(''); setCasas('1'); setDesc(''); setMsg('Lista nueva con lo de una casa típica.') }}>Empezar de nuevo</button>}
         </div>
         {msg && <p className="success" role="status">{msg}</p>}
