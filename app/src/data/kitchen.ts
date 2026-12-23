@@ -1,6 +1,7 @@
 // Asistente de cocinas: reparte cada pared en módulos de medidas estándar (máximo 1 m) respetando fregadero, estufa y refri,
 // y avisa de los errores de diseño más comunes. Medidas en mm.
 import type { BaseOpts, BaseState } from './bases'
+import { cmTexto } from './medida'
 
 export type Forma = 'lineal' | 'L' | 'U' | 'paralela'
 export type Pared = 'A' | 'B' | 'C'
@@ -280,8 +281,9 @@ export function kitchenWarnings(k: KitchenState): string[] {
   return out
 }
 
-export function kitchenTitle(k: KitchenState): string {
+/** «Cocina en L 300 + 180 cm». En milímetros solo para reconocer lo ya guardado. */
+export function kitchenTitle(k: KitchenState, u: 'cm' | 'mm' = 'cm'): string {
   const ws = walls(k)
   const forma = k.forma === 'lineal' ? 'lineal' : k.forma === 'paralela' ? 'paralela' : `en ${k.forma}`
-  return `Cocina ${forma} ${ws.map((w) => k.paredes[w]).join(' + ')} mm`
+  return `Cocina ${forma} ${ws.map((w) => (u === 'cm' ? cmTexto(k.paredes[w]) : k.paredes[w])).join(' + ')} ${u}`
 }

@@ -312,7 +312,7 @@ export default function WorkCuts({ item, business, onError }: { item: JobItem; b
         <small className="muted">Va el despiece completo tal como está aquí (con tus correcciones), para acomodarlo en SketchCut PRO.{offs.length ? ' Cada retazo escogido va en su propio archivo, con sus piezas.' : ''}</small>
         {sent && <p className="wm-sct-msg" role="status">{sent}</p>}
       </div>
-      <JobOffcuts item={item} business={business} sheets={plan.sheets} onError={onError} />
+      <JobOffcuts item={item} business={business} plan={plan} onError={onError} />
       <div className="wm-dir">
         <small className="muted">Sentido de los cortes (todos van derechos, de orilla a orilla)</small>
         <div className="chips" role="group" aria-label="Sentido de los cortes">

@@ -15,7 +15,7 @@ import type { Cot } from './useCotizador'
 
 const Furniture3D = lazy(() => import('../Furniture3D'))
 const plural = (n: number, uno: string, varios = `${uno}s`) => `${n} ${n === 1 ? uno : varios}`
-const VISTA = 'houselite-vista-mueble', MUESTRA = 6
+const VISTA = 'houselite-vista-mueble', MUESTRA = 4
 type Vista = 'dibujo' | '3d'
 
 /** El mueble de un vistazo: dibujo (o 3D), sus piezas con medida y sus hojas. Se acuerda de la última vista. */

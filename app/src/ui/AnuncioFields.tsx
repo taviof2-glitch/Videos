@@ -1,7 +1,8 @@
 import { useId } from 'react'
 import { formatMoney } from '../data/money'
-import { ANUNCIO_KINDS, BASE_LABEL, LETRA_LABEL, anuncio, letterCount, textWidth, type AnuncioBase, type AnuncioKind, type AnuncioLetra, type AnuncioSpec } from '../data/anuncio'
+import { ANUNCIO_KINDS, DEFAULT_ANUNCIO, BASE_LABEL, LETRA_LABEL, anuncio, letterCount, textWidth, type AnuncioBase, type AnuncioKind, type AnuncioLetra, type AnuncioSpec } from '../data/anuncio'
 import LiveNum from './LiveNum'
+import { Medida } from './MedFields'
 
 const GOLD = '#c9a13b', DARK = '#2b2b2b', PLATE = '#fbf6ea', WALL = '#b99672'
 
@@ -57,31 +58,34 @@ export default function AnuncioFields({ spec: s, onChange, currency, showCosts }
   const neon = s.kind === 'neon'
   const money = (p: number) => formatMoney(Math.round(p * 100), currency)
   const field = (k: keyof AnuncioSpec, label: string) => <label>{label}<LiveNum value={Number(s[k] ?? 0)} onChange={(n) => onChange({ ...s, [k]: n })} /></label>
+  const cm = (k: 'ancho' | 'alto' | 'letraAlto' | 'letra2Alto' | 'logoAncho' | 'logoAlto', label: string, de: [number, number]) => <Medida label={label} de={de} siempre={DEFAULT_ANUNCIO[k]} v={s[k]} on={(n) => onChange({ ...s, [k]: n })} />
   const text = (k: 'texto' | 'texto2', label: string, ph: string) => <label>{label}<input value={s[k]} onChange={(e) => onChange({ ...s, [k]: e.target.value })} placeholder={ph} maxLength={60} autoCapitalize="characters" /></label>
-  const chips = <T extends string>(label: string, opts: Record<T, string>, v: T, set: (v: T) => void) => <div className="chips wrap" role="group" aria-label={label}>{(Object.keys(opts) as T[]).map((k) => <button key={k} type="button" className={`chip ${v === k ? 'on' : ''}`} aria-pressed={v === k} onClick={() => set(k)}>{opts[k]}</button>)}</div>
+  const elige = <T extends string>(label: string, opts: Record<T, string>, v: T, set: (v: T) => void) => <label>{label}<select value={v} onChange={(e) => set(e.target.value as T)}>{(Object.keys(opts) as T[]).map((k) => <option key={k} value={k}>{opts[k]}</option>)}</select></label>
+  const chips = <T extends string>(label: string, opts: Record<T, string>, v: T, set: (v: T) => void) => <div className="chips scroll-x" role="group" aria-label={label}>{(Object.keys(opts) as T[]).map((k) => <button key={k} type="button" className={`chip ${v === k ? 'on' : ''}`} aria-pressed={v === k} onClick={() => set(k)}>{opts[k]}</button>)}</div>
   return (
-    <fieldset className="desk-box">
+    <fieldset className="grupo">
       <legend>Anuncio o logo <small className="muted">(con o sin luz LED)</small></legend>
       {chips('Qué anuncio es', Object.fromEntries((Object.keys(ANUNCIO_KINDS) as AnuncioKind[]).map((k) => [k, ANUNCIO_KINDS[k].corto])) as Record<AnuncioKind, string>, s.kind, (kind) => onChange({ ...s, kind }))}
-      <div className="tapiz-big"><AnuncioSketch spec={s} /></div>
-      {K.base && <div className="two">{field('ancho', 'Ancho del anuncio (cm)')}{field('alto', 'Alto del anuncio (cm)')}</div>}
-      {text('texto', 'Texto grande', 'Ej. NOVATERRA')}
-      {letterCount(s.texto) > 0 && field('letraAlto', 'Alto de la letra grande (cm)')}
-      {text('texto2', 'Segundo renglón (si lleva)', 'Ej. FRACCIONAMIENTO')}
-      {letterCount(s.texto2) > 0 && field('letra2Alto', 'Alto de la letra chica (cm)')}
+      <div className="tapiz-big"><AnuncioSketch spec={s} size={200} /></div>
+      {K.base && <div className="two">{cm('ancho', 'Ancho del anuncio', [20, 500])}{cm('alto', 'Alto del anuncio', [10, 300])}</div>}
+      <div className="anuncio-texto">{text('texto', 'Texto grande', 'Ej. NOVATERRA')}{letterCount(s.texto) > 0 && cm('letraAlto', 'Alto de letra', [2, 150])}</div>
+      <div className="anuncio-texto">{text('texto2', 'Segundo renglón', 'Si lleva')}{letterCount(s.texto2) > 0 && cm('letra2Alto', 'Alto de letra', [1.5, 150])}</div>
       <label className="check"><input type="checkbox" checked={s.logo} onChange={(e) => onChange({ ...s, logo: e.target.checked })} /><span>Lleva logo o emblema {neon ? 'en neón' : 'en relieve'}</span></label>
-      {s.logo && <div className="two">{field('logoAncho', 'Ancho del logo (cm)')}{field('logoAlto', 'Alto del logo (cm)')}</div>}
-      {s.kind === 'placa_luz' && (<><small className="muted">De qué es la placa</small>{chips('Material de la placa', BASE_LABEL, s.base, (base: AnuncioBase) => onChange({ ...s, base }))}</>)}
-      {!neon && (<><small className="muted">De qué son las letras{s.logo ? ' y el logo' : ''}</small>{chips('Material de las letras', LETRA_LABEL, s.letras, (letras: AnuncioLetra) => onChange({ ...s, letras }))}</>)}
+      {s.logo && <div className="two">{cm('logoAncho', 'Ancho del logo', [5, 300])}{cm('logoAlto', 'Alto del logo', [5, 300])}</div>}
+      {!neon && <div className={s.kind === 'placa_luz' ? 'two' : 'grupo'}>
+        {s.kind === 'placa_luz' && elige('La placa es de', BASE_LABEL, s.base, (base: AnuncioBase) => onChange({ ...s, base }))}
+        {elige(s.logo ? 'Letras y logo de' : 'Las letras son de', LETRA_LABEL, s.letras, (letras: AnuncioLetra) => onChange({ ...s, letras }))}
+      </div>}
       {!neon && s.kind !== 'letras_halo' && s.letras !== 'pvc' && <label className="check"><input type="checkbox" checked={s.cuerpo} onChange={(e) => onChange({ ...s, cuerpo: e.target.checked })} /><span>Letras con cuerpo de PVC por atrás (resaltan más)</span></label>}
       <label className="check"><input type="checkbox" checked={s.instalar} onChange={(e) => onChange({ ...s, instalar: e.target.checked })} /><span>Va instalado en el lugar</span></label>
-      {'error' in r ? <p className="note-box bad">{r.error}</p> : (<>
+      {/* Sin texto ni logo, lo que falta ya lo dice la barra del precio. */}
+      {'error' in r ? (s.logo || letterCount(s.texto + s.texto2) > 0) && <p className="note-box bad">{r.error}</p> : (<>
         <p className="note-box">{r.ancho} × {r.alto} cm{r.letras ? ` · ${r.letras} letras` : ''}{r.ledM ? ` · ${r.ledM} m de LED` : ''} · {r.horas} h{showCosts ? ` · material ${money(r.materialPesos)}` : ''}</p>
-        <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
-        <details className="mini-fold"><summary>Lo que lleva ({r.partes.length})</summary>
+        <details className="mini-fold"><summary>Lo que lleva y notas ({r.partes.length})</summary>
           <div className="table-scroll"><table className="cut-table"><thead><tr><th>Material</th><th>Cuánto</th>{showCosts && <th>Costo</th>}</tr></thead><tbody>
             {r.partes.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.qty} {p.unit}</td>{showCosts && <td>{money(p.pesos)}</td>}</tr>)}
           </tbody></table></div>
+          <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
         </details>
       </>)}
       <details className="mini-fold"><summary>Precios de materiales y horas</summary>

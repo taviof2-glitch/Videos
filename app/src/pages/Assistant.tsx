@@ -2,12 +2,12 @@ import { loadAct, loadChat, saveAct, saveChat } from '../ui/chatKeep'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Camera, Mic, Send, Sparkles, Square, Volume2, VolumeX } from 'lucide-react'
-import { businessContext, clavesParaCotizar, executeSale, prepararCotizacion, textoEnPantalla, type EnCotizador, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
+import { businessContext, clavesParaCotizar, executeSale, precioDicho, prepararCotizacion, textoEnPantalla, type EnCotizador, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
 import { ACTION_TYPES, prepareAction, type AppAction, type Prepared } from '../data/actions'
 import { formatMoney } from '../data/money'
-import { itemKey, type QLine, type QuoterForm } from '../data/quoter'
-import { peekQuoteInbox, putQuoteInbox, type QuoteInbox } from '../data/quoteInbox'
-import { loadQuoterDraft } from '../ui/quoterDraft'
+import { itemKey, quoterSettings, type QLine, type QuoterForm } from '../data/quoter'
+import { esOtroCliente, peekQuoteInbox, putQuoteInbox, type QuoteInbox } from '../data/quoteInbox'
+import { calcular, IVA_RATE, leerBorrador, loadQuoterDraft, todoDe } from '../ui/quoterDraft'
 import { dayKey } from '../data/dates'
 import type { Business } from '../data/types'
 import { listProducts } from '../data/products'
@@ -27,10 +27,10 @@ const IDEAS = ['Cotiza un clóset de ', 'Agrega una venta de ', '¿Qué tengo en
 const kept = new Map<string, ChatMessage[]>()
 
 /** Lo que hay en el Cotizador en este momento: lo que va llegando o lo que quedó en pantalla. */
-function enCotizador(businessId: string): EnCotizador & { form?: QuoterForm; lines: QLine[]; cliente: string } {
-  const d = loadQuoterDraft(businessId)
+function enCotizador(business: Business): EnCotizador & { form?: QuoterForm; lines: QLine[]; cliente: string } {
+  const businessId = business.id, d = loadQuoterDraft(businessId), iva = d.iva === true ? IVA_RATE : 0
   const llega = peekQuoteInbox(businessId)?.items[0]
-  if (llega?.kind === 'form') return { form: llega.form, cliente: typeof d.customer === 'string' ? d.customer : '', lines: Array.isArray(d.lines) ? (d.lines as QLine[]) : [] }
+  if (llega?.kind === 'form') return { form: llega.form, iva, cliente: typeof d.customer === 'string' ? d.customer : '', lines: Array.isArray(d.lines) ? (d.lines as QLine[]) : [] }
   let form = d.form && typeof d.form === 'object' ? (d.form as QuoterForm) : undefined
   let lines = Array.isArray(d.lines) ? (d.lines as QLine[]) : []
   // Lo de pantalla ya está en la lista: se cuenta una vez. Si la cotización lleva solo la lista, ese mueble no es parte de ella.
@@ -40,7 +40,13 @@ function enCotizador(businessId: string): EnCotizador & { form?: QuoterForm; lin
     else form = undefined
   }
   const mine = d.mine && typeof d.mine === 'object' ? (d.mine as EnCotizador['mine']) : undefined
-  return { form, lines, cliente: typeof d.customer === 'string' ? d.customer : '', ...(typeof d.quoteId === 'string' && { quoteId: d.quoteId }), ...(mine && mine.cents > 0 && { mine }) }
+  // Lo que suma hoy, con la misma cuenta de la pantalla. Recién abierto no hay nada a qué agregarle.
+  let sumaCents: number | undefined
+  if (form || lines.length) {
+    const k = quoterSettings(business), e = leerBorrador(d, k), c = calcular(e, k)
+    if (!c.pristine || d.elegido === true || e.lines.length) sumaCents = todoDe(e, d.elegido === true ? { ...c, pristine: false } : c, k).reduce((s, l) => s + l.priceCents, 0)
+  }
+  return { form, lines, iva, ...(sumaCents !== undefined && { sumaCents }), cliente: typeof d.customer === 'string' ? d.customer : '', ...(typeof d.quoteId === 'string' && { quoteId: d.quoteId }), ...(mine && mine.cents > 0 && { mine }) }
 }
 type PorAbrir = Omit<QuoteInbox, 'v' | 'id' | 'at'>
 const SIN_ESPACIO = 'Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.'
@@ -145,15 +151,15 @@ export default function Assistant({ business }: { business: Business }) {
       const ids = (t: string) => t.match(/\[[0-9a-f]{8}\]/g) ?? []
       if (!contextRef.current || ids(fresh).some((id) => !contextRef.current!.includes(id))) contextRef.current = `${fresh}\n${clavesParaCotizar(business)}`
       const context = contextRef.current
-      const hay = enCotizador(business.id)
+      const hay = enCotizador(business)
       const answer = await askAssistant(next, context, { cotiza: true, borrador: textoEnPantalla(business, hay.form, hay.cliente, hay.lines) })
       const act = answer.action
       if (act && (act.type as string) === 'cotizar_mueble') {
         const c = await prepararCotizacion(business, act, q, hay.form, hay)
         if (!c) { setMessages([...next, { role: 'assistant', content: answer.text }]); return }
         const abre = c.abrir && !!c.inbox && aqui.current === '/asistente'
-        if (abre && !putQuoteInbox(business.id, c.inbox!)) { setMessages([...next, { role: 'assistant', content: c.texto }]); setProblem(SIN_ESPACIO); return }
-        setMessages([...next, { role: 'assistant', content: `${c.texto}${abre ? ' Ya está en el Cotizador.' : ''}` }])
+        if (abre && !putQuoteInbox(business.id, c.inbox!)) { setMessages([...next, { role: 'assistant', content: c.sinAbrir ?? c.texto }]); setProblem(SIN_ESPACIO); return }
+        setMessages([...next, { role: 'assistant', content: `${abre ? c.texto : c.sinAbrir ?? c.texto}${abre ? ' Ya está en el Cotizador.' : ''}` }])
         if (abre) navigate('/cotizador')
         else { tarjetaDe(c.lines, c.inbox); saveAct(business.id, { ...act, pregunta: q, tarjeta: { lines: c.lines, inbox: c.inbox } }) }
         return
@@ -210,7 +216,7 @@ export default function Assistant({ business }: { business: Business }) {
       if (clase === 'otro' || clase === 'ticket') { di(`No vi nada que cotizar.${g.explanation ? ` ${g.explanation}` : ''}`); return }
       const entrada = await fotoAEntrada(g, business, products, clase === 'chat' ? 'chat' : 'foto')
       if (!entrada) { di('No pude armar ese mueble. Dime qué es y sus medidas.'); return }
-      const precio = formatMoney(entrada.precioVistoCents, business.currency), texto = `${entrada.entendi}. Sale en ${precio}.`
+      const enPantalla = enCotizador(business), precio = precioDicho(entrada.precioVistoCents, business.currency, esOtroCliente(enPantalla.cliente, entrada.client?.nombre) ? 0 : enPantalla.iva), texto = `${entrada.entendi}. Sale en ${precio}.`
       const abre = aqui.current === '/asistente'
       if (abre && !putQuoteInbox(business.id, entrada)) { di(texto); setProblem(SIN_ESPACIO); return }
       di(`${texto}${abre ? ' Ya está en el Cotizador.' : ''}`)

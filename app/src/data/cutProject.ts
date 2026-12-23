@@ -3,7 +3,7 @@
 // perforado) y exporta el archivo para subirlo al proveedor (formato JSON de Cortecloud), CSV y etiquetas. Medidas en mm.
 import { db } from './db'
 import { removeDoc, saveDoc } from './docs'
-import type { BPiece } from './bases'
+import { writeSct, type BPiece } from './bases'
 import { optimize, usefulOffcuts, type OptLayout } from './cutOptimizer'
 import { lectorPlan } from './cutlist'
 import type { QuoterConfig } from './quoter'
@@ -11,7 +11,10 @@ import type { SavedPlan } from './sheetPlan'
 
 export type Edge = '' | 'D' | 'G'
 export type CutMaterial = { id: string; name: string; /** De qué es, como lo dicen las piezas de la obra (madera, mdf…). */ tabla?: string; esp: number; l: number; a: number; /** Precio de la hoja ($). */ price: number; /** Con veta: las piezas no se giran. */ veta: boolean; /** El mueble trae otro igual, liso (ver `Tabla.aparte`). */ aparte?: boolean; /** Retazos u hojas que ya tienes de este material (mm): se usan primero y no se cobran. */ stock?: StockSheet[] }
-export type StockSheet = { l: number; a: number; q: number }
+/** `duda`: viene de la retacera y no se sabe por dónde corre su veta. `de`: cuál es en la retacera. */
+export type StockSheet = { l: number; a: number; q: number; duda?: true; de?: string }
+/** Los retazos que ya se pueden usar: con veta, solo los que se sabe por dónde les corre. */
+export const stockDe = (m: CutMaterial) => (m.veta ? m.stock?.filter((s) => !s.duda) : m.stock)
 export type Unit = 'mm' | 'cm' | 'in'
 export type CutPiece = {
   id: string; name: string; materialId: string; l: number; a: number; qty: number
@@ -105,6 +108,19 @@ export type CutQuote = { plans: MaterialPlan[]; /** Metros de sierra y cortes de
 
 const r1 = (x: number) => Math.round(x * 10) / 10
 
+/**
+ * Las hojas de un material para SketchCut: un archivo con las hojas nuevas y uno por cada retazo, con su medida. El
+ * archivo solo sabe de un tamaño de hoja: con los retazos adentro, SketchCut los contaría como hojas enteras.
+ */
+export function planSct(pl: Pick<MaterialPlan, 'material' | 'pieces' | 'layout'>, refile: number, base: string): { name: string; text: string }[] {
+  const idx = pl.pieces.map((_, i) => i), { sheets } = pl.layout, de = (hojas: typeof sheets, size: { l: number; a: number }) => writeSct(pl.pieces, { sheets: hojas, tooBig: [] }, idx, size, refile, pl.material.veta)
+  const nuevas = sheets.filter((s) => !s.size), retazos = sheets.filter((s) => s.size)
+  return [
+    ...(nuevas.length ? [{ name: `${base}.sct`, text: de(nuevas, { l: pl.material.l, a: pl.material.a }) }] : []),
+    ...retazos.map((s, n) => ({ name: `${base}-retazo-${n + 1}-${Math.round(s.size!.l) / 10}x${Math.round(s.size!.a) / 10}cm.sct`, text: de([s], s.size!) })),
+  ]
+}
+
 /** Optimiza por material y saca el costo de todo: tableros, cubrecanto y servicios. */
 export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, refile: number): CutQuote {
   const plans: MaterialPlan[] = []
@@ -114,16 +130,16 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
     if (!list.length) continue
     const pieces: BPiece[] = list.map((x) => ({ n: x.name || 'Pieza', ...cutSize(p, x), q: x.qty, e: edgeStr(x), ...(x.fiel && { fiel: true as const }) }))
     const idx = pieces.map((_, i) => i), hoja = { l: m.l, a: m.a, sierra: p.sierra ?? sierra, refile: m.esp <= 6 ? 0 : (p.refile ?? refile) }
-    const o = { lock: list.map((x) => !!x.fijo), turn: list.map((x) => x.giro), goal: p.goal, stock: m.stock }
+    const o = { lock: list.map((x) => !!x.fijo), turn: list.map((x) => x.giro), goal: p.goal, stock: stockDe(m) }
     const lector = lectorPlan(pieces, idx, hoja, { ...o, mode: p.dir, veta: m.veta })
     // El que ya se vio en el Cotizador o la obra; si no hay, el completo de siempre, que se queda para las demás pantallas.
-    const layout: OptLayout = lector.visto(p.sheetPlan) ?? lector.recuerda(optimize(pieces, idx, hoja, m.veta, false, { ...o, dir: p.dir }))
+    const layout: OptLayout = lector.visto(p.sheetPlan) ?? lector.recuerda(optimize(pieces, idx, hoja, m.veta, false, { ...o, dir: p.dir, ...(m.veta && o.stock?.some((s) => s.l < s.a) && { exacto: true }) }))
     const stockUsed = layout.sheets.filter((sh) => sh.size).length
     // Hojas a comprar = las que sí se dibujan. Lo que no cabe en la hoja no se cobra como hoja: se avisa aparte.
     const sheets = layout.sheets.length - stockUsed
     const usedMm2 = layout.sheets.reduce((s, sh) => s + sh.placed.reduce((a, q) => a + q.w * q.h, 0), 0)
     const totalMm2 = layout.sheets.reduce((s, sh) => s + (sh.size ? sh.size.l * sh.size.a : m.l * m.a), 0)
-    plans.push({ material: m, pieces, ids: list.map((x) => x.id), layout, sheets, stockUsed, usedPct: totalMm2 ? Math.round((usedMm2 / totalMm2) * 100) : 0, wasteM2: Math.round((totalMm2 - usedMm2) / 10000) / 100, offcuts: usefulOffcuts(layout.sheets.flatMap((sh) => sh.free)) })
+    plans.push({ material: m, pieces, ids: list.map((x) => x.id), layout, sheets, stockUsed, usedPct: totalMm2 ? Math.round((usedMm2 / totalMm2) * 100) : 0, wasteM2: Math.round((totalMm2 - usedMm2) / 10000) / 100, offcuts: usefulOffcuts(layout.sheets.flatMap((sh) => sh.free), undefined, undefined, m.veta) })
     for (const x of list) {
       const { L, A } = ladosDe(x)
       for (const [side, len] of [[x.c1, L], [x.c2, L], [x.l1, A], [x.l2, A]] as const) { if (side === 'D') edgeD += (len * x.qty) / 1000; if (side === 'G') edgeG += (len * x.qty) / 1000 }

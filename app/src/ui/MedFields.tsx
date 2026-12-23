@@ -67,12 +67,18 @@ export function CampoCm({ label, mm, onChange, rango = [1, 6000], normal, aviso,
         <small aria-hidden>cm</small>
       </span>
       {nota && <small id={hint} className={aviso ? `hint ${error ? 'error' : 'field-warn'}` : 'muted mm-eq'} role={aviso ? (error ? 'alert' : 'note') : undefined}>{nota}</small>}
-      {otra && <button type="button" className="chip otra-medida" onClick={() => pon(campoCon(otra), true)}>¿Son {cmTexto(otra)} cm?</button>}
+      {/* Sin soltar el campo al apretar: si se sale antes, la medida se aplica, el botón se mueve y el toque se pierde. */}
+      {otra && <button type="button" className="chip otra-medida" onMouseDown={(e) => e.preventDefault()} onClick={() => pon(campoCon(otra), true)}>¿Son {cmTexto(otra)} cm?</button>}
     </label>
   )
 }
 /** Lo de siempre para una medida fuera de lo normal en los trabajos que no traen plantilla. */
 export const pasaDe = (mm: number, [min, max]: [number, number]): string | undefined => (mm > max ? `Más de lo normal (${cmTexto(max)} cm). Revisa.` : mm > 0 && mm < min ? `Menos de lo normal (${cmTexto(min)} cm). Revisa.` : undefined)
+
+/** Una medida que se guarda en centímetros, con lo normal (cm) y su aviso si se pasa. `siempre`: la medida con la que nace. */
+export const Medida = ({ label, v, on, de: [min, max], siempre, nombre }: { label: ReactNode; v: number; on: (cm: number) => void; de: [number, number]; siempre?: number; nombre?: string }) => (
+  <CampoCm label={label} nombre={nombre} rango={[min * 10, max * 10]} normal={siempre && siempre * 10} aviso={v > 0 ? pasaDe(v * 10, [min * 10, max * 10]) : 'Falta esta medida.'} error={!(v > 0)} mm={v * 10} onChange={(mm) => on(mm / 10)} />
+)
 
 /** Un conteo con − y +. También se puede escribir. */
 export function Contador({ label, n, onChange, min = 0, max = 40, wide, id: suyo }: { id?: string; label: string; n: number; onChange: (n: number) => void; min?: number; max?: number; wide?: boolean }) {
@@ -124,7 +130,7 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos }: { /
       <div className="three cm-tres">
         {mide('largo', 'Largo')}
         {mide('alto', 'Alto')}
-        {closet ? <label><span>Fondo</span><span className="con-unidad"><input value="60" disabled /><small aria-hidden>cm</small></span></label> : mide('fondo', 'Fondo')}
+        {closet ? <div className="dato-fijo"><span>Fondo</span><span>Siempre 60 cm</span></div> : mide('fondo', 'Fondo')}
       </div>
       {avisos?.largo}{avisos?.alto}{avisos?.fondo}
 

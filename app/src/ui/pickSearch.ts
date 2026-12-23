@@ -5,6 +5,8 @@ const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').t
 const SOBRAN = new Set('a al con de del el en la las lo los mi mis para por que un una uno unos y o mueble muebles grande grandes grandote chico chica chicos chicas mediano mediana nuevo nueva quiero hacer cotizar cm mts metros'.split(' '))
 /** Sin la terminación: «corredizo» y «corredizas» son lo mismo. */
 const raiz = (w: string) => { const s = w.length > 4 ? w.replace(/s$/, '') : w; return s.length > 4 ? s.replace(/[aeo]$/, '') : s }
+/** Lo que lleva un mueble (ya sin terminación): no se exige para encontrarlo. */
+const CUENTAN = new Set(['puert', 'cajon', 'entrepan', 'nivel', 'division', 'espaci', 'hoj', 'pza', 'piez'])
 const partir = (q: string) => norm(q).split(/[^a-z0-9²]+/).filter(Boolean)
 
 /** Qué tanto se parece a lo buscado: menos es mejor; `undefined` si no tiene que ver. */
@@ -22,10 +24,13 @@ function score(i: PickItem, words: string[]): number | undefined {
   if (has(todo)) return 5
   // Como se dice en el taller: «ropero grande», «mueble para tele», «clóset corredizo».
   const claves = utiles(words)
-  return !claves.length ? undefined : has(name, claves) ? 6 : has(named, claves) ? 7 : has(todo, claves) ? 8 : undefined
+  if (!claves.length) return undefined
+  // «Ropero 2 puertas»: cuántas lleva no dice qué mueble es, solo ayuda a ordenar.
+  const duras = claves.filter((w) => !CUENTAN.has(w)), que = duras.length ? duras : claves, mejor = duras.length && has(named, claves) ? 0 : 0.5
+  return has(name, que) ? 6 + mejor : has(named, que) ? 7 + mejor : has(todo, que) ? 8 + mejor : undefined
 }
 /** Las palabras que sí dicen qué es, sin medidas ni terminaciones. */
-const utiles = (words: string[]) => words.filter((w) => !SOBRAN.has(w) && !/^\d+$/.test(w)).map(raiz)
+const utiles = (words: string[]) => words.filter((w) => !SOBRAN.has(w) && !/^\d+(cms?|mm|mts?|m)?$/.test(w)).map(raiz)
 
 const ordena = (items: PickItem[], de: (i: PickItem) => number | undefined): PickItem[] => {
   const seen = new Set<string>()

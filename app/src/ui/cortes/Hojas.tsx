@@ -13,9 +13,17 @@ export type HojasProps = { pieces: BPiece[]; sheet: SheetSpec; fondo?: SheetSpec
 
 /** Un material con sus piezas (`idx`: cuáles de la lista son suyas), su hoja y cómo se acomoda. */
 export type Grupo = { id: string; nombre: string; pieces: (BPiece & { caz?: number })[]; idx: number[]; spec: SheetSpec; opts: PlanOpts; cods: string[]; /** Hojas que ya se cortaron: no se mueven. */ cortadas?: Cortada[] }
-export type Cortada = { /** Su lugar entre las hojas. */ n: number; sheet: Sheet }
+export type Cortada = { /** Su lugar entre las hojas. */ n: number; sheet: Sheet; /** En la obra se empezó y todavía le faltan piezas. */ parte?: true }
 export type Slot = { sig: string; plan: SheetPlan }
 
+/** Hojas enteras y retazos: los retazos no se cuentan como hojas. */
+export const cuantas = (p: Pick<SheetPlan, 'sheets'>) => { const retazos = p.sheets.filter((s) => s.size).length; return { hojas: p.sheets.length - retazos, retazos } }
+/** Lo que se dice al mover una pieza, si cambió el número de hojas o de retazos. */
+export const cambioDeHojas = (antes: { hojas: number; retazos: number }, hay: { hojas: number; retazos: number }) => {
+  if (antes.hojas === hay.hojas && antes.retazos === hay.retazos) return ''
+  const h = hay.hojas === 1 ? '1 hoja' : `${hay.hojas} hojas`, r = hay.retazos ? `${hay.hojas ? ' y ' : ''}${hay.retazos === 1 ? '1 retazo' : `${hay.retazos} retazos`}` : '', d = hay.hojas - antes.hojas
+  return ` Ahora ${hay.hojas + hay.retazos === 1 ? 'es' : 'son'} ${hay.hojas ? h : ''}${r}${d === -1 ? ', una hoja menos' : d === 1 ? ', una hoja más' : ''}.`
+}
 export const lectorDe = (g: Grupo) => lectorPlan(g.pieces, g.idx, g.spec, { ...g.opts, ...(g.cortadas?.length && { fijas: g.cortadas.map((c) => c.sheet) }) })
 const huella = (s: Sheet) => s.placed.map((p) => [p.i, p.x, p.y, p.w, p.h].join(',')).sort().join(';')
 
@@ -114,7 +122,7 @@ export type VisorProps = {
 
 /** Las hojas a pantalla completa: de pie en el teléfono, se pasa de una a otra con el dedo y se acercan. */
 export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm) => String(Math.round(mm * 10) / 10), unidad = 'mm', onCortada, sinPasos, onMano, onVolver, onClose, pie }: VisorProps) {
-  const todas = useMemo(() => grupos.flatMap((g) => { const plan = planes[g.id], ya = plan && lasCortadas(plan, g.cortadas); return (plan?.sheets ?? []).map((s, si) => ({ g, si, s, plan, ya: ya.has(si) })) }), [grupos, planes])
+  const todas = useMemo(() => grupos.flatMap((g) => { const plan = planes[g.id], ya = plan && lasCortadas(plan, g.cortadas); return (plan?.sheets ?? []).map((s, si) => ({ g, si, s, plan, ya: ya.has(si), parte: !!g.cortadas?.[ya.get(si) ?? -1]?.parte })) }), [grupos, planes])
   const [quiere, setAt] = useState(() => Math.max(0, inicio ? todas.findIndex((t) => t.g.id === inicio.id && t.si === inicio.si) : 0))
   const [zoom, setZoom] = useState(1)
   const [pasos, setPasos] = useState(false)
@@ -145,6 +153,8 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
   // Al cerrar, el foco regresa al botón que las abrió.
   const [de] = useState(() => document.activeElement as HTMLElement | null)
   useAtras(true, () => onClose?.())
+  // Dentro de los pasos, «atrás» regresa a las hojas; luego las cierra.
+  useAtras(!!pasos, () => setPasos(false))
   useEffect(() => { const r = document.getElementById('root'), habia = r?.inert; if (r && !habia) r.inert = true; return () => { if (r && !habia) r.inert = false; if (de?.isConnected) de.focus({ preventScroll: true }) } }, [de])
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -179,11 +189,11 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
     if (!mov || !gm || !planM) return
     const r = poner(gm, planM, mov, a, s)
     if ('error' in r) return setAviso({ t: r.error, mal: true })
-    const antes = planM.sheets.length, hay = r.plan.sheets.length, donde = nombreHoja(r.plan, r.si)
+    const antes = cuantas(planM), hay = cuantas(r.plan), donde = nombreHoja(r.plan, r.si)
     queda(gm, planM, r.plan, r.si)
     setSel({ id: gm.id, i: planM.sheets[mov.de].placed[mov.j].i, j: r.j })
     if (tecla) enfoca.current = `.hojas-una [data-j="${r.j}"]`
-    setAviso({ t: `Listo, quedó en la ${donde}.${hay === antes ? '' : ` Ahora ${hay === 1 ? 'es 1 hoja' : `son ${hay} hojas`}${hay < antes ? ', una menos' : ', una más'}.`}` })
+    setAviso({ t: `Listo, quedó en la ${donde}.${cambioDeHojas(antes, hay)}` })
   }
   /** Dónde se tocó, en mm de la hoja, y cuántos mm tapa la punta del dedo. */
   const enMm = (e: React.MouseEvent) => {
@@ -246,7 +256,8 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
     const cerca = n == null && d ? lugarTocado(hoja.s.placed.map((q) => ({ ...q, girar: false })), d.x, d.y, d.dedo) : undefined
     escoge(n != null ? Number(n) : cerca && hoja.s.placed.findIndex((q) => q.x === cerca.x && q.y === cerca.y))
   }
-  const ya = !!hoja?.ya
+  // Una hoja a medias tampoco se mueve, pero todavía se puede terminar.
+  const ya = !!hoja?.ya, lista = ya && !hoja.parte
   const nombre = hoja ? nombreHoja(hoja.plan, hoja.si) : ''
   const delMaterial = hoja ? hoja.plan.sheets.filter((s) => !!s.size === !!hoja.s.size).length : 0
   const p = sel && hoja && sel.id === hoja.g.id ? hoja.g.pieces[sel.i] : undefined
@@ -271,14 +282,14 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
   return createPortal(
     <div className="hojas" role="dialog" aria-modal="true" aria-label={titulo}>
       <header>
-        <div className="grow"><strong>{pasos ? 'Cortes · ' : ''}{nombre || titulo}{hoja && delMaterial > 1 ? ` de ${delMaterial}` : ''}{ya && <span className="hoja-ya"><Lock aria-hidden /> Cortada</span>}{hoja?.plan.aMano && !pasos && <span className="hoja-mano">A mano</span>}</strong><small className="muted">{hoja ? `${grupos.length > 1 ? `${hoja.g.nombre} · ` : ''}${hoja.s.usedPct} % aprovechado` : titulo}</small></div>
+        <div className="grow"><strong>{pasos ? 'Cortes · ' : ''}{nombre || titulo}{hoja && delMaterial > 1 ? ` de ${delMaterial}` : ''}{ya && <span className="hoja-ya"><Lock aria-hidden /> {lista ? 'Cortada' : 'Empezada'}</span>}{hoja?.plan.aMano && !pasos && <span className="hoja-mano">A mano</span>}</strong><small className="muted">{hoja ? `${grupos.length > 1 ? `${hoja.g.nombre} · ` : ''}${hoja.s.usedPct} % · medidas en ${unidad}` : titulo}</small></div>
         {!pasos && <><button type="button" className="icon-btn" aria-label="Alejar" disabled={!menos} onClick={() => setZoom(menos ?? 1)}><ZoomOut aria-hidden /></button>
         <button type="button" className="icon-btn" aria-label="Acercar" disabled={!cerca} onClick={() => setZoom(cerca ?? MAX_ZOOM)}><ZoomIn aria-hidden /></button></>}
         {(pasos || onClose) && <button type="button" className="icon-btn" aria-label={pasos ? 'Regresar a la hoja' : 'Cerrar'} autoFocus onClick={() => (pasos ? setPasos(false) : onClose?.())}><X aria-hidden /></button>}
       </header>
       {!hoja ? <p className="empty-line">Todavía no hay piezas con medidas.</p> : pasos ? (
         <Pasos key={`${hoja.g.id}${hoja.si}`} hoja={hoja.s} spec={hoja.g.spec} cuts={hoja.plan.cuts[hoja.si]} pieces={hoja.g.pieces} cods={hoja.g.cods} veta={!!hoja.g.opts.veta} fmt={fmt} unidad={unidad} min={w >= 900 ? 40 : 88} cortada={ya}
-          onListo={() => { setPasos(false); if (!ya) onCortada?.(hoja.g.id, hoja.si, true); aqui.current = Math.min(todas.length - 1, at + 1); setAt(aqui.current) }} />
+          onListo={() => { setPasos(false); if (!lista) onCortada?.(hoja.g.id, hoja.si, true); aqui.current = Math.min(todas.length - 1, at + 1); setAt(aqui.current) }} />
       ) : <>
         <div className={`hojas-tira ${zoom > 1 ? 'cerca' : ''}`} ref={tira}
           onScroll={(e) => { if (zoom > 1) return; const n = Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth))
@@ -296,7 +307,7 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
         </div>
         <footer>
           {mov && gm && planM ? <BarraMover titulo={<>Mover <b>{gm.cods[planM.sheets[mov.de].placed[mov.j].i]}</b> {gm.pieces[planM.sheets[mov.de].placed[mov.j].i].n}</>}
-            dice={aviso?.t ?? (!delMov ? 'Esta hoja es de otro material.' : hayAqui.length ? `${girada !== mov.girar ? `${mov.girar ? 'Girada' : 'Sin girar'} no cabe en esta hoja. ` : ''}Toca un lugar marcado para ponerla${girada ? ' girada' : ''}.` : ya ? 'Esta hoja ya la cortaste.' : `En esta hoja no cabe${mov.de === hoja.si ? ' en otro lugar' : ''}.`)} mal={aviso?.mal} girada={girada}
+            dice={aviso?.t ?? (!delMov ? 'Esta hoja es de otro material.' : hayAqui.length ? `${girada !== mov.girar ? `${mov.girar ? 'Girada' : 'Sin girar'} no cabe en esta hoja. ` : ''}Toca un lugar marcado para ponerla${girada ? ' girada' : ''}.` : ya ? (lista ? 'Esta hoja ya la cortaste.' : 'Esta hoja ya se empezó a cortar.') : `En esta hoja no cabe${mov.de === hoja.si ? ' en otro lugar' : ''}.`)} mal={aviso?.mal} girada={girada}
             hojas={[...lugares].filter(([, l]) => l.length).map(([si]) => ({ si, nombre: nombreHoja(planM, si) }))} aqui={delMov ? hoja.si : -1}
             onHoja={(si) => ir(todas.findIndex((t) => t.g.id === mov.id) + si)} onGirar={girar} onCancelar={() => dejar(true)}
             onNueva={planM.sheets[mov.de].placed.length > 1 || planM.sheets[mov.de].size ? () => { const s = lugaresEn(gm, planM, mov, planM.sheets.length)[0]; if (s) ponla(planM.sheets.length, s); else setAviso({ t: 'No cabe en una hoja nueva.', mal: true }) } : undefined}>{nav}</BarraMover>
@@ -304,7 +315,7 @@ export function VisorHojas({ titulo, grupos, planes, buscando, inicio, fmt = (mm
           {!mov && nav}
           {!mov && !(sinPasos && !onCortada && !mueve) && <div className="hojas-hace">
             {!sinPasos && <button type="button" className="btn primary" onClick={() => { setZoom(1); setPasos(true) }}><Scissors aria-hidden /> Cortar paso a paso</button>}
-            {mueve ? <button type="button" className="btn ghost" disabled={buscando} onClick={(e) => mover(e.detail === 0)}><Move aria-hidden /> Mover</button> : onCortada && <button type="button" className="btn ghost" aria-pressed={ya} onClick={() => onCortada(hoja.g.id, hoja.si, !ya)}><Lock aria-hidden /> {ya ? 'Quitar la marca' : 'Ya la corté'}</button>}
+            {mueve ? <button type="button" className="btn ghost" disabled={buscando} onClick={(e) => mover(e.detail === 0)}><Move aria-hidden /> Mover</button> : onCortada && <button type="button" className="btn ghost" aria-pressed={lista} onClick={() => onCortada(hoja.g.id, hoja.si, !lista)}><Lock aria-hidden /> {lista ? 'Quitar la marca' : 'Ya la corté'}</button>}
           </div>}
           {!mov && onMano && (antes || hoja.plan.aMano) && <div className="hojas-hace">
             {antes && <button type="button" className="btn ghost small" onClick={deshacer}><Undo2 aria-hidden /> Deshacer</button>}

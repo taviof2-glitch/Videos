@@ -2,7 +2,7 @@
 // con la misma fórmula del cotizador. Los precios unitarios son estimados: cada taller pone los suyos en Mis costos.
 import type { QuoterConfig } from './quoter'
 
-export type SField = { k: string; label: string; def: number; unit?: string; /** Lo normal en cm, para entender lo que se escribe en metros o milímetros. */ rango?: [number, number]; choices?: [number, string][] }
+export type SField = { k: string; label: string; def: number; unit?: string; /** Lo normal en cm, para entender lo que se escribe en metros o milímetros. Un campo en «m» con esto se escribe en cm y se guarda en metros. */ rango?: [number, number]; /** Más de esto (m) no es normal: casi siempre se escribieron centímetros. */ tope?: number; choices?: [number, string][] }
 export type SPrice = { k: string; label: string; def: number }
 /** Una línea de material: cantidad × precio unitario (pesos). */
 export type SLine = { n: string; qty: number; unit: string; price: number }
@@ -18,6 +18,7 @@ export type Part = { id: string; name: string; material: number; hours: number; 
 const up = Math.ceil
 const r2 = (x: number) => Math.round(x * 100) / 100
 const fld = (k: string, label: string, def: number, unit?: string, rango?: [number, number]): SField => ({ k, label, def, ...(unit && { unit }), ...(rango && { rango }) })
+const conTope = (f: SField, tope: number): SField => ({ ...f, tope })
 const pr = (k: string, label: string, def: number): SPrice => ({ k, label, def })
 const line = (n: string, qty: number, unit: string, price: number): SLine => ({ n, qty: r2(qty), unit, price })
 
@@ -52,11 +53,11 @@ export const SERVICES: Service[] = [
     key: 'drywall', name: 'Drywall', desc: 'Muro, plafón o revestimiento de tablaroca.',
     fields: [
       { k: 'tipo', label: 'Tipo', def: 1, choices: [[1, 'Muro sencillo'], [2, 'Muro doble'], [3, 'Medio muro / revestimiento'], [4, 'Plafón corrido'], [5, 'Plafón reticulado']] },
-      fld('largo', 'Largo', 4, 'm'), fld('alto', 'Alto (o ancho en plafón)', 2.44, 'm'), fld('caras', 'Caras con placa', 1),
+      conTope(fld('largo', 'Largo', 4, 'm'), 40), conTope(fld('alto', 'Alto (o ancho en plafón)', 2.44, 'm'), 15), fld('caras', 'Caras con placa', 1),
       { k: 'sep', label: 'Separación de postes', def: 0.61, choices: [[0.406, '40.6 cm'], [0.61, '61 cm']] },
       { k: 'poste', label: 'Poste', def: 64, choices: [[64, '64 mm'], [89, '89 mm']] },
       { k: 'placa', label: 'Placa', def: 1, choices: [[1, '1/2" normal'], [2, '1/2" verde (baño)'], [3, '5/8" contra fuego'], [4, '3/8" para plafón']] },
-      fld('vanos', 'Vanos de puerta o ventana', 0), fld('vanoA', 'Ancho del vano', 0.9, 'm'), fld('vanoH', 'Alto del vano', 2.1, 'm'), fld('esquinas', 'Esquinas exteriores', 0, 'm'), fld('perfilJ', 'Perfil J (remate de orilla)', 0, 'm'), fld('brunaZ', 'Bruña Z (junta decorativa)', 0, 'm'),
+      fld('vanos', 'Vanos de puerta o ventana', 0), fld('vanoA', 'Ancho del vano', 0.9, 'm', [40, 400]), fld('vanoH', 'Alto del vano', 2.1, 'm', [40, 300]), fld('esquinas', 'Esquinas exteriores', 0, 'm'), fld('perfilJ', 'Perfil J (remate de orilla)', 0, 'm'), fld('brunaZ', 'Bruña Z (junta decorativa)', 0, 'm'),
       { k: 'colchoneta', label: 'Colchoneta acústica', def: 0, choices: [[0, 'No'], [1, 'Sí']] },
     ],
     prices: [
@@ -211,7 +212,7 @@ export const SERVICES: Service[] = [
     key: 'aluminio', name: 'Cancelería de aluminio', desc: 'Ventanas, puertas, canceles de baño y mosquiteros.',
     fields: [
       { k: 'tipo', label: 'Tipo', def: 1, choices: [[1, 'Ventana corrediza'], [2, 'Fija'], [3, 'Puerta'], [4, 'Cancel de baño'], [5, 'Mosquitero']] },
-      fld('ancho', 'Ancho', 1.2, 'm'), fld('alto', 'Alto', 1.2, 'm'), fld('hojas', 'Hojas', 2),
+      fld('ancho', 'Ancho', 1.2, 'm', [30, 600]), fld('alto', 'Alto', 1.2, 'm', [30, 300]), fld('hojas', 'Hojas', 2),
       { k: 'vidrio', label: 'Vidrio', def: 1, choices: [[1, 'Claro'], [2, 'Filtrasol'], [3, 'Templado'], [0, 'Sin vidrio (mosquitero)']] }, fld('cantidad', 'Piezas iguales', 1),
     ],
     prices: [pr('perfil', 'Perfil (tramo de 6.10 m)', 650), pr('v1', 'Vidrio claro (m²)', 450), pr('v2', 'Vidrio filtrasol (m²)', 650), pr('v3', 'Vidrio templado (m²)', 1200), pr('malla', 'Malla de mosquitero (m²)', 120), pr('felpa', 'Felpa (m)', 8), pr('vinil', 'Vinil (m)', 6), pr('jaladera', 'Jaladera', 60), pr('chapa', 'Chapa', 180), pr('carretilla', 'Carretilla', 45), pr('sellador', 'Sellador (tubo)', 90)],
@@ -237,7 +238,7 @@ export const SERVICES: Service[] = [
     key: 'madera', name: 'Puertas y ventanas de madera', desc: 'Puertas de tambor o entableradas, marcos de puerta y de ventana.',
     fields: [
       { k: 'tipo', label: 'Tipo', def: 1, choices: [[1, 'Puerta de tambor'], [2, 'Puerta entablerada'], [3, 'Marco de ventana con divisiones'], [4, 'Marco de puerta']] },
-      fld('ancho', 'Ancho', 0.9, 'm'), fld('alto', 'Alto', 2.1, 'm'), fld('div', 'Divisiones o tableros', 0),
+      fld('ancho', 'Ancho', 0.9, 'm', [30, 400]), fld('alto', 'Alto', 2.1, 'm', [30, 300]), fld('div', 'Divisiones o tableros', 0),
       { k: 'madera', label: 'Madera', def: 1, choices: [[1, 'Pino'], [2, 'Cedro'], [3, 'Parota']] }, fld('cantidad', 'Piezas iguales', 1),
     ],
     prices: [pr('pt1', 'Pino (pie tablar)', 28), pr('pt2', 'Cedro (pie tablar)', 75), pr('pt3', 'Parota (pie tablar)', 65), pr('triplay', 'Triplay o tablero (hoja)', 480), pr('vidrio', 'Vidrio (m²)', 450), pr('bisagra', 'Bisagra', 45), pr('chapa', 'Chapa', 350), pr('consumibles', 'Pegamento y clavos (por pieza)', 80)],
@@ -258,7 +259,7 @@ export const SERVICES: Service[] = [
   {
     key: 'cabana', name: 'Cabañas, casetas y divisiones', desc: 'Bastidor de madera, forro, techo e interior (estimado general).',
     fields: [
-      fld('largo', 'Largo', 3, 'm'), fld('ancho', 'Ancho', 2.4, 'm'), fld('alto', 'Alto de muros', 2.4, 'm'), { k: 'techo', label: 'Techo', def: 2, choices: [[1, 'Una agua'], [2, 'Dos aguas']] },
+      conTope(fld('largo', 'Largo', 3, 'm'), 20), conTope(fld('ancho', 'Ancho', 2.4, 'm'), 20), conTope(fld('alto', 'Alto de muros', 2.4, 'm'), 6), { k: 'techo', label: 'Techo', def: 2, choices: [[1, 'Una agua'], [2, 'Dos aguas']] },
       { k: 'forro', label: 'Forro exterior', def: 1, choices: [[1, 'Duela'], [2, 'Tabla'], [3, 'Triplay']] }, { k: 'interior', label: 'Interior', def: 1, choices: [[0, 'Nada'], [1, 'Drywall'], [2, 'Triplay']] },
       { k: 'piso', label: 'Piso de triplay', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, fld('puertas', 'Puertas', 1), fld('ventanas', 'Ventanas', 1),
     ],
@@ -326,3 +327,6 @@ export function serviceTitle(st: ServState): string {
 export function materialText(st: ServState, r: ServResult): string {
   return [`*Material: ${serviceTitle(st)}*`, ...r.lines.map((l) => `• ${l.qty} ${l.unit} — ${l.n}`), ...(r.days ? [`Curado o secado: ~${r.days} días`] : [])].join('\n')
 }
+
+/** Un número en metros que no puede ser: «120» en el ancho de una caseta. Dice cuántos metros serían si se escribieron centímetros. */
+export const metrosDeMas = (fd: SField, v: number): number | undefined => (fd.tope && v > fd.tope ? r2(v / 100) : undefined)

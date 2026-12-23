@@ -26,6 +26,9 @@ export default function BarraPrecio({ c, showCosts }: { c: Cot; showCosts: boole
   useAtras(abre, () => setAbre(false))
   // Lo que salió bien se quita solo; un error se queda hasta que se arregla.
   useEffect(() => { if (!msg?.ok) return; const t = setTimeout(() => setMsg(undefined), 9000); return () => clearTimeout(t) }, [msg, setMsg])
+  // «Guardada» deja de ser cierto en cuanto se cambia algo.
+  const quedo = useRef(false)
+  useEffect(() => { if (!msg?.guardada) quedo.current = false; else if (!c.sucio) quedo.current = true; else if (quedo.current) setMsg(undefined) }, [msg, c.sucio, setMsg])
   const km = Math.max(solo ? 0 : form.km, 0, ...lines.map((l) => l.form.km)), luz = showCosts ? semaforo(c) : undefined
   const cuantos = solo ? lines.length : lines.length + 1 + project.length
   const metro = !solo && form.tv === 3 && form.base?.key === 'cocina' ? (form.base.opts.cubierta ? 'incluye cubierta' : 'sin cubierta') : '', conCub = metro === 'incluye cubierta' && km > 0

@@ -125,11 +125,12 @@ function tituloCasa(on: HouseLine[], casas: number): string {
 }
 
 /** Lista para WhatsApp o para copiar. En varias casas: lo de una, cuánto son todas y, aparte, lo que va una sola vez. */
-export function houseText(business: Business, customer: string, lines: HouseLine[], fmt: (c: number) => string, casas = 1, desc = 0): string {
+export function houseText(business: Business, customer: string, lines: HouseLine[], fmt: (c: number) => string, casas = 1, desc = 0, traslado = 0): string {
   const on = lines.filter((l) => l.on), una = on.filter((l) => !vaAparte(l, casas)), aparte = on.filter((l) => vaAparte(l, casas))
   const renglon = (l: HouseLine, cents: number) => `• ${l.qty > 1 ? `${l.qty} × ` : ''}${lineTitle(l)}: ${fmt(cents)}${l.note.trim() ? ` (${l.note.trim()})` : ''}`
   const deUna = una.map((l) => renglon(l, linePrice(business, l, on).cents)), de = customer ? ` de ${customer}` : ''
-  const total = `Total: ${fmt(casaSubtotal(business, on, casas, desc))} (sin IVA)`
+  // El traslado va en la lista igual que en la cotización: si no, el total del mensaje sale más bajo que el de la pantalla.
+  const total = `${traslado > 0 ? `Traslado: ${fmt(traslado)}\n` : ''}Total: ${fmt(casaSubtotal(business, on, casas, desc) + traslado)} (sin IVA)`
   if (casas <= 1) return [`*Casa${de}*`, ...deUna, total].join('\n')
   return [
     `*${casas} casas iguales${de}*`,

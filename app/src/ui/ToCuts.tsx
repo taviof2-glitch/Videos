@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import type { BPiece } from '../data/bases'
 import type { SavedPlan } from '../data/sheetPlan'
+import type { HojaEmpezada } from '../data/workshop'
 
 const KEY = 'houselite-cut-inbox'
 const BACK = 'houselite-cut-vuelta'
@@ -10,6 +11,7 @@ export type CutInbox = {
   /** A dónde regresar (`/cotizador…`): allá dice «Regresar a la cotización» y devuelve el acomodo. */ volver?: string
   /** Las piezas no se giran (el material va con veta). */ veta?: boolean
   /** La obra de donde salen, para guardar ahí lo corregido. */ obra?: { id: string; title: string }
+  /** Las hojas que la obra ya empezó a cortar: allá salen quietas. */ empezadas?: HojaEmpezada[]
 }
 /** Lo que la Lista de cortes devuelve a la cotización: el acomodo, con la huella de las piezas que mandó. */
 export type CutReturn = { volver: string; plan: SavedPlan }

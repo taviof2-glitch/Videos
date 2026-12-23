@@ -80,7 +80,7 @@ export function precioEnDos(x: EnDos, nombre: string, business: Business): { for
   return g && { form: g.abajo, linea: conId(lineOf(cfg, types, g.arriba, mats, over)) }
 }
 
-type Acuerdo = { j: Juego; cajas: number; arriba: unknown }
+type Acuerdo = { j: Juego; cajas: number; arriba: unknown; /** Lo que la persona le puso al de arriba: ya no se mueve solo. Falta en los de antes. */ suyos?: string[] }
 /**
  * Pone de acuerdo a los dos cuerpos cuando a uno le cambiaron algo: medidas, tablero, estilo y cantidad van iguales, y entre los
  * dos suman lo del mueble entero. `manda`: el que se acaba de mover. Nada si siguen igual.
@@ -90,11 +90,14 @@ function deAcuerdo(abajo0: QuoterForm, arriba0: QuoterForm, manda: 'abajo' | 'ar
   if (!j0 || !st0 || ![j0.ancho, j0.fondo, st0.values.ancho, st0.values.alto, st0.values.fondo].every((n) => n > 0)) return undefined
   const foto = (f: QuoterForm) => ({ values: f.base!.values, opts: de(f.base!.opts, [...IGUAL, 'iguales']), km: f.km, extra: { mat: r2(extra.mat), hrs: r2(extra.hrs) } })
   const antes = p.con ? (JSON.parse(p.con) as Acuerdo) : undefined
-  if (antes && stableKey(antes) === stableKey({ j: j0, cajas: antes.cajas, arriba: foto(arriba0) })) return undefined
+  if (antes && stableKey(antes) === stableKey({ j: j0, cajas: antes.cajas, arriba: foto(arriba0), ...(antes.suyos && { suyos: antes.suyos }) })) return undefined
   let abajo = abajo0, arriba = arriba0, cajas = antes?.cajas ?? cajasDe(j0)
+  // Se apunta lo que cambió la persona; adivinarlo por el número falla mientras escribe el ancho dígito por dígito.
+  const tenia = (antes?.arriba as { values: Record<string, number> } | undefined)?.values, era = antes && cajaNormal(antes.j, st0.values.alto, antes.cajas)
+  const suyos = !antes ? [] : ['puertas', 'divisiones'].filter((k) => antes.suyos?.includes(k) || (tenia && (st0.values[k] ?? 0) !== (tenia[k] ?? 0)) || (!antes.suyos && st0.values[k] !== era![k]))
   /** El de arriba a juego con el de abajo. Las puertas y divisiones que ya le cambiaron se quedan; las que puso la app van con su ancho. */
   const aJuego = (j: Juego) => {
-    const { alto } = st0.values, era = antes && cajaNormal(antes.j, alto, antes.cajas), normal = cajaNormal(j, alto, cajas), suyo = (k: string) => (!era || st0.values[k] === era[k] ? normal[k] : st0.values[k])
+    const { alto } = st0.values, normal = cajaNormal(j, alto, cajas), suyo = (k: string) => (suyos.includes(k) ? st0.values[k] : normal[k])
     const base: BaseState = { ...st0, values: { ...st0.values, ancho: normal.ancho, fondo: j.fondo, puertas: suyo('puertas'), divisiones: suyo('divisiones') }, opts: { ...st0.opts, ...j.opts, iguales: cajas * j.n } }, g = formDeBase(base, business)
     arriba = { ...arriba, base, suave: base.opts.suave, xmat: g.xmat + extra.mat, xhrs: g.xhrs + extra.hrs }
   }
@@ -118,7 +121,7 @@ function deAcuerdo(abajo0: QuoterForm, arriba0: QuoterForm, manda: 'abajo' | 'ar
   const partido: Partido = { ...p, suma: { alto: abajo.base ? alto : alto / 10 }, mas: { mat: a.material - b.material + extra.mat, hrs: a.hours - b.hours + extra.hrs } }
   const entero = (km: number, mas = partido.mas) => precioEntero(cfg, types, { ...abajo, km, partido: { ...partido, mas } }, mats, over) ?? 0, pelon = entero(0, { mat: 0, hrs: 0 }), todo = entero(0)
   // Su parte del mueble pelón, más lo que se le puso a él. El flete lo cobra el que lo lleva.
-  const menosCents = Math.max(5000, Math.min(todo - 5000, Math.round((pelon * (p.parte ?? 0)) / 5000) * 5000 + todo - pelon)), con = stableKey({ j, cajas, arriba: foto(arriba) } satisfies Acuerdo)
+  const menosCents = Math.max(5000, Math.min(todo - 5000, Math.round((pelon * (p.parte ?? 0)) / 5000) * 5000 + todo - pelon)), con = stableKey({ j, cajas, arriba: foto(arriba), suyos } satisfies Acuerdo)
   return {
     abajo: { ...abajo, partido: { ...partido, menosCents, con } },
     arriba: { ...arriba, partido: { ...u, extra, cents: menosCents + (arriba.km > 0 ? entero(arriba.km) - todo : 0) } },

@@ -145,7 +145,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
           )}
           {!!r && r.built.cajones > 0 && <Seg label="Corredera" value={s.opts.corredera === 'oculta' ? 'oculta' : 'tele'} options={[['tele', 'Telescópica'], ['oculta', 'Oculta']]} onChange={(v) => put(restyle(s, { corredera: v }))} />}
           <label className="check"><input type="checkbox" checked={s.opts.suave} onChange={(e) => put({ ...s, opts: { ...s.opts, suave: e.target.checked } })} /><span>Bisagras de cierre suave</span></label>
-          <label className="check"><input type="checkbox" checked={s.opts.veta} onChange={(e) => put({ ...s, opts: { ...s.opts, veta: e.target.checked } })} /><span>Color con veta (las piezas no se giran en la hoja)</span></label>
+          <label className="check"><input type="checkbox" checked={s.opts.veta} onChange={(e) => put({ ...s, opts: { ...s.opts, veta: e.target.checked, vetaSola: undefined } })} /><span>Color con veta (las piezas no se giran en la hoja)</span></label>
           {t.cubierta && <label className="check"><input type="checkbox" checked={s.opts.cubierta} onChange={(e) => put({ ...s, opts: { ...s.opts, cubierta: e.target.checked } })} /><span>Incluir cubierta</span></label>}
         </section>
 

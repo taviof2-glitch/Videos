@@ -1,6 +1,7 @@
 // Bases: muebles con despiece automático en milímetros (piezas con cantos, herrajes, horas, acomodo en hojas y precio).
 // Las fórmulas son reglas de taller redactadas con nuestras palabras; las medidas de los modelos son guía y se verifican en obra.
 import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
+import { cmTexto, notaCm } from './medida'
 import { avisoHojaAncha, hojaCorrediza, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
 import { costoHora, precioCloset, type Closet } from './precioMetro'
 import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, sellarBase, slideOf, slidingLeaf, usoDe } from './carpentry'
@@ -61,6 +62,8 @@ export type BaseOpts = {
   esp: number
   /** Color con veta: las piezas no se giran en la hoja. */
   veta: boolean
+  /** La veta la puso la madera, no la persona: al volver a melamina se quita sola. */
+  vetaSola?: true
   suave: boolean
   /** Lleva cubierta comprada (solo bajos de cocina y barra). */
   cubierta: boolean
@@ -96,7 +99,8 @@ export type Tablero = 'melamina' | 'mdf' | 'madera'
  */
 export function conTablero(o: BaseOpts, v: Tablero): BaseOpts {
   if ((o.tablero ?? 'melamina') === v) return o
-  return { ...o, tablero: v, veta: v === 'madera' || (v !== 'mdf' && o.veta), esp: v === 'madera' ? Math.max(18, o.esp) : v === 'melamina' ? 15 : o.esp }
+  const { vetaSola, ...suyo } = o
+  return { ...suyo, tablero: v, ...(v === 'madera' && (!o.veta || vetaSola) && { vetaSola: true as const }), veta: v === 'madera' || (v !== 'mdf' && o.veta && !vetaSola), esp: v === 'madera' ? Math.max(18, o.esp) : v === 'melamina' ? 15 : o.esp }
 }
 /** Mueble 3D dejaba la madera sin veta: a lo que se hizo ahí se le pone al abrirlo. Las medidas y el grueso no se tocan. */
 export const conVetaDeMadera = (s: BaseState): BaseState => (s.opts.tablero === 'madera' && !s.opts.veta ? { ...s, opts: { ...s.opts, veta: true } } : s)
@@ -3003,7 +3007,8 @@ export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
   // Lo que se sale del estándar del taller (puertas muy anchas, repisas largas sin apoyo, piezas que no caben en la hoja) sale como aviso.
   const avisos = standardWarnings(r.built.pieces, cfg, usoDe(s.key), s.opts.esp).map((w) => `${STD_NOTE}${w}`)
   const { board, mdf } = planesDe(r.built.pieces, cfg, s.opts.veta)
-  return conAcomodo(avisos.length ? { ...r, built: { ...r.built, notes: [...r.built.notes, ...avisos] } } : r, { board, mdf })
+  const notes = [...r.built.notes, ...avisos].map(notaCm)
+  return conAcomodo({ ...r, built: { ...r.built, notes } }, { board, mdf })
 }
 
 // Lo ya calculado, amarrado al objeto de costos: al guardar otros en «Mis costos» empieza de cero.
@@ -3220,13 +3225,17 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
 /** Precio por metro de la cubierta según su tipo. */
 export const cubPrice = (cfg: Pick<QuoterConfig, 'cubML' | 'cubPiedra' | 'cubSolido'>, tipo: CubiertaTipo = 'post') => (tipo === 'piedra' ? cfg.cubPiedra : tipo === 'solido' ? cfg.cubSolido : cfg.cubML)
 
-export function baseTitle(s: BaseState): string {
-  if (s.key === 'cocina') return kitchenTitle(s.kitchen ?? DEFAULT_KITCHEN)
+/** El nombre del mueble con sus medidas en centímetros: «Buró 50×60×40 cm». */
+export const baseTitle = (s: BaseState): string => titulo(s, 'cm')
+/** Como se escribía antes, en milímetros: solo para reconocer lo que ya está guardado. */
+export const baseTitleMm = (s: BaseState): string => titulo(s, 'mm')
+function titulo(s: BaseState, u: 'cm' | 'mm'): string {
+  if (s.key === 'cocina') return kitchenTitle(s.kitchen ?? DEFAULT_KITCHEN, u)
   const t = templateOf(s.key)
   const [w, h, d] = t.dims({ ...defaultValues(t), ...s.values })
   const n = Math.max(1, int(s.opts.iguales))
   const mat = s.opts.tablero === 'mdf' ? ' en MDF' : s.opts.tablero === 'madera' ? ' en madera' : ''
-  return `${t.name}${mat} ${[w, h, d].filter((x) => x > 0).map(rd).join('×')} mm${n > 1 ? ` (×${n})` : ''}`
+  return `${t.name}${mat} ${[w, h, d].filter((x) => x > 0).map((x) => (u === 'cm' ? cmTexto(x) : rd(x))).join('×')} ${u}${n > 1 ? ` (×${n})` : ''}`
 }
 
 /** «1 largo», «2 largos y 1 ancho», «4 lados grueso»… */

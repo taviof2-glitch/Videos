@@ -300,7 +300,7 @@ export default function House({ business }: { business: Business }) {
         <p className="present-total"><span>Total</span><strong>{money(total)}</strong></p>
         <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar como cotización'}</button>
         <div className="quick">
-          <a className="btn ghost" href={whatsappLink(houseText(business, customer, lines, money, nCasas, descPct))} target="_blank" rel="noopener noreferrer">Mandarme la lista</a>
+          <a className="btn ghost" href={whatsappLink(houseText(business, customer, lines, money, nCasas, descPct, travel))} target="_blank" rel="noopener noreferrer">Mandarme la lista</a>
           {!quoteId && <button type="button" className="btn ghost" onClick={() => { setLines(blankHouse()); setCustomer(''); setPhone(''); setKm('0'); setM2(''); setCasas('1'); setDesc(''); setMsg('Lista nueva con lo de una casa típica.') }}>Empezar de nuevo</button>}
         </div>
         {msg && <p className="success" role="status">{msg}</p>}

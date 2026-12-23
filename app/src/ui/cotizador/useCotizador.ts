@@ -28,7 +28,7 @@ import {
 export type Tab = 'cotizar' | 'costos' | 'aprendido' | 'guardadas'
 /** La vista que se recuerda. Las que ya no existen (Bases, Biblioteca, Servicios y Despiece) abren Cotizar: todo está ahí. */
 export const tabDe = (t: unknown): Tab => (t === 'guardadas' ? t : 'cotizar')
-type Msg = { ok: boolean; text: string }
+type Msg = { ok: boolean; text: string; /** Dice que quedó guardada: se quita al cambiar algo. */ guardada?: true }
 
 /** Todo lo que sabe hacer el Cotizador. Las pantallas solo pintan lo que sale de aquí. */
 export function useCotizador(business: Business) {
@@ -372,7 +372,7 @@ export function useCotizador(business: Business) {
       setCleanTick((n) => n + 1)
       // Ya quedó guardada: la tira deja de hablar de ella y solo sigue lo que esté a medias.
       soltarTira()
-      setMsg({ ok: true, text: `${e.quoteId ? 'Cotización actualizada.' : o.envio ? 'Guardada en Cotizaciones.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
+      setMsg({ ok: true, guardada: true, text: `${e.quoteId ? 'Cotización actualizada.' : o.envio ? 'Guardada en Cotizaciones.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
       return { id: q.id }
     } catch (err) {
       const why = err instanceof Error ? err.message : 'No se pudo guardar'

@@ -96,7 +96,11 @@ it('cambiar el tablero: madera con veta y de 18 para arriba, MDF sin veta, melam
   const o = opts(false), m = conTablero(o, 'madera')
   expect([m.veta, m.esp, conTablero({ ...o, esp: 25 }, 'madera').esp]).toEqual([true, 18, 25])
   expect(conTablero(m, 'mdf')).toMatchObject({ veta: false, esp: 18 })
-  expect(conTablero(m, 'melamina')).toMatchObject({ esp: 15 })
+  // De ida y vuelta no se queda la veta que puso la madera; la que puso la persona sí.
+  expect(conTablero(m, 'melamina')).toMatchObject({ esp: 15, veta: false })
+  expect(conTablero(m, 'melamina')).not.toHaveProperty('vetaSola')
+  expect(conTablero(conTablero(m, 'mdf'), 'melamina').veta).toBe(false)
+  expect(conTablero(conTablero(opts(true), 'madera'), 'melamina').veta).toBe(true)
   const suyo = { ...o, esp: 18, veta: true }
   expect(conTablero(suyo, 'melamina')).toBe(suyo)
 })

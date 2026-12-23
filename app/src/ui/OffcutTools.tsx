@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { formatMoney } from '../data/money'
 import { Lightbulb, Recycle } from 'lucide-react'
-import { listOffcuts, offcutColors, planWithOffcuts, saveOffcuts, applyOffcutPlan, type NeedPiece, type OffcutDraft, type OffcutPlan } from '../data/offcuts'
+import { listOffcuts, offcutColors, planWithOffcuts, saveOffcuts, setOffcutVeta, applyOffcutPlan, type NeedPiece, type OffcutDraft, type OffcutPlan } from '../data/offcuts'
 import type { Business } from '../data/types'
 import { explicar } from './forms'
+import VetaRetazo from './VetaRetazo'
 
 const cm = (mm: number) => Math.round(mm) / 10
 
@@ -33,7 +34,7 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
   const [open, setOpen] = useState<'check' | 'save'>()
   const [color, setColor] = useState(colors[0] ?? '')
   const [colorFondo, setColorFondo] = useState('Blanco')
-  const [plan, setPlan] = useState<{ board: OffcutPlan; fondo?: OffcutPlan }>()
+  const [revisa, setRevisa] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
   // Sugerencia automática: cuántas piezas de este mueble saldrían de la retacera (de cualquier color) y cuánto se ahorra.
@@ -46,13 +47,12 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
     return { count: pieces.length, all: p.fits, savedCents: sheetPrice ? Math.round((area / sheetArea) * sheetPrice * 100) : 0 }
   }, [stock, board, esp, fixed, kerf, sheetPrice, sheetArea])
 
-  function check() {
-    setMsg(undefined)
-    setPlan({
-      board: planWithOffcuts(board, stock, { kind: 'tablero', esp, color: color || undefined }, { fixed, kerf }),
-      ...(fondo.length > 0 && { fondo: planWithOffcuts(fondo, stock, { kind: 'fondo', esp: 3 }, { kerf }) }),
-    })
-  }
+  // Sale de lo que hay ahora en la retacera: al decir por dónde corre la veta de un retazo se revisa otra vez.
+  const plan = useMemo((): { board: OffcutPlan; fondo?: OffcutPlan } | undefined => (revisa ? {
+    board: planWithOffcuts(board, stock, { kind: 'tablero', esp, color: color || undefined }, { fixed, kerf }),
+    ...(fondo.length > 0 && { fondo: planWithOffcuts(fondo, stock, { kind: 'fondo', esp: 3 }, { kerf }) }),
+  } : undefined), [revisa, board, fondo, stock, esp, color, fixed, kerf])
+  const check = () => { setMsg(undefined); setRevisa(true) }
 
   const fail = (e: unknown) => setMsg({ ok: false, text: explicar(e, 'guardar el retazo') })
 
@@ -62,7 +62,7 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
     try {
       // Tablero y fondo en un solo guardado: si falla no queda la mitad hecha.
       await applyOffcutPlan(business.id, { used: [...plan.board.used, ...(plan.fondo?.used ?? [])], leftovers: [...plan.board.leftovers, ...(plan.fondo?.leftovers ?? [])] }, title)
-      setPlan(undefined)
+      setRevisa(false)
       setMsg({ ok: true, text: 'Listo: se quitaron de la retacera los retazos usados y se guardó lo que les sobra.' })
     } catch (e) {
       fail(e)
@@ -86,11 +86,12 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
 
   const result = plan && (
     <div>
+      {plan.board.dudosos.map((o) => <VetaRetazo key={o.id} medida={`${cm(o.l)} × ${cm(o.a)} cm`} onResponde={(x) => void setOffcutVeta(business.id, o.id, x).catch(fail)} />)}
       {[['Tablero', plan.board] as const, ...(plan.fondo ? [['Fondo', plan.fondo] as const] : [])].map(([label, p]) => (
         <div key={label}>
           {p.candidates === 0 ? (
             <p className="note-box bad">{label}: no tienes retazos de {label === 'Fondo' ? 'fondo de 3 mm' : `${esp} mm${color ? ` color ${color}` : ''}`} en la retacera.</p>
-          ) : p.fits ? (
+          ) : p.dudosos.length === p.candidates ? null : p.fits ? (
             <p className="note-box">✓ <strong>{label}: sí sale con retacera.</strong> Usa {p.used.length} {p.used.length === 1 ? 'retazo' : 'retazos'}.</p>
           ) : (
             <p className="note-box bad"><strong>{label}: no sale todo.</strong> Salen {p.used.reduce((a, u) => a + u.pieces.length, 0)} piezas de retazos; faltan {p.missing.length}: {p.missing.slice(0, 6).map((m) => `${m.n} ${cm(m.l)}×${cm(m.a)}`).join(', ')}{p.missing.length > 6 ? '…' : ''}.</p>
@@ -117,14 +118,14 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
       <h2><Recycle className="i-inline" aria-hidden /> Retacera</h2>
       {hint && <p className="note-box"><Lightbulb className="i-inline" aria-hidden /> {hint.all ? 'Todo el tablero de este mueble' : `${hint.count} ${hint.count === 1 ? 'pieza' : 'piezas'} de este mueble`} {hint.all ? 'sale' : 'salen'} de tu retacera de {esp} mm{hint.savedCents ? ` (≈ ${formatMoney(hint.savedCents, business.currency)} de material)` : ''}. Revisa el color con «¿Sale con retacera?».</p>}
       <div className="quick">
-        <button type="button" className={`btn ${open === 'check' ? 'primary' : 'ghost'}`} onClick={() => { setOpen(open === 'check' ? undefined : 'check'); setPlan(undefined) }}>¿Sale con retacera?</button>
+        <button type="button" className={`btn ${open === 'check' ? 'primary' : 'ghost'}`} onClick={() => { setOpen(open === 'check' ? undefined : 'check'); setRevisa(false) }}>¿Sale con retacera?</button>
         <button type="button" className={`btn ${open === 'save' ? 'primary' : 'ghost'}`} disabled={!rests.length} onClick={() => setOpen(open === 'save' ? undefined : 'save')}>Guardar sobrantes</button>
       </div>
       {open === 'check' && (
         <>
           <p className="muted">Revisa si las piezas de este mueble salen de los retazos guardados de {esp} mm.</p>
           <label>Color
-            <select value={color} onChange={(e) => { setColor(e.target.value); setPlan(undefined) }}>
+            <select value={color} onChange={(e) => { setColor(e.target.value); setRevisa(false) }}>
               <option value="">Cualquier color</option>
               {colors.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>

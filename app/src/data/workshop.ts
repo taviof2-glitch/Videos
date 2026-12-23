@@ -7,7 +7,7 @@ import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, deFabrica, projectPieces, hojaDe, lectorPlan, type LectorPlan } from './cutlist'
 import { optimize, usefulOffcuts, type Cut, type OptLayout } from './cutOptimizer'
 import { nido } from './nido'
-import { listOffcuts } from './offcuts'
+import { listOffcuts, sabeVeta } from './offcuts'
 import { BOTTOM_RE, SHELF_RE, SIDE_RE } from './pieceNames'
 import { conRegla, cutSpecOf, formCut, tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import { pieceCodes, planSheets, planSig, sawSteps, slotsDe, type PlanOpts, type PlanSlot, type SawStep, type SheetPlan } from './sheetPlan'
@@ -385,6 +385,18 @@ export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined,
   await mutateJob(jobId, (job) => (clean.length || !hasMarks(job) || !data ? conPiezas(job, clean, data, false) : conPiezas(job, data.calculado?.().pieces ?? [], data, true)))
 }
 
+/** Una hoja de la obra a la que ya se le cortó algo. Sus piezas (`i`) son el lugar entre las que llevan cantidad. `parte`: todavía le faltan piezas. */
+export type HojaEmpezada = { n: number; sheet: Sheet; parte?: true }
+/** Las hojas que la obra ya empezó a cortar, para que la Lista de cortes las enseñe quietas en su lugar. */
+export function hojasEmpezadas(job: QuoteJob | undefined, data: ShopData): HojaEmpezada[] {
+  if (!hasMarks(job)) return []
+  const j = job!, de = data.pieces.filter((p) => p.q > 0).flatMap((p, i) => Array.from({ length: p.q }, () => i)), cortada = (u: number) => stateOf(j, u + 1) >= 1
+  return (data.hojas?.().grupos ?? []).flatMap((g) => g.sheets.flatMap(({ num: _n, lugar: _l, fija, ...s }: Hoja, n): HojaEmpezada[] => {
+    if (!s.placed.length || (!fija && !s.placed.some((p) => cortada(p.i))) || s.placed.some((p) => de[p.i] === undefined)) return []
+    return [{ n, sheet: { ...s, placed: s.placed.map(({ u: _u, ...p }: Puesta) => ({ ...p, i: de[p.i] })) }, ...(!s.placed.every((p) => cortada(p.i)) && { parte: true }) }]
+  }))
+}
+
 /** Un material de la Lista de cortes con su acomodo. `de`: qué renglón de las piezas es cada lugar del acomodo. `cortadas`: qué hojas ya se cortaron. */
 export type HojasLista = { de: number[]; plan: SheetPlan; hoja: SheetSpec; cortadas: number[] }
 /**
@@ -446,7 +458,7 @@ export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos:
     const quedan = [...habia], usados: NonNullable<QuoteJob['useOffcuts']> = [...juntos].flatMap(([k, g]) => g.plan.sheets.flatMap((s) => {
       if (!s.size) return []
       const kind = k === 'fondo' ? 'fondo' as const : 'tablero' as const, n = quedan.findIndex((o) => o.kind === kind && o.l === s.size!.l && o.a === s.size!.a)
-      return [{ ...(n >= 0 ? quedan.splice(n, 1)[0] : { l: s.size.l, a: s.size.a, kind }), ...(varios && kind === 'tablero' && { mat: k }) }]
+      return [{ ...(n >= 0 ? quedan.splice(n, 1)[0] : { l: s.size.l, a: s.size.a, kind, ...(kind === 'tablero' && x.rotate === false && { veta: true as const }) }), ...(varios && kind === 'tablero' && { mat: k }) }]
     })), useOffcuts = [...usados, ...quedan.filter((o) => o.taken)]
     const limpio: QuoteJob = { ...sinPlan, ...(useOffcuts.length && { useOffcuts }) }
     const huecos = [...juntos].map(([k, g]) => ({ k, g, slot: { sig: '', plan: { ...g.plan, sheets: [], tooBig: [] }, ...(varios && k !== 'fondo' && { mat: k }), ...(!igual(g.hoja, k === 'fondo' ? hojaDe('fondo', normal) : normal) && { hoja: g.hoja }) } as PlanSlot }))
@@ -636,7 +648,7 @@ export type CutStep = { no: number; /** Su letra: la misma en la lista, la etiqu
 export type OrderCut = Cut & { stage: 1 | 2; sec?: string; /** De dónde se mide la guía: la orilla ya refilada (mm). */ orilla?: number }
 /** Pedazo de hoja que sale al seccionar (A, B, C…), medido desde la orilla izquierda y de arriba de la hoja. */
 export type CutSection = { label: string; x: number; y: number; w: number; h: number; nos: number[] }
-export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; /** De qué tablero es, cuando la obra lleva más de uno. */ mat?: Tabla; /** Su refilado, si no es el de «Mis costos». */ refile?: number; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Retazos que sobran de esta hoja y vale la pena guardar (mm, de mayor a menor). */ rest?: { l: number; a: number }[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[]; /** Árbol de cortes de cada sección (falta si no salió en guillotina). */ roots?: CutRoot[]; /** Los cortes uno por uno, con la guía medida desde la orilla ya refilada. */ saw?: Corte[] }
+export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; /** De qué tablero es, cuando la obra lleva más de uno. */ mat?: Tabla; /** Su refilado, si no es el de «Mis costos». */ refile?: number; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Retazos que sobran de esta hoja y vale la pena guardar (mm, de mayor a menor; con `veta`, el largo corre con ella). */ rest?: { l: number; a: number; veta?: true }[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[]; /** Árbol de cortes de cada sección (falta si no salió en guillotina). */ roots?: CutRoot[]; /** Los cortes uno por uno, con la guía medida desde la orilla ya refilada. */ saw?: Corte[] }
 /**
  * Un corte en su turno. `nos`: las piezas que quedan entre la guía y el disco. `salen`: las que con ese corte ya quedaron a su
  * medida. `trozo`: el pedazo que se mete a la sierra, y `linea` por dónde pasa el disco. `circular`: la hoja entera no cabe en la
@@ -903,12 +915,12 @@ function cortesDe(s: Sheet, spec: SheetSpec, no: (u: number) => number): Corte[]
   return out
 }
 
-function toSheets(lay: OptLayout, units: Label[], kind: CutSheet['kind'], spec: SheetSpec, orilla: number): CutSheet[] {
+function toSheets(lay: OptLayout, units: Label[], kind: CutSheet['kind'], spec: SheetSpec, orilla: number, veta = false): CutSheet[] {
   const num = numeros(lay.sheets)
   return lay.sheets.map((s: Sheet, i) => {
     const l = s.size?.l ?? spec.l, a = s.size?.a ?? spec.a
     const steps = [...s.placed].sort((m, n) => n.w * n.h - m.w * m.h).map((p) => ({ no: units[p.i].no, code: units[p.i].code, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h }))
-    return { kind, index: num[i], l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, rest: usefulOffcuts(s.free).map((f) => ({ l: f.w, a: f.h })), ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? [], s.size ? 0 : orilla) }
+    return { kind, index: num[i], l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, rest: usefulOffcuts(s.free, undefined, undefined, veta).map((f) => ({ l: f.w, a: f.h, ...(veta && { veta: true as const }) })), ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? [], s.size ? 0 : orilla) }
   })
 }
 /** Desempate del taller: más retazo aprovechado y luego menos cambios de guía. */
@@ -925,7 +937,7 @@ const conFijas = new Map<string, SheetPlan>()
  * El acomodo de la obra: el que se guardó al empezar a cortar o al cotizar; si no hay, el mismo de las demás pantallas con
  * el desempate del taller. Una obra con marcas de antes, sin acomodo guardado, sigue con el de siempre: nunca se mueve sola.
  */
-function jobPlans(q: Quote | undefined, business: Business, j: QuoteJob | undefined, pieces: BPiece[]): { corridas: Corrida[]; units: Label[]; copies: number[][]; hoja: SheetSpec; veta: boolean } {
+function jobPlans(q: Quote | undefined, business: Business, j: QuoteJob | undefined, pieces: BPiece[]): { corridas: Corrida[]; units: Label[]; copies: number[][]; hoja: SheetSpec; veta: boolean; dudaVeta: (o: JobOffcut) => boolean; dudaTabla: (o: JobOffcut) => Tabla[]; tablaDe: (o: JobOffcut) => string | undefined; gruesos: number[] } {
   const { cfg } = quoterSettings(business)
   const units = expandLabels(pieces), { rows, copies } = rowsOf(pieces)
   const marks = hasMarks(j), viejo = marks && !j?.sheetPlan
@@ -935,31 +947,64 @@ function jobPlans(q: Quote | undefined, business: Business, j: QuoteJob | undefi
   const conVeta = vetaBase || (q ? quoteBases(q, cfg).some((b) => b.opts.veta) : false) || q?.quoter?.cut?.girar === false
   const veta = j?.rotate != null ? !j.rotate : viejo ? vetaBase : conVeta
   // Un acomodo por tablero distinto: la melamina de 15 no sale de la misma hoja que la madera de 18.
-  const tabs = tablerosDe(rows), varios = tabs.length > 1, idxFondo = rows.flatMap((p, i) => (p.mdf ? [i] : [])), retacera = varios && chosen.some((o) => o.id) ? listOffcuts(business) : []
+  const tabs = tablerosDe(rows), varios = tabs.length > 1, idxFondo = rows.flatMap((p, i) => (p.mdf ? [i] : [])), retacera = varios ? listOffcuts(business) : []
+  const slotDe = (tab: (typeof tabs)[number]) => (varios ? [j?.sheetPlan?.tablero, ...(j?.sheetPlan?.otros ?? [])].find((s) => s?.mat === tab.key) : j?.sheetPlan?.tablero)
+  /** Los retazos a los que ya se les cortó algo, con el tablero de su hoja: de esos ya no se pregunta nada ni cambian de tablero. */
+  const enCorte = new Map<JobOffcut, (typeof tabs)[number]>()
+  if (marks && chosen.length) for (const tab of tabs) {
+    const plan = slotDe(tab)?.plan
+    for (const s of plan ? empezadas(plan, rows, tab.idx, copies, j!) : []) {
+      if (!s.size) continue
+      // También volteado: en otra obra pudo decirse que la veta le corre por el corto.
+      const { l, a } = s.size, libres = chosen.filter((o) => o.kind === 'tablero' && !enCorte.has(o)), igual = libres.filter((o) => o.l === l && o.a === a), de = igual.length ? igual : libres.filter((o) => o.l === a && o.a === l)
+      const o = de.find((x) => x.mat === tab.key) ?? de[0]
+      if (o) enCorte.set(o, tab)
+    }
+  }
   /** Un retazo va con el tablero de su grueso; si no se sabe, con el primero. */
-  const deTab = (o: (typeof chosen)[number]) => { const suyo = o.mat && tabs.find((t) => t.key === o.mat); if (suyo) return suyo; const esp = retacera.find((x) => x.id === o.id)?.esp; return tabs.find((t) => t.mat?.esp === esp) ?? tabs[0] }
+  const deTab = (o: (typeof chosen)[number]) => { const ya = enCorte.get(o); if (ya) return ya; const suyo = o.mat && tabs.find((t) => t.key === o.mat); if (suyo) return suyo; const esp = retacera.find((x) => x.id === o.id)?.esp; return tabs.find((t) => t.mat?.esp === esp) ?? tabs[0] }
+  /** Los tableros de los que puede ser un retazo, si son varios y no se ha dicho cuál (dos colores del mismo grueso, o un pedazo anotado a mano). */
+  const dudaTabla = (o: JobOffcut): Tabla[] => {
+    if (!varios || o.kind !== 'tablero' || viejo || o.taken || enCorte.has(o) || tabs.some((t) => t.key === o.mat)) return []
+    const esp = retacera.find((x) => x.id === o.id)?.esp, de = tabs.filter((t) => t.mat && (esp === undefined || t.mat.esp === esp))
+    return de.length > 1 ? de.map((t) => t.mat!) : []
+  }
+  /** El tablero en que se está usando, para apuntarlo antes de que salga de la retacera (allá está su grueso). */
+  const tablaDe = (o: JobOffcut) => (varios && o.kind === 'tablero' && !dudaTabla(o).length ? deTab(o).key : undefined)
+  const vetaDe = (tab?: (typeof tabs)[number]) => (varios && j?.rotate == null ? !!tab?.veta : veta)
+  /** Su tablero lleva veta y el retazo no dice por dónde le corre. Una obra empezada sin acomodo guardado no pregunta: se movería lo ya cortado. */
+  const dudaVeta = (o: JobOffcut) => o.kind === 'tablero' && !viejo && !o.taken && !enCorte.has(o) && !sabeVeta(o) && !dudaTabla(o).length && vetaDe(deTab(o))
   const grupos: { kind: CutSheet['kind']; idx: number[]; tab?: (typeof tabs)[number] }[] = [...tabs.map((tab) => ({ kind: KINDS[0], idx: tab.idx, tab })), ...(idxFondo.length ? [{ kind: KINDS[1], idx: idxFondo }] : [])]
   const corridas = grupos.flatMap(({ kind, idx, tab }): Corrida[] => {
-    const fondo = kind === 'Fondo 3 mm', suVeta = !fondo && (varios && j?.rotate == null ? tab!.veta : veta)
-    const slot = fondo ? j?.sheetPlan?.fondo : varios ? [j?.sheetPlan?.tablero, ...(j?.sheetPlan?.otros ?? [])].find((s) => s?.mat === tab!.key) : j?.sheetPlan?.tablero
+    const fondo = kind === 'Fondo 3 mm', suVeta = !fondo && vetaDe(tab)
+    const slot = fondo ? j?.sheetPlan?.fondo : slotDe(tab!)
     const spec = slot?.hoja ?? (fondo ? hojaDe('fondo', hoja) : hoja)
     const suyo = { ...(varios && tab && { mat: { ...tab.mat!, veta: suVeta } }), ...(slot?.hoja && { hojaSuya: slot.hoja }) }
     // Primero se llenan los retazos escogidos y lo demás va en hojas enteras.
-    const stock = chosen.filter((o) => (o.kind === 'fondo') === fondo && (fondo || !varios || deTab(o) === tab)).map((o) => ({ l: o.l, a: o.a, q: 1 }))
+    const suyos = chosen.filter((o) => (o.kind === 'fondo') === fondo && (fondo || !varios || deTab(o) === tab))
+    const enPlan = marks ? (slot?.plan.sheets ?? []).flatMap((s) => (s.size ? [`${s.size.l}×${s.size.a}`] : [])) : []
+    const sale = (o: JobOffcut) => { const n = enPlan.indexOf(`${o.l}×${o.a}`); if (n >= 0) enPlan.splice(n, 1); return n >= 0 }
+    // El retazo que no dice por dónde le corre la veta (o de cuál tablero es) espera la respuesta, salvo que ya esté en las hojas de una obra empezada.
+    const listos = suyos.filter((o) => sale(o) || !(dudaVeta(o) || dudaTabla(o).length))
+    const pon = (l: JobOffcut[]) => l.map((o) => ({ l: o.l, a: o.a, q: 1 }))
     const score = (l: OptLayout) => shopScore(toSheets(l, units, kind, spec, viejo ? 0 : spec.refile), kind)
     if (viejo) {
+      const stock = pon(suyos)
       const one: BPiece[] = units.map((u) => ({ n: u.name, l: u.l, a: u.a, q: 1, e: '----', mdf: u.mdf }))
       const suyas = new Set(idx.flatMap((i) => copies[i])), uidx = one.flatMap((_, i) => (suyas.has(i) ? [i] : []))
       let best: { plan: OptLayout; score: number[] } | undefined
       for (const d of dir === 'auto' ? (['auto', 'largo', 'ancho'] as const) : [dir]) {
-        const plan = optimize(one, uidx, spec, fondo ? veta : suVeta, true, { dir: d, stock, stockRefile: 0 })
+        const plan = optimize(one, uidx, spec, fondo ? veta : suVeta, true, { dir: d, stock, stockRefile: 0, ...(!fondo && suVeta && stock.some((s) => s.l < s.a) && { exacto: true }) })
         const sc = [plan.tooBig.length, plan.sheets.filter((s) => !s.size).length, ...score(plan)]
         if (!best || sc.some((v, n) => sc.slice(0, n).every((x, m) => x === best!.score[m]) && v < best!.score[n])) best = { plan, score: sc }
       }
       return [{ ...suyo, kind, spec, plan: best!.plan, units: true }]
     }
     // El fondo de 3 mm no tiene veta.
-    const o: PlanOpts = { veta: suVeta, ...(rows.some((p) => p.giro) && { turn: rows.map((p) => p.giro) }), ...(dir !== 'auto' && { mode: dir }), ...(stock.length && { stock, stockRefile: 0 }) }
+    const opciones = (stock: ReturnType<typeof pon>): PlanOpts => ({ veta: suVeta, ...(rows.some((p) => p.giro) && { turn: rows.map((p) => p.giro) }), ...(dir !== 'auto' && { mode: dir }), ...(stock.length && { stock, stockRefile: 0 }) })
+    // Lo que se guardó al empezar a cortar con todos los retazos se queda como está.
+    const todos = marks && listos.length < suyos.length && !!lectorPlan(rows, idx, spec, opciones(pon(suyos))).guardado(j?.sheetPlan)
+    const stock = pon(todos ? suyos : listos), o = opciones(stock)
     const lector = lectorPlan(rows, idx, spec, o)
     // Lo que ya se empezó a cortar no se mueve aunque cambien las piezas, los retazos o el sentido.
     const guardada = lector.guardado(j?.sheetPlan), previo = marks && !guardada ? slot?.plan : undefined
@@ -981,7 +1026,7 @@ function jobPlans(q: Quote | undefined, business: Business, j: QuoteJob | undefi
     const plan = stock.length || dir !== 'auto' ? taller : mismoTotal(taller, lector())
     return [{ ...suyo, kind, spec, plan, units: false, lector }]
   })
-  return { corridas, units, copies, hoja, veta }
+  return { corridas, units, copies, hoja, veta, dudaVeta, dudaTabla, tablaDe, gruesos: [...new Set(tabs.map((t) => t.mat?.esp ?? cfg.esp))] }
 }
 /** El del taller, siempre que gaste las mismas hojas que dicen las demás pantallas. */
 const mismoTotal = (taller: SheetPlan, comun: SheetPlan) => (taller.sheets.length === comun.sheets.length && taller.tooBig.length === comun.tooBig.length ? taller : comun)
@@ -993,20 +1038,20 @@ function planToKeep(q: Quote | undefined, business: Business, j: QuoteJob | unde
   return tablero || fondo ? { at: new Date().toISOString(), hoja, ...(tablero && { tablero }), ...(fondo && { fondo }), ...(otros.length && { otros }) } : undefined
 }
 
-/** Hojas en orden, y en cada una sus piezas de mayor a menor (primero los cortes largos). `hoja`: la hoja entera y el disco con que se acomodó; `veta`: las piezas no se giran. */
-export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string): { sheets: CutSheet[]; tooBig: (Label & { mat?: Tabla })[]; hoja: SheetSpec; veta: boolean } {
+/** Hojas en orden, y en cada una sus piezas de mayor a menor (primero los cortes largos). `hoja`: la hoja entera y el disco con que se acomodó; `veta`: las piezas no se giran; `dudaVeta`: hay que preguntar por dónde le corre a ese retazo; `dudaTabla`: entre cuáles tableros hay que preguntar de cuál es; `tablaDe`: en cuál se usa; `gruesos`: los de sus tableros. */
+export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string): { sheets: CutSheet[]; tooBig: (Label & { mat?: Tabla })[]; hoja: SheetSpec; veta: boolean; dudaVeta: (o: JobOffcut) => boolean; dudaTabla: (o: JobOffcut) => Tabla[]; tablaDe: (o: JobOffcut) => string | undefined; gruesos: number[] } {
   const j = job ?? q?.job
-  const { corridas, units, copies, hoja, veta } = jobPlans(q, business, j, shopData(q, business, j, title ?? q?.title ?? '').pieces)
+  const { corridas, units, copies, hoja, veta, ...dudas } = jobPlans(q, business, j, shopData(q, business, j, title ?? q?.title ?? '').pieces)
   const sheets: CutSheet[] = [], tooBig: (Label & { mat?: Tabla })[] = []
   const viejo = hasMarks(j) && !j?.sheetPlan
   for (const c of corridas) {
     const lay = c.units ? c.plan : toUnits(c.plan, copies)
-    sheets.push(...toSheets(lay, units, c.kind, c.spec, viejo ? 0 : c.spec.refile).map((s, i) => {
+    sheets.push(...toSheets(lay, units, c.kind, c.spec, viejo ? 0 : c.spec.refile, c.kind === 'Tablero' && (c.mat ? !!c.mat.veta : veta)).map((s, i) => {
       return { ...s, ...(c.mat && { mat: c.mat }), ...(c.hojaSuya && { refile: c.spec.refile }), saw: cortesDe(lay.sheets[i], c.spec, (u) => units[u].no) }
     }))
     for (const i of lay.tooBig) tooBig.push(c.mat ? { ...units[i], mat: c.mat } : units[i])
   }
-  return { sheets, tooBig, hoja, veta }
+  return { sheets, tooBig, hoja, veta, ...dudas }
 }
 
 /** Las hojas ya acomodadas (de un solo tamaño) en un archivo .sct, con cada pieza donde la puso la app. */

@@ -202,10 +202,10 @@ export function CutListResults({ business, specs, girar, pieces: saved, sheetPla
 
       {pieces.length > 0 && (
         <OffcutTools business={business} kerf={cfg.sierra} esp={grosor} fixed={!girar} title={projectTitle(specs)} sheetPrice={cfg.hoja} sheetArea={hoja.l * hoja.a}
-          board={pieces.filter((p) => p.material === 'melamina').map((p) => ({ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty }))}
+          board={pieces.filter((p) => p.material === 'melamina').map((p) => ({ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty, ...(p.fiel && { fiel: p.fiel }) }))}
           fondo={pieces.filter((p) => p.material === 'fondo').map((p) => ({ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty }))}
           rests={(['melamina', 'fondo'] as const).flatMap((m) => pack(pieces, m, girar, o).sheets.flatMap((s, i) =>
-            usableRests(s.free.map((f) => ({ w: f.w * 10, h: f.h * 10 }))).map((r) => ({ ...r, esp: m === 'fondo' ? 3 : grosor, kind: m === 'fondo' ? ('fondo' as const) : ('tablero' as const), sheet: i + 1 })),
+            usableRests(s.free.map((f) => ({ w: f.w * 10, h: f.h * 10 })), m !== 'fondo' && !girar).map((r) => ({ ...r, esp: m === 'fondo' ? 3 : grosor, kind: m === 'fondo' ? ('fondo' as const) : ('tablero' as const), sheet: i + 1 })),
           ))} />
       )}
       {canto > 0 && <section className="card"><div className="row-between"><h2>Cubrecanto</h2><strong>{canto} m</strong></div><p className="muted">Puertas, frentes y cubiertas en sus cuatro lados; lo demás, solo el frente.</p></section>}

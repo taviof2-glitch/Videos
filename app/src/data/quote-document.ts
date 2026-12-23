@@ -3,7 +3,7 @@ import { payLines } from './payinfo'
 import { simpleClosetSketch, sketch, type Sketch } from './sketch'
 import { simpleSummary, TAPIZ_KEY } from './quoter'
 import { nidoSketch, nidoSummary } from './nido'
-import { baseTitle } from './bases'
+import { baseTitle, baseTitleMm } from './bases'
 import { isVanity, vanitySketch } from './vanity-sketch'
 import { tapizName, tapizSketch, tapizSummary, type TapizSpec } from './tapiz'
 import { formatDay } from './dates'
@@ -93,12 +93,14 @@ function tapizSpecs(quote: Quote): TapizSpec[] {
   return out.filter((t, i) => out.findIndex((x) => x.kind === t.kind && x.ancho === t.ancho && x.alto === t.alto && x.fondo === t.fondo) === i).slice(0, 4)
 }
 
+/** Desde este día el boceto dice sus medidas en centímetros; el de una cotización de antes sale como se mandó. */
+const TITULO_CM = '2026-12-24'
 /** Los bocetos que le tocan a la cotización por lo que trae (sin ver si el dueño los quitó con `noSketch`). */
 export function quoteSketches(quote: Quote): { title: string; sketch: Sketch }[] {
   if (quote.quoter?.sketch && quote.quoter.cut) return [quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((spec) => ({ title: specTitle(spec), sketch: sketch(spec) }))
   if (tapizSpecs(quote).length > 0 && !quote.quoter?.cut && !quote.quoter?.simple) return tapizSpecs(quote).map((t) => ({ title: `${tapizName(t)} · ${tapizSummary(t)}`, sketch: tapizSketch(t) }))
   if (quote.quoter?.nido && !quote.quoter.cut && !quote.quoter.simple && !tapizSpecs(quote).length) return [{ title: `Base de cama · ${nidoSummary(quote.quoter.nido)}`, sketch: nidoSketch(quote.quoter.nido) }]
-  if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.base && isVanity(quote.quoter.base.key)) { const sk = vanitySketch(quote.quoter.base); if (sk) return [{ title: baseTitle(quote.quoter.base), sketch: sk }] }
+  if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.base && isVanity(quote.quoter.base.key)) { const sk = vanitySketch(quote.quoter.base); if (sk) return [{ title: quote.createdAt < TITULO_CM ? baseTitleMm(quote.quoter.base) : baseTitle(quote.quoter.base), sketch: sk }] }
   if (quote.quoter?.sketch && !quote.quoter.cut && quote.quoter.simple) return [{ title: `Clóset sencillo abierto ${simpleSummary(quote.quoter.simple)}`, sketch: simpleClosetSketch(quote.quoter.simple) }]
   return []
 }

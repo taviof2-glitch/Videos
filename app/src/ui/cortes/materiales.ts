@@ -1,8 +1,8 @@
-import { tablaBase, tablaKey, tablerosDe, type BPiece, type SheetSpec, type Tabla } from '../../data/bases'
-import { fromBases, newMaterial, type CutMaterial, type CutPiece } from '../../data/cutProject'
+import { tablaBase, tablaKey, tablerosDe, type BPiece, type Edges, type Sheet, type SheetSpec, type Tabla } from '../../data/bases'
+import { cutSize, fromBases, newMaterial, stockDe, type CutMaterial, type CutPiece, type CutProject } from '../../data/cutProject'
 import type { QuoterConfig } from '../../data/quoter'
-import { slotsDe, soloSlot, type PlanSlot, type SavedPlan } from '../../data/sheetPlan'
-import { lectorDe, type Grupo } from './Hojas'
+import { pieceCodes, slotsDe, soloSlot, type PlanSlot, type SavedPlan } from '../../data/sheetPlan'
+import { lectorDe, type Grupo, type Slot } from './Hojas'
 
 type Cfg = Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' | 'hoja' | 'fondo'>
 export const esFondo = (m?: Pick<CutMaterial, 'esp'>) => !!m && m.esp <= 6
@@ -39,6 +39,33 @@ export function slotsDeGrupos(grupos: (Grupo & { mat: CutMaterial })[], plan?: S
     if (s) { usados.add(s); out[g.id] = s }
   }
   return out
+}
+
+/** Una hoja ya cortada: `ids` dice qué pieza de la lista es cada lugar, para que no se pierda al agregar o quitar otras. */
+export type HojaCortada = { n: number; sheet: Sheet; ids: string[]; /** La obra ya la tenía empezada: no se suelta desde aquí. */ deObra?: true; /** Todavía le faltan piezas por cortar. */ parte?: true }
+/** El despiece con lo de esta pantalla: el acomodo de cada material, las hojas ya cortadas y de dónde vino. */
+export type Lista = CutProject & { planes?: Record<string, Slot>; cortadas?: Record<string, HojaCortada[]>; vuelta?: { a: string; pieces: BPiece[]; veta?: boolean }; obra?: string; /** Los retazos que esta lista ya guardó en la retacera: al guardarlos otra vez se cambian por los nuevos. */ retazos?: string[] }
+
+export const enLista = (x: CutPiece) => x.l > 0 && x.a > 0 && x.qty > 0
+export const edgeDe = (x: CutPiece) => `${x.c1 || '-'}${x.c2 || '-'}${x.l1 || '-'}${x.l2 || '-'}` as Edges
+/** Una pieza de la lista como la leen el acomodo, las letras y la obra, a la medida de corte. */
+export const aBase = (p: CutProject, x: CutPiece, m?: CutMaterial): BPiece & { caz?: number } => ({ n: x.name || 'Pieza', ...cutSize(p, x), q: x.qty, e: edgeDe(x), ...(x.fiel && { fiel: true as const }), ...(esFondo(m) && { mdf: true }), ...(x.groove && { ranura: true }), ...(x.drills35 > 0 && { caz: x.drills35 }) })
+
+/** Las piezas de cada material, con sus letras y sus reglas, como las acomoda y las dibuja la pantalla. */
+export function gruposDe(q: Lista, sierra: number, refile: number): (Grupo & { ids: string[]; mat: CutMaterial })[] {
+  const v = q.pieces.filter(enLista), letra = pieceCodes(v.map((x) => aBase(q, x, q.materials.find((m) => m.id === x.materialId))))
+  return q.materials.flatMap((m): (Grupo & { ids: string[]; mat: CutMaterial })[] => {
+    const suyas = v.flatMap((x, i) => (x.materialId === m.id ? [{ x, cod: letra[i] }] : []))
+    if (!suyas.length) return []
+    const ids = suyas.map((s) => s.x.id), at = new Map(ids.map((id, i) => [id, i]))
+    return [{
+      id: m.id, nombre: `${m.name} ${m.esp} mm`, mat: m, ids, cods: suyas.map((s) => s.cod),
+      pieces: suyas.map((s) => aBase(q, s.x, m)), idx: suyas.map((_, i) => i),
+      spec: { l: m.l, a: m.a, sierra: q.sierra ?? sierra, refile: esFondo(m) ? 0 : (q.refile ?? refile) },
+      opts: { lock: suyas.map((s) => !!s.x.fijo), turn: suyas.map((s) => s.x.giro), goal: q.goal, stock: stockDe(m), mode: q.dir, veta: m.veta },
+      cortadas: (q.cortadas?.[m.id] ?? []).filter((h) => h.ids.every((id) => at.has(id))).map((h) => ({ n: h.n, ...(h.parte && { parte: true as const }), sheet: { ...h.sheet, placed: h.sheet.placed.map((s, k) => ({ ...s, i: at.get(h.ids[k])! })) } })),
+    }]
+  })
 }
 
 /** «MDF 18», «Triplay de pino 6»: el número del final es el grueso. */

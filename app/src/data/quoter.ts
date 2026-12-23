@@ -9,7 +9,7 @@ import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, 
 import { PRECIO_NUEVO, sellarBase, sellarSpec, sinTv, sinTvSpec, usableSheet } from './carpentry'
 import { createContact, findContactByPhone, getContact, listContacts, updateContact } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, deFabrica, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
-import { baseTitle, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, precioAlacena, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
+import { baseTitle, baseTitleMm, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, precioAlacena, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
 import { reglaDe, RIEL_DOBLE_J } from './corredizas'
 import { precioCloset, type Closet } from './precioMetro'
 import { serviceTitle } from './services'
@@ -1271,7 +1271,7 @@ const lineText = (l: QLine, money: (c: number) => string) => `*${l.name}*: ${qty
 /** La descripción que escribió el dueño. Las cotizaciones de antes traían ahí el nombre y las medidas del mueble de Bases, que ya salen solos: esa no se repite. */
 function ownText(f: QuoterForm, description: string): string {
   const d = description.trim()
-  return f.type === 'otro' && f.base && baseCm(f.base) && d === baseTitle(f.base) ? '' : d
+  return f.type === 'otro' && f.base && baseCm(f.base) && [baseTitle(f.base), baseTitleMm(f.base)].includes(d) ? '' : d
 }
 
 /**

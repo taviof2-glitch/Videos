@@ -89,7 +89,7 @@ describe('muebles nuevos de los más vendidos', () => {
   })
   it('la cava dice cuántas botellas guarda y avisa si el nicho queda chico', () => {
     expect(calc('cava').built.notes[0]).toMatch(/Guarda 24 botellas/)
-    expect(calc('cava', { columnas: 9 }).built.notes.some((n) => /menos de 95 mm/.test(n))).toBe(true)
+    expect(calc('cava', { columnas: 9 }).built.notes.some((n) => /menos de 9\.5 cm/.test(n))).toBe(true)
   })
   it('el librero escalera va de fondo completo abajo a 20 cm arriba', () => {
     const ps = calc('librero_escalera').built.pieces

@@ -211,7 +211,9 @@ export function textoEnPantalla(business: Business, form: QuoterForm | undefined
 const esProducto = (f: QuoterForm) => f.type === 'otro' && !f.base && !f.serv && !f.parts?.length && !f.xmat && !f.xhrs
 
 /** Lo demás que hay en el Cotizador además del mueble en pantalla. `lines`: los otros productos, en el orden en que se numeran. */
-export type EnCotizador = { lines?: QLine[]; cliente?: string; quoteId?: string; mine?: { key: string; cents: number } }
+/** Un precio como se dice: con IVA si la cotización lo lleva, para que sea el mismo que sale en el Cotizador. */
+export const precioDicho = (cents: number, currency: string, iva = 0) => `${formatMoney(cents, currency)}${iva > 0 ? ` más IVA: ${formatMoney(Math.round(cents * (1 + iva / 100)), currency)}` : ''}`
+export type EnCotizador = { /** % de IVA que lleva la cotización en pantalla. */ iva?: number; /** Lo que suman hoy sus productos, sin IVA. Falta si no hay nada armado. */ sumaCents?: number; lines?: QLine[]; cliente?: string; quoteId?: string; mine?: { key: string; cents: number } }
 
 /** ¿Este trabajo es del mueble que nombró? El mismo mueble puede ir por medidas o con despiece exacto. */
 const esDe = (f: QuoterForm, clave: string, business: Business) => { const k = (claveDe(clave, business) ?? clave).replace(/^cot_/, ''); return valoresDe(f, business)?.clave.replace(/^cot_/, '') === k }
@@ -221,6 +223,8 @@ export type Cotizado = {
   inbox?: Omit<QuoteInbox, 'v' | 'id' | 'at'>
   /** Se abre solo, o se queda como tarjeta en el chat. */
   abrir: boolean; lines: string[]; precioCents: number; texto: string
+  /** Lo que se dice si al final no entró al Cotizador (sin «Agregué»). */
+  sinAbrir?: string
 }
 
 /** Resuelve lo que mandó el asistente. El precio sale siempre del cálculo de la app. `form`: lo que hay en pantalla; `hay`: lo demás de esa cotización. */
@@ -237,6 +241,8 @@ export async function prepararCotizacion(business: Business, raw: unknown, pregu
   // El flete va en un solo producto de la cotización: de ahí sale la distancia de la obra.
   const kmObra = form && (form.km > 0 ? form.km : lines.find((l) => l.form.km > 0)?.form.km ?? 0)
   const sobre: Sobre | undefined = form && { key: itemKey(form), cliente, ...(hay.quoteId && { quoteId: hay.quoteId }), ...(kmObra && { km: kmObra }) }
+  // Una cotización para otra persona empieza sin IVA.
+  const conIva = (cents: number, otro = false) => precioDicho(cents, business.currency, otro ? 0 : hay.iva)
   const nombreDe = (g: QuoterForm) => displayName(types, g, cfg)
   const nada = (texto: string): Cotizado => ({ abrir: false, lines: [texto], precioCents: 0, texto })
   let cambiaPorOtro = false
@@ -255,7 +261,7 @@ export async function prepararCotizacion(business: Business, raw: unknown, pregu
       const suyo = paraOtro && hay.mine && hay.mine.key === learnKey(form) && hay.mine.cents !== lineOf(cfg, types, form, mats, over).priceCents ? hay.mine.cents : undefined
       const ojo = suyo === undefined ? undefined : `A ${cliente.trim()} le pusiste tu precio de ${money(suyo)} en ${nombreDe(form)}; aquí va lo sugerido.`
       return {
-        abrir: !tarjeta, precioCents: total, lines: [que, `Precio: ${money(total)}`, ...(ojo ? [ojo] : [])], texto: `${que}. Sale en ${money(total)}.${ojo ? ` ${ojo}` : ''}`,
+        abrir: !tarjeta, precioCents: total, lines: [que, `Precio: ${conIva(total, paraOtro)}`, ...(ojo ? [ojo] : [])], texto: `${que}. Sale en ${conIva(total, paraOtro)}.${ojo ? ` ${ojo}` : ''}`,
         inbox: { accion: paraOtro ? 'nueva' : 'cambiar', origen: 'asistente', items: [{ kind: 'form', form: nuevo, label: nombreDe(nuevo) }], ...(paraOtro ? { lines, entendi: que } : { cambio: [`Cliente: ${ficha.cliente.nombre}`], sobre }), avisos: sinDireccion(ojo ? [...leidos, { mueble: 0, nivel: 'revisar', texto: ojo }] : leidos), client: ficha.cliente, precioVistoCents: total },
       }
     }
@@ -285,9 +291,9 @@ export async function prepararCotizacion(business: Business, raw: unknown, pregu
       const hizo = r.antesDespues.length > 0 || (en < 0 && ficha.cliente.km !== undefined)
       // Con «Mi precio» puesto, en pantalla se cobra ese: se dicen los dos para que no parezcan distintos.
       const suyo = en < 0 && !paraOtro && hay.mine && hay.mine.key === learnKey(nuevo) && hay.mine.cents !== line.priceCents ? hay.mine.cents : undefined
-      const sale = suyo === undefined ? `Sale en ${money(line.priceCents)}.` : `Lo sugerido es ${money(line.priceCents)}; tienes puesto tu precio de ${money(suyo)}.`
+      const sale = suyo === undefined ? `Sale en ${conIva(line.priceCents, paraOtro)}.` : `Lo sugerido es ${money(line.priceCents)}; tienes puesto tu precio de ${conIva(suyo)}.`
       return {
-        abrir: !tarjeta && hizo, precioCents: line.priceCents, lines: [nombre, ...(r.antesDespues.length ? r.antesDespues : ['Sin cambios']), suyo === undefined ? `Precio: ${money(line.priceCents)}` : sale, ...avisos.map((a) => a.texto)],
+        abrir: !tarjeta && hizo, precioCents: line.priceCents, lines: [nombre, ...(r.antesDespues.length ? r.antesDespues : ['Sin cambios']), suyo === undefined ? `Precio: ${conIva(line.priceCents, paraOtro)}` : sale, ...avisos.map((a) => a.texto)],
         texto: que ? `${nombre}, ${que}. ${sale}` : hizo ? `${nombre}. ${sale}` : `No le pude cambiar eso a ${nombre}.`,
         inbox: { accion: 'cambiar', origen: 'asistente', items: [{ kind: 'form', form: nuevo, label: nombre }], cambio, avisos, preguntas: r.preguntas, client: ficha.cliente, desc: r.desc, precioVistoCents: line.priceCents, sobre, ...(en >= 0 && { renglon: itemKey(lines[en].form) }) },
       }
@@ -312,9 +318,13 @@ export async function prepararCotizacion(business: Business, raw: unknown, pregu
     }
   }
   const accion = ficha.accion === 'agregar' ? 'agregar' : cambiaPorOtro ? 'cambiar' : 'auto'
+  const otro = esOtroCliente(cliente, r.cliente.nombre), agrega = accion === 'agregar' && !otro && hay.sumaCents !== undefined && precioCents > 0
+  // Si otro producto ya trae el flete, el que se agrega entra sin él (igual que en `entrar`).
+  if (agrega && uno.kind === 'form' && uno.form.km > 0 && kmObra) precioCents += lineOf(cfg, types, { ...uno.form, km: 0 }, mats, over).priceCents - lineOf(cfg, types, uno.form, mats, over).priceCents
+  const suelto = `${di(r.entendi)}. ${precioCents > 0 ? `Sale en ${conIva(precioCents, otro)}.` : 'Falta un dato para darle precio.'}`
   return {
-    abrir: !tarjeta, precioCents: precioCents, lines: [r.entendi, precioCents > 0 ? `Precio: ${money(precioCents)}` : 'Falta un dato para darle precio.', ...avisos.map((a) => a.texto), ...r.preguntas.map((p) => p.texto)],
-    texto: `${di(r.entendi)}. ${precioCents > 0 ? `Sale en ${money(precioCents)}.` : 'Falta un dato para darle precio.'}`,
+    abrir: !tarjeta, precioCents: precioCents, lines: [r.entendi, precioCents > 0 ? `Precio: ${conIva(precioCents, otro)}` : 'Falta un dato para darle precio.', ...avisos.map((a) => a.texto), ...r.preguntas.map((p) => p.texto)],
+    texto: agrega && !tarjeta ? `Agregué ${di(r.entendi)}: ${money(precioCents)}. Total: ${conIva(hay.sumaCents! + precioCents)}.` : suelto, sinAbrir: suelto,
     inbox: { accion, ...(accion !== 'auto' && { sobre }), origen: 'asistente', items: r.items, entendi: r.entendi, avisos, preguntas: r.preguntas, client: r.cliente, ...(r.cliente.km !== undefined && { km: r.cliente.km }), desc: r.desc, precioVistoCents: precioCents },
   }
 }

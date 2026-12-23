@@ -35,6 +35,7 @@
 .content:has(.cot) { gap: var(--sp-3); padding-top: var(--sp-3); padding-bottom: calc(var(--tabbar-h) + var(--sp-2) + env(safe-area-inset-bottom, 0px)); }
 /* Lo que dice un plegado cerrado, en un renglón. */
 .cot .mini-fold > summary > small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cot .chips > small { align-self: center; }
 .cot .mini-fold > summary { white-space: nowrap; }
 .cot .mini-fold[open] > summary { margin-bottom: var(--sp-1); }
 .cot-cabeza { align-items: center; }
@@ -46,6 +47,7 @@
 .cot h2 { margin: 0; }
 /* Un grupo de campos sin caja: solo aire. */
 .grupo { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.grupo > .chips { margin: 0; }
 .grupo > legend { padding: 0; margin-bottom: var(--sp-2); font-weight: 600; }
 .cot .tabla-row { align-items: end; }
 
@@ -94,6 +96,9 @@
 .cot-otro > .btn { flex: none; }
 .cot-otro.poco { color: var(--warn-ink); font-weight: 600; }
 .cot-material { display: grid; gap: var(--sp-1); }
+/* Un dato que siempre es el mismo: se lee, no se escribe. */
+.dato-fijo { display: grid; align-content: start; gap: var(--sp-1); min-width: 0; color: var(--ink-2); font-size: var(--fs-md); font-weight: 600; }
+.dato-fijo > :last-child { display: flex; align-items: center; min-height: var(--tap); font-size: var(--fs-sm); font-weight: 400; }
 
 /* Dibujo, hojas y piezas */
 .cot-vista { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--sp-3); }
@@ -117,15 +122,18 @@
 .cot-piezas > li > :nth-child(2) { flex: 1 1 5rem; min-width: 0; }
 .cot-piezas > li > .money { margin-left: auto; }
 
-.cot-plegados { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr)); column-gap: var(--sp-2); }
+.cot-plegados { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
+.cot-plegados > .mini-fold { flex: 0 1 auto; max-width: 100%; }
 .cot .cot-plegados > details:not([open]) > summary { white-space: normal; line-height: 1.25; }
-.cot-plegados > :is(details[open], details:last-child:nth-child(odd)) { grid-column: 1 / -1; }
+.cot-plegados > .mini-fold[open] { flex: 1 0 100%; }
 /* Material y opciones comparten renglón si caben; al abrirse, cada uno toma todo el ancho. */
 .cot-lineas { display: flex; flex-wrap: wrap; column-gap: var(--sp-3); }
 .cot-lineas > .cot-material { display: contents; }
 .cot-lineas .mini-fold { flex: 0 1 auto; max-width: 100%; }
+/* «Material: Melamina de siempre» con la letra grande baja a otro renglón en vez de ensanchar la pantalla. */
+.cot :is(.cot-lineas, .grupo) .mini-fold > summary { white-space: normal; }
+.cot-lineas .mini-fold > summary > * { min-width: 0; }
 .cot-lineas .mini-fold[open], .cot-lineas .check { flex: 1 0 100%; }
-.cot .cot-lineas > .mini-fold { margin-top: 0; }
 .cot-mas { display: grid; grid-template-columns: minmax(0, 1fr); padding-left: var(--sp-2); }
 
 /* Productos y cliente */
@@ -154,6 +162,9 @@
 .luz::before { content: ''; width: .6rem; height: .6rem; border-radius: 50%; background: var(--c-green); }
 .luz.warn::before { background: var(--c-orange); }
 .luz.bad::before { background: var(--c-red); }
+/* La barra es negra en los dos temas: la tinta de los avisos claros ahí no se lee. */
+.cot-barra .luz.warn { color: var(--gold-hi); }
+.cot-barra .luz.bad { color: var(--hero-neg); }
 .cot-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .cot-acciones > .btn { flex: 1 1 5.6rem; width: auto; }
 .cot-acciones > .cot-copiar { flex: 0 0 var(--tap); }
@@ -165,6 +176,15 @@
 .cot-dice .link { color: inherit; }
 .cot-dice .icon-btn { background: none; color: var(--hero-muted); }
 .cot .cot-dice { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; }
+/* En un teléfono angosto los tres van en un renglón: Guardar y Enviar con su puro nombre. */
+@media (max-width: 345px) {
+  html:not([data-teclado]) .cot-acciones { flex-wrap: nowrap; }
+  html:not([data-teclado]) .cot-acciones > .btn:not(.cot-copiar) { flex: 1 1 0; padding-inline: var(--sp-1); }
+  html:not([data-teclado]) .cot-acciones > .btn:not(.cot-copiar) > svg { display: none; }
+  .cot-barra { padding-block: var(--sp-1) var(--sp-2); }
+}
+/* Los botones con forma de liga también se tocan con el dedo: 44 px sin separar los renglones. */
+.cot .link { padding-block: calc((var(--tap) - 1.15em) / 2); }
 .cot-dice { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
 .cot-dice > span { flex: 1; min-width: 0; }
 .cot-dice .icon-btn { flex: none; }
@@ -176,6 +196,9 @@
 
 /* Al ir a un campo, que quede entre la cabecera y la barra. */
 .cot :is(label, .contador, .aviso-hoja, #cot-taller) { scroll-margin: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--sp-2)) 0 calc(var(--tabbar-h) + 9rem); }
+/* Lo mismo al pasar con Tab: nada enfocado queda detrás de la barra ni de la cabecera. */
+.cot :is(a, button, input, select, textarea, summary, [tabindex]) { scroll-margin: calc(var(--topbar-h) + env(safe-area-inset-top, 0px) + var(--sp-2)) 0 calc(var(--tabbar-h) + 9rem); }
+.cot-barra :is(a, button) { scroll-margin: 0; }
 /* Con el teclado abierto: sin menú y la barra en un renglón. */
 html[data-teclado] .tabbar { display: none; }
 html[data-teclado] .cot-barra { bottom: var(--sp-1); grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-block: var(--sp-1); }
@@ -185,7 +208,8 @@ html[data-teclado] .cot-acciones { flex-wrap: nowrap; }
 html[data-teclado] .cot-acciones > .btn { flex: 0 0 var(--tap); }
 /* Los botones se quedan con su dibujo (el nombre lo dice el lector) y el precio se ve completo. */
 html[data-teclado] .cot-acciones .btn > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-html[data-teclado] .cot :is(label, .contador, .aviso-hoja) { scroll-margin-bottom: 5rem; }
+html[data-teclado] .cot :is(label, .contador, .aviso-hoja, a, button, input, select, textarea, summary) { scroll-margin-bottom: 5rem; }
+html[data-teclado] .cot-barra :is(a, button) { scroll-margin: 0; }
 
 @media (min-width: 1024px) {
   .content:has(.cot) { max-width: 1360px; }
@@ -206,8 +230,15 @@ html[data-teclado] .cot :is(label, .contador, .aviso-hoja) { scroll-margin-botto
 
 /* Plegados seguidos, sin aire de más entre uno y otro. */
 .cot :is(.mini-fold, .cot-material) + :is(.mini-fold, .cot-material) { margin-top: calc(-1 * var(--sp-2)); }
-.cot .cot-plegados > .mini-fold + .mini-fold { margin-top: 0; }
+.cot :is(.cot-plegados, .cot-lineas) > :is(.mini-fold, .cot-material) + .mini-fold { margin-top: 0; }
 .cot .lib-search { display: flex; }
 .pick-body:has(.lib-search) { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-3); }
 .cot .pick-sheet > .seg { flex: none; margin-bottom: var(--sp-2); }
 .cot-notas { display: grid; gap: var(--sp-1); margin: 0; padding-left: 1.1rem; font-size: var(--fs-sm); }
+/* Los avisos de medidas, juntos en una sola caja y con letra chica: se leen todos sin empujar lo demás. */
+.cot-avisos { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); line-height: 1.35; }
+.cot-otro > .link { flex: none; }
+.nido-dibujo { display: grid; justify-items: center; min-width: 0; }
+.nido-dibujo > * { min-width: 0; max-width: 100%; }
+.nido-dibujo svg { width: auto; max-width: 100%; height: 130px; }
+.nido-dibujo figcaption { display: none; }

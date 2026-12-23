@@ -10,6 +10,12 @@ export const cmTexto = (mm: number): string => corto(mm / 10)
 /** La medida en metros, para verla junto al campo: 2400 → «2.40 m». */
 export const enMetros = (mm: number): string => `${(mm / 1000).toFixed(mm % 10 ? 3 : 2)} m`
 
+/** Desde aquí una medida se dice en centímetros; lo más chico (gruesos, holguras) se queda en milímetros, como se compra. */
+const MIN_CM = 35
+/** Una nota para la persona con sus medidas en centímetros: «Hueco de 800 × 450 mm» → «Hueco de 80 × 45 cm», «fondo de 3 mm» se queda. */
+export const notaCm = (t: string): string =>
+  t.replace(/\d+(?:\.\d+)?(?:\s*[×x]\s*\d+(?:\.\d+)?)*\s*mm\b/g, (m) => (m.match(/\d+(?:\.\d+)?/g)!.every((n) => Number(n) >= MIN_CM) ? m.replace(/\d+(?:\.\d+)?/g, (n) => cmTexto(Number(n))).replace(/mm$/, 'cm') : m))
+
 const POR = { cm: 10, mm: 1, m: 1000 } as const
 type U = keyof typeof POR
 

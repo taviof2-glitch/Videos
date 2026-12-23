@@ -701,7 +701,7 @@ function enPalabras(p: Puesto): string {
     const n = p.valores[k], cosa = c.label.toLowerCase().replace(/^puertas abatibles$/, 'puertas')
     if (n === undefined) continue
     if (c.choices === SINO || (c.choices?.length === 2 && c.choices.every(([x]) => x === 0 || x === 1))) out.push(n ? c.label.toLowerCase() : `sin ${c.label.toLowerCase()}`)
-    else if (c.choices) out.push(`${c.label.toLowerCase()}: ${(c.choices.find(([x]) => x === n)?.[1] ?? n).toString().toLowerCase()}`)
+    else if (c.choices) out.push(`${c.label.toLowerCase()}: ${(c.choices.find(([x]) => x === n)?.[1] ?? n).toString().replace(/^\p{Lu}(?=\p{Ll})/u, (x) => x.toLowerCase())}`)
     else if (c.u === 'n') out.push(n === 0 ? `sin ${cosa}` : n === 1 ? `1 ${cosa.replace(/ones$/, 'ón').replace(/s$/, '')}` : `${quita0(n)} ${cosa}`)
     else out.push(`${c.label.toLowerCase()} ${medidaTexto(Math.round(n * FACTOR[c.u]))}`)
   }

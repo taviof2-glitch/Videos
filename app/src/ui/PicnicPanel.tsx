@@ -1,6 +1,7 @@
 import { formatMoney } from '../data/money'
 import { picnic, type PicnicSpec } from '../data/picnic'
 import LiveNum from './LiveNum'
+import { Medida } from './MedFields'
 
 
 /** Campos de la mesa de picnic dentro del Cotizador: personas, tablas, piezas con pies tablares y precios de la madera. */
@@ -9,7 +10,7 @@ export default function PicnicFields({ spec: s, onChange, currency, showCosts }:
   const money = (c: number) => formatMoney(c, currency)
   const field = (k: keyof PicnicSpec, label: string) => <label>{label}<LiveNum value={Number(s[k] ?? 0)} onChange={(n) => onChange({ ...s, [k]: n })} /></label>
   return (
-    <fieldset className="desk-box">
+    <fieldset className="grupo">
       <legend>Mesa de picnic <small className="muted">(madera maciza, patas en «A»)</small></legend>
       <div className="chips wrap" role="group" aria-label="Personas">{[4, 6, 8, 10].map((n) => <button key={n} type="button" className={`chip ${s.personas === n ? 'on' : ''}`} aria-pressed={s.personas === n} onClick={() => onChange({ ...s, personas: n })}>{n} personas</button>)}</div>
       <div className="chips wrap" role="group" aria-label="Tablas de la cubierta">{([8, 6, 4] as const).map((w) => <button key={w} type="button" className={`chip ${s.tablaCubierta === w ? 'on' : ''}`} aria-pressed={s.tablaCubierta === w} onClick={() => onChange({ ...s, tablaCubierta: w })}>{w === 4 ? 'Todo en 2×4' : `Cubierta de 2×${w}`}</button>)}</div>
@@ -31,7 +32,7 @@ export default function PicnicFields({ spec: s, onChange, currency, showCosts }:
         </details>
       </>) : <p className="note-box bad">Pon entre 2 y 16 personas.</p>}
       <details className="mini-fold"><summary>Precios de la madera y horas</summary>
-        <div className="two">{field('personas', 'Personas')}{field('precioPt', 'Pie tablar ($)')}{s.tablaCubierta === 4 && field('largoTabla', 'Largo de la tabla 2×4 (cm)')}{s.tablaCubierta === 4 && field('precioTabla', 'Precio de cada 2×4 ($, 0 = por pie tablar)')}{field('desperdicio', 'Desperdicio (%)')}{field('horas6', 'Horas (mesa de 6)')}{field('tornilleria', 'Tornillería ($, mesa de 6)')}{field('barniz', 'Barniz o sellador ($, mesa de 6)')}</div>
+        <div className="two">{field('personas', 'Personas')}{field('precioPt', 'Pie tablar ($)')}{s.tablaCubierta === 4 && <Medida label="Largo de la tabla 2×4" de={[180, 610]} siempre={220} v={s.largoTabla ?? 220} on={(largoTabla) => onChange({ ...s, largoTabla })} />}{s.tablaCubierta === 4 && field('precioTabla', 'Precio de cada 2×4 ($, 0 = por pie tablar)')}{field('desperdicio', 'Desperdicio (%)')}{field('horas6', 'Horas (mesa de 6)')}{field('tornilleria', 'Tornillería ($, mesa de 6)')}{field('barniz', 'Barniz o sellador ($, mesa de 6)')}</div>
         <small className="muted">Horas, tornillería y barniz se ajustan solos al largo. «Cantidad» abajo es cuántas mesas.</small>
       </details>
     </fieldset>

@@ -285,7 +285,7 @@ export function* optimizeSteps(pieces: BPiece[], idx: number[], sheet: SheetSpec
   }
 }
 
-/** Retazos que vale la pena guardar: al menos 30 × 10 cm. Los más grandes primero. */
-export function usefulOffcuts(free: { w: number; h: number }[], minLong = 300, minShort = 100): { w: number; h: number }[] {
-  return free.map((f) => ({ w: Math.round(Math.max(f.w, f.h)), h: Math.round(Math.min(f.w, f.h)) })).filter((f) => f.w >= minLong && f.h >= minShort).sort((a, b) => b.w * b.h - a.w * a.h)
+/** Retazos que vale la pena guardar: al menos 30 × 10 cm. Los más grandes primero. `conVeta`: `w` se queda a lo largo de la hoja, que es por donde corre la veta. */
+export function usefulOffcuts(free: { w: number; h: number }[], minLong = 300, minShort = 100, conVeta = false): { w: number; h: number }[] {
+  return free.map((f) => (conVeta ? { w: Math.round(f.w), h: Math.round(f.h) } : { w: Math.round(Math.max(f.w, f.h)), h: Math.round(Math.min(f.w, f.h)) })).filter((f) => Math.max(f.w, f.h) >= minLong && Math.min(f.w, f.h) >= minShort).sort((a, b) => b.w * b.h - a.w * a.h)
 }

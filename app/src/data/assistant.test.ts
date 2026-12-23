@@ -152,6 +152,29 @@ describe('cotizar un mueble desde el asistente', () => {
     const m = (await prepararCotizacion(b, raw({ accion: 'cambiar', cambios: [{ mueble: 0, campo: 'ancho', op: 'poner', valor: 1, unidad: 'm' }] }), 'x', i.form, { mine: { key: learnKey(i.form), cents: 1_400_000 } }))!
     expect(m.texto).toMatch(/Lo sugerido es .*tienes puesto tu precio de \$14,000/)
   })
+  it('el precio que dice es el que sale en el Cotizador: con IVA si lo lleva, sin cobrar otra vez el flete, y con el total al agregar', async () => {
+    const { prepararCotizacion } = await import('./assistant')
+    const { itemKey, lineOf, quoterSettings } = await import('./quoter')
+    const { formatMoney } = await import('./money')
+    const { calcular, draftDeForm, entrar, leerBorrador, todoDe } = await import('../ui/quoterDraft')
+    const b = await negocio(), k = quoterSettings(b), { cfg, types, mats, over } = k, money = (c: number) => formatMoney(c, 'MXN')
+    const vale = (f: import('./quoter').QuoterForm) => lineOf(cfg, types, f, mats, over).priceCents
+    const uno = (await prepararCotizacion(b, raw({ muebles: [mueble('buro')] }), 'cotiza un buró', undefined, { iva: 16 }))!, i = uno.inbox!.items[0]
+    if (i.kind !== 'form') throw new Error('x')
+    expect(uno.texto).toContain(`Sale en ${money(uno.precioCents)} más IVA: ${money(Math.round(uno.precioCents * 1.16))}.`)
+    // Para otra persona empieza sin IVA.
+    expect((await prepararCotizacion(b, raw({ muebles: [mueble('buro')], cliente: { nombre: 'Beto' } }), 'x', i.form, { iva: 16, cliente: 'Ana' }))!.texto).not.toContain('IVA')
+    // Un buró que ya trae el flete de 40 km, y se le agrega una credenza.
+    const buro = { ...i.form, km: 40 }, draft = { ...draftDeForm(buro), elegido: true }, e = leerBorrador(draft, k), c0 = calcular(e, k), todo = todoDe(e, c0, k)
+    const hay = { sumaCents: todo.reduce((s, l) => s + l.priceCents, 0), cliente: '' }
+    const c = (await prepararCotizacion(b, raw({ accion: 'agregar', muebles: [mueble('credenza')] }), 'agrégale una credenza', buro, hay))!
+    const { draft: queda } = entrar({ ...c.inbox!, v: 1, id: 'x', at: '' } as Parameters<typeof entrar>[0], { draft, form: buro, todo, vacio: false, solo: false }, b, [])
+    const total = calcular(leerBorrador(queda, k), k).total
+    expect(hay.sumaCents).toBe(vale(buro)); expect(itemKey(buro)).toBeTruthy()
+    expect(hay.sumaCents + c.precioCents).toBe(total)
+    expect(c.texto).toMatch(/^Agregué /); expect(c.texto).toContain(`: ${money(c.precioCents)}. Total: ${money(total)}.`)
+    expect(c.sinAbrir).toContain('Sale en')
+  })
   it('el flete de la obra no se pierde ni se cobra dos veces, y «Mi precio» de otro cliente se dice', async () => {
     const { prepararCotizacion } = await import('./assistant')
     const { DEFAULT_FORM, displayName, lineOf, quoterSettings } = await import('./quoter')

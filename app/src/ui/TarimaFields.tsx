@@ -1,7 +1,9 @@
 import { formatMoney } from '../data/money'
 import type { QuoterConfig } from '../data/quoter'
 import { seatOf, slats, TARIMA_KINDS, TARIMA_SHORT, tarima, tarimaOf, type TarimaKind, type TarimaSpec } from '../data/tarima'
+import Tarjetas from './cotizador/Tarjetas'
 import LiveNum from './LiveNum'
+import { Medida } from './MedFields'
 
 const WOOD = '#dcc59a', DARK = '#b98f5e', LINE = '#8b7654'
 
@@ -36,27 +38,28 @@ export default function TarimaFields({ spec: s, onChange, cfg, currency, showCos
   const money = (p: number) => formatMoney(Math.round(p * 100), currency)
   const cab = s.kind === 'cabecera'
   const field = (k: keyof TarimaSpec, label: string) => <label>{label}<LiveNum value={Number(s[k] ?? 0)} onChange={(n) => onChange({ ...s, [k]: n })} /></label>
+  const cm = (k: 'ancho' | 'fondo' | 'alto', label: string, de: [number, number]) => <Medida label={label} de={de} siempre={TARIMA_KINDS[s.kind][k]} v={s[k]} on={(n) => onChange({ ...s, [k]: n })} />
   const std = TARIMA_KINDS[s.kind]
   const isStd = s.ancho === std.ancho && s.fondo === std.fondo && s.alto === std.alto
   return (
-    <fieldset className="desk-box">
+    <fieldset className="grupo">
       <legend>Mueble de tarima <small className="muted">(madera recuperada)</small></legend>
-      <div className="tapiz-grid" role="group" aria-label="Qué mueble">{(Object.keys(TARIMA_KINDS) as TarimaKind[]).map((k) => <button key={k} type="button" className={`tapiz-card ${s.kind === k ? 'on' : ''}`} aria-pressed={s.kind === k} onClick={() => onChange(tarimaOf(k, s))}><TarimaSketch spec={{ ...TARIMA_KINDS[k], kind: k }} size={84} /><span>{TARIMA_SHORT[k]}</span></button>)}</div>
-      <div className="tapiz-big"><TarimaSketch spec={s} size={240} /></div>
-      <div className="two">
-        {field('ancho', 'Ancho (cm)')}
-        {!cab && field('fondo', 'Fondo (cm)')}
-        {field('alto', cab ? 'Alto desde el piso (cm)' : 'Alto total (cm)')}
+      <Tarjetas label="Qué mueble" v={s.kind} on={(k) => onChange(tarimaOf(k, s))} items={(Object.keys(TARIMA_KINDS) as TarimaKind[]).map((k) => [k, TARIMA_SHORT[k], <TarimaSketch spec={{ ...TARIMA_KINDS[k], kind: k }} size={84} />])} />
+      <div className="tapiz-big"><TarimaSketch spec={s} size={150} /></div>
+      <div className={cab ? 'two' : 'three cm-tres'}>
+        {cm('ancho', 'Ancho', [30, 300])}
+        {!cab && cm('fondo', 'Fondo', [20, 150])}
+        {cm('alto', cab ? 'Alto desde el piso' : 'Alto', [cab ? 80 : 20, 220])}
       </div>
-      {!isStd && <button type="button" className="btn ghost small" onClick={() => onChange(tarimaOf(s.kind, s))}>Volver a la medida estándar ({std.ancho}{cab ? '' : ` × ${std.fondo}`} × {std.alto} cm)</button>}
+      {!isStd && <button type="button" className="link" onClick={() => onChange(tarimaOf(s.kind, s))}>Volver a la estándar ({std.ancho}{cab ? '' : ` × ${std.fondo}`} × {std.alto} cm)</button>}
       <div className="chips wrap" role="group" aria-label="Acabado">{([['barniz', 'Lijada y barnizada'], ['rustico', 'Rústica (sin barniz)']] as const).map(([v, n]) => <button key={v} type="button" className={`chip ${s.acabado === v ? 'on' : ''}`} aria-pressed={s.acabado === v} onClick={() => onChange({ ...s, acabado: v })}>{n}</button>)}</div>
       {'error' in r ? <p className="note-box bad">{r.error}</p> : (<>
         <p className="note-box">{r.tarimas} {r.tarimas === 1 ? 'tarima' : 'tarimas'} · {r.tablas} tablas y {r.barrotes} barrotes · {r.horas} h por pieza{showCosts ? ` · material ${money(r.materialPesos)}` : ''}</p>
-        <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
-        <details className="mini-fold"><summary>Piezas ({r.piezas.reduce((t, p) => t + p.q, 0)})</summary>
+        <details className="mini-fold"><summary>Piezas y notas ({r.piezas.reduce((t, p) => t + p.q, 0)})</summary>
           <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>De</th><th>Largo</th></tr></thead><tbody>
             {r.piezas.map((p) => <tr key={p.n}><td>{p.n}</td><td>{p.q}</td><td>{p.de}</td><td>{p.largoCm} cm</td></tr>)}
           </tbody></table>
+          <ul className="notes-list">{r.notas.map((n) => <li key={n}>{n}</li>)}</ul>
         </details>
       </>)}
       <details className="mini-fold"><summary>Precio de la tarima y horas</summary>

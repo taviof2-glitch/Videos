@@ -144,7 +144,7 @@ function Offcuts({ business }: { business: Business }) {
           <ul className="moves">
             {g.items.map((o) => (
               <li key={o.id}>
-                <span><strong>{cm(o.l)} × {cm(o.a)} cm</strong>{o.from && <small className="muted"> · de {o.from}{o.sheet ? `, hoja ${o.sheet}` : ''}</small>}</span>
+                <span><strong>{cm(o.l)} × {cm(o.a)} cm</strong>{o.veta && <small className="muted"> · veta a lo largo de los {cm(o.l)} cm</small>}{o.from && <small className="muted"> · de {o.from}{o.sheet ? `, hoja ${o.sheet}` : ''}</small>}</span>
                 <button type="button" className="btn ghost small" onClick={() => void removeOffcut(business.id, o.id).then(() => setErr(''), (e) => setErr(e instanceof Error ? e.message : 'No se pudo quitar el retazo'))}>Ya lo usé</button>
               </li>
             ))}

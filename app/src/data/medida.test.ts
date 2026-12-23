@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TEMPLATES, fieldMm } from './bases'
-import { campoAlSalir, campoCon, campoEscrito, cmTexto, enMetros, leerCm, rangoDe } from './medida'
+import { campoAlSalir, campoCon, campoEscrito, cmTexto, enMetros, leerCm, notaCm, rangoDe } from './medida'
 import { SERVICES } from './services'
 import { anchoNormal, ORILLA } from './kitchen'
 import { NORMAL, pasaDe } from '../ui/MedFields'
@@ -107,5 +107,9 @@ describe('en los campos del Cotizador', () => {
     expect([d.texto, d.mm, d.otra]).toEqual(['240', 2400, 240])
     expect(campoAlSalir(campoEscrito('', [200, 1200])).texto).toBe('')
   })
+})
+it('las notas dicen centímetros; gruesos y holguras se quedan en milímetros', () => {
+  expect(['Nicho libre de 804 × 300 mm.', 'Cuélgalo del fondo de 3 mm.', 'Altura libre abajo: 700 mm.', 'Espejo de 6 mm de 804 × 600 mm', 'Pasacables de 60 mm.', 'Muescas de 15 mm (150 mm)', 'Repisa de 120 cm'].map(notaCm))
+    .toEqual(['Nicho libre de 80.4 × 30 cm.', 'Cuélgalo del fondo de 3 mm.', 'Altura libre abajo: 70 cm.', 'Espejo de 6 mm de 80.4 × 60 cm', 'Pasacables de 6 cm.', 'Muescas de 15 mm (15 cm)', 'Repisa de 120 cm'])
 })
 it('se enseña en centímetros y en metros', () => { expect([cmTexto(783), cmTexto(2400), enMetros(2400), enMetros(783)]).toEqual(['78.3', '240', '2.40 m', '0.783 m']) })

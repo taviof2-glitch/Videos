@@ -100,11 +100,11 @@ export function AvisoHoja({ c, k }: { c: Cot; /** La medida a la que va pegado; 
   if (!x || x.k !== k) return null
   return (
     <div className="notice warn wide aviso-hoja" role="status">
-      <span>No {x.piezas.length === 1 ? 'cabe' : 'caben'} en la hoja: {x.piezas.slice(0, 2).join(', ')}{x.piezas.length > 2 ? ` y ${x.piezas.length - 2} más` : ''}.{!x.k ? ' Cambia las medidas, o la hoja en Mis costos.' : !c.enDos && (c.form.partido ? ' Este ya está partido en dos.' : ' No se puede partir en dos.')}</span>
+      <span>No {x.piezas.length === 1 ? 'cabe' : 'caben'} en la hoja: {x.piezas.slice(0, 2).join(', ')}{x.piezas.length > 2 ? ` y ${x.piezas.length - 2} más` : ''}.{!x.k ? ' Cambia las medidas, o la hoja en Mis costos.' : x.luego ? ` Se pasa de ${x.k} y de ${x.luego}: primero baja el ${x.k} y luego arreglas el ${x.luego}.` : !c.enDos && (c.form.partido ? ' Este ya está partido en dos.' : ' No se puede partir en dos.')}</span>
       {x.k && (
         <span className="aviso-btns">
           {c.enDos && <button type="button" className="btn ghost small" onClick={c.partirEnDos}>Partir en 2</button>}
-          {x.hasta > 0 && <button type="button" className="btn ghost small" onClick={c.bajarMedida}>Bajar a {cmTexto(x.hasta)}</button>}
+          {x.hasta > 0 && <button type="button" className="btn ghost small" onClick={c.bajarMedida}>{x.luego ? `Bajar el ${x.k} a` : 'Bajar a'} {cmTexto(x.hasta)}</button>}
         </span>
       )}
     </div>
@@ -157,6 +157,7 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
   const campos = t.fields.filter((fd) => fieldShown(fd, st.values)), mide = campos.filter((fd) => fieldMm(fd) && !deVez(fd)), resto = campos.filter((fd) => !fieldMm(fd))
   const val = (fd: Field) => st.values[fd.k] ?? fd.def
   const tres = mide.length === 3 && !mide.some((fd) => fd.label.length > 12)
+  const avisos = br?.built.notes.filter((n) => n.startsWith(STD_NOTE) && !(c.grande && n.includes('no cabe en una hoja'))) ?? []
   const conteos = (
     <>
         {resto.filter((fd) => !deVez(fd)).map((fd) => <Conteo key={fd.k} c={c} st={st} fd={fd} />)}
@@ -166,7 +167,7 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
   return (
     <>
       {NEW_KEYS.has(st.key) && !revisadas && (
-        <p className="note-box" role="note">Este mueble trae medidas estándar. Revísalas contra lo que tú fabricas antes de cortar. <button type="button" className="link" onClick={() => { try { localStorage.setItem(clave, '1') } catch { /* sin espacio */ } setVisto((n) => n + 1) }}>Ya las revisé</button></p>
+        <p className="cot-otro" role="note"><span>Medidas estándar: revísalas antes de cortar.</span> <button type="button" className="link" onClick={() => { try { localStorage.setItem(clave, '1') } catch { /* sin espacio */ } setVisto((n) => n + 1) }}>Ya las revisé</button></p>
       )}
       <div className={tres ? 'three cm-tres' : 'two fields'}>
         {mide.map((fd) => <Fragment key={fd.k}><CampoCm id={`cot-${fd.k}`} label={fd.label} mm={val(fd)} rango={rangoDe(fd)} normal={fd.def} error={c.issues[fd.k]?.level === 'error'} aviso={c.grande?.k === fd.k ? undefined : avisoDe(fd, val(fd), c.issues[fd.k])} onChange={(mm) => c.ponerValor(st, fd.k, mm)} />{c.grande?.k === fd.k && <AvisoHoja c={c} k={fd.k} />}</Fragment>)}
@@ -179,7 +180,7 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
           {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { c.visto(...Object.keys(ps.v)); c.ponerMueble({ ...st, values: { ...st.values, ...ps.v } }) }}>{enCm(ps.name)}</button>)}
         </div>
       )}
-      {br?.built.notes.filter((n) => n.startsWith(STD_NOTE) && !(c.grande && n.includes('no cabe en una hoja'))).map((n) => <p key={n} className="notice warn" role="note">{n.slice(STD_NOTE.length)}</p>)}
+      {avisos.length > 0 && <div className="notice warn cot-avisos" role="note">{avisos.map((n) => <span key={n}>{n.slice(STD_NOTE.length)}</span>)}</div>}
     </>
   )
 }

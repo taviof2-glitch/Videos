@@ -29,7 +29,7 @@ export async function createTestServer(): Promise<TestServer> {
   const client = new pg.Client({ connectionString: url.toString() })
   await client.connect()
   await client.query(file('../../supabase/tests/auth-stub.sql'))
-  for (const m of ['0001_sync.sql', '0002_my_businesses.sql', '0003_photos.sql', '0004_live_catalog.sql', '0005_employees.sql', '0008_push.sql', '0009_appointments.sql', '0010_daily_digest.sql', '0014_leads_backups.sql', '0015_weekly_digest.sql', '0019_docs.sql', '0020_keep_online_accept.sql', '0021_hardening.sql']) await client.query(file(`../../supabase/migrations/${m}`))
+  for (const m of ['0001_sync.sql', '0002_my_businesses.sql', '0003_photos.sql', '0004_live_catalog.sql', '0005_employees.sql', '0008_push.sql', '0009_appointments.sql', '0010_daily_digest.sql', '0014_leads_backups.sql', '0015_weekly_digest.sql', '0019_docs.sql', '0020_keep_online_accept.sql', '0021_hardening.sql', '0022_quote_items.sql']) await client.query(file(`../../supabase/migrations/${m}`))
 
   async function asUser<T>(user: string | null, run: () => Promise<T>): Promise<T> {
     await client.query('begin')

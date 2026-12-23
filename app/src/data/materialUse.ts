@@ -181,7 +181,7 @@ export function planMaterialUse(business: Business, quote: Quote): UsePlan | und
   const offcuts: OffcutDraft[] = []
   if (cut) for (const s of cutPlan(quote, business, quote.job).sheets) {
     const fondo = s.kind !== 'Tablero'
-    for (const r of usableRests((s.rest ?? []).map((x) => ({ w: x.l, h: x.a })))) offcuts.push({ l: r.l, a: r.a, esp: fondo ? 3 : (s.mat?.esp ?? cut.spec.grosor), color: '', kind: fondo ? 'fondo' : 'tablero', from: quote.title || 'Obra', sheet: s.index })
+    for (const r of usableRests((s.rest ?? []).map((x) => ({ w: x.l, h: x.a })), !!s.rest?.[0]?.veta)) offcuts.push({ ...r, esp: fondo ? 3 : (s.mat?.esp ?? cut.spec.grosor), color: '', kind: fondo ? 'fondo' : 'tablero', from: quote.title || 'Obra', sheet: s.index })
   }
   return { lines, offcuts }
 }

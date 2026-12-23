@@ -137,6 +137,28 @@ try {
   check((await page.getByText(/Sin conexión/).count()) > 0, 'sin red: el indicador dice «Sin conexión»')
   check(rows.size > 0 && ![...rows.values()].some((r) => r.tbl === 'order'), 'sin red: el pedido no llegó al servidor')
 
+  // El Cotizador completo sin señal: elegir, ver las hojas, guardar, abrir la guardada y mandarla a cortar.
+  await goto(page, '/cotizador')
+  await page.locator('.pick-open').click()
+  await page.locator('.pick-card', { hasText: 'Buró / mesa de noche' }).first().click()
+  await page.locator('.cot-hojas').getByText(/hojas? de tablero/).waitFor({ timeout: 8000 })
+  const precio = await page.locator('.quoter-big').first().innerText()
+  check(/[1-9]/.test(precio), `sin red: el Cotizador da precio y hojas (${precio})`)
+  await page.getByRole('button', { name: 'Ver hojas' }).click()
+  check(await page.locator('.hojas svg').first().waitFor({ timeout: 8000 }).then(() => true, () => false), 'sin red: se ven las hojas')
+  await page.locator('.hojas').getByRole('button', { name: 'Cerrar', exact: true }).click()
+  await page.getByRole('button', { name: 'Guardar cotización' }).filter({ visible: true }).first().click()
+  await page.waitForTimeout(1500)
+  await goto(page, '/cotizaciones')
+  await page.waitForTimeout(1000)
+  await page.locator('main').getByText(/Buró/).filter({ visible: true }).first().click()
+  await page.waitForTimeout(800)
+  check((await page.locator('main').innerText()).includes(precio), 'sin red: la guardada tiene el mismo precio')
+  await goto(page, '/cortes')
+  check(await page.getByRole('heading', { name: 'Lista de cortes' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'sin red: la Lista de cortes abre')
+  await goto(page, '/pedidos')
+  await page.waitForTimeout(1000)
+
   // ── Vuelve la red ──
   offline = false
   await context.setOffline(false)
@@ -148,7 +170,7 @@ try {
   check([...rows.values()].some((r) => r.tbl === 'order' && r.data.number === 1 && r.data.customerName === 'Olga'), 'con red: el pedido llegó al servidor con su número')
   check(await page.getByText('Al día').first().waitFor({ timeout: 10000 }).then(() => true, () => false), 'con red: el indicador vuelve a «Al día»')
 } catch (e) {
-  console.log('✗ el recorrido se detuvo:', e.message.split('\n')[0])
+  console.log('✗ el recorrido se detuvo:', e.message)
   await page.screenshot({ path: process.env.E2E_SHOT ?? 'e2e-fallo.png' })
   failed++
 }

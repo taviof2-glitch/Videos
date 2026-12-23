@@ -9,17 +9,22 @@ export const MIN_LONG = 300
 
 export type Rect = { w: number; h: number }
 export type OffcutDraft = Omit<Offcut, 'id' | 'at'>
-export type NeedPiece = { n: string; l: number; a: number; q: number }
+export type NeedPiece = { n: string; l: number; a: number; q: number; /** El largo va como se escribió (con la veta), aunque el ancho sea mayor. */ fiel?: true }
 
-/** Los huecos libres de una hoja que valen la pena como retazo, de mayor a menor (l ≥ a). */
-export function usableRests(free: Rect[], minShort = MIN_SHORT, minLong = MIN_LONG): { l: number; a: number }[] {
+/** Los huecos libres de una hoja que valen la pena como retazo, de mayor a menor. El largo es el lado mayor; si la hoja lleva veta (`conVeta`), el que corre con ella. */
+export function usableRests(free: Rect[], conVeta = false): { l: number; a: number; veta?: true }[] {
   return free
-    .map((f) => ({ l: Math.floor(Math.max(f.w, f.h)), a: Math.floor(Math.min(f.w, f.h)) }))
-    .filter((r) => r.a >= minShort && r.l >= minLong)
+    .map((f) => (conVeta ? { l: Math.floor(f.w), a: Math.floor(f.h), veta: true as const } : { l: Math.floor(Math.max(f.w, f.h)), a: Math.floor(Math.min(f.w, f.h)) }))
+    .filter((r) => Math.min(r.l, r.a) >= MIN_SHORT && Math.max(r.l, r.a) >= MIN_LONG)
     .sort((x, y) => y.l * y.a - x.l * x.a)
 }
 
 export const listOffcuts = (b: { offcuts?: Offcut[] }): Offcut[] => (b.offcuts ?? []).filter((o) => Number.isFinite(o.l) && Number.isFinite(o.esp))
+
+/** ¿Se sabe por dónde corre la veta del retazo? En uno cuadrado da lo mismo. */
+export const sabeVeta = (o: { l: number; a: number; veta?: true }) => !!o.veta || o.l === o.a
+/** El retazo con su veta ya dicha: por su lado largo o por el corto. */
+export const conSuVeta = <T extends { l: number; a: number }>(o: T, porLargo: boolean): T & { veta: true } => ({ ...o, l: porLargo ? Math.max(o.l, o.a) : Math.min(o.l, o.a), a: porLargo ? Math.min(o.l, o.a) : Math.max(o.l, o.a), veta: true })
 
 /** Color sin acentos, mayúsculas ni género: «Blanco» y «blanca» son el mismo. */
 export const colorStem = (s: string) => s.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[oa]\b/g, '')
@@ -51,10 +56,13 @@ async function write(businessId: string, fn: (list: Offcut[]) => Offcut[]) {
 /** `antes`: los que esta misma lista ya había guardado. Se cambian por los de ahora, sin tocar los que ya se usaron o se quitaron. */
 export async function saveOffcuts(businessId: string, drafts: OffcutDraft[], antes: string[] = []): Promise<Offcut[]> {
   const at = new Date().toISOString()
-  const add = drafts.filter((d) => d.l > 0 && d.a > 0).map((d) => ({ ...d, l: Math.max(d.l, d.a), a: Math.min(d.l, d.a), color: d.color.trim(), id: crypto.randomUUID(), at }))
+  const add = drafts.filter((d) => d.l > 0 && d.a > 0).map((d) => ({ ...d, ...(!d.veta && { l: Math.max(d.l, d.a), a: Math.min(d.l, d.a) }), color: d.color.trim(), id: crypto.randomUUID(), at }))
   await write(businessId, (list) => [...list.filter((o) => !antes.includes(o.id)), ...add])
   return add
 }
+
+/** Guarda por dónde corre la veta de un retazo que no lo decía. */
+export const setOffcutVeta = (businessId: string, id: string, porLargo: boolean) => write(businessId, (list) => list.map((o) => (o.id === id ? conSuVeta(o, porLargo) : o)))
 
 export const removeOffcut = (businessId: string, id: string) => write(businessId, (list) => list.filter((o) => o.id !== id))
 export const removeOffcuts = (businessId: string, ids: string[]) => write(businessId, (list) => list.filter((o) => !ids.includes(o.id)))
@@ -73,9 +81,11 @@ export type OffcutPlan = {
   /** Piezas que no caben en ningún retazo. */
   missing: { n: string; l: number; a: number }[]
   /** Lo que sobra de los retazos usados (vuelve a la retacera si se usan). */
-  leftovers: { from: Offcut; l: number; a: number }[]
+  leftovers: { from: Offcut; l: number; a: number; veta?: true }[]
   /** Retazos que coinciden en tipo, grosor y color. */
   candidates: number
+  /** De esos, los que no se usan todavía: el material lleva veta y no se sabe por dónde corre la suya. */
+  dudosos: Offcut[]
 }
 
 /**
@@ -84,11 +94,12 @@ export type OffcutPlan = {
  */
 export function planWithOffcuts(pieces: NeedPiece[], stock: Offcut[], filter: { kind: Offcut['kind']; esp: number; color?: string }, opts: { kerf?: number; fixed?: boolean } = {}): OffcutPlan {
   const kerf = opts.kerf ?? 2
-  const bins = stock.filter((o) => o.kind === filter.kind && o.esp === filter.esp && (!filter.color || colorStem(o.color) === colorStem(filter.color)))
+  const todos = stock.filter((o) => o.kind === filter.kind && o.esp === filter.esp && (!filter.color || colorStem(o.color) === colorStem(filter.color)))
+  const dudosos = opts.fixed ? todos.filter((o) => !sabeVeta(o)) : [], bins = todos.filter((o) => !dudosos.includes(o))
   type Free = { x: number; y: number; w: number; h: number }
-  // Retazo: largo en x. Se prueban primero los retazos chicos para no desperdiciar los grandes.
+  // Retazo: largo en x (con veta, ella también va en x). Se prueban primero los retazos chicos para no desperdiciar los grandes.
   const state = bins.map((o) => ({ o, free: [{ x: 0, y: 0, w: o.l, h: o.a }] as Free[], pieces: [] as { n: string; l: number; a: number }[] }))
-  const items = pieces.flatMap((p) => Array.from({ length: p.q }, () => ({ n: p.n, l: Math.max(p.l, p.a), a: Math.min(p.l, p.a) })))
+  const items = pieces.flatMap((p) => Array.from({ length: p.q }, () => (opts.fixed && p.fiel ? { n: p.n, l: p.l, a: p.a } : { n: p.n, l: Math.max(p.l, p.a), a: Math.min(p.l, p.a) })))
   items.sort((x, y) => y.l * y.a - x.l * x.a || y.l - x.l)
   const missing: OffcutPlan['missing'] = []
   for (const it of items) {
@@ -122,8 +133,9 @@ export function planWithOffcuts(pieces: NeedPiece[], stock: Offcut[], filter: { 
     fits: missing.length === 0 && items.length > 0,
     used: usedStates.map((s) => ({ offcut: s.o, pieces: s.pieces })),
     missing,
-    leftovers: usedStates.flatMap((s) => usableRests(s.free).map((r) => ({ from: s.o, ...r }))),
-    candidates: bins.length,
+    leftovers: usedStates.flatMap((s) => usableRests(s.free, !!s.o.veta).map((r) => ({ from: s.o, ...r }))),
+    candidates: todos.length,
+    dudosos,
   }
 }
 
@@ -131,7 +143,7 @@ export function planWithOffcuts(pieces: NeedPiece[], stock: Offcut[], filter: { 
 export async function applyOffcutPlan(businessId: string, plan: Pick<OffcutPlan, 'used' | 'leftovers'>, from: string): Promise<void> {
   const ids = plan.used.map((u) => u.offcut.id)
   const at = new Date().toISOString()
-  const back: Offcut[] = plan.leftovers.map((r) => ({ id: crypto.randomUUID(), l: r.l, a: r.a, esp: r.from.esp, color: r.from.color, kind: r.from.kind, from, at }))
+  const back: Offcut[] = plan.leftovers.map((r) => ({ id: crypto.randomUUID(), l: r.l, a: r.a, ...(r.veta && { veta: r.veta }), esp: r.from.esp, color: r.from.color, kind: r.from.kind, from, at }))
   await write(businessId, (list) => [...list.filter((o) => !ids.includes(o.id)), ...back])
 }
 

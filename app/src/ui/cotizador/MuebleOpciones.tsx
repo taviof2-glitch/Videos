@@ -63,7 +63,7 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
                 </select>
               </label>
             </div>
-            <label className="check"><input type="checkbox" checked={o.veta} onChange={(x) => opt({ veta: x.target.checked })} /><span>Color con veta (no girar piezas)</span></label>
+            <label className="check"><input type="checkbox" checked={o.veta} onChange={(x) => opt({ veta: x.target.checked, vetaSola: undefined })} /><span>Color con veta (no girar piezas)</span></label>
             <label className="check"><input type="checkbox" checked={o.suave} onChange={(x) => opt({ suave: x.target.checked })} /><span>Herrajes de cierre suave</span></label>
             <StylePicker state={st} onChange={c.ponerMueble} />
             {t.cubierta && <label className="check"><input type="checkbox" checked={o.cubierta} onChange={(x) => opt({ cubierta: x.target.checked })} /><span>Incluir cubierta ({money(Math.round(cubPrice(cfg, o.cubiertaTipo) * 100))} por metro)</span></label>}

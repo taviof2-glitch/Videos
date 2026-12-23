@@ -5,11 +5,21 @@ import { pageCsp, safeCurrency, safeImg, SUPABASE_KEY, SUPABASE_URL } from './_a
 
 type Req = { method?: string; query?: Record<string, string | string[] | undefined>; body?: unknown }
 type Res = { status: (n: number) => Res; setHeader: (k: string, v: string) => void; send: (b: string) => void }
+type Item = { name: string; quantity: number; unit?: string; unitPriceCents: number; width?: number; height?: number; discountType?: string; discountValue?: number }
 type Q = {
   business: { name?: string; phone?: string; country?: string; logo?: string; currency: string; payInfo?: { bank?: string; clabe?: string; holder?: string; link?: string } }
   customer?: string; number?: number; title?: string; status: string; validUntil?: string; totalCents: number; taxCents?: number; taxRate?: number
   advanceCents?: number; notes?: string; options?: { name: string; priceCents: number; desc: string }[]; chosenOption?: number; optionApplied?: boolean; acceptedOnline?: string
-  items: { name: string; quantity: number; unit?: string; unitPriceCents: number }[]
+  items: Item[]
+}
+
+const cant = (n: number) => new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 }).format(n)
+/** Lo que vale cada renglón, con las mismas cuentas de la app (`quoteLineNet` en src/data/quotes.ts, que no se puede cargar aquí). */
+function renglon(i: Item) {
+  const area = !!i.width && !!i.height, cobra = area ? Math.round(i.width! * i.height! * i.quantity * 1000) / 1000 : i.quantity
+  const bruto = Math.round(cobra * i.unitPriceCents), v = Number(i.discountValue) || 0
+  const desc = i.discountType && v ? Math.min(bruto, i.discountType === 'percent' ? Math.round((bruto * Math.round(v * 100)) / 10000) : Math.round(v)) : 0
+  return { area, cobra, desc, neto: bruto - desc }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
@@ -117,12 +127,25 @@ export default async function handler(req: Req, res: Res) {
   const num = q.number ? ` #${q.number}` : ''
   const valid = q.validUntil ? new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${q.validUntil}T12:00:00Z`)) : ''
 
+  const cuentas = q.items.map(renglon)
+  // Si lo que se ve no suma el total guardado (el servidor sin la migración 0022 no manda medidas ni descuentos), van solo los nombres y el total.
+  const cuadra = Math.abs(cuentas.reduce((s, r) => s + r.neto, 0) + (q.taxCents ?? 0) - q.totalCents) <= 1
+  // Los precios de las opciones ya llevan IVA: la opción sin aplicar se enseña sin él, y el IVA es el de su precio.
+  const iva = applied ? (q.taxCents ?? 0) : q.taxCents && q.taxRate ? total - Math.round(total / (1 + q.taxRate / 100)) : 0
+  const difOpcion = total - iva - (q.totalCents - (q.taxCents ?? 0))
+  const filas = q.items.map((i, n) => {
+    const r = cuentas[n]
+    if (!cuadra) return `<div class="row"><span>${cant(i.quantity)} × ${esc(i.name)}</span></div>`
+    const nota = [r.area ? `${cant(i.quantity)} pza de ${cant(i.width!)} × ${cant(i.height!)} m · ${money(i.unitPriceCents)} por m²` : '', r.desc ? `${i.discountType === 'percent' ? `${cant(i.discountValue!)}% de ` : ''}descuento: −${money(r.desc)}` : ''].filter(Boolean).join(' · ')
+    return `<div class="row"><span>${r.area ? `${cant(r.cobra)} m² de` : `${cant(i.quantity)} ×`} ${esc(i.name)}${nota ? `<br><small class="muted">${nota}</small>` : ''}</span><span>${money(r.neto)}</span></div>`
+  }).join('')
+
   const body = `<header>${logo}<div><h1>${esc(name)}</h1><div class="muted">Cotización${num}${q.customer ? ` para ${esc(q.customer)}` : ''}</div></div></header>
 ${justAccepted || (accepted && q.acceptedOnline) ? `<p class="ok">✓ ¡Gracias! Recibimos tu aceptación${chosen ? ` (opción ${esc(chosen.name)})` : ''}. Te contactamos para el anticipo y la fecha.</p>` : ''}
 <section class="card"><h2>${esc(q.title || 'Tu cotización')}</h2>
-${q.items.map((i) => `<div class="row"><span>${i.quantity} × ${esc(i.name)}</span><span>${money(Math.round(i.quantity * i.unitPriceCents))}</span></div>`).join('')}
-${applied && q.taxCents ? `<div class="row muted"><span>IVA ${q.taxRate}%</span><span>${money(q.taxCents)}</span></div>` : ''}
-${!applied ? `<div class="row"><span>Opción ${esc(chosen.name)}</span><span>${total >= q.totalCents ? '+' : '−'}${money(Math.abs(total - q.totalCents))}</span></div>` : ''}
+${filas}
+${cuadra && !applied ? `<div class="row"><span>Opción ${esc(chosen.name)}</span><span>${difOpcion >= 0 ? '+' : '−'}${money(Math.abs(difOpcion))}</span></div>` : ''}
+${cuadra && iva ? `<div class="row muted"><span>IVA ${q.taxRate}%</span><span>${money(iva)}</span></div>` : ''}
 <div class="row"><strong>Total</strong><span class="total">${money(total)}</span></div>
 ${advance ? `<div class="row muted"><span>Anticipo</span><span>${money(advance)}</span></div>` : ''}
 ${q.notes ? `<p class="muted">${esc(q.notes)}</p>` : ''}${valid ? `<p class="muted">${expired ? `Esta cotización venció el ${esc(valid)}. Pide una actualizada y con gusto te la mandamos.` : `Vigente hasta el ${esc(valid)}.`}</p>` : ''}</section>

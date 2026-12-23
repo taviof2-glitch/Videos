@@ -377,6 +377,15 @@ describe.skipIf(!PG_URL)('sincronización entre dos dispositivos', () => {
     expect(await accept('tok_otra_opcion_123456')).toMatchObject({ status: 'accepted', chosenOption: 1, optionApplied: false })
   })
 
+  it('la página del cliente recibe las medidas y el descuento de cada artículo', async () => {
+    const c = await createContact(B, 'customer', { name: 'Cliente' })
+    const q = await createQuote(B, { contactId: c.id, title: 'Cubiertas', validUntil: '2099-12-31', items: [{ name: 'Cubierta', quantity: 2, unitPriceCents: 180000, width: 2.4, height: 0.6, discount: { type: 'percent', value: 10 } }, { name: 'Buró', quantity: 1, unitPriceCents: 205000 }] })
+    await db.quote.update(q.id, { shareToken: 'tok_medidas_1234567890' })
+    await syncA()
+    const r = (await s.rpc(null, 'public_quote', ['tok_medidas_1234567890'])) as { items: object[] }
+    expect(r.items).toMatchObject([{ name: 'Cubierta', quantity: 2, unitPriceCents: 180000, width: 2.4, height: 0.6, discountType: 'percent', discountValue: 10 }, { name: 'Buró', quantity: 1, unitPriceCents: 205000 }])
+  })
+
   it('un teléfono nuevo baja todo aunque una fila pesada quede después de una página ligera', async () => {
     const light = await createContact(B, 'customer', { name: 'Ligero', notes: 'x'.repeat(300_000) })
     await syncA()

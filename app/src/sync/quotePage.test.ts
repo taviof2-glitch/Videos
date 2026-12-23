@@ -1,6 +1,8 @@
 // La página de la cotización que ve el cliente (/c/<código>, api/cotizacion.ts), con el servidor simulado.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import handler from '../../api/cotizacion'
+import { formatMoney } from '../data/money'
+import { quoteLineNet } from '../data/quotes'
 
 const TOKEN = 'tok_pagina_1234567890'
 const base = {
@@ -56,6 +58,14 @@ describe('página de la cotización para el cliente', () => {
     expect(html).not.toContain('Acepto la cotización')
   })
 
+  it.each([[1508000, '+$3,000.00', '$2,080.00', '$15,080.00'], [928000, '−$2,000.00', '$1,280.00', '$9,280.00']])('opción elegida sin aplicar y con IVA (%i): los renglones suman el total', async (priceCents, dif, iva, suma) => {
+    const { html } = await open({ ...base, status: 'accepted', acceptedOnline: '2026-12-01T10:00:00.000Z', totalCents: 1160000, taxCents: 160000, taxRate: 16, options: [{ name: 'Básica', priceCents: 1160000, desc: '' }, { name: 'Media', priceCents, desc: '' }], chosenOption: 1, optionApplied: false })
+    expect(html).toContain('$10,000.00')
+    expect(html).toContain(`<span>Opción Media</span><span>${dif}</span>`)
+    expect(html).toContain(`<span>IVA 16%</span><span>${iva}</span>`)
+    expect(html).toContain(`<span class="total">${suma}</span>`)
+  })
+
   it('cuando el taller ya puso ese precio, se muestra tal cual la cotización', async () => {
     const { html } = await open({ ...base, status: 'accepted', acceptedOnline: '2026-12-01T10:00:00.000Z', chosenOption: 1, optionApplied: true, totalCents: 1150001, advanceCents: 575000 })
     expect(html).toContain('<span class="total">$11,500.01</span>')
@@ -97,5 +107,38 @@ describe('página de la cotización para el cliente', () => {
 
   it('ya convertida en venta: el total guardado, que es el que se cobró', async () => {
     expect(total((await open({ ...base, ...online, status: 'converted', chosenOption: 1, optionApplied: false })).html)).toEqual(['$10,000.00', '$5,000.00'])
+  })
+
+  // Las mismas cuentas que hace la app, para que los renglones siempre sumen el total que ve el cliente.
+  const closet = { name: 'Clóset', quantity: 1, unitPriceCents: 1000000, discountType: 'percent', discountValue: 10 }, buros = { name: 'Buró', quantity: 2, unitPriceCents: 205000 }
+  const cubierta = { name: 'Cubierta', quantity: 2, unitPriceCents: 180000, width: 2.4, height: 0.6 }
+  const sinOpciones = { ...base, options: undefined }
+  it('con descuento: el renglón ya lo trae y se dice de cuánto es', async () => {
+    const { html } = await open({ ...sinOpciones, totalCents: 1310000, items: [closet, buros] })
+    expect(html).toContain('10% de descuento: −$1,000.00')
+    expect(html).toContain('<span>$9,000.00</span>')
+    expect(html).toContain('<span>$4,100.00</span>')
+    expect(html).not.toContain('<span>$10,000.00</span>')
+  })
+  it('por metro cuadrado y con IVA: cada renglón vale lo que se cobra', async () => {
+    const { html } = await open({ ...sinOpciones, taxRate: 16, taxCents: 82944, totalCents: 601344, items: [cubierta] })
+    expect(html).toContain('2.88 m² de Cubierta')
+    expect(html).toContain('2 pza de 2.4 × 0.6 m')
+    expect(html).toContain('<span>$5,184.00</span>')
+    expect(html).toContain('<span>IVA 16%</span><span>$829.44</span>')
+  })
+  it('los renglones de la página dan lo mismo que la app', async () => {
+    for (const x of [closet, cubierta, { ...cubierta, width: 1.333, height: 0.777, quantity: 3, discountType: 'percent', discountValue: 12.5 }, { ...buros, discountType: 'amount', discountValue: 5050 }]) {
+      const cents = quoteLineNet(x as Parameters<typeof quoteLineNet>[0])
+      expect((await open({ ...sinOpciones, totalCents: cents, items: [x] })).html).toContain(`<span>${formatMoney(cents, 'MXN')}</span>`)
+    }
+  })
+  it('sin la migración 0022 (no llegan descuentos ni medidas): solo nombres y el total, nunca números que no suman', async () => {
+    const { discountType: _t, discountValue: _v, ...viejo } = closet
+    const { html } = await open({ ...sinOpciones, totalCents: 1310000, items: [viejo, buros] })
+    expect(html).toContain('1 × Clóset')
+    expect(html).toContain('<span class="total">$13,100.00</span>')
+    expect(html).not.toContain('$10,000.00')
+    expect(html).not.toContain('$4,100.00')
   })
 })

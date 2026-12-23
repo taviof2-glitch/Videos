@@ -286,7 +286,7 @@ await run('16-una-pantalla', async (h) => {
   await h.go('/cotizador')
   await p.getByRole('group', { name: 'Para empezar rápido' }).getByRole('button', { name: /Buró/ }).click(); await p.waitForTimeout(700)
   rec('16 un solo precio grande', (await p.locator('.quoter-big').count()) === 1)
-  rec('16 piezas, km y flete a la vista', (await p.locator('.cot-piezas li').count()) === 6 && (await p.getByLabel('Distancia a la obra (km, ida)').isVisible()) && /flete/.test(await p.locator('.cot-precio').innerText()))
+  rec('16 piezas, km y flete a la vista', (await p.locator('.cot-piezas li').count()) === 4 && (await p.getByLabel('Distancia a la obra (km, ida)').isVisible()) && /flete/.test(await p.locator('.cot-precio').innerText()))
   const alto = await p.evaluate(() => document.documentElement.scrollHeight); rec('16 buró: menos de 1,900 px (sin el aviso de costos de ejemplo)', alto - ((await p.locator('.cot .notice, .cot .note-box').first().boundingBox())?.height ?? 0) < 1900, `${alto}`)
   const chicos = await p.evaluate(() => [...document.querySelectorAll('.cot button, .cot select, .cot summary, .cot input:not([type=checkbox]):not([type=file])')].filter((x) => x.offsetParent && !x.closest('p')).filter((x) => { const r = x.getBoundingClientRect(); return r.height < 43.5 || r.width < 43.5 }).map((x) => x.outerHTML.slice(0, 80)))
   rec('16 todo lo que se toca mide 44 o más', !chicos.length, chicos.join(' | '))
@@ -375,6 +375,124 @@ await run('19-caja', async (h) => {
   await p.getByRole('button', { name: /^Cerrar/ }).filter({ visible: true }).last().click(); await p.waitForTimeout(700)
   const a = await plan(); await p.reload(); await p.waitForTimeout(1500); if ((await h.path()) !== '/cotizador') await h.go('/cotizador')
   rec('19 en una guardada, el acomodo movido se queda al cerrar las hojas y al recargar', a !== 'null' && (await plan()) === a, a === 'null' ? 'no se guardó' : (await plan()).slice(0, 60))
+})
+// Los demás caminos directos: siempre a Cotizar, con precio, y lo guardado igual a la pantalla.
+const cents = (t) => Math.round(Number(t.replace(/[^\d.]/g, '')) * 100)
+const guardada = async (h, n) => { const precio = await h.price(); await h.save(); const q = (await quotes(h)).at(-1); rec(`${n}: lo guardado es lo de la pantalla`, q.totalCents === cents(precio), `${precio} / ${q.totalCents}`); await h.go('/inicio'); await h.go(`/cotizador?q=${q.id}`); rec(`${n}: abrir la guardada enseña el mismo precio`, (await h.path()) === '/cotizador' && (await h.price()) === precio, await h.price()); return q }
+// Los mensajes al cliente dicen centímetros o metros, nunca milímetros.
+const mensaje = async (h, n, q) => { await h.go(`/cotizaciones/${q.id}`); const t = await h.p.locator('main').innerText(); rec(`${n}: el cliente no lee milímetros`, !/\d{3,4}(?: ?[×x] ?\d+)* ?mm/.test(t), (t.match(/.{0,30}\d{3,4} ?mm.{0,10}/) ?? [''])[0]) }
+await run('20-disenador', async (h) => {
+  await h.go('/disenar'); await h.p.getByRole('button', { name: 'Pasar al Cotizador' }).click(); await h.p.waitForTimeout(900)
+  rec('20 diseñador: llega a Cotizar con precio', (await h.path()) === '/cotizador' && (await h.form())?.base?.key === 'disenador' && /[1-9]/.test(await h.price()), `${await h.price()} · ${await h.tira()}`)
+  await h.shot('20-disenador'); await mensaje(h, '20 diseñador', await guardada(h, '20 diseñador'))
+})
+await run('20-cocina-L', async (h) => {
+  await h.ask('cotiza una cocina en L de 3 por 1.80', ficha({ muebles: [mueble('cocina', dato('paredA', 3, 'm'), dato('paredB', 1.8, 'm'))] }))
+  const k = (await h.form())?.base?.kitchen
+  rec('20 cocina en L: las dos paredes y su precio', k?.forma === 'L' && k.paredes.A === 3000 && k.paredes.B === 1800 && /[1-9]/.test(await h.price()), `${await h.price()} · ${await h.tira()}`)
+  rec('20 cocina en L: dice qué incluye', /incluye cubierta/i.test(await h.p.locator('main').innerText()))
+  await h.shot('20-cocina-L'); await mensaje(h, '20 cocina en L', await guardada(h, '20 cocina en L'))
+})
+await run('20-varios', async (h) => {
+  await h.ask('cotiza un buró de 50, una cómoda, un librero de 80 y un espejo', ficha({ muebles: [mueble('buro', dato('ancho', 50)), mueble('comoda'), mueble('librero', dato('ancho', 80)), mueble('srv_espejo')], cliente: { nombre: 'Lupita' } }))
+  const t = await h.p.locator('main').innerText()
+  rec('20 tres muebles y un servicio llegan juntos', (await h.path()) === '/cotizador' && [/Buró/, /Cómoda/, /Librero/, /spejo/].every((x) => x.test(t)) && /[1-9]/.test(await h.price()), `${await h.price()} · ${await h.tira()}`)
+  await h.shot('20-varios'); const q = await guardada(h, '20 varios'); await mensaje(h, '20 varios', q)
+  // El precio de la guardada no se mueve por volver a abrirla y actualizarla.
+  await h.go(`/cotizador?q=${q.id}`); await h.p.locator('input[list=quoter-customers]').first().fill('Lupita R'); await h.save()
+  rec('20 actualizar solo el cliente no cambia el precio', (await quotes(h)).find((x) => x.id === q.id).totalCents === q.totalCents)
+})
+await run('20-buscador', async (h) => {
+  await h.go('/buscar'); await h.p.locator('main input').first().fill('buró'); await h.p.waitForTimeout(600)
+  await h.p.locator('main a.plain').filter({ hasText: /Buró/ }).first().click(); await h.p.waitForTimeout(900)
+  rec('20 buscador: el mueble llega cotizado', (await h.path()) === '/cotizador' && (await h.form())?.base?.key === 'buro' && /[1-9]/.test(await h.price()), `${await h.path()} · ${await h.price().catch(() => 'sin precio')}`)
+})
+await run('20-cocina3d', async (h) => {
+  await h.go('/cocina-3d', 2500); await h.p.getByRole('button', { name: 'Pasar al Cotizador' }).click(); await h.p.waitForTimeout(1200)
+  rec('20 cocina 3D: llega a Cotizar con precio', (await h.path()) === '/cotizador' && !!(await h.form())?.base?.kitchen && /[1-9]/.test(await h.price()), `${await h.price()} · ${await h.tira()}`)
+  await guardada(h, '20 cocina 3D')
+})
+await run('20-producto', async (h) => {
+  await h.go('/inventario/nuevo'); await h.p.getByLabel('Nombre', { exact: false }).first().fill('Banca'); await h.p.getByLabel('Cantidad disponible').fill('5'); await h.p.getByLabel('Precio de venta').fill('700')
+  await h.p.getByRole('button', { name: /Guardar|Crear|Agregar/ }).last().click(); await h.p.waitForTimeout(600)
+  await h.ask('cotiza dos bancas del inventario', ficha({ muebles: [{ ...mueble('Banca'), cantidad: 2 }] }))
+  rec('20 producto del inventario: entra con su precio de venta', (await h.path()) === '/cotizador' && /Banca/.test(await h.p.locator('main').innerText()) && cents(await h.price()) === 140000, await h.price())
+  await guardada(h, '20 producto')
+})
+await run('20-compartir', async (h) => {
+  h.S.furn = foto('buro', { ancho: 500 }, { name: 'Rosa', phone: '', when: '', address: '', summary: '' })
+  await h.go(`/compartir?text=${encodeURIComponent('Rosa: quiero un buró de 50')}`); await h.p.getByRole('button', { name: 'Cotizar este chat' }).click()
+  for (let i = 0; i < 40 && (await h.path()) !== '/cotizador'; i++) await h.p.waitForTimeout(200)
+  await h.p.waitForTimeout(700)
+  rec('20 chat compartido: llega cotizado y con su cliente', (await h.path()) === '/cotizador' && (await h.form())?.base?.key === 'buro' && (await h.client()) === 'Rosa', `${await h.path()} · ${await h.price().catch(() => 'sin precio')}`)
+})
+await run('20-pedido', async (h) => {
+  const id = await h.p.evaluate(async () => {
+    const l = await indexedDB.databases(), db = await new Promise((r) => { const q = indexedDB.open(l[0].name); q.onsuccess = () => r(q.result) })
+    const todo = (s) => new Promise((r) => { const q = db.transaction(s).objectStore(s).getAll(); q.onsuccess = () => r(q.result) }), [b] = await todo('business'), at = new Date().toISOString(), id = crypto.randomUUID()
+    const tx = db.transaction(['order', 'orderItem'], 'readwrite'), base = { businessId: b.id, createdAt: at, updatedAt: at }
+    tx.objectStore('order').put({ ...base, id, number: 1, status: 'pending', source: 'web', customerName: 'Rosa · 3781112233', notes: 'Desde el cotizador en línea.', totalCents: 1500000 })
+    tx.objectStore('orderItem').put({ ...base, id: crypto.randomUUID(), orderId: id, position: 0, name: 'Closet de 2.4 m (estimado $15,000–$18,000)', quantity: 1, unitPriceCents: 1500000 })
+    await new Promise((r) => { tx.oncomplete = r }); return id
+  })
+  await h.go(`/pedidos/${id}`); await h.shot('20-pedido-detalle'); await h.p.getByRole('button', { name: /otiza/ }).first().click(); await h.p.waitForTimeout(1200)
+  rec('20 pedido en línea: llega con su cliente, sus metros y su precio', (await h.path()) === '/cotizador' && (await h.client()) === 'Rosa' && /[1-9]/.test(await h.price()), `${await h.client()} · ${await h.price()} · ${await h.tira()}`)
+  await h.shot('20-pedido')
+})
+await run('20-borrador-viejo', async (h) => {
+  await h.ask('cotiza un buró de 50 para Lupita', ficha({ muebles: [mueble('buro', dato('ancho', 50))], cliente: { nombre: 'Lupita' } }))
+  const f = await h.form()
+  for (const tab of ['bases', 'biblioteca', 'servicios', 'despiece']) {
+    await h.go('/inicio')
+    // Como lo dejaba la app de antes: en una pestaña que ya no existe, sin candado y sin lo que se agregó después.
+    await h.p.evaluate((t) => { const k = Object.keys(localStorage).find((x) => x.startsWith('houselite-cotizador-') && !/buzon|apartado/.test(x)), d = JSON.parse(localStorage.getItem(k)); for (const x of ['tv', 'plan', 'tira', 'puestas', 'en3D']) delete d[x]; localStorage.setItem(k, JSON.stringify({ ...d, tab: t })) }, tab)
+    await h.p.reload(); await h.p.waitForTimeout(1200); await h.go('/cotizador')
+    const d = await h.form()
+    rec(`20 borrador de antes en «${tab}»: abre Cotizar con su mueble, su cliente y precio`, /Cotizar/.test(await h.tab()) && d?.base?.key === 'buro' && d.base.values.ancho === f.base.values.ancho && (await h.client()) === 'Lupita' && /[1-9]/.test(await h.price()), `${await h.tab()} · ${await h.price()}`)
+  }
+})
+await run('20-obra', async (h) => {
+  await h.ask('cotiza una cómoda y un librero para Ana', ficha({ muebles: [mueble('comoda'), mueble('librero')], cliente: { nombre: 'Ana' } })); const cot = await h.p.locator('.cot-hojas').innerText(), enPantalla = Number(cot.match(/(\d+) hojas?/)?.[1]) + Number(cot.match(/(\d+) de fondo/)?.[1] ?? 0); await h.save()
+  const q = (await quotes(h)).at(-1); await h.go(`/cotizaciones/${q.id}`)
+  await h.p.locator('summary').filter({ hasText: /^Más opciones$/ }).click(); await h.p.getByRole('button', { name: /^Pasar a obra/ }).first().click(); await h.p.waitForTimeout(1200)
+  // Una pieza cortada: esa hoja ya se empezó.
+  await h.go(`/taller/${q.id}?p=1`); await h.p.waitForTimeout(700)
+  const sella = async () => JSON.stringify((await quotes(h)).find((x) => x.id === q.id).job.sheetPlan.tablero.plan.sheets.map((s) => s.placed.map((x) => [x.x, x.y, x.w, x.h].map(Math.round))))
+  const antes = await sella()
+  await h.p.getByRole('button', { name: /Pasar al despiece/ }).click(); await h.p.waitForTimeout(1800)
+  const m = await h.p.locator('.hoja-ya').first().textContent()
+  rec('20 obra → Lista de cortes: la hoja empezada sale con candado', /Empezada/.test(m) && (await h.p.locator('.hoja-ya').count()) === 1, `${await h.p.locator('.hoja-ya').count()}`)
+  rec('20 obra: mismas hojas en el Cotizador y en la Lista de cortes', enPantalla > 0 && (await h.p.locator('.cortes-suma').innerText()).startsWith(`${enPantalla} hojas`), `${enPantalla} · ${(await h.p.locator('.cortes-suma').innerText()).replace(/\s+/g, ' ')}`)
+  await h.shot('20-cortes')
+  await h.p.locator('.hoja-tarjeta').filter({ hasText: 'Empezada' }).first().click(); await h.p.waitForTimeout(600); await h.shot('20-cortes-hoja')
+  rec('20 obra: la empezada no se mueve y se puede terminar', (await h.p.getByRole('button', { name: 'Ya la corté' }).count()) === 1 && (await h.p.locator('.hojas header').innerText()).includes('Empezada'))
+  await h.p.getByRole('button', { name: 'Ya la corté' }).click(); await h.p.waitForTimeout(400)
+  rec('20 obra: al marcarla dice «Cortada»', (await h.p.locator('.hojas header').innerText()).includes('Cortada'))
+  await h.p.getByRole('button', { name: 'Cerrar', exact: true }).last().click(); await h.p.waitForTimeout(300)
+  rec('20 obra: mirar la lista no movió las hojas de la obra', (await sella()) === antes)
+})
+await run('21-teclado-y-atras', async (h) => {
+  await h.ask('cotiza un buró de 50', ficha({ muebles: [mueble('buro', dato('ancho', 50))] }))
+  await h.p.locator('.cot .cm-tres input').first().focus()
+  let llego = false
+  for (let i = 0; i < 20 && !llego; i++) { await h.p.keyboard.press('Enter'); await h.p.waitForTimeout(60); llego = await h.p.evaluate(() => document.activeElement?.getAttribute('list') === 'quoter-customers') }
+  rec('21 Enter pasa de las medidas al cliente sin atorarse en lo plegado', llego)
+  await h.ask('cotiza un escritorio de 120', ficha({ muebles: [mueble('escritorio', dato('ancho', 120))] }))
+  const listas = await h.p.locator('.cot select:visible').count()
+  await h.p.locator('.cot .cm-tres input').first().focus()
+  llego = false
+  for (let i = 0; i < 25 && !llego; i++) { await h.p.keyboard.press('Enter'); await h.p.waitForTimeout(60); llego = await h.p.evaluate(() => document.activeElement?.getAttribute('list') === 'quoter-customers') }
+  rec('21 Enter también llega al cliente en un mueble con listas de opciones', llego && listas > 0, `${listas} listas`)
+  await h.p.locator('.pick-open').click(); await h.p.waitForTimeout(400)
+  await h.p.locator('.pick-search').fill('buro'); await h.p.keyboard.press('Enter'); await h.p.waitForTimeout(150)
+  rec('21 Enter en el buscador no brinca a lo que queda atrás', await h.p.evaluate(() => !!document.activeElement?.closest('[role=dialog]')))
+  await h.p.keyboard.press('Escape'); await h.p.waitForTimeout(400)
+  const titulo = () => h.p.locator('h1').filter({ visible: true }).first().innerText()
+  await h.p.getByRole('button', { name: /^Guardadas/ }).click(); await h.p.waitForTimeout(400)
+  const antes = await titulo(); await h.p.goBack(); await h.p.waitForTimeout(500)
+  rec('21 «atrás» en Guardadas regresa a cotizar', antes === 'Guardadas' && (await titulo()) === 'Cotizador' && (await h.path()) === '/cotizador', await titulo())
+  await h.p.getByRole('button', { name: /^Guardadas/ }).click(); await h.p.waitForTimeout(400); await h.p.locator('.tabbar a[href="/cotizador"]').click(); await h.p.waitForTimeout(400)
+  rec('21 tocar «Cotizador» en el menú regresa a cotizar', (await titulo()) === 'Cotizador')
 })
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })

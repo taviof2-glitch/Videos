@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG, priceFromCost } from './quoter'
-import { calcService, SERVICES, type ServState } from './services'
+import { calcService, metrosDeMas, SERVICES, type ServState } from './services'
 
 const qty = (st: ServState, name: RegExp) => calcService(st, DEFAULT_CONFIG).lines.find((l) => name.test(l.n))?.qty
 
@@ -51,5 +51,18 @@ describe('espejo por cm²', () => {
   it('con tu precio por cm², varios espejos y pegado suma el silicón', () => {
     const r = calcService({ key: 'espejo', values: { ancho: 50, alto: 80, cantidad: 2, inst: 1 } }, DEFAULT_CONFIG, { p: { espejo: { cm2: 0.1 } } })
     expect(r.material).toBeCloseTo(8000 * 0.1 + 90)
+  })
+})
+
+describe('metros que en realidad eran centímetros', () => {
+  const campos = SERVICES.flatMap((s) => s.fields.map((f) => ({ s: s.key, f })))
+  it('todo campo de largo, ancho o alto en metros tiene con qué avisar', () => {
+    const sinAviso = campos.filter(({ s, f }) => f.unit === 'm' && ['drywall', 'aluminio', 'madera'].includes(s) && /^(largo|ancho|alto)$/i.test(f.k) && !f.tope && !f.rango)
+    expect(sinAviso.map((x) => `${x.s}.${x.f.k}`)).toEqual([])
+  })
+  it('120 m de muro avisa y propone 1.2; 4 m no dice nada', () => {
+    const { f } = campos.find((x) => x.s === 'drywall' && x.f.k === 'largo')!
+    expect(metrosDeMas(f, 120)).toBe(1.2)
+    expect(metrosDeMas(f, 4)).toBeUndefined()
   })
 })

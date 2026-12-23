@@ -35,21 +35,27 @@ export default function Quoter({ business }: { business: Business }) {
   const [costsOpen, setCostsOpen] = useState(false)
   if (tab === 'costos' && !costsOpen) setCostsOpen(true)
   // Al regresar de la Lista de cortes, el acomodo que se dejó allá (el de una guardada lo toma `abrir`).
-  const { pathname } = useLocation(), ponPlan = c.set, aqui = pathname === '/cotizador'
+  const { pathname, key, search } = useLocation(), ponPlan = c.set, aqui = pathname === '/cotizador'
   useEffect(() => { const plan = aqui && takeCutReturn('/cotizador'); if (plan) ponPlan({ plan }) }, [aqui]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (wantCosts && canSeeCosts) setTab('costos') }, [wantCosts, canSeeCosts, setTab])
+  // «Atrás» en Guardadas, Mis costos o Lo aprendido regresa a cotizar; tocar «Cotizador» en el menú, también.
+  useAtras(tab !== 'cotizar', () => setTab('cotizar'))
+  const paso = useRef(key)
+  useEffect(() => { if (paso.current === key) return; paso.current = key; if (aqui && !search) setTab('cotizar') }, [key, aqui, search, setTab])
   useTeclado(aqui)
   const saved = useMemo(() => (c.allQuotes ?? []).filter((q) => q.quoter), [c.allQuotes])
   const nuevo = c.pristine && !c.lines.length, armando = !nuevo && !solo
 
-  // Enter pasa al siguiente campo; Ctrl + Enter guarda.
+  // Enter pasa a la siguiente casilla (brinca las listas, donde Enter no avanza); Ctrl + Enter guarda.
   const tecla = (ev: React.KeyboardEvent<HTMLDivElement>) => {
     if (ev.key !== 'Enter' || ev.nativeEvent.isComposing) return
     const el = ev.target as HTMLElement
+    // Dentro de una ventana (el buscador de muebles, el detalle del precio) Enter no brinca a lo que queda atrás.
+    if (el.closest('[role=dialog]')) return
     if (ev.ctrlKey || ev.metaKey) { if (!c.miss && !nuevo && !c.busy) { ev.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); void c.guardar({ sinNombre: true }) } return }
     if (!(el instanceof HTMLInputElement) || ['checkbox', 'radio', 'file'].includes(el.type)) return
     ev.preventDefault()
-    const todos = [...ev.currentTarget.querySelectorAll<HTMLElement>('input:not([type=checkbox]):not([type=file]):not(:disabled), select:not(:disabled)')].filter((x) => x.offsetParent)
+    const todos = [...ev.currentTarget.querySelectorAll<HTMLElement>('input:not([type=checkbox]):not([type=radio]):not([type=file]):not(:disabled)')].filter((x) => x.offsetParent && !x.closest('details:not([open])'))
     const sig = todos[todos.indexOf(el) + 1]
     if (sig) sig.focus(); else el.blur()
   }

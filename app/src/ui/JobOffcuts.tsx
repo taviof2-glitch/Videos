@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Recycle, Trash2 } from 'lucide-react'
 import { updateJob, type JobItem } from '../data/jobs'
-import { listOffcuts, removeOffcuts } from '../data/offcuts'
-import { quoterSettings } from '../data/quoter'
+import { conSuVeta, listOffcuts, removeOffcuts, setOffcutVeta } from '../data/offcuts'
+import { tablaKey, tablaNombre } from '../data/bases'
 import type { Business } from '../data/types'
-import type { CutSheet, JobOffcut } from '../data/workshop'
+import type { cutPlan, JobOffcut } from '../data/workshop'
+import VetaRetazo from './VetaRetazo'
 
 const cm = (mm: number) => Math.round(mm) / 10
 const num = (s: string) => Number(s.replace(',', '.')) || 0
@@ -13,17 +14,24 @@ const num = (s: string) => Number(s.replace(',', '.')) || 0
  * Retazos para cortar la obra: se escogen de la retacera o se anota un pedazo a mano, y la lista de cortes
  * acomoda primero ahí las piezas que quepan; lo demás sigue saliendo de hojas enteras.
  */
-export default function JobOffcuts({ item, business, sheets, onError }: { item: JobItem; business: Business; sheets: CutSheet[]; onError: (m: string) => void }) {
+export default function JobOffcuts({ item, business, plan, onError }: { item: JobItem; business: Business; plan: ReturnType<typeof cutPlan>; onError: (m: string) => void }) {
   const chosen = item.job.useOffcuts ?? []
-  const esp = quoterSettings(business).cfg.esp
-  const stock = listOffcuts(business).filter((o) => (o.kind === 'fondo' ? o.esp <= 6 : o.esp === esp))
+  const { sheets, dudaVeta, dudaTabla, tablaDe, gruesos } = plan
+  const has = (id: string) => chosen.some((c) => c.id === id)
+  const stock = listOffcuts(business).filter((o) => has(o.id) || (o.kind === 'fondo' ? o.esp <= 6 : gruesos.includes(o.esp)))
   const [l, setL] = useState('')
   const [a, setA] = useState('')
   const [kind, setKind] = useState<JobOffcut['kind']>('tablero')
   const [busy, setBusy] = useState(false)
   const save = (next: JobOffcut[]) => { onError(''); void updateJob(item.id, { useOffcuts: next.length ? next : undefined }).catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar')) }
-  const has = (id: string) => chosen.some((c) => c.id === id)
-  const toggle = (o: (typeof stock)[number]) => save(has(o.id) ? chosen.filter((c) => c.id !== o.id) : [...chosen, { id: o.id, l: o.l, a: o.a, kind: o.kind, color: o.color }])
+  /** Ya están en la obra, pero esperan a que se diga por dónde les corre la veta. */
+  const dudas = chosen.filter(dudaVeta), sinTabla = chosen.filter((o) => dudaTabla(o).length)
+  const toggle = (o: (typeof stock)[number]) => save(has(o.id) ? chosen.filter((c) => c.id !== o.id) : [...chosen, { id: o.id, l: o.l, a: o.a, kind: o.kind, color: o.color, ...(o.veta && { veta: o.veta }) }])
+  /** Ya dijo por dónde corre: se queda en la obra y, si es de la retacera, también allá. */
+  const responde = (o: JobOffcut, porLargo: boolean) => {
+    save(chosen.map((c) => (c === o ? conSuVeta(o, porLargo) : c)))
+    if (o.id) void setOffcutVeta(business.id, o.id, porLargo).catch(() => {})
+  }
   const add = () => {
     const L = num(l) * 10, A = num(a) * 10
     if (!(L > 0 && A > 0)) return onError('Escribe el largo y el ancho del pedazo en centímetros.')
@@ -32,10 +40,10 @@ export default function JobOffcuts({ item, business, sheets, onError }: { item: 
   }
   const used = sheets.filter((s) => s.offcut)
   const inOff = used.reduce((t, s) => t + s.steps.length, 0)
-  const toTake = chosen.filter((c) => c.id && !c.taken && stock.some((o) => o.id === c.id))
+  const toTake = chosen.filter((c) => c.id && !c.taken && !dudas.includes(c) && !sinTabla.includes(c) && stock.some((o) => o.id === c.id))
   const take = () => {
     setBusy(true)
-    void removeOffcuts(business.id, toTake.map((c) => c.id!)).then(() => updateJob(item.id, { useOffcuts: chosen.map((c) => (c.id ? { ...c, taken: true } : c)) }))
+    void removeOffcuts(business.id, toTake.map((c) => c.id!)).then(() => updateJob(item.id, { useOffcuts: chosen.map((c) => (toTake.includes(c) ? { ...c, ...(tablaDe(c) && { mat: tablaDe(c) }), taken: true } : c)) }))
       .catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar')).finally(() => setBusy(false))
   }
   return (
@@ -44,7 +52,7 @@ export default function JobOffcuts({ item, business, sheets, onError }: { item: 
       <small className="muted">Sin retazos, todo sale de hojas enteras. Marca los pedazos que quieras aprovechar y el corte se acomoda a su medida.</small>
       {chosen.length > 0 && (
         <p className="note-box">
-          {inOff > 0 ? <>De retazos salen <strong>{inOff} {inOff === 1 ? 'pieza' : 'piezas'}</strong> (en {used.length} {used.length === 1 ? 'retazo' : 'retazos'}); lo demás, de hojas.</> : 'Ninguna pieza cabe en los retazos escogidos.'}
+          {inOff > 0 ? <>De retazos salen <strong>{inOff} {inOff === 1 ? 'pieza' : 'piezas'}</strong> (en {used.length} {used.length === 1 ? 'retazo' : 'retazos'}); lo demás, de hojas.</> : dudas.length + sinTabla.length ? `Primero di ${sinTabla.length ? 'de cuál tablero es' : 'por dónde corre la veta'}; luego se acomodan las piezas.` : 'Ninguna pieza cabe en los retazos escogidos.'}
         </p>
       )}
       {stock.length > 0 ? (
@@ -58,20 +66,27 @@ export default function JobOffcuts({ item, business, sheets, onError }: { item: 
             </li>
           ))}
         </ul>
-      ) : <p className="muted">No hay retazos guardados de tablero de {esp} mm ni de fondo. Puedes anotar aquí abajo un pedazo que tengas a la mano.</p>}
+      ) : <p className="muted">No hay retazos guardados de tablero de {gruesos.join(' o ')} mm ni de fondo. Puedes anotar aquí abajo un pedazo que tengas a la mano.</p>}
       {chosen.filter((c) => !c.id || !stock.some((o) => o.id === c.id)).map((c) => (
         <div key={`${c.id ?? 'm'}${c.l}${c.a}${c.kind}${chosen.indexOf(c)}`} className="row-between">
           <span><strong>{cm(c.l)} × {cm(c.a)} cm</strong> · {c.kind === 'fondo' ? 'Fondo 3 mm' : 'Tablero'}{c.id ? ' · ya fuera de la retacera' : ' · anotado a mano'}</span>
           <button type="button" className="icon-btn" aria-label={`Quitar el pedazo de ${cm(c.l)} por ${cm(c.a)}`} onClick={() => save(chosen.filter((x) => x !== c))}><Trash2 aria-hidden /></button>
         </div>
       ))}
+      {sinTabla.map((c) => (
+        <div key={`t${chosen.indexOf(c)}`} className="note-box warn" role="group" aria-label={`Tablero del retazo de ${cm(c.l)} × ${cm(c.a)} cm`}>
+          <span>Retazo de {cm(c.l)} × {cm(c.a)} cm{c.color ? ` (${c.color})` : ''}: ¿de cuál tablero es?</span>
+          <div className="chips wrap">{dudaTabla(c).map((t) => <button key={tablaKey(t)} type="button" className="chip" onClick={() => save(chosen.map((x) => (x === c ? { ...x, mat: tablaKey(t) } : x)))}>{tablaNombre(t)}</button>)}</div>
+        </div>
+      ))}
+      {dudas.map((c) => <VetaRetazo key={`v${chosen.indexOf(c)}`} medida={`${cm(c.l)} × ${cm(c.a)} cm`} onResponde={(x) => responde(c, x)} />)}
       <div className="wm-offadd">
         <label><span>Largo (cm)</span><input inputMode="decimal" value={l} onChange={(e) => setL(e.target.value)} /></label>
         <label><span>Ancho (cm)</span><input inputMode="decimal" value={a} onChange={(e) => setA(e.target.value)} /></label>
         <label><span>De qué</span><select value={kind} onChange={(e) => setKind(e.target.value as JobOffcut['kind'])}><option value="tablero">Tablero</option><option value="fondo">Fondo 3 mm</option></select></label>
         <button type="button" className="btn ghost small" onClick={add}>Agregar pedazo</button>
       </div>
-      {toTake.length > 0 && inOff > 0 && <button type="button" className="btn ghost small" disabled={busy} onClick={take}>Ya los corté: quitar {toTake.length === 1 ? 'ese retazo' : `esos ${toTake.length} retazos`} de la retacera</button>}
+      {toTake.length > 0 && inOff > 0 && <button type="button" className="btn ghost small wm-offtake" disabled={busy} onClick={take}>Ya los corté: quitar {toTake.length === 1 ? 'ese retazo' : `esos ${toTake.length} retazos`} de la retacera</button>}
     </details>
   )
 }

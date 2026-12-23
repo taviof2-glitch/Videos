@@ -171,6 +171,8 @@ describe('casa guardada', () => {
     expect((await guarda(q.id, g.lines)).title).toBe('Casa completa (3 trabajos)')
     expect(trabajosTexto(g.lines)).toBe('3 trabajos')
     expect(houseText(biz, '', [puerta, closet], pesos).split('\n').filter((x) => !x.startsWith('•'))).toEqual(['*Casa*', `Total: ${pesos(una)} (sin IVA)`])
+    // Con traslado: su renglón y el mismo total que la pantalla.
+    expect(houseText(biz, '', [puerta, closet], pesos, 1, 0, 70000).split('\n').slice(-2)).toEqual(['Traslado: $700', `Total: ${pesos(una + 70000)} (sin IVA)`])
   })
 
   it('el nombre puesto a mano se queda al cambiar las casas, el descuento o el precio; si se corrige la medida, manda la nueva', async () => {

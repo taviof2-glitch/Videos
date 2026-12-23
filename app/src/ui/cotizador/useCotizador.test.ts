@@ -23,7 +23,7 @@ import { huella3D, resumenMueble } from '../../data/resumenMueble'
 import { cutPlan } from '../../data/workshop'
 import { acomodoDe, borradorDe, calcular, conElegido, copiaDe, conMueble, conSinPasar, deVuelta, draftDeForm, draftDeGuardada, F0, hojasDe, leerBorrador, lineasDe, mejorAcomodo, planDe, planEnOtroOrden, saveQuoterDraft, conLineaEnPantalla, entrar, llevarA3D, quitarDe, sinLinea, tiraDeNueva, type Estado, type QuoterDraft } from '../quoterDraft'
 import { medForm, NORMAL } from '../MedFields'
-import { conEstilo, conSuCalculo, listaDelBuscador, noCabe, otroCalculo, puestasPorApp, todoLoCotizable, usadosEn } from './catalogo'
+import { conMedida, conEstilo, conSuCalculo, listaDelBuscador, noCabe, otroCalculo, puestasPorApp, todoLoCotizable, usadosEn } from './catalogo'
 import { cuadrado, enDosCuerpos, precioEnDos } from './cuerpos'
 import { useCotizador, type Cot } from './useCotizador'
 
@@ -187,7 +187,10 @@ describe('la descripción dice lo que se cobra', () => {
   const mas = (st: BaseState, w: number): BaseState => ({ ...st, kitchen: { ...st.kitchen!, paredes: { ...st.kitchen!.paredes, A: w }, modules: undefined } })
   it('al cambiar una pared cambia la medida y se quedan el color y lo del dueño', () => {
     const e = de3D(cocina({}, { cubierta: true }), '. Color Nogal · entregar en martes'), x = conMueble(e, calcular(e, k()), k(), mas(e.baseSnap!, 4000))
-    expect(x.desc).toContain('4000')
+    expect(x.desc).toContain('400 +')
+    // Lo guardado antes en milímetros también se reconoce y no queda la medida vieja.
+    const viejo = { ...e, desc: `${resumenMueble(e.baseSnap!, true)}. Color Nogal · entregar en martes` }
+    expect(conMueble(viejo, calcular(viejo, k()), k(), mas(e.baseSnap!, 4000)).desc).toBe(x.desc)
     expect(x.desc).toBe(`${resumenMueble(mas(e.baseSnap!, 4000))}. Color Nogal · entregar en martes`)
   })
   it('sin cubierta ya no la promete', () => {
@@ -529,6 +532,25 @@ describe('un mueble partido en dos: los dos cuerpos suman lo del entero, y uno s
     // Las que puso la persona se quedan.
     const suya = cambia(x.e, { puertas: v0.puertas + 1 })
     expect(cambia(suya.e, { ancho: 1800 }).e.baseSnap!.values.puertas).toBe(v0.puertas + 1)
+  })
+  it('lo que la persona le puso al de arriba se queda aunque el ancho se escriba dígito por dígito', () => {
+    for (const [ancho, pone, de, dedos] of [[1800, { puertas: 2 }, 1900, [10, 190]], [1200, { divisiones: 0 }, 1250, [10, 120, 125]]] as const) {
+      const x = parte(con('ropero', { ...alto, ancho })), arriba = edita(x.e), v0 = arriba.e.baseSnap!.values, [campo, n] = Object.entries(pone)[0]
+      expect(v0[campo]).not.toBe(n)
+      // Se cambia el de arriba y se regresa al de abajo para escribirle el ancho.
+      let e = edita(cambia(arriba.e, pone).e).e
+      const otro = Object.keys({ puertas: 0, divisiones: 0 }).find((y) => y !== campo)!
+      for (const mm of [...dedos, de]) { e = cambia(e, { ancho: mm }).e; expect([mm, e.lines[0].form.base!.values[campo]]).toEqual([mm, n]) }
+      expect(e.lines[0].form.base!.values.ancho).toBe(de)
+      // Lo que no tocó sí va con el ancho nuevo.
+      expect(e.lines[0].form.base!.values[otro]).toBe(cambia(x.e, { ancho: de }).e.lines[0].form.base!.values[otro])
+    }
+  })
+  it('un clóset corredizo que se pasa de ancho y de alto ofrece el primer paso, y luego partirlo', () => {
+    const f0 = formDeBase(con('closet_corredizo', { ancho: 2400, alto: 2600 }), biz, 0), g = noCabe(f0, biz)!
+    expect(g).toMatchObject({ k: 'ancho', luego: 'alto' }); expect(g.hasta).toBeGreaterThan(2000)
+    const f1 = conMedida(f0, g.k, g.hasta), g1 = noCabe(f1, biz)!
+    expect(g1.k).toBe('alto'); expect(enDosCuerpos(f1, g1, biz)).toBeTruthy()
   })
   it('las hojas movidas a mano siguen iguales al editar otro producto', () => {
     const acomodo = (e: Estado) => { const c = calcular(e, k()); return acomodoDe(biz, e, c.form, c.solo, c.type.n) }

@@ -88,13 +88,13 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
           {msg && <p className={msg.ok ? 'success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
         </div>
       )}</Pliegue>
-      <Pliegue titulo={notas.length ? 'Taller y notas' : 'Más del taller'}>{() => <div className="cot-mas">
+      <Pliegue titulo={notas.length ? 'Notas' : 'Taller'}>{() => <div className="cot-mas">
       {notas.length > 0 && <ul className="cot-notas" aria-label="Notas para armarlo">{notas.map((x) => <li key={x}>{x}</li>)}</ul>}
       {r && base && <Pliegue titulo="Lo que lleva" nota="material y herrajes">{() => <Lleva c={c} r={r} showCosts={showCosts} />}</Pliegue>}
       <Pliegue titulo="Retazos" nota="usar los que tienes y guardar los que sobren">{() => (
         // Los fondos van una sola vez, con el primer tablero.
         <>{(tableros.length ? tableros : [undefined]).map((t, k) => {
-          const suEsp = (varios && t?.mat?.esp) || esp, lista = (que: (p: BPiece, i: number) => boolean) => rows.filter(que).map((p) => ({ n: p.n, l: p.l, a: p.a, q: p.q }))
+          const suEsp = (varios && t?.mat?.esp) || esp, lista = (que: (p: BPiece, i: number) => boolean) => rows.filter(que).map((p) => ({ n: p.n, l: p.l, a: p.a, q: p.q, ...(p.fiel && { fiel: p.fiel }) }))
           return (
             <div key={t?.key ?? 'solo'}>
               {varios && <h3>{t!.nombre.replace(/^./, (x) => x.toUpperCase())}</h3>}
@@ -102,7 +102,7 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
                 board={lista((_, i) => !!t?.idx.includes(i))}
                 fondo={k ? [] : lista((p) => !!p.mdf)}
                 rests={[
-                  ...(t?.plan.sheets ?? []).flatMap((s, i) => usableRests(s.free).map((x) => ({ ...x, esp: suEsp, kind: 'tablero' as const, sheet: i + 1 }))),
+                  ...(t?.plan.sheets ?? []).flatMap((s, i) => usableRests(s.free, t?.veta ?? veta).map((x) => ({ ...x, esp: suEsp, kind: 'tablero' as const, sheet: i + 1 }))),
                   ...(k ? [] : mdf.sheets).flatMap((s, i) => usableRests(s.free).map((x) => ({ ...x, esp: 3, kind: 'fondo' as const, sheet: i + 1 }))),
                 ]} />
             </div>
@@ -112,7 +112,7 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
       {!solo && !base && c.cutSpec && <Pliegue titulo="Ajustar el despiece" nota="grosor, veta y otros muebles del proyecto">{() => <Despiece c={c} />}</Pliegue>}
       {ensena}
       </div>}</Pliegue>
-      {!solo && (base || c.cutSpec) && <Pliegue titulo="Plano con medidas">{() => <Plano c={c} r={r} />}</Pliegue>}
+      {!solo && (base || c.cutSpec) && <Pliegue titulo="Plano">{() => <Plano c={c} r={r} />}</Pliegue>}
       </div>
     </section>
   )

@@ -544,7 +544,7 @@ export interface QuoteJob {
   /** Huella de la cotización con que se fijaron sus piezas, para avisar si cambia. */
   piezasDe?: string
   /** Retazos que se van a usar para cortar esta obra (mm): las piezas se acomodan primero ahí y lo demás en hojas enteras. `id` = el de la retacera, si salió de ahí; `taken` = ya se quitó de la retacera. */
-  useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean; /** De qué tablero es, si la obra lleva más de uno. */ mat?: string }[]
+  useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean; /** La veta corre a lo largo de `l` (ver `Offcut.veta`). */ veta?: true; /** De qué tablero es, si la obra lleva más de uno. */ mat?: string }[]
   /** Sentido de los cortes de la obra: tiras a lo largo de la hoja, a lo ancho, o mixto (lo que más convenga). */
   cutDir?: 'auto' | 'largo' | 'ancho'
   /** Si las piezas se pueden girar en la hoja y en los retazos (si no se dice: sí, salvo color con veta). */
@@ -610,9 +610,11 @@ export interface MaterialUse {
 /** Retazo (pedacera) de tablero o fondo que sobró de un mueble y se puede aprovechar en otro. Medidas en mm. */
 export interface Offcut {
   id: string
-  /** Largo y ancho en mm (el largo es el lado mayor). */
+  /** Largo y ancho en mm. El largo es el lado mayor, salvo con `veta`: entonces el largo va con la veta. */
   l: number
   a: number
+  /** Se sabe por dónde corre la veta: a lo largo de `l`. Sin esto hay que preguntar antes de usarlo con un material de veta. */
+  veta?: true
   /** Grosor en mm (15, 16, 18, 3…). */
   esp: number
   /** Color o acabado, p. ej. «Blanco», «Nogal Tzalam». */

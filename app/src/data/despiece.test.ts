@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { tablaKey } from './bases'
 import { DEFAULT_CONFIG } from './quoter'
 import * as workshop from './workshop'
 import { proposePieces, shopData } from './workshop'
@@ -58,11 +59,45 @@ test('los retazos no se refilan: una pieza del tamaño justo del retazo sale de 
 
 test('las piezas se giran para caber en el retazo, salvo que se diga que no', () => {
   const pieces = [{ n: 'Tira', l: 125, a: 300, q: 1, e: '----' }]
-  const off = (l: number, a: number, rotate?: boolean) => workshop.cutPlan(undefined, business, { ...job, pieces, rotate, useOffcuts: [{ l, a, kind: 'tablero' }] } as QuoteJob, 'x').sheets.filter((s) => s.offcut)
+  const off = (l: number, a: number, rotate?: boolean, veta?: true) => workshop.cutPlan(undefined, business, { ...job, pieces, rotate, useOffcuts: [{ l, a, kind: 'tablero', veta }] } as QuoteJob, 'x').sheets.filter((s) => s.offcut)
   expect(off(125, 310)[0].steps[0]).toMatchObject({ w: 300, h: 125 })
-  expect(off(310, 125, false)).toHaveLength(0)
-  // Sin girar, el largo del retazo es el que se escribió: en uno de 125 × 310 la pieza va como está.
-  expect(off(125, 310, false)[0].steps[0]).toMatchObject({ w: 125, h: 300 })
+  expect(off(310, 125, false, true)).toHaveLength(0)
+  // Sin girar, la veta corre a lo largo del retazo: en uno de 125 × 310 la pieza va como está.
+  expect(off(125, 310, false, true)[0].steps[0]).toMatchObject({ w: 125, h: 300 })
+})
+
+test('con veta, el retazo que no dice por dónde le corre espera la respuesta; lo ya empezado o ya sacado no se mueve', () => {
+  const pieces = [{ n: 'Repisa', l: 770, a: 300, q: 2, e: '----' }]
+  const off = (o: object, j: object = {}) => workshop.cutPlan(undefined, business, { ...job, pieces, rotate: false, ...j, useOffcuts: [{ l: 1220, a: 700, kind: 'tablero', ...o }] } as unknown as QuoteJob, 'x').sheets.filter((s) => s.offcut)
+  expect(off({})).toHaveLength(0)
+  expect(off({ veta: true })).toHaveLength(1)
+  expect(off({ taken: true })).toHaveLength(1)
+  expect(off({}, { rotate: true })).toHaveLength(1)
+  expect(off({}, { pieceState: { 0: { cut: '2026-12-01' } } })).toHaveLength(1)
+  // Solo se pregunta cuando la respuesta sirve: con veta, sin saberla y sin mover una obra vieja ya empezada.
+  const pregunta = (o: object, j: object = {}) => workshop.cutPlan(undefined, business, { ...job, pieces, rotate: false, ...j } as unknown as QuoteJob, 'x').dudaVeta({ l: 1220, a: 700, kind: 'tablero', ...o })
+  expect(pregunta({})).toBe(true)
+  for (const [o, j] of [[{ veta: true }], [{ taken: true }], [{ kind: 'fondo' }], [{ l: 700 }], [{}, { rotate: true }], [{}, { pieceState: { 0: { cut: '2026-12-01' } } }]] as [object, object?][]) expect(pregunta(o, j)).toBe(false)
+  // Con dos tableros solo cuenta el del retazo.
+  const dos = { rotate: undefined, pieces: [{ ...pieces[0], mat: { esp: 15, t: 'Melamina', veta: false } }, { ...pieces[0], mat: { esp: 18, t: 'Madera', veta: true } }] }
+  const tabs = workshop.cutPlan(undefined, business, { ...job, ...dos } as unknown as QuoteJob, 'x').sheets.map((s) => s.mat!)
+  expect(tabs.map((t) => [t.veta, pregunta({ mat: tablaKey(t) }, dos)])).toEqual([[false, false], [true, true]])
+})
+
+test('con dos tableros del mismo grueso se pregunta de cuál es el retazo antes de usarlo', () => {
+  const mel = { t: 'Melamina', esp: 15 }, pieces = [{ n: 'Repisa', l: 770, a: 300, q: 2, e: '----', mat: mel }, { n: 'Puerta', l: 780, a: 310, q: 2, e: '----', mat: { ...mel, t: 'Roble', veta: true } }]
+  const biz = { ...business, offcuts: undefined } as Business
+  const ve = (o: object) => { const p = workshop.cutPlan(undefined, biz, { ...job, pieces, useOffcuts: [{ l: 1220, a: 700, kind: 'tablero', ...o }] } as unknown as QuoteJob, 'x'); return { p, off: p.sheets.filter((s) => s.offcut).flatMap((s) => s.steps.map((x) => x.name.split(' ')[0])) } }
+  const { p, off } = ve({}), o = { l: 1220, a: 700, kind: 'tablero' as const }
+  expect(off).toEqual([])
+  expect(p.dudaTabla(o).map(tablaKey)).toEqual(['melamina|15', 'roble|15'])
+  expect(p.dudaVeta(o)).toBe(false)
+  expect(p.gruesos).toEqual([15])
+  expect(ve({ mat: 'melamina|15' }).off).toEqual(['Repisa', 'Repisa'])
+  // En el de veta todavía falta decir por dónde le corre.
+  const r = ve({ mat: 'roble|15' })
+  expect([r.off, r.p.dudaVeta({ ...o, mat: 'roble|15' }), r.p.dudaTabla({ ...o, mat: 'roble|15' })]).toEqual([[], true, []])
+  expect(ve({ mat: 'roble|15', veta: true }).off).toEqual(['Puerta', 'Puerta'])
 })
 
 test('el despiece de la obra sale tal cual para SketchCut, con un archivo por retazo', () => {

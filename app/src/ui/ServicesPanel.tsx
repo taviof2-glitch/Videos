@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { fieldWide } from '../data/bases'
 import { readNumber } from '../data/number'
 import { whatsappLink } from '../data/reminder'
-import { calcService, materialText, serviceOf, type ServState } from '../data/services'
+import { calcService, metrosDeMas, materialText, serviceOf, type ServState } from '../data/services'
 import { useCan } from './actor'
 import { CampoCm, pasaDe } from './MedFields'
 import type { Cot } from './cotizador/useCotizador'
@@ -30,10 +30,12 @@ export default function ServicioCampos({ c, st }: { c: Cot; st: ServState }) {
       <div className="two fields">
         {current.fields.map((fd) => {
           const mal = !fd.choices && raw[fd.k] !== undefined && readNumber(raw[fd.k]) === null
-          if (fd.unit === 'cm') {
-            const v = val(fd.k, fd.def), rango: [number, number] = fd.rango ? [fd.rango[0] * 10, fd.rango[1] * 10] : [10, 6000]
-            return <CampoCm key={fd.k} label={fd.label} mm={v * 10} rango={rango} normal={fd.def * 10} error={raw[fd.k] === ''} aviso={raw[fd.k] === '' ? `Falta este número. Sigue en ${v}.` : pasaDe(v * 10, rango)} onChange={(mm, hay) => { if (hay) setValue(fd.k, String(mm / 10)); else setRaw({ ...raw, [fd.k]: '' }) }} />
+          if (fd.unit === 'cm' || (fd.unit === 'm' && fd.rango)) {
+            // Las medidas de puertas y ventanas se escriben en cm como en todo lo demás; los de «m» se guardan en metros, como siempre.
+            const u = fd.unit === 'm' ? 1000 : 10, v = Math.round(val(fd.k, fd.def) * u) / 10, rango: [number, number] = fd.rango ? [fd.rango[0] * 10, fd.rango[1] * 10] : [10, 6000]
+            return <CampoCm key={fd.k} label={fd.label} mm={v * 10} rango={rango} normal={fd.def * u} error={raw[fd.k] === ''} aviso={raw[fd.k] === '' ? `Falta este número. Sigue en ${v}.` : pasaDe(v * 10, rango)} onChange={(mm, hay) => { if (hay) setValue(fd.k, String(mm / u)); else setRaw({ ...raw, [fd.k]: '' }) }} />
           }
+          const seria = metrosDeMas(fd, val(fd.k, fd.def))
           return (
             <label key={fd.k} className={fieldWide(fd) ? 'wide' : undefined}>
               <span>{fd.label}</span>
@@ -44,6 +46,7 @@ export default function ServicioCampos({ c, st }: { c: Cot; st: ServState }) {
               ) : (
                 <span className="con-unidad"><input value={raw[fd.k] ?? String(val(fd.k, fd.def))} onChange={(e) => setValue(fd.k, e.target.value)} onFocus={(e) => e.target.select()} inputMode="decimal" aria-invalid={mal || undefined} />{fd.unit && <small aria-hidden>{fd.unit}</small>}</span>
               )}
+              {!mal && seria !== undefined && <><small className="hint field-warn" role="note">Son {val(fd.k, fd.def)} metros, más de lo normal. Revisa.</small><button type="button" className="chip otra-medida" onClick={() => setValue(fd.k, String(seria))}>¿Son {seria} m?</button></>}
               {mal && <small className="hint error" role="alert">{raw[fd.k].trim() ? 'Solo números' : 'Falta este número'}. Sigue en {val(fd.k, fd.def)}.</small>}
             </label>
           )

@@ -1,6 +1,6 @@
 // Muebles de distinto tablero en la misma cotización u obra, y lo que la Lista de cortes le deja a la obra.
 import { beforeEach, describe, expect, it } from 'vitest'
-import { calcBase, defaultOpts, defaultValues, tablerosDe, templateOf, type BaseState, type BPiece, type SheetSpec } from './bases'
+import { calcBase, defaultOpts, defaultValues, tablaKey, tablerosDe, templateOf, type BaseState, type BPiece, type SheetSpec } from './bases'
 import { createBusiness } from './business'
 import { sellarBase } from './carpentry'
 import { createContact } from './contacts'
@@ -13,7 +13,7 @@ import { createQuote, getQuote, getQuoteItems } from './quotes'
 import { draftDeGuardada, leerBorrador } from '../ui/quoterDraft'
 import { planSheets } from './sheetPlan'
 import type { Business, QuoterSnapshot } from './types'
-import { cutPlan, formPieces, guardarLista, jobSketchCut, newSheets, saveJobPieces, setPieceStates, shopData } from './workshop'
+import { cutPlan, formPieces, guardarLista, hojasEmpezadas, jobSketchCut, newSheets, saveJobPieces, setPieceStates, shopData } from './workshop'
 
 let biz: Business
 beforeEach(async () => { await Promise.all(db.tables.map((t) => t.clear())); biz = await createBusiness({ name: 'House Lite' }) })
@@ -51,6 +51,18 @@ describe('muebles de distinto tablero', () => {
     const b = await ve(id)
     expect(b.plan.sheets).toEqual(a.plan.sheets)
     expect([b.j.job.sheetPlan?.tablero?.mat, b.j.job.sheetPlan?.otros?.[0].mat]).toEqual(['melamina|15', 'madera|18'])
+  })
+  it('las hojas empezadas salen con sus piezas para la Lista de cortes, y se dice cuál va a medias', async () => {
+    const id = await obra(mueble('buro'), mueble('mesa_centro', { tablero: 'madera', esp: 18 })), a = await ve(id)
+    expect(hojasEmpezadas(a.j.job, a.d)).toEqual([])
+    const [uno, dos] = a.plan.sheets
+    await setPieceStates(id, uno.steps.map((s) => s.no), 1, a.d)
+    await setPieceStates(id, [dos.steps[0].no], 1, (await ve(id)).d)
+    const b = await ve(id), hs = hojasEmpezadas(b.j.job, b.d), con = b.d.pieces.filter((x) => x.q > 0)
+    expect(hs.map((h) => !!h.parte)).toEqual([false, dos.steps.length > 1])
+    // Cada lugar dice su pieza de la lista, del mismo tablero y a su medida.
+    for (const h of hs) for (const s of h.sheet.placed) { const x = con[s.i]; expect([s.w, s.h].sort((m, n) => m - n)).toEqual([x.l, x.a].sort((m, n) => m - n)) }
+    expect(hs[0].sheet.placed.length).toBe(uno.steps.length)
   })
   it('una obra empezada antes de separar los tableros no cambia sus hojas', async () => {
     const id = await obra(mueble('buro'), mueble('mesa_centro', { tablero: 'madera', esp: 18 }))
@@ -117,6 +129,38 @@ describe('el número de las hojas empezadas', () => {
     expect(misma.index).toBe(hoja.index)
     const nums = b.plan.sheets.filter((s) => !s.offcut).map((s) => s.index)
     expect(new Set(nums).size).toBe(nums.length)
+  })
+  it('del retazo que ya se está cortando no se pregunta de cuál tablero es, y no sale dos veces', async () => {
+    const id = await obra(), o = { l: 1220, a: 520, kind: 'tablero' as const }, de = (n: string, t: string, veta = false): BPiece => ({ n, l: 1200, a: 500, q: 1, e: '----', mat: { t, esp: 15, veta } })
+    await db.quote.where('id').equals(id).modify((y) => { y.job!.pieces = [de('Lisa', 'Melamina'), de('Puerta', 'Roble', true)] })
+    const lisa = tablaKey((await ve(id)).plan.sheets.find((s) => s.steps.some((x) => x.name.startsWith('Lisa')))!.mat)
+    await updateJob(id, { useOffcuts: [{ ...o, mat: lisa }] })
+    const a = await ve(id), hoja = a.plan.sheets.find((s) => s.offcut)!
+    expect(a.plan.tablaDe({ ...o, mat: lisa })).toBe(lisa)
+    await setPieceStates(id, hoja.steps.map((s) => s.no), 1, a.d)
+    // Como lo dejaban las obras de antes (sin decir el tablero), y también si se contesta otro.
+    for (const x of [o, { ...o, mat: 'roble|15', veta: true as const }, { ...o, l: o.a, a: o.l, mat: 'roble|15', veta: true as const }]) {
+      await updateJob(id, { useOffcuts: [x] })
+      const b = await ve(id), suyo = b.j.job.useOffcuts![0], conRetazo = b.plan.sheets.filter((s) => s.offcut)
+      expect([b.plan.dudaTabla(suyo), b.plan.dudaVeta(suyo)]).toEqual([[], false])
+      expect(conRetazo.map((s) => s.steps)).toEqual([hoja.steps])
+    }
+  })
+  it('en una obra empezada y con veta, el retazo nuevo espera su respuesta y la hoja empezada no se mueve', async () => {
+    const id = await obra(), piezas: BPiece[] = [{ n: 'Repisa', l: 850, a: 300, q: 3, e: '----' }, { n: 'Lateral', l: 2300, a: 1100, q: 2, e: '----' }]
+    await saveJobPieces(id, piezas)
+    await updateJob(id, { rotate: false })
+    const a = await ve(id), hoja = a.plan.sheets.find((s) => s.steps.some((x) => x.name.startsWith('Lateral')))!
+    await setPieceStates(id, hoja.steps.map((s) => s.no), 1, a.d)
+    const antes = await ve(id), o = { l: 1000, a: 700, kind: 'tablero' as const }
+    await updateJob(id, { useOffcuts: [o] })
+    const b = await ve(id)
+    expect(b.plan.sheets.map((s) => s.steps)).toEqual(antes.plan.sheets.map((s) => s.steps))
+    expect(b.plan.dudaVeta(o)).toBe(true)
+    await updateJob(id, { useOffcuts: [{ ...o, veta: true }] })
+    const c = await ve(id), misma = c.plan.sheets.find((s) => s.steps.some((x) => x.no === hoja.steps[0].no))!
+    expect(c.plan.sheets.some((s) => s.offcut)).toBe(true)
+    expect(misma.steps).toEqual(hoja.steps)
   })
 })
 
