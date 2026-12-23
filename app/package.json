@@ -7,6 +7,7 @@
     "bench:cortes": "node scripts/acomodos/correr.mjs",
     "e2e:notas": "node scripts/e2e-notas.mjs",
     "e2e:asistente": "node scripts/e2e-asistente.mjs",
+    "e2e:calendario": "node scripts/e2e-calendario.mjs",
     "e2e:cotizador": "node scripts/e2e-cotizador.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",

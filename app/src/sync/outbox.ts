@@ -24,6 +24,16 @@ const notifyWrite = () => {
   for (const l of writeListeners) l()
 }
 
+/** Avisos de «bajó una cita de otro teléfono», con el negocio y las citas. */
+const appointmentListeners = new Set<(businessId: string, ids: string[]) => void>()
+export function onRemoteAppointments(fn: (businessId: string, ids: string[]) => void): () => void {
+  appointmentListeners.add(fn)
+  return () => appointmentListeners.delete(fn)
+}
+function notifyAppointments(values: readonly { id: string; businessId: string }[]) {
+  for (const b of new Set(values.map((v) => v.businessId))) for (const l of appointmentListeners) l(b, values.filter((v) => v.businessId === b).map((v) => v.id))
+}
+
 const isRemote = (trans: DBCoreTransaction) => (trans as unknown as Record<symbol, boolean>)[REMOTE] === true
 
 function keysOf(req: DBCoreMutateRequest, results: unknown[] | undefined): unknown[] {
@@ -66,7 +76,11 @@ export const outboxMiddleware: Middleware<DBCore> = {
         return {
           ...table,
           async mutate(req) {
-            if (isRemote(req.trans)) return table.mutate(req)
+            if (isRemote(req.trans)) {
+              const res = await table.mutate(req)
+              if (name === 'appointment' && (req.type === 'put' || req.type === 'add')) notifyAppointments(req.values as { id: string; businessId: string }[])
+              return res
+            }
             let entries: OutboxEntry[] = []
             if (kind === 'child') {
               const child = name as ChildTable

@@ -1,5 +1,7 @@
 // Citas como archivo de calendario (.ics) con sus avisos, para el calendario del teléfono.
-import type { AppointmentKind } from './types'
+// Sin importar nada: también lo usa la función del servidor (api/_cal.ts).
+/** Los mismos de `types.ts`. */
+type AppointmentKind = 'medir' | 'instalar' | 'entregar' | 'otro' | 'recordatorio'
 
 export interface CalEvent {
   id: string
@@ -98,10 +100,10 @@ function vevent(e: CalEvent, timeZone: string): string[] {
   ]
 }
 
-export function calendarIcs(events: CalEvent[], o: { name: string; timeZone: string; method?: 'PUBLISH' }): string {
+export function calendarIcs(events: CalEvent[], o: { name: string; timeZone: string; method?: 'PUBLISH'; /** Solo en un calendario suscrito: cada cuánto se sugiere volver a leerlo. */ refreshHours?: number }): string {
   const lines = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Houselite//Agenda//ES', 'CALSCALE:GREGORIAN', ...(o.method ? [`METHOD:${o.method}`] : []),
-    `X-WR-CALNAME:${esc(o.name)}`, ...events.flatMap((e) => vevent(e, o.timeZone)), 'END:VCALENDAR',
+    `X-WR-CALNAME:${esc(o.name)}`, ...(o.refreshHours ? [`REFRESH-INTERVAL;VALUE=DURATION:PT${o.refreshHours}H`, `X-PUBLISHED-TTL:PT${o.refreshHours}H`] : []), ...events.flatMap((e) => vevent(e, o.timeZone)), 'END:VCALENDAR',
   ]
   return lines.map(fold).join('\r\n') + '\r\n'
 }

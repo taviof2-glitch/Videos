@@ -36,6 +36,8 @@ if (import.meta.env.VITE_SYNC !== 'off') {
     window.addEventListener('unhandledrejection', (e) => diag('error', { problem: String((e.reason as Error)?.stack ?? e.reason).slice(0, 400), at: where() }))
     const loaded = Promise.all([import('./sync/supabase'), import('./sync/runner')])
     loaded.then(([s, r]) => r.initSync(s.supabaseBackend)).catch((e) => diag('no-inicia', { problem: String(e).slice(0, 200) }))
+    // Calendario de Google: las citas que cambian (también sin señal) se mandan en cuanto suben.
+    void loaded.then(() => import('./sync/googleCalendar')).then((g) => g.watchGoogleCalendar()).catch(() => undefined)
     setTimeout(() => {
       void loaded
         .then(([, r]) => {

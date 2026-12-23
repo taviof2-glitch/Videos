@@ -1,6 +1,6 @@
 // El menú de «Más»: la única lista de pantallas por grupo. De aquí salen el menú (pages/More) y la migaja
 // «Más · grupo» de arriba (ui/where), para que una pantalla nueva no quede sin su regreso.
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, NotebookPen, UserCog, Trash2, ReceiptText, Clock, type LucideIcon } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarCheck, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, NotebookPen, UserCog, Trash2, ReceiptText, Clock, type LucideIcon } from 'lucide-react'
 
 export type MenuNeed = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 export type MenuItem = { to: string; label: string; hint?: string; icon: LucideIcon; need?: MenuNeed; /** Otras palabras con las que se busca. */ keywords?: string }
@@ -28,6 +28,7 @@ export const MENU: { title: string; color: string; items: MenuItem[] }[] = [
     { to: '/notas', label: 'Notas', hint: 'medidas y apuntes', icon: NotebookPen, keywords: 'voy a medir medidas blog bloc apuntar visita puerta ancho alto muro hoja' },
     { to: '/obras', label: 'Obras', icon: Hammer, keywords: 'trabajos proyectos entregas' },
     { to: '/agenda', label: 'Agenda', icon: CalendarDays, keywords: 'citas visitas instalación calendario' },
+    { to: '/mi-calendario', label: 'Mi calendario', hint: 'citas con aviso en tu teléfono', icon: CalendarCheck, need: 'owner', keywords: 'alarma google iphone android recordatorio conectar' },
     { to: '/modo-taller', label: 'Modo taller', hint: 'pantalla grande', icon: HardHat, keywords: 'despiece armado' },
     { to: '/plan', label: 'Plan de la semana', icon: CalendarRange, keywords: 'calendario horas trabajo' },
     { to: '/herramientas', label: 'Herramientas', hint: 'calculadoras y nivel', icon: Wrench, keywords: 'convertir pulgadas medidas máquinas' },
