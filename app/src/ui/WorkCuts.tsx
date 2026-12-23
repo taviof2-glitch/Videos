@@ -7,6 +7,7 @@ import { hojasTexto } from '../data/bases'
 import { cutPlan, cutText, drillPlans, jobSketchCut, measurePlan, type Corte, type MeasurePlan, setPieceState, setPieceStates, shopData, stateOf, tipoDeHoja, voiceCommand, type CutSheet, type CutStep, type DrillPlan, type ShopData } from '../data/workshop'
 import SheetMap from './SheetMap'
 import { downloadBlob } from './share'
+import { micOpen } from './speech'
 import JobOffcuts from './JobOffcuts'
 import SobrantesAviso from './SobrantesAviso'
 import { sobrasText, type SobraAviso } from '../data/avisoSobrantes'
@@ -117,10 +118,11 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
     r.lang = 'es-MX'
     r.continuous = true
     let alive = true
+    micOpen(true)
     r.onresult = (e) => { const cmd = voiceCommand(e.results[e.results.length - 1]?.[0]?.transcript ?? ''); if (cmd === 'listo') void cmds.current.listo(); else if (cmd === 'atras') cmds.current.back() }
     r.onend = () => { if (alive) try { r.start() } catch { /* ya estaba escuchando */ } }
     try { r.start() } catch { /* sin micrófono */ }
-    return () => { alive = false; r.onend = null; try { r.stop() } catch { /* nada */ } }
+    return () => { alive = false; micOpen(false); r.onend = null; try { r.stop() } catch { /* nada */ } }
   }, [voice])
   if (!sheet || !c) return null
   const salen = c.salen.map((no) => sheet.steps.find((s) => s.no === no)!).filter(Boolean)

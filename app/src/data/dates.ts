@@ -29,6 +29,12 @@ export function dayKey(instant: string | number | Date, timeZone: string): strin
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
 }
 
+/** Hora («09:05») de un instante en la zona. */
+export function timeKey(instant: string | number | Date, timeZone: string): string {
+  const p = parts(new Date(instant).getTime(), timeZone)
+  return `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}`
+}
+
 const utcMs = (key: string) => {
   const [y, m, d] = key.split('-').map(Number)
   return Date.UTC(y, m - 1, d)

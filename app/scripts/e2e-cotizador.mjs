@@ -358,7 +358,8 @@ await run('19-caja', async (h) => {
   await h.go('/cotizador'); h.S.furn = foto('buro', { ancho: 500 })
   await p.getByRole('button', { name: 'Dictar', exact: true }).click(); await p.waitForTimeout(300)
   await p.evaluate(() => { const r = [{ transcript: 'buró de cincuenta' }]; r.isFinal = true; window.__dictado.onresult?.({ resultIndex: 0, results: [r] }); window.__dictado.stop() })
-  await p.waitForTimeout(1500)
+  // Si el navegador corta antes, se aguantan 2.5 s de silencio por si sigue hablando.
+  await p.waitForTimeout(4000)
   rec('19 dictar en la caja se manda solo', (await h.form())?.base?.values.ancho === 500 && h.S.reqs.length === 1 && /buró de cincuenta/.test(JSON.stringify(h.S.reqs[0])), await h.tira())
   await p.locator('.cot-entendi').click(); await p.waitForTimeout(200)
   rec('19 tocar «Entendí» deja corregirlo en la caja', (await p.getByLabel('Escribe, dicta o manda foto').inputValue()) === 'buró de cincuenta' && (await p.evaluate(() => document.activeElement?.tagName)) === 'TEXTAREA')

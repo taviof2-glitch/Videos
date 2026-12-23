@@ -79,50 +79,57 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- edebba5 Los sobrantes de cada hoja se guardan solos en Mis retazos al cortarla, y banco de pruebas de acomodos
 - a3c2f44 Etapa 5 del Cotizador: revisión completa, veta de los retazos y renglones del enlace que suman el total
 - 521427d Etapa 4 del Cotizador: todo en una sola pantalla y piezas que se mueven a mano en la hoja
 - 82634bb Etapa 3 del Cotizador y ventas de las obras juntas; ponerle nombre al cliente ya viaja bien entre teléfonos
 - ec84d05 Merge branch 'arreglo-venta-obra' into ccr-7a4e6d58-c3itnk
-- e7c1077 Merge de los detalles de diseño con la etapa 3 del Cotizador
 
-**In-progress files (32):**
+**In-progress files (50):**
 - CLAUDE.md
-- app/src/App.tsx
+- app/api/_auth.ts
+- app/api/_tools.ts
+- app/api/assistant.ts
+- app/package.json
+- app/scripts/e2e-cotizador.mjs
+- app/src/data/actions.test.ts
 - app/src/data/actions.ts
-- app/src/data/jobs.ts
-- app/src/data/materialUse.ts
-- app/src/data/offcuts.ts
+- app/src/data/agenda.test.ts
+- app/src/data/agenda.ts
+- app/src/data/assistant.test.ts
+- app/src/data/assistant.ts
+- app/src/data/assistantMore.ts
+- app/src/data/backup.test.ts
+- app/src/data/backup.ts
+- app/src/data/batch21.test.ts
+- app/src/data/dates.ts
+- app/src/data/db.ts
+- app/src/data/digest.test.ts
+- app/src/data/digest.ts
+- app/src/data/ics.ts
+- app/src/data/settle.ts
 - app/src/data/types.ts
-- app/src/data/workshop.ts
-- app/src/pages/CutPlanner.tsx
-- app/src/pages/Materials.tsx
-- app/src/pages/QuoteDetail.tsx
-- app/src/styles/diseno3d.css
-- app/src/styles/taller.css
+- app/src/index.css
+- app/src/pages/Agenda.tsx
+- app/src/pages/Assistant.tsx
+- app/src/pages/Home.tsx
+- app/src/styles/varios.css
+- app/src/sync/assistant.ts
 - app/src/sync/engine.test.ts
 - app/src/sync/engine.ts
-- app/src/ui/CutListPanel.tsx
-- app/src/ui/JobOffcuts.tsx
-- app/src/ui/MaterialUseCard.tsx
-- app/src/ui/OffcutTools.tsx
-- app/src/ui/PiecesEditor.tsx
+- app/src/ui/JobNotes.tsx
+- app/src/ui/SaleCard.tsx
+- app/src/ui/VoiceSale.tsx
 - app/src/ui/WorkCuts.tsx
-- app/src/ui/cotizador/MuebleTaller.tsx
-- replica/MAPA.md
-- app/scripts/acomodos/casos.ts
-- app/scripts/acomodos/correr.mjs
-- app/scripts/acomodos/mide.ts
-- app/scripts/acomodos/revisa.ts
-- app/src/data/avisoSobrantes.ts
-- app/src/data/sobrantes.test.ts
-- app/src/data/sobrantes.ts
-- app/src/ui/SobrantesAviso.tsx
-- app/src/ui/useRetazosPropios.ts
+- app/src/ui/cortes/Captura.tsx
+- app/src/ui/cotizador/CajaUnica.tsx
+- app/src/ui/dictation.test.ts
+- [truncated — 12 more files]
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-23 18:28:18 UTC
+**Hook generated:** 2026-12-23 19:53:46 UTC
 <!-- post-compact-recovery-end -->

@@ -29,6 +29,10 @@ describe('resumen del día', () => {
     expect(d.body).toMatch(/Luis debe \$3,000/)
     expect(d.empty).toBe(false)
   })
+  it('un recordatorio que viaja como «otro» se lee como recordatorio', () => {
+    const cita = { tbl: 'appointment', data: { id: 'a5', kind: 'otro', recordatorio: true, date: '2026-12-02', title: 'Pagar luz', contactId: 'c1' } }
+    expect(buildDigest([...rows, cita], now).body).toMatch(/recordatorio:? Pagar luz/i)
+  })
   it('sin pendientes lo dice', () => {
     const d = buildDigest([rows[0]], now)
     expect(d.empty).toBe(true)

@@ -103,7 +103,7 @@ export const TOOLS: Anthropic.Tool[] = [
   }),
   tool('proponer_cita', 'Agenda una cita: ir a medir, instalar, entregar u otra.', {
     tipo: { type: 'string', enum: ['medir', 'instalar', 'entregar', 'otro'] },
-    fecha: str('Día AAAA-MM-DD (calcula «mañana», «el jueves», etc. con la fecha de hoy del resumen).'),
+    fecha: str('Día AAAA-MM-DD (calcula «mañana», «el jueves», etc. con la fecha de <ahora>).'),
     hora: str('Hora HH:MM en 24 h; vacío si no dijeron.'),
     cliente: str('Nombre del cliente; vacío si no es un cliente.'),
     cliente_id: str('Id corto si ya existe; vacío si no.'),
@@ -176,17 +176,44 @@ const COTIZAR: Anthropic.Tool = {
       falta: { type: 'array', items: { type: 'string' }, description: 'Como mucho 2 campos sin los que el precio no sirve (por ejemplo forma en una cocina, puertas en un clóset). Vacío si con lo dicho alcanza.' },
       cliente: {
         type: 'object', description: 'Solo lo que se dijo del cliente.',
-        properties: { nombre: { type: 'string' }, telefono: { type: 'string' }, cuando: str('Para cuándo, con sus palabras.'), fecha: str('AAAA-MM-DD si se puede sacar con la fecha de hoy.'), direccion: { type: 'string' }, resumen: { type: 'string' }, km: num('Kilómetros de ida, solo si los dijeron.') }, additionalProperties: false,
+        properties: { nombre: { type: 'string' }, telefono: { type: 'string' }, cuando: str('Para cuándo, con sus palabras.'), fecha: str('AAAA-MM-DD si se puede sacar con la fecha de <ahora>.'), direccion: { type: 'string' }, resumen: { type: 'string' }, km: num('Kilómetros de ida, solo si los dijeron.') }, additionalProperties: false,
       },
     },
     required: ['accion', 'muebles', 'cambios', 'falta', 'cliente'], additionalProperties: false,
   },
 }
 
-/** Las herramientas para esta app: las de siempre y, solo si la app ya sabe recibirla, cotizar un mueble. */
-export function toolsFor(cotiza: boolean): Anthropic.Tool[] {
-  if (!cotiza) return TOOLS
-  return [...TOOLS.map((t) => (t.name === 'proponer_cotizacion' ? { ...t, description: 'Prepara una cotización con el precio que dictó el dueño. Úsala solo cuando él diga el precio; si no lo dice, usa cotizar_mueble.' } : t)), COTIZAR]
+// La cita para la app que ya sabe de recordatorios y avisos. Una app sin actualizar no conoce ese tipo y su Agenda falla.
+// Sin estricto, como la de siempre: así no crece la gramática. `avisos_minutos` no es obligatorio: si falta, van los de siempre.
+const CITA = TOOLS.find((t) => t.name === 'proponer_cita')!
+const CITA_CON_AVISOS: Anthropic.Tool = {
+  ...CITA,
+  description: 'Agenda una cita (ir a medir, instalar, entregar u otra) o un recordatorio («recuérdame…», «ponme una alarma»). El aviso suena solo si la persona lo agrega a su calendario con el botón «Agregar con alarma», que sale al guardar: no digas que la alarma ya quedó puesta. Si es para hoy, no dijeron hora y ya pasaron las 8:00, pregunta a qué hora avisar antes de usarla.',
+  input_schema: {
+    ...CITA.input_schema,
+    properties: {
+      ...(CITA.input_schema.properties as Record<string, unknown>),
+      tipo: { type: 'string', enum: ['medir', 'instalar', 'entregar', 'otro', 'recordatorio'], description: 'recordatorio = algo que la persona no quiere olvidar; lo que hay que recordar va en titulo.' },
+      avisos_minutos: { type: 'array', items: { type: 'integer' }, description: 'Cuántos minutos antes avisar, máximo 5: 0 = a la hora, 60 = una hora antes, 1440 = un día antes. Sin hora se cuentan desde las 8:00. No lo mandes si no dijeron cuándo avisar; [] solo si no quieren aviso.' },
+    },
+  },
+}
+
+// Con qué pagaron al liquidar una obra. Va con la misma señal: una app sin actualizar no lo lee y lo anotaría en efectivo.
+const OBRA = TOOLS.find((t) => t.name === 'proponer_obra')!
+const OBRA_CON_METODO: Anthropic.Tool = {
+  ...OBRA,
+  input_schema: { ...OBRA.input_schema, properties: { ...(OBRA.input_schema.properties as Record<string, unknown>), metodo: { ...metodo, description: 'Con qué pagaron lo que faltaba, al liquidarla. No lo mandes si no lo dijeron: la tarjeta pondrá efectivo; díselo para que lo corrija.' } } },
+}
+
+/** Los tipos de cita que se le ofrecen a esta app. */
+export const tiposDeCita = (avisos: boolean): unknown[] => ((avisos ? CITA_CON_AVISOS : CITA).input_schema.properties as { tipo: { enum: unknown[] } }).tipo.enum
+
+/** Las herramientas para esta app: las de siempre y, solo si la app ya sabe recibirlas, cotizar un mueble las citas con avisos y con qué se liquidó una obra. */
+export function toolsFor(cotiza: boolean, avisos = false): Anthropic.Tool[] {
+  const base = avisos ? TOOLS.map((t) => (t === CITA ? CITA_CON_AVISOS : t === OBRA ? OBRA_CON_METODO : t)) : TOOLS
+  if (!cotiza) return base
+  return [...base.map((t) => (t.name === 'proponer_cotizacion' ? { ...t, description: 'Prepara una cotización con el precio que dictó el dueño. Úsala solo cuando él diga el precio; si no lo dice, usa cotizar_mueble.' } : t)), COTIZAR]
 }
 
 export const TOOL_NAMES = new Set([...TOOLS, COTIZAR].map((t) => t.name))

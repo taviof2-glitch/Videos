@@ -332,8 +332,8 @@ describe('lote 23: más cálculos y precios de hoy', () => {
   })
   it('cita al calendario', () => {
     const ics = appointmentIcs({ id: 'a1', date: '2026-12-05', time: '16:30', title: 'Ana', address: 'Calle 1, Tepa' }, 'Ir a medir: Ana', 'America/Mexico_City', new Date('2026-12-01T00:00:00Z'))
-    expect(ics).toContain('DTSTART;TZID=America/Mexico_City:20261205T163000')
-    expect(ics).toContain('DTEND;TZID=America/Mexico_City:20261205T180000')
+    expect(ics).toContain('DTSTART:20261205T223000Z')
+    expect(ics).toContain('DTEND:20261206T000000Z')
     expect(ics).toContain('LOCATION:Calle 1\\, Tepa')
     expect(appointmentIcs({ id: 'a2', date: '2026-12-31', title: 'x' }, 'x', 'America/Mexico_City')).toContain('DTEND;VALUE=DATE:20270101')
   })

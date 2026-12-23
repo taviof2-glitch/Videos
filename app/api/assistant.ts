@@ -3,7 +3,7 @@
 // Solo contesta a quien tiene sesión en la cuenta de Houselite y un negocio en ella.
 import Anthropic from '@anthropic-ai/sdk'
 import { allowed } from './_auth.js'
-import { fillDefaults, TOOL_NAMES, toolsFor } from './_tools.js'
+import { fillDefaults, tiposDeCita, TOOL_NAMES, toolsFor } from './_tools.js'
 
 export const config = { maxDuration: 60 }
 
@@ -12,6 +12,11 @@ const MAX_MESSAGES = 12
 // El resumen lleva también las claves de todo lo que se cotiza (unos 15 mil caracteres).
 const MAX_CHARS = 80_000
 const MAX_BORRADOR = 3000
+// Cada intento con Claude dura hasta 25 s y se repite una vez. El tope de todo queda antes de los 60 s en que Vercel
+// apaga la función, para alcanzar a contestar con un mensaje claro.
+const INTENTO_MS = 25_000
+const TOPE_MS = 54_000
+const ZONA = 'America/Mexico_City'
 
 const SYSTEM = `Eres el asistente de Houselite, la app con la que una carpintería de Tepatitlán, Jalisco (House Lite) lleva todo el negocio. Hablas con el dueño o con su esposa (los únicos que usan la app), casi siempre desde el celular y en el taller.
 
@@ -36,10 +41,10 @@ Qué hay en la app y dónde (para explicar cómo hacer cualquier cosa):
 - Cocina en 3D (Más o arriba del Cotizador): forma (recta, L, U, paralela), largo de paredes, fregadero, estufa y refri, alacenas y torre; módulo por módulo (tipo, ancho, mover, duplicar, quitar), 3D con cubierta, alacenas y aparatos, precio y despiece, y se guarda como cotización.
 - Cotizar una casa también: llenar la lista desde la foto del plano (la IA saca puertas, closets, cocina y m²), plantillas de fábrica y propias, agrupado por cuarto con duplicar y mover, cocina en L o en U (no cobra la esquina dos veces), varias casas iguales con descuento por volumen, precio por m², plan de instalación por días (se agenda) y etiquetas de cajas por cuarto. En Herramientas está «¿Cabe en la camioneta?» y la Agenda muestra el clima y avisa lluvia en días de instalación.
 - Cotizar una casa (Más o arriba del Cotizador → «Cotizar una casa»): lista ya armada de lo que lleva una casa (puertas, cocina, closets, baños); se apaga lo que no va, se ponen medidas y sale una sola cotización; en las puertas da la medida de corte de la hoja y el marco.
-- En cada cotización: «Enseñar al cliente (sin costos)» abre el modo presentación, y «Con los precios de hoy» avisa si el material subió desde que se hizo. En Material del taller → Muestrario hay colores y también jaladeras y herrajes. En cada cita de la Agenda, «Al calendario». En cada obra, «Imprimir póliza de garantía».
+- En cada cotización: «Enseñar al cliente (sin costos)» abre el modo presentación, y «Con los precios de hoy» avisa si el material subió desde que se hizo. En Material del taller → Muestrario hay colores y también jaladeras y herrajes. En cada cita de la Agenda, «Agregar con alarma» (la pasa al calendario del teléfono con sus avisos). En cada obra, «Imprimir póliza de garantía».
 - Cotizaciones: cada una trae «Revisión antes de enviar» (errores, olvidos y si el precio se sale de lo ya vendido). En Cotizador → «Cotizar desde una foto o un chat» se puede pegar la conversación de WhatsApp y saca lo que pidió el cliente y sus datos.
 - Lupa arriba a la derecha: buscador de clientes, obras, cotizaciones, ventas, pedidos, productos y citas.
-- Agenda: citas para medir, instalar y entregar; ruta del día en Google Maps; «Lista para salir» en cada instalación (herrajes, herramienta, saldo a cobrar).
+- Agenda: citas para medir, instalar y entregar, y recordatorios; ruta del día en Google Maps; «Lista para salir» en cada instalación (herrajes, herramienta, saldo a cobrar).
 - Qué comprar para las obras (Más → «Qué comprar», Obras o Material del taller): cuánto piden las obras por cortar, cuánto hay, qué falta, qué obras ya pueden cortarse y el pedido por proveedor.
 - Material del taller: existencias, muestrario de colores con foto para mandar al cliente, mantenimiento de maquinaria (avisa en Inicio cuando toca y anota el gasto en «Mantenimiento»), foto de ticket (gasto «Material» con su proveedor y la fecha del ticket), pedido de material por proveedor, retacera por color y grosor, historial de precios.
 - Galería de trabajos (enlace público /g/ y texto para redes). Campañas de temporada (Más → Campañas, se mandan uno por uno por WhatsApp).
@@ -52,6 +57,7 @@ En cada conversación recibes un resumen del negocio sacado de la app en ese mom
 
 Cómo contestar:
 - En español de México, directo y breve: es una pantalla de celular. Empieza por la respuesta.
+- El día y la hora de este momento vienen en <ahora>, al final de la última pregunta. Con eso calcula «hoy», «mañana» o «el viernes»; si el resumen trae otro día, vale <ahora>.
 - Los números salen del resumen. Si un dato no está ahí, dilo; no lo inventes ni lo estimes como si fuera real.
 - Puedes hacer cuentas con los datos del resumen; di de dónde sale cada cifra.
 - Puedes preparar acciones en la app con tus herramientas: ventas, gastos, abonos, cotizaciones, cambios de cotizaciones y obras (etapa, entrega, horas y material reales), pagos del taller, productos, contactos, citas de la agenda, material del taller, retazos, meta del mes, precios del cotizador en línea y mensajes de WhatsApp. La app le muestra cada acción a la persona y solo se hace si la confirma; tú no guardas nada. Prepara una sola acción por respuesta.
@@ -76,35 +82,58 @@ Cotizar muebles (cotizar_mueble):
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+
+/** Día y hora en la zona del negocio y los 7 días que siguen, ya con su fecha para que el modelo no la calcule. */
+function ahora(zona: unknown): string {
+  const formato = (timeZone: string) => new Intl.DateTimeFormat('en-GB', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  let f: Intl.DateTimeFormat
+  try {
+    f = formato(typeof zona === 'string' && zona ? zona : ZONA)
+  } catch {
+    f = formato(ZONA)
+  }
+  const p = Object.fromEntries(f.formatToParts(new Date()).map((x) => [x.type, x.value]))
+  const dia = (n: number) => new Date(Date.UTC(+p.year, +p.month - 1, +p.day + n))
+  const fecha = (d: Date) => d.toISOString().slice(0, 10)
+  const siguen = [1, 2, 3, 4, 5, 6, 7].map((n) => `${DIAS[dia(n).getUTCDay()].slice(0, 3)} ${fecha(dia(n))}`)
+  return `${DIAS[dia(0).getUTCDay()]} ${fecha(dia(0))} ${p.hour}:${p.minute}. Próximos: ${siguen.join(', ')}`
+}
+
 export async function POST(request: Request): Promise<Response> {
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
   if (!token) return json({ error: 'sin_sesion', message: 'Entra a tu cuenta en «Cuenta y nube» para usar el asistente.' }, 401)
   if (!process.env.ANTHROPIC_API_KEY) return json({ error: 'sin_llave', message: 'El asistente todavía no está activado: falta la llave de Anthropic en el servidor.' }, 503)
 
-  let body: { messages?: { role?: string; content?: string }[]; context?: string; cotiza?: unknown; borrador?: unknown }
+  let body: { messages?: { role?: string; content?: string }[]; context?: string; cotiza?: unknown; borrador?: unknown; /** 1: la app ya sabe de recordatorios y avisos en las citas. */ avisos?: unknown; /** Zona horaria del negocio (IANA). Las apps sin actualizar no la mandan. */ zona?: unknown }
   try {
     body = ((await request.json()) ?? {}) as typeof body
   } catch {
     return json({ error: 'peticion', message: 'La petición no es válida.' }, 400)
   }
   const history = (body.messages ?? []).filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()).slice(-MAX_MESSAGES)
+  // Al recortar puede quedar primero una respuesta del asistente, y Claude pide que la primera sea de la persona.
+  while (history[0]?.role === 'assistant') history.shift()
   const context = typeof body.context === 'string' ? body.context : ''
   const cotiza = body.cotiza === 1
   const borrador = cotiza && typeof body.borrador === 'string' ? body.borrador.slice(0, MAX_BORRADOR) : ''
   if (!history.length || history[history.length - 1].role !== 'user') return json({ error: 'peticion', message: 'Escribe tu pregunta.' }, 400)
   if (context.length + history.reduce((a, m) => a + m.content!.length, 0) > MAX_CHARS) return json({ error: 'largo', message: 'La conversación ya es muy larga. Empieza una nueva.' }, 413)
 
+  const tope = new AbortController()
+  const reloj = setTimeout(() => tope.abort(), TOPE_MS)
   try {
     if (!(await allowed(token))) return json({ error: 'sin_permiso', message: 'Tu sesión no tiene un negocio en la cuenta. Entra de nuevo en «Cuenta y nube».' }, 403)
+    return await answer(history as { role: 'user' | 'assistant'; content: string }[], context, undefined, { cotiza, borrador, avisos: body.avisos === 1, zona: body.zona, signal: tope.signal })
   } catch {
     return json({ error: 'servidor', message: 'No se pudo comprobar tu sesión. Intenta de nuevo.' }, 502)
+  } finally {
+    clearTimeout(reloj)
   }
-
-  return answer(history as { role: 'user' | 'assistant'; content: string }[], context, undefined, { cotiza, borrador })
 }
 
 /** La llamada a Claude ya con la sesión comprobada (se exporta para probar el caché). */
-export async function answer(history: { role: 'user' | 'assistant'; content: string }[], context: string, usage?: (u: Anthropic.Usage) => void, o: { cotiza?: boolean; borrador?: string } = {}): Promise<Response> {
+export async function answer(history: { role: 'user' | 'assistant'; content: string }[], context: string, usage?: (u: Anthropic.Usage) => void, o: { cotiza?: boolean; borrador?: string; avisos?: boolean; zona?: unknown; signal?: AbortSignal } = {}): Promise<Response> {
   // El resumen del negocio va en el primer mensaje, como datos: así las instrucciones del sistema no cambian entre peticiones.
   // Caché: herramientas + instrucciones + resumen del negocio son iguales en toda la conversación, así que se marcan
   // para guardarse; cada pregunta siguiente los lee de caché (cuesta ~10 % y responde más rápido).
@@ -117,11 +146,22 @@ export async function answer(history: { role: 'user' | 'assistant'; content: str
         ]
       : m.content!,
   }))
-  // Lo que hay en pantalla va con la última pregunta, fuera del resumen: cambia a cada rato y no debe tocar el caché.
+  // La última pregunta lleva su propia marca de caché. Lo que cambia a cada rato (lo que hay en pantalla, día y hora) va
+  // después de la marca: así no se paga por guardar algo que nunca se vuelve a leer.
   const last = messages[messages.length - 1]
-  if (o.borrador && last) last.content = [...(typeof last.content === 'string' ? [{ type: 'text' as const, text: last.content }] : last.content), { type: 'text' as const, text: `<en_pantalla>\n${o.borrador}\n</en_pantalla>` }]
+  if (last) {
+    const partes = typeof last.content === 'string' ? [{ type: 'text' as const, text: last.content }] : last.content
+    const final = partes[partes.length - 1]
+    if (final.type === 'text') final.cache_control = { type: 'ephemeral' }
+    last.content = [
+      ...partes,
+      ...(o.borrador ? [{ type: 'text' as const, text: `<en_pantalla>\n${o.borrador}\n</en_pantalla>` }] : []),
+      // Sin resumen es otra pantalla que solo quiere un texto: no le hace falta.
+      ...(context ? [{ type: 'text' as const, text: `<ahora>${ahora(o.zona)}</ahora>` }] : []),
+    ]
+  }
 
-  const client = new Anthropic()
+  const client = new Anthropic({ timeout: INTENTO_MS, maxRetries: 1 })
   try {
     // Preguntas del día a día: Claude Haiku 5.5, el más rápido y barato, con poco esfuerzo para contestar al momento.
     const response = await client.messages.create({
@@ -129,24 +169,35 @@ export async function answer(history: { role: 'user' | 'assistant'; content: str
       max_tokens: 4000,
       output_config: { effort: 'low' },
       // Caché: herramientas + instrucciones (iguales siempre) con su propio punto; el resumen del negocio con el suyo;
-      // y el caché automático para lo que va creciendo de la conversación. Las lecturas de caché cuestan ~10 %.
+      // y la última pregunta el suyo, para lo que va creciendo de la conversación. Las lecturas de caché cuestan ~10 %.
       system: [{ type: 'text', text: o.cotiza ? SYSTEM + COTIZA : SYSTEM, cache_control: { type: 'ephemeral' } }],
-      tools: toolsFor(!!o.cotiza),
+      tools: toolsFor(!!o.cotiza, !!o.avisos),
       messages,
-      cache_control: { type: 'ephemeral' },
-    })
+    }, { signal: o.signal })
     const u = response.usage
     usage?.(u)
     console.log(JSON.stringify({ asistente: 'uso', leidos_de_cache: u.cache_read_input_tokens ?? 0, escritos_en_cache: u.cache_creation_input_tokens ?? 0, sin_cache: u.input_tokens, salida: u.output_tokens }))
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No puedo ayudar con esa petición. Prueba a preguntarlo de otra forma.' }, 200)
     const text = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n').trim()
+    // Cortada a la mitad: lo que traiga la acción puede venir incompleto (un monto, un renglón), así que no se usa.
+    if (response.stop_reason === 'max_tokens' || response.stop_reason === 'model_context_window_exceeded') {
+      if (!text || response.content.some((b) => b.type === 'tool_use')) return json({ text: 'La respuesta salió cortada. No preparé nada: pídemelo otra vez, más corto o por partes.', truncated: true })
+      return json({ text: context ? `${text}\n\n(La respuesta salió cortada. Pídeme que siga.)` : text, truncated: true })
+    }
     // La venta no se guarda aquí: se manda a la app, que la muestra para confirmarla.
-    const tool = response.content.find((b) => b.type === 'tool_use' && TOOL_NAMES.has(b.name))
-    if (tool && tool.type === 'tool_use') return json({ text: text || 'Revisa y confirma:', action: { type: tool.name.replace(/^proponer_/, ''), ...fillDefaults(tool.name, tool.input as Record<string, unknown>) } })
-    return json({ text: text || 'No tengo respuesta para eso.', truncated: response.stop_reason === 'max_tokens' })
+    const tool = response.stop_reason === 'tool_use' && response.content.find((b) => b.type === 'tool_use' && TOOL_NAMES.has(b.name))
+    if (tool && tool.type === 'tool_use') {
+      const datos = fillDefaults(tool.name, tool.input as Record<string, unknown>)
+      // La herramienta no es estricta: un tipo de cita que esta app no conoce la haría fallar, así que llega como «otra».
+      if (tool.name === 'proponer_cita' && !tiposDeCita(!!o.avisos).includes(datos.tipo)) datos.tipo = 'otro'
+      return json({ text: text || 'Revisa y confirma:', action: { type: tool.name.replace(/^proponer_/, ''), ...datos } })
+    }
+    return json({ text: text || 'No tengo respuesta para eso.', truncated: false })
   } catch (error) {
     if (error instanceof Anthropic.AuthenticationError) return json({ error: 'llave', message: 'La llave de Anthropic del servidor no es válida. Revísala en Vercel.' }, 503)
     if (error instanceof Anthropic.RateLimitError) return json({ error: 'limite', message: 'Hay muchas preguntas a la vez. Espera un momento e intenta de nuevo.' }, 429)
+    if (error instanceof Anthropic.APIConnectionTimeoutError || error instanceof Anthropic.APIUserAbortError) return json({ error: 'tardo', message: 'El asistente tardó demasiado. No se guardó nada; vuelve a intentar.' }, 504)
+    if (error instanceof Anthropic.APIConnectionError) return json({ error: 'conexion', message: 'No se pudo conectar con el asistente. Intenta de nuevo.' }, 502)
     if (error instanceof Anthropic.APIError) console.error('assistant api error', error.status, error.message)
     if (error instanceof Anthropic.APIError) return json({ error: 'api', message: 'El asistente no pudo contestar. Intenta de nuevo en un momento.' }, 502)
     return json({ error: 'conexion', message: 'No se pudo conectar con el asistente. Intenta de nuevo.' }, 502)

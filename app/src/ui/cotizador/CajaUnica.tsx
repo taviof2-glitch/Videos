@@ -2,7 +2,7 @@ import { Camera, Mic, Pencil, Send, Square, X } from 'lucide-react'
 import { useRef } from 'react'
 import { formDeIntent } from '../../data/photoCatalog'
 import type { FichaCambio } from '../../data/ficha'
-import { canDictate, useDictation } from '../dictation'
+import { canDictate, useDictation, useVerLoUltimo } from '../dictation'
 import { RespuestaPedido, usePedido } from '../PhotoQuote'
 import { aMedias, apartadasDe, preguntasVivas, tiraDeAhora, type QuoterDraft, type Tira } from '../quoterDraft'
 import type { Cot } from './useCotizador'
@@ -19,19 +19,21 @@ export default function CajaUnica({ c }: { c: Cot }) {
     },
   })
   const voz = useDictation(p.setText, (t) => { p.setText(t); void p.analyze(undefined, t) })
+  useVerLoUltimo(campo, p.text, voz.listening)
   const hay = !!p.text.trim() || p.photos.length > 0
   const corregir = () => { if (!p.text.trim()) p.setText(p.ultimo || tira?.entendi || ''); requestAnimationFrame(() => campo.current?.focus()) }
   return (
     <section className="cot-caja" aria-label="Pedir una cotización">
-      <form className="cot-pide" onSubmit={(e) => { e.preventDefault(); void p.analyze() }}>
-        <textarea ref={campo} rows={hay ? 3 : 1} value={p.text} maxLength={6000} aria-label="Escribe, dicta o manda foto" placeholder={voz.listening ? 'Te escucho…' : 'Dime qué cotizar'} onChange={(e) => p.setText(e.target.value)} />
+      <form className="cot-pide" onSubmit={(e) => { e.preventDefault(); voz.clearError(); void p.analyze() }}>
+        <textarea ref={campo} rows={hay ? 3 : 1} value={p.text} readOnly={voz.listening} maxLength={6000} aria-label="Escribe, dicta o manda foto" placeholder={voz.listening ? 'Te escucho…' : 'Dime qué cotizar'} onChange={(e) => { p.setText(e.target.value); voz.clearError() }} />
         <label className="icon-btn" title="Tomar o elegir fotos">
           <Camera aria-hidden /><span className="sr-only">Tomar o elegir fotos</span>
           <input type="file" accept="image/*" multiple className="sr-only" disabled={p.lleno} onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; void p.agregar(fs) }} />
         </label>
+        {voz.listening && <button type="button" className="icon-btn" aria-label="Cancelar el dictado" title="Cancelar el dictado" onClick={voz.cancel}><X aria-hidden /></button>}
         {hay && !voz.listening
-          ? <button type="submit" className="icon-btn cot-manda" disabled={p.busy} aria-label="Cotizar esto" title="Cotizar esto"><Send aria-hidden /></button>
-          : canDictate() && <button type="button" className="icon-btn" aria-pressed={voz.listening} aria-label={voz.listening ? 'Terminar de dictar' : 'Dictar'} title={voz.listening ? 'Terminar de dictar' : 'Dictar'} onClick={() => voz.toggle(p.text)}>{voz.listening ? <Square aria-hidden /> : <Mic aria-hidden />}</button>}
+          ? <button key="mandar" type="submit" className="icon-btn cot-manda" disabled={p.busy} aria-label="Cotizar esto" title="Cotizar esto"><Send aria-hidden /></button>
+          : canDictate() && <button key="dictar" type="button" className="icon-btn" aria-pressed={voz.listening} aria-label={voz.listening ? 'Terminar de dictar' : 'Dictar'} title={voz.listening ? 'Terminar de dictar' : 'Dictar'} onClick={() => voz.toggle(p.text)}>{voz.listening ? <Square aria-hidden /> : <Mic aria-hidden />}</button>}
       </form>
       {p.photos.length > 0 && (
         <div className="photo-quote-list">

@@ -99,6 +99,13 @@ describe('copia de seguridad', () => {
     expect((await getCurrentBusiness())?.id).toBe(business.id)
   })
 
+  it('un recordatorio de una copia de la nube regresa como recordatorio', async () => {
+    const b = await createBusiness({ name: 'Taller' })
+    const file = await exportBackup()
+    file.tables.appointment = [{ id: 'r1', businessId: b.id, kind: 'otro', recordatorio: true, date: '2026-12-24', title: 'Pagar luz' }]
+    await importBackup(JSON.stringify(file))
+    expect(await db.appointment.get('r1')).toEqual({ id: 'r1', businessId: b.id, kind: 'recordatorio', date: '2026-12-24', title: 'Pagar luz' })
+  })
   it('cubre todas las tablas de la base (si falla, añade la nueva a BACKUP_TABLES)', () => {
     expect(db.tables.map((t) => t.name).filter((n) => !(DEVICE_TABLES as readonly string[]).includes(n)).sort()).toEqual([...BACKUP_TABLES].sort())
   })

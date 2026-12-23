@@ -1,6 +1,6 @@
 // Más resumen para el asistente: agenda, corte, meta, capacidad, impuestos, seguimientos, postventa, retacera,
 // material, ganancias, pedidos del cotizador en línea, galería, favoritos y respaldos. Así puede contestar de toda la app.
-import { listAppointments, overdueAppointments, KIND_LABEL } from './agenda'
+import { listAppointments, overdueAppointments, kindLabel } from './agenda'
 import { afterSaleDue } from './aftersale'
 import { lastBackupAt } from './backup'
 import { CAMPAIGNS } from './campaigns'
@@ -47,7 +47,7 @@ export async function moreContext(business: Business, today: string, o: { jobs: 
   ])
   const fc = await loadForecast(business, today)
   const needs = await materialNeeds(business)
-  const appt = (a: (typeof week)[number]) => `[cita ${a.id.slice(0, 8)}] ${a.date} ${a.time ?? 'sin hora'} ${KIND_LABEL[a.kind]} — ${[who(a.contactId), a.title].filter(Boolean).join(' · ')}${a.address ? ` · ${a.address}` : ''}${a.done ? ' [hecha]' : ''}`
+  const appt = (a: (typeof week)[number]) => `[cita ${a.id.slice(0, 8)}] ${a.date} ${a.time ?? 'sin hora'} ${kindLabel(a.kind)} — ${[who(a.contactId), a.title].filter(Boolean).join(' · ')}${a.address ? ` · ${a.address}` : ''}${a.done ? ' [hecha]' : ''}`
   const active = o.jobs.filter((j) => j.job.stage !== 'liquidado')
   const cap = capacity(business, active.filter((j) => !['instalado', 'liquidado'].includes(j.job.stage)), today)
   const tax = estimateTaxes(taxOf(business), mm.incomeCents, mm.expenseCents)

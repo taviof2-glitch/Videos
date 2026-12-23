@@ -3,7 +3,7 @@ import { Mic, Plus, Square, X } from 'lucide-react'
 import { edgeText, type Edges, type Tabla } from '../../data/bases'
 import { edgesOf, fmtLen, MAX_QTY, toMm, UNIT_LABEL, type CutPiece, type Unit } from '../../data/cutProject'
 import { readPieces, type BadRow } from '../../data/piecesReader'
-import { canDictate, useDictation } from '../dictation'
+import { canDictate, useDictation, useVerLoUltimo } from '../dictation'
 import PiezaDibujo, { SIN_CANTO, type Cantos } from './PiezaDibujo'
 
 /** Una pieza por agregar, en mm. */
@@ -53,7 +53,10 @@ export default function Captura({ unidad, veta, materiales, actual, onAgregar }:
   const [error, setError] = useState('')
   const [campo, setCampo] = useState<'l' | 'a' | 'q' | 'n'>('l')
   const refs = { l: useRef<HTMLInputElement>(null), a: useRef<HTMLInputElement>(null), q: useRef<HTMLInputElement>(null), n: useRef<HTMLInputElement>(null) }
-  const voz = useDictation(setTexto, setTexto)
+  // Entre pieza y pieza se mide: se aguanta más silencio que al platicar con el asistente.
+  const voz = useDictation(setTexto, setTexto, 6000)
+  const cajaTexto = useRef<HTMLTextAreaElement>(null)
+  useVerLoUltimo(cajaTexto, texto, voz.listening)
 
   // En milímetros se deja que la lista diga su unidad (72 × 56 casi seguro son cm); si se escogió otra, manda la escogida.
   const leido = useMemo(() => (texto.trim() ? readPieces(texto, { veta, actual, materiales: materiales?.split('\n'), ...(unidad !== 'mm' && { unidad: UNIDAD[unidad] }) }) : undefined), [texto, unidad, veta, materiales, actual])
@@ -86,12 +89,13 @@ export default function Captura({ unidad, veta, materiales, actual, onAgregar }:
   return (
     <div className="captura">
       <div className="captura-texto">
-        <textarea rows={texto ? 4 : 2} aria-label="Pega, dicta o escribe tus piezas" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={'Pega, dicta o escribe: 720 x 560, 2 laterales'} />
+        <textarea ref={cajaTexto} rows={texto ? 4 : 2} aria-label="Pega, dicta o escribe tus piezas" value={texto} readOnly={voz.listening} onChange={(e) => { setTexto(e.target.value); voz.clearError() }} placeholder={voz.listening ? 'Te escucho… toca ■ al terminar' : 'Pega, dicta o escribe: 720 x 560, 2 laterales'} />
         {canDictate() && <button type="button" className={`icon-btn captura-voz ${voz.listening ? 'on' : ''}`} aria-label={voz.listening ? 'Terminar de dictar' : 'Dictar las piezas'} aria-pressed={voz.listening} onClick={() => voz.toggle(texto)}>{voz.listening ? <Square aria-hidden /> : <Mic aria-hidden />}</button>}
       </div>
+      {voz.listening && <button type="button" className="btn ghost" onClick={voz.cancel}>Cancelar el dictado</button>}
       {voz.error && <p className="error" role="alert">{voz.error}</p>}
       {leido ? (
-        <VistaPrevia titulo={filas.length ? `Entendí ${piezas(filas.reduce((s, x) => s + x.q, 0))} en ${filas.length} ${filas.length === 1 ? 'renglón' : 'renglones'}.` : 'Todavía no encuentro medidas.'} filas={filas} malas={leido.malas} unidad={unidad} onAgregar={(f) => { voz.cancel(); setTexto(''); onAgregar(f) }} onCancelar={() => { voz.cancel(); setTexto('') }} />
+        <VistaPrevia titulo={filas.length ? `Entendí ${piezas(filas.reduce((s, x) => s + x.q, 0))} en ${filas.length} ${filas.length === 1 ? 'renglón' : 'renglones'}.` : 'Todavía no encuentro medidas.'} filas={filas} malas={leido.malas} unidad={unidad} onAgregar={(f) => { voz.cancel(); voz.clearError(); setTexto(''); onAgregar(f) }} onCancelar={() => { voz.cancel(); voz.clearError(); setTexto('') }} />
       ) : (
         <div className="una-pieza">
           <strong>O una por una</strong>

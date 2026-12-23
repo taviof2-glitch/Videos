@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, test } from 'vitest'
-import { businessContext } from './assistant'
+import { businessContext, saleContext } from './assistant'
 import { createBusiness } from './business'
 import { createContact } from './contacts'
 import { db } from './db'
@@ -21,6 +21,17 @@ test('el resumen trae el balance del día y quién debe', async () => {
   expect(text).toMatch(/Hoy: cobrado \$1,500\.00 \(2 ventas registradas/)
   expect(text).toMatch(/Ana Ruiz: \$800\.00/)
   expect(text).toContain('Obras en curso: ninguno.')
+})
+
+test('para dictar una venta solo van clientes y productos, nada de dinero del negocio', async () => {
+  const b = await createBusiness({ name: 'House Lite' })
+  const today = '2026-11-26'
+  const ana = await createContact(b.id, 'customer', { name: 'Ana Ruiz' })
+  await createContact(b.id, 'supplier', { name: 'Maderas SA' })
+  await createSale(b.id, { amountCents: 123_400, date: `${today}T18:00:00.000Z`, credit: true, contactId: ana.id })
+  const text = await saleContext(b, today, '¿cuánto ganamos este mes?')
+  expect(text).toContain(`Ana Ruiz [${ana.id.slice(0, 8)}]`)
+  expect(text).not.toMatch(/1,234|balance|cobrado|gasto|deben|Maderas/i)
 })
 
 describe('ventas preparadas por el asistente', () => {
@@ -48,6 +59,40 @@ describe('ventas preparadas por el asistente', () => {
     const { planSale } = await import('./assistant')
     const b = (await db.business.get((await createBusiness({ name: 'Taller' })).id))!
     await expect(planSale(b, { type: 'venta', cliente: '', cliente_id: '', telefono: '', productos: [{ nombre: 'Repisa', producto_id: '', cantidad: 1, precio: 500, medidas: '' }], pago: 'fiado', metodo: 'efectivo', anticipo: 0, encargo: false })).rejects.toThrow(/cliente/)
+  })
+})
+
+describe('a quién se le vende', () => {
+  const venta = { type: 'venta' as const, cliente: 'Lupita', cliente_id: '', telefono: '', productos: [{ nombre: 'Repisa', producto_id: '', cantidad: 1, precio: 500, medidas: '' }], pago: 'fiado' as const, metodo: 'efectivo' as const, anticipo: 0, encargo: false }
+  it('dos con el mismo nombre se preguntan y no se guarda; con el escogido o uno nuevo sí', async () => {
+    const { planSale, executeSale } = await import('./assistant')
+    const b = await createBusiness({ name: 'Taller' })
+    await createContact(b.id, 'customer', { name: 'Lupita', phone: '3781112222' })
+    const otra = await createContact(b.id, 'customer', { name: 'Lupita' })
+    const plan = await planSale(b, venta)
+    expect(plan.contact).toBeUndefined()
+    expect(plan.escoger?.opciones).toHaveLength(3)
+    await expect(executeSale(b, venta)).rejects.toThrow(/escoge/)
+    expect(await db.product.count()).toBe(0)
+    expect((await executeSale(b, { ...venta, cliente_id: otra.id })).contactId).toBe(otra.id)
+    expect((await planSale(b, { ...venta, cliente_id: 'nuevo' })).newContact).toBe('Lupita')
+  })
+  it('como suena es el mismo y se ve lo que se dijo; otro apellido se pregunta', async () => {
+    const { planSale, saleLines } = await import('./assistant')
+    const b = await createBusiness({ name: 'Taller' })
+    await createContact(b.id, 'customer', { name: 'Hernández' })
+    expect(saleLines(await planSale(b, { ...venta, cliente: 'Ernandez' }), 'MXN')[0]).toBe('Cliente: Hernández (dijiste «Ernandez»)')
+    expect((await planSale(b, { ...venta, cliente: 'Fernández' })).escoger?.opciones).toHaveLength(2)
+  })
+})
+
+describe('notas de la obra en el resumen', () => {
+  it('va lo más nuevo, no el principio', async () => {
+    const { notaReciente } = await import('./assistant')
+    const vieja = `1 dic 2026: quiere luz led ${'x'.repeat(220)}`
+    expect(notaReciente(`${vieja}\n5 dic 2026: Ya no quiere la luz led`)).toBe('… 5 dic 2026: Ya no quiere la luz led')
+    expect(notaReciente('uno\ndos')).toBe('uno / dos')
+    expect(notaReciente('y'.repeat(400)).length).toBeLessThan(250)
   })
 })
 
@@ -215,5 +260,27 @@ describe('cotizar un mueble desde el asistente', () => {
   it('el resumen con las claves cabe en lo que acepta el servidor', async () => {
     const { clavesParaCotizar } = await import('./assistant')
     expect(clavesParaCotizar(await negocio()).length).toBeLessThan(17_000)
+  })
+  it('la cita con avisos solo va a la app que ya la conoce, y sigue sin estricto', async () => {
+    const { TOOLS, toolsFor, fillDefaults } = await import('../../api/_tools')
+    const cita = (l: typeof TOOLS) => l.find((t) => t.name === 'proponer_cita')!
+    expect(JSON.stringify(cita(toolsFor(true)))).not.toContain('recordatorio')
+    const nueva = cita(toolsFor(true, true))
+    expect(JSON.stringify(nueva)).toMatch(/recordatorio.*avisos_minutos/)
+    expect(nueva.strict).toBeUndefined()
+    expect(nueva.input_schema.required).not.toContain('avisos_minutos')
+    expect(toolsFor(true, true).filter((t) => t.strict)).toHaveLength(TOOLS.filter((t) => t.strict).length)
+    const obra = (l: typeof TOOLS) => l.find((t) => t.name === 'proponer_obra')!
+    expect(obra(toolsFor(true)).input_schema.properties).not.toHaveProperty('metodo')
+    expect(obra(toolsFor(true, true)).input_schema.properties).toHaveProperty('metodo')
+    expect(obra(toolsFor(true, true)).input_schema.required).not.toContain('metodo')
+    expect(fillDefaults('proponer_obra', {})).not.toHaveProperty('metodo')
+    // Si no dijeron cuándo avisar, no se rellena con «ninguno».
+    expect(fillDefaults('proponer_cita', { tipo: 'recordatorio' })).not.toHaveProperty('avisos_minutos')
+  })
+  it('los renglones de la venta para leerla', async () => {
+    const { saleLines } = await import('./assistant')
+    expect(saleLines({ newContact: 'Ana', lines: [{ newProduct: { name: 'Buró', description: '' }, quantity: 2, priceCents: 150_000 }], totalCents: 300_000, credit: true, advanceCents: 100_000, method: 'cash', asJob: true }, 'MXN'))
+      .toEqual(['Cliente nuevo: Ana', '2 × Buró, producto nuevo: $3,000.00', 'Total: $3,000.00', 'Fiado, con anticipo de $1,000.00, se sigue en Obras'])
   })
 })

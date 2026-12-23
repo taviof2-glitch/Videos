@@ -1,3 +1,4 @@
+import { citaDeLaNube } from './citaNube'
 import { db } from './db'
 
 /**
@@ -105,7 +106,9 @@ function parseBackup(text: string): Record<string, Record<string, unknown>[]> {
               throw new Error('La copia está dañada: una foto no se puede leer.')
             }
           })
-        : rows
+        : name === 'appointment'
+          ? rows.map(citaDeLaNube) // las copias de la nube traen la forma en que viajan
+          : rows
   }
   if (!out.business.length) throw new Error('La copia está vacía: no trae ningún negocio.')
   return out

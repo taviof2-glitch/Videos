@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie'
-import { outboxMiddleware } from '../sync/outbox'
+import { markRemote, outboxMiddleware } from '../sync/outbox'
 import type { OutboxEntry, SyncStateRow } from '../sync/tables'
+import { citaDeLaNube } from './citaNube'
 import type { Doc } from './docs'
 import type { Appointment, Business, Category, Contact, Employee, Meta, Order, OrderItem, Payment, Product, ProductVariant, Purchase, PurchaseItem, Quote, QuoteItem, StockMovement, Transaction, TransactionItem } from './types'
 
@@ -96,6 +97,16 @@ export class AppDB extends Dexie {
     })
     // Cada escritura en una tabla sincronizada se anota en `outbox` en la misma transacción.
     this.use(outboxMiddleware)
+    // Los recordatorios que se bajaron antes de actualizar la app quedaron como «otro» con su marca, y esa fila no vuelve a
+    // bajar. Se arreglan al abrir, sin volver a subirlos: en la nube ya están bien.
+    this.on('ready', async () => {
+      const viejas = await this.appointment.filter((a) => 'recordatorio' in a).toArray()
+      if (!viejas.length) return
+      await this.transaction('rw', this.appointment, async () => {
+        markRemote(Dexie.currentTransaction.idbtrans)
+        await this.appointment.bulkPut(viejas.map((a) => citaDeLaNube(a as Appointment & Record<string, unknown>)))
+      })
+    }, true)
   }
 }
 

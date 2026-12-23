@@ -3,7 +3,7 @@ import DateInput from '../ui/DateInput'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, CloudRain, CloudSun, MapPin, Navigation, Phone, Sun, TriangleAlert } from 'lucide-react'
-import { createAppointment, formatTime, KIND_LABEL, KINDS, listAppointments, mapsLink, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput } from '../data/agenda'
+import { alarmLabel, avisosPorSonar, avisosTexto, calendarEvent, calendarPending, calendarState, createAppointment, forgetCalendar, formatTime, KIND_LABEL, kindLabel, KINDS, listAppointments, mapsLink, markInCalendar, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput, type CalendarPending } from '../data/agenda'
 import { getContact, listContacts, updateContact } from '../data/contacts'
 import { addDays, dayKey, formatDay, isValidDayKey, weekdayShort, weekStart } from '../data/dates'
 import { dayRoute, installChecklist } from '../data/fieldwork'
@@ -14,9 +14,9 @@ import { whatsappLink } from '../data/reminder'
 import type { Appointment, AppointmentKind, Business, Contact } from '../data/types'
 import { notifyTeam } from '../sync/push'
 import { useActor } from '../ui/actor'
-import { appointmentIcs } from '../data/ics'
+import { defaultAlarms, MAX_ALARMS } from '../data/ics'
 import { forecast, weatherWarn, type DayWeather } from '../data/weather'
-import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
+import CalendarButton, { ALARM_TRUTH } from '../ui/CalendarButton'
 import ContactSelect from '../ui/ContactSelect'
 import { resolveContactId } from '../ui/forms'
 
@@ -24,6 +24,28 @@ import { resolveContactId } from '../ui/forms'
 export type AgendaDraft = Partial<AppointmentInput>
 
 const dayTitle = (d: string, today: string) => (d === today ? 'Hoy' : d === addDays(today, 1) ? 'Mañana' : `${weekdayShort(d)} ${formatDay(d)}`)
+
+/** Citas ya agregadas al calendario que cambiaron o se borraron: se ofrece ponerlas al día. */
+function CalendarNews({ list, business, today, onDone }: { list: CalendarPending[]; business: Business; today: string; onDone: () => void }) {
+  return (
+    <section className="card" aria-label="Pendiente en tu calendario">
+      <h2>Pendiente en tu calendario</h2>
+      <ul className="agenda-list">
+        {list.map((p) => (
+          <li key={p.id} className="agenda-item">
+            <p><strong>{p.event.title}</strong><br /><small className="muted">{dayTitle(p.event.date, today)}, {formatTime(p.event.time)} · {p.why === 'cancelada' ? 'se borró aquí y sigue en tu calendario' : 'cambió y en tu calendario sigue como estaba'}</small></p>
+            <div className="quick">
+              {p.why === 'cancelada'
+                ? <CalendarButton event={p.event} business={business} label="Quitar del calendario" primary />
+                : <CalendarButton event={p.event} business={business} label="Volver a agregar" primary onSent={() => markInCalendar(p.appointment, p.event)} />}
+              <button type="button" className="btn ghost small" style={{ gridColumn: '1 / -1', width: '100%' }} onClick={() => { if (p.why === 'cancelada') forgetCalendar(business.id, p.id); else markInCalendar(p.appointment, p.event); onDone() }}>{p.why === 'cancelada' ? 'Ya la quité' : 'Ya está al día'}</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
 
 /** Agenda: visitas para medir, instalaciones y entregas, por semana. */
 export default function Agenda({ business }: { business: Business }) {
@@ -40,6 +62,13 @@ export default function Agenda({ business }: { business: Business }) {
   const late = useLiveQuery(() => overdueAppointments(business.id, today), [business.id, today]) ?? []
   const contacts = useLiveQuery(async () => new Map((await listContacts(business.id, 'customer')).map((c) => [c.id, c])), [business.id])
   const jobs = useLiveQuery(async () => new Map((await listJobs(business.id)).flatMap((j) => [[j.id, j], ...(j.sale ? [[j.sale.id, j] as const] : [])] as const)), [business.id])
+  // Lo agregado al calendario se apunta en el teléfono, fuera de la base: `calTick` vuelve a leerlo.
+  const [calTick, setCalTick] = useState(0)
+  const calChanged = () => setCalTick((n) => n + 1)
+  const pending = useLiveQuery(() => calendarPending(business.id, today), [business.id, today, calTick]) ?? []
+  // Las que cambiaron y están a la vista ya lo dicen en su propia tarjeta.
+  const shown = new Set([...(list ?? []), ...late].map((a) => a.id))
+  const news = list ? pending.filter((p) => p.why === 'cancelada' || !shown.has(p.id)) : []
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
   // Clima de Tepatitlán para los próximos 7 días (si hay internet); avisa en los días con instalación o entrega.
   const [wx, setWx] = useState<DayWeather[]>([])
@@ -63,7 +92,7 @@ export default function Agenda({ business }: { business: Business }) {
   )
   const row = (a: Appointment, at: 'late' | 'week') => (editing && editing !== 'new' && editing.id === a.id && editing.at === at
     ? <li key={a.id}>{form(a)}</li>
-    : <Item key={a.id} a={a} contact={contacts?.get(a.contactId ?? '')} job={jobs?.get(a.linkId ?? '')} business={business} today={today} showDay={at === 'late'} onEdit={() => setEditing({ id: a.id, at })} />)
+    : <Item key={a.id} a={a} contact={contacts?.get(a.contactId ?? '')} job={jobs?.get(a.linkId ?? '')} business={business} today={today} showDay={at === 'late'} onCalendar={calChanged} onEdit={() => setEditing({ id: a.id, at })} />)
 
   return (
     <>
@@ -71,9 +100,11 @@ export default function Agenda({ business }: { business: Business }) {
         <h1>Agenda</h1>
         {!editing && <button type="button" className="btn primary small" onClick={() => setEditing('new')}><CalendarPlus aria-hidden /> Nueva cita</button>}
       </section>
-      <p className="muted">Visitas para medir, instalaciones y entregas. Toca la dirección para abrir el mapa.</p>
+      <p className="muted">Visitas para medir, instalaciones, entregas y recordatorios. Toca la dirección para abrir el mapa.</p>
 
       {editing === 'new' && form()}
+
+      {news.length > 0 && <CalendarNews list={news} business={business} today={today} onDone={calChanged} />}
 
       {late.length > 0 && (
         <section className="card">
@@ -120,17 +151,22 @@ export default function Agenda({ business }: { business: Business }) {
   )
 }
 
-function Item({ a, contact, job, business, today, showDay, onEdit }: { a: Appointment; contact?: Contact; job?: JobItem; business: Business; today: string; showDay?: boolean; onEdit: () => void }) {
+function Item({ a, contact, job, business, today, showDay, onCalendar, onEdit }: { a: Appointment; contact?: Contact; job?: JobItem; business: Business; today: string; showDay?: boolean; onCalendar: () => void; onEdit: () => void }) {
   const [confirm, setConfirm] = useState(false)
   const [list, setList] = useState(false)
   const who = [contact?.name, a.title].filter(Boolean).join(' · ')
   const phone = contact?.phone ?? ''
+  const event = calendarEvent(a, contact?.name)
+  const inCalendar = calendarState(a)
+  const stale = inCalendar === 'cambio' && !a.done && a.date >= today
+  const added = () => { markInCalendar(a, event); onCalendar() }
+  const hello = `Hola ${contact?.name ?? ''}, le escribo de ${business.name}`
   return (
     <li className={`card agenda-item ${a.done ? 'done' : ''}`}>
       <div className="row-between">
         <span>
           <strong>{showDay ? `${dayTitle(a.date, today)}, ` : ''}{formatTime(a.time)}</strong>
-          <span className={`badge kind-${a.kind}`}>{KIND_LABEL[a.kind]}</span>
+          <span className={`badge kind-${a.kind}`}>{kindLabel(a.kind)}</span>
           {a.done && <span className="badge ok">Hecha</span>}
         </span>
         <button type="button" className={`btn small ${a.done ? 'ghost' : 'ghost'}`} onClick={() => void setAppointmentDone(a.id, !a.done)} aria-pressed={!!a.done}>
@@ -140,19 +176,18 @@ function Item({ a, contact, job, business, today, showDay, onEdit }: { a: Appoin
       <p>{who}</p>
       {a.address && <a className="agenda-map" href={mapsLink(a.address)} target="_blank" rel="noopener noreferrer"><MapPin className="i-inline" aria-hidden /> {a.address}</a>}
       {a.note && <p className="muted">{a.note}</p>}
+      {stale && <p className="note-box warn">Esta cita cambió y en tu calendario sigue como estaba. Vuelve a agregarla.</p>}
       <div className="quick">
         {phone && <a className="btn ghost small" href={`tel:${phone.replace(/[^\d+]/g, '')}`}><Phone aria-hidden /> Llamar</a>}
-        {phone && <a className="btn ghost small" href={whatsappLink(`Hola ${contact?.name ?? ''}, le escribo de ${business.name} para confirmar la cita: ${KIND_LABEL[a.kind].toLowerCase()} el ${dayTitle(a.date, today).toLowerCase()}${a.time ? ` a las ${formatTime(a.time)}` : ''}.`, phone, business.country)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+        {phone && <a className="btn ghost small" href={whatsappLink(a.kind === 'recordatorio' ? `${hello}.` : `${hello} para confirmar la cita: ${kindLabel(a.kind).toLowerCase()} el ${dayTitle(a.date, today).toLowerCase()}${a.time ? ` a las ${formatTime(a.time)}` : ''}.`, phone, business.country)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
         {a.linkId && <Link className="btn ghost small" to={`/obras?abrir=${a.linkId}`}>Ver obra</Link>}
         {a.kind === 'instalar' && <button type="button" className="btn ghost small" aria-expanded={list} onClick={() => setList(!list)}><ClipboardCheck aria-hidden /> Lista para salir</button>}
-        <button type="button" className="btn ghost small" onClick={() => {
-          const title = `${KIND_LABEL[a.kind]}: ${who}`
-          const file = new File([appointmentIcs(a, title, business.timezone)], 'cita.ics', { type: 'text/calendar' })
-          void (canShareFiles() ? shareFile(file, title, title).catch(() => downloadBlob(file, 'cita.ics')) : downloadBlob(file, 'cita.ics'))
-        }}><CalendarPlus aria-hidden /> Al calendario</button>
         <button type="button" className="btn ghost small" onClick={onEdit}>Editar</button>
+        <CalendarButton event={event} business={business} label={stale ? 'Volver a agregar' : inCalendar === 'no' ? undefined : 'Agregar otra vez'} primary={stale} onSent={added} />
+        {stale && <button type="button" className="btn ghost small" style={{ gridColumn: '1 / -1', width: '100%' }} onClick={added}>Ya está al día</button>}
       </div>
       {list && <InstallList a={a} job={job} business={business} />}
+      {confirm && inCalendar !== 'no' && <p className="muted">También está en tu calendario: al borrarla te decimos cómo quitarla de ahí.</p>}
       {confirm ? (
         <div className="quick">
           <button type="button" className="btn ghost small" onClick={() => setConfirm(false)}>No</button>
@@ -186,6 +221,28 @@ function InstallList({ a, job, business }: { a: Appointment; job?: JobItem; busi
   )
 }
 
+/** Cuándo avisa el calendario: se prende y se apaga con un toque. Sin tocar nada van los de su tipo. */
+function AlarmPicker({ value, usual, date, time, timeZone, onChange }: { value?: number[]; usual: number[]; date: string; time: string; timeZone: string; onChange: (v?: number[]) => void }) {
+  const on = value ?? usual
+  const options = [...new Set([...(time ? [0, 15, 30, 60, 120, 1440, 2880] : [0, 60, 1440, 2880]), ...usual, ...on])].sort((a, b) => a - b)
+  const full = on.length >= MAX_ALARMS
+  const suenan = isValidDayKey(date) ? avisosPorSonar(on, { date, time }, timeZone) : on, tarde = on.filter((m) => !suenan.includes(m))
+  return (
+    <fieldset className="checks">
+      <legend>Avisos en tu calendario</legend>
+      <div className="chips wrap">
+        {options.map((m) => {
+          const active = on.includes(m)
+          return <button key={m} type="button" className={`chip ${active ? 'on' : ''}`} aria-pressed={active} disabled={!active && full} onClick={() => onChange(active ? on.filter((x) => x !== m) : [...on, m])}>{alarmLabel(m, time)}</button>
+        })}
+      </div>
+      {tarde.length > 0 && <p className="note-box warn" role="status">{suenan.length ? `Ya no alcanza a sonar: ${avisosTexto(tarde, time)}.` : `No va a sonar ningún aviso: ya pasó su hora. ${time ? 'Escoge uno más cercano o cambia la hora.' : 'Ponle una hora.'}`}</p>}
+      <small className="hint">{on.length === 0 ? 'Sin avisos.' : full ? `Son máximo ${MAX_ALARMS} avisos.` : suenan.length ? 'Después de guardar, toca «Agregar con alarma» en la cita.' : ''} {ALARM_TRUTH}</small>
+      {value && <button type="button" className="btn ghost small" onClick={() => onChange(undefined)}>Poner los de siempre</button>}
+    </fieldset>
+  )
+}
+
 function AppointmentForm({ business, today, current, draft, onDone }: { business: Business; today: string; current?: Appointment; draft?: AgendaDraft; onDone: (a?: Appointment) => void }) {
   const actor = useActor()
   const init = current ?? draft
@@ -197,6 +254,8 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
   const [title, setTitle] = useState(init?.title ?? '')
   const [address, setAddress] = useState(init?.address ?? '')
   const [note, setNote] = useState(init?.note ?? '')
+  // Sin tocar los avisos se quedan los de su tipo, aunque cambie el tipo o la hora.
+  const [alarms, setAlarms] = useState(init?.alarms)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // El formulario se abre donde está la cita: se trae a la vista y el lector de pantalla lo anuncia.
@@ -219,7 +278,7 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
     setBusy(true)
     try {
       const customer = await resolveContactId(business.id, 'customer', contactId, newContact, setContactId)
-      const input: AppointmentInput = { kind, date, time, contactId: customer, title, address, note, linkId: init?.linkId }
+      const input: AppointmentInput = { kind, date, time, contactId: customer, title, address, note, linkId: init?.linkId, alarms }
       const saved = current ? await updateAppointment(current.id, input) : await createAppointment(business.id, input)
       // La dirección se guarda también en el cliente para la próxima vez.
       if (customer && address.trim()) {
@@ -229,7 +288,7 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
       if (!current) {
         const name = customer ? (await getContact(customer))?.name : ''
         notifyTeam(business.id, {
-          title: `Nueva cita: ${KIND_LABEL[kind]}${name || title ? ` · ${name || title}` : ''}`,
+          title: `${kind === 'recordatorio' ? 'Nuevo recordatorio' : `Nueva cita: ${KIND_LABEL[kind]}`}${name || title ? ` · ${name || title}` : ''}`,
           body: `${dayTitle(date, today)}, ${formatTime(time || undefined).toLowerCase()}${address ? ` · ${address}` : ''} · agendó ${actor.name}`,
           url: '/agenda',
         }, actor.id)
@@ -252,9 +311,12 @@ function AppointmentForm({ business, today, current, draft, onDone }: { business
         <label>Hora<input type="time" value={time} onChange={(e) => setTime(e.target.value)} /><small className="hint">Opcional</small></label>
       </div>
       <ContactSelect businessId={business.id} type="customer" value={contactId} onChange={(id) => void pickContact(id)} newName={newContact} onNewName={setNewContact} />
-      <label>Qué se va a hacer <small className="muted">(o a quién, si no es cliente guardado)</small><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Closet de recámara, cocina" /></label>
+      {kind === 'recordatorio'
+        ? <label>Qué quieres recordar<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Llevar taquetes, llamar al proveedor" /></label>
+        : <label>Qué se va a hacer <small className="muted">(o a quién, si no es cliente guardado)</small><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Ej. Closet de recámara, cocina" /></label>}
       <label>Dirección<input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Calle, número, colonia" autoComplete="street-address" /></label>
       <label>Nota <small className="muted">(opcional)</small><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ej. llevar muestras de color, tocar en la casa azul" /></label>
+      <AlarmPicker value={alarms} usual={defaultAlarms(kind, time)} date={date} time={time} timeZone={business.timezone} onChange={setAlarms} />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="quick">
         <button type="button" className="btn ghost" disabled={busy} onClick={() => onDone()}>Cancelar</button>

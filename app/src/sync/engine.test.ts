@@ -1,7 +1,7 @@
 // El motor contra un servidor de mentiras en memoria (las reglas del servidor real se prueban en engine.pg.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { jobsWithoutSale } from '../data/accept'
-import { createAppointment } from '../data/agenda'
+import { alarmsOf, createAppointment, updateAppointment } from '../data/agenda'
 import { createBusiness, updateBusiness } from '../data/business'
 import { createContact, updateContact } from '../data/contacts'
 import { db } from '../data/db'
@@ -39,6 +39,42 @@ beforeEach(async () => {
   B = (await createBusiness({ name: 'Taller' })).id
 })
 afterEach(() => vi.unstubAllGlobals())
+
+describe('recordatorios y teléfonos sin actualizar', () => {
+  it('viajan como «otro» con su marca, y aquí siguen siendo recordatorio', async () => {
+    const r = await createAppointment(B, { kind: 'recordatorio', date: '2026-12-24', title: 'Pagar luz' })
+    const s = fakeServer()
+    await uploadAll(db, s.transport, B)
+    expect(s.rows.get(`appointment:${r.id}`)!.data).toMatchObject({ kind: 'otro', recordatorio: true, title: 'Pagar luz' })
+    await db.outbox.clear()
+    await db.appointment.clear()
+    await pull(db, s.transport, B)
+    expect(await db.appointment.get(r.id)).toEqual(r)
+    // El teléfono viejo lo cambió a instalación: vale lo que puso.
+    s.put('appointment', { ...r, kind: 'instalar', recordatorio: true })
+    await pull(db, s.transport, B)
+    expect((await db.appointment.get(r.id))!.kind).toBe('instalar')
+  })
+  it('el que se bajó antes de actualizar se arregla al abrir, sin volver a subirlo', async () => {
+    const { kind: _k, ...r } = await createAppointment(B, { kind: 'recordatorio', date: '2026-12-24', time: '10:00', title: 'Pagar luz' })
+    await db.appointment.put({ ...r, kind: 'otro', recordatorio: true } as never)
+    await db.outbox.clear()
+    db.close()
+    await db.open()
+    const a = (await db.appointment.get(r.id))!
+    expect(a).toEqual({ ...r, kind: 'recordatorio' })
+    expect(alarmsOf(a)).toEqual([0])
+    expect(await db.outbox.count()).toBe(0)
+  })
+  it('guardarlo como «Otra cita» le quita la marca', async () => {
+    const r = await createAppointment(B, { kind: 'otro', date: '2026-12-24', title: 'Pagar luz' })
+    await db.appointment.put({ ...r, recordatorio: true } as never)
+    await updateAppointment(r.id, { kind: 'otro', date: '2026-12-24', title: 'Pagar luz' })
+    const s = fakeServer()
+    await uploadAll(db, s.transport, B)
+    expect(s.rows.get(`appointment:${r.id}`)!.data).not.toHaveProperty('recordatorio')
+  })
+})
 
 describe('subida inicial', () => {
   it('recorre todas las tablas que se sincronizan (si falla, agrega la tabla nueva a UPLOAD_ORDER)', () => {

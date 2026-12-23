@@ -13,6 +13,9 @@
 
 /* Asistente: al bajar al último mensaje, este queda arriba de la caja de texto pegada abajo (no debajo de ella). */
 .chat-end { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 5.5rem); }
+.chat:has(.chat-pie .error) .chat-end { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 9.5rem); }
+/* Un aviso al que se baja la pantalla: que quede arriba de la barra de abajo. */
+.sobre-barra { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + var(--fade-h)); }
 /* En el teléfono salen 4 sugerencias; «Ver más ideas» enseña el resto. */
 .chat-intro .more-ideas { display: none; }
 @media (max-width: 480px) {

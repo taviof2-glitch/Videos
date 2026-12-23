@@ -23,12 +23,25 @@ export const safeCurrency = (s: unknown): string => (typeof s === 'string' && /^
  */
 const allowedBusinesses = () => (process.env.ALLOWED_BUSINESS_IDS ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
 
-/** La sesión es válida y su cuenta es miembro de un negocio permitido. */
+/** Lo que se espera a la nube para comprobar la sesión: si se cuelga, la función alcanza a contestar con un mensaje claro. */
+const SESION_MS = 10_000
+
+/** La sesión es válida y su cuenta es miembro de un negocio permitido. Si la nube no contesta a tiempo, falla. */
 export async function allowed(token: string): Promise<boolean> {
+  const corte = new AbortController()
+  const reloj = setTimeout(() => corte.abort(), SESION_MS)
+  try {
+    return await comprueba(token, corte.signal)
+  } finally {
+    clearTimeout(reloj)
+  }
+}
+
+async function comprueba(token: string, signal: AbortSignal): Promise<boolean> {
   const headers = { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-  const user = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers })
+  const user = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers, signal })
   if (!user.ok) return false
-  const mine = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_my_businesses`, { method: 'POST', headers, body: '{}' })
+  const mine = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_my_businesses`, { method: 'POST', headers, body: '{}', signal })
   if (!mine.ok) return false
   const list = (await mine.json()) as unknown
   if (!Array.isArray(list) || list.length === 0) return false

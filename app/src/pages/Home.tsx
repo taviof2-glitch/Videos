@@ -16,7 +16,7 @@ import { afterSaleDue } from '../data/aftersale'
 import { followUpDue } from '../data/followup'
 import { dueTasks, listMachines } from '../data/machines'
 import { monthGoal } from '../data/cashcut'
-import { formatTime, KIND_LABEL, listAppointments } from '../data/agenda'
+import { formatTime, kindLabel, listAppointments } from '../data/agenda'
 import { isLow, listMaterials } from '../data/materials'
 import { formatMoney, formatMoneyShort } from '../data/money'
 import { PRICES_STALE_DAYS, pricesAgeDays } from '../data/quoterPrices'
@@ -118,7 +118,7 @@ export default function Home({ business }: { business: Business }) {
       return {
         d,
         deliver: desk.jobs.filter((j) => j.job.deliveryDate === d && !isDelivered(j.job)).map((j) => ({ to: `/obras?abrir=${j.id}`, text: `Entregar ${j.title.toLowerCase()}` })),
-        appts: desk.ap.filter((a) => a.date === d && !a.done).map((a) => ({ to: '/agenda', text: `${KIND_LABEL[a.kind]}${a.time ? ` a las ${formatTime(a.time)}` : ''}${a.title ? ` · ${a.title}` : ''}` })),
+        appts: desk.ap.filter((a) => a.date === d && !a.done).map((a) => ({ to: '/agenda', text: `${kindLabel(a.kind)}${a.time ? ` a las ${formatTime(a.time)}` : ''}${a.title ? ` · ${a.title}` : ''}` })),
         collect: owedItems.filter((x) => x.date === d).map((x) => ({ to: x.kind === 'obra' ? `/obras?abrir=${x.id}` : x.contactId ? `/deudas/${x.contactId}` : '/deudas', text: `Cobrar ${formatMoney(x.cents, business.currency)} · ${x.title}` })),
       }
     })
@@ -148,7 +148,7 @@ export default function Home({ business }: { business: Business }) {
   if (can('void') && orphans.length) alerts.push({ pri: 1, to: orphans.length === 1 && !orphans[0].gone ? `/deudas/${orphans[0].contactId}` : orphans.some((o) => o.type === 'sale') ? '/deudas' : '/deudas?t=pagar', icon: I(TriangleAlert), act: 'Revisar', text: `Hay ${money(orphans.reduce((sum, o) => sum + o.cents, 0))} en ${orphans.some((o) => o.type === 'sale') ? 'abonos de una venta' : 'pagos de un gasto'} que se borró` })
   const lowMats = can('inventory') ? listMaterials(business).filter(isLow) : []
   const machineTasks = dueTasks(listMachines(business), today)
-  if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
+  if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${kindLabel(visits[0].kind).toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })
   if (losing.length) alerts.push({ pri: 1, to: `/obras?abrir=${losing[0].id}`, icon: I(TriangleAlert), act: 'Revisar', text: losing.length === 1 ? `«${losing[0].title}» ya gastó más de lo cotizado` : `${losing.length} obras ya gastaron más de lo cotizado` })
   if (picked.length) alerts.push({ pri: 1, to: picked.length === 1 ? `/cotizaciones/${picked[0].quote.id}` : '/cotizaciones', icon: I(FileText), act: 'Abrir', text: picked.length === 1 ? `${docNumber(picked[0].quote)}: el cliente eligió ${picked[0].option.name}. Pon ese precio` : `${picked.length} clientes eligieron opción: pon ese precio en su cotización` })
   if (jobs && jobs.unpaid > 0) alerts.push({ pri: 2, to: '/obras', icon: I(Hammer), act: 'Cobrar', text: jobs.unpaid === 1 ? '1 obra instalada sin liquidar' : `${jobs.unpaid} obras instaladas sin liquidar` })

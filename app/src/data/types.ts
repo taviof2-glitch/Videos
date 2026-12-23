@@ -252,9 +252,9 @@ export interface Contact extends Row {
   fiscal?: FiscalData
 }
 
-export type AppointmentKind = 'medir' | 'instalar' | 'entregar' | 'otro'
+export type AppointmentKind = 'medir' | 'instalar' | 'entregar' | 'otro' | 'recordatorio'
 
-/** Cita de la agenda: ir a medir, instalar, entregar u otra. */
+/** Cita de la agenda: ir a medir, instalar, entregar, otra o un recordatorio. */
 export interface Appointment extends Row {
   kind: AppointmentKind
   /** Día (AAAA-MM-DD) y hora opcional (HH:MM), en la hora del negocio. */
@@ -270,6 +270,10 @@ export interface Appointment extends Row {
   done?: boolean
   /** Cosas ya revisadas de la lista para salir a instalar. */
   checked?: string[]
+  /** Avisos del calendario, en minutos antes (sin hora cuentan desde las 8:00). Sin el campo: los de su tipo; vacío: ninguno. */
+  alarms?: number[]
+  /** Sube en cada cambio: es la versión que lleva la cita al calendario. */
+  rev?: number
 }
 
 export type PaymentMethod = 'cash' | 'transfer' | 'card' | 'other'

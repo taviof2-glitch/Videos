@@ -4,7 +4,7 @@
 type Job = { stage: string; deliveryDate?: string; deliveredAt?: string; reviewAsked?: string; adjustOffered?: string }
 type Business = { name?: string; timezone?: string; currency?: string }
 type Contact = { id: string; name: string }
-type Appointment = { kind: string; date: string; time?: string; contactId?: string; title: string; done?: boolean; deletedAt?: string }
+type Appointment = { kind: string; date: string; time?: string; contactId?: string; title: string; done?: boolean; deletedAt?: string; /** En la nube un recordatorio viaja como «otro» con esta marca. */ recordatorio?: boolean }
 type Quote = { id: string; status: string; contactId: string; title?: string; createdAt: string; validUntil?: string; job?: Job; deletedAt?: string }
 type Transaction = { id: string; type: string; status: string; contactId?: string; amountCents: number; dueDate?: string; concept?: string; date?: string; job?: Job; deletedAt?: string }
 type Payment = { transactionId: string; amountCents: number; deletedAt?: string }
@@ -12,7 +12,7 @@ type Payment = { transactionId: string; amountCents: number; deletedAt?: string 
 export type DigestRow = { tbl: string; data: unknown }
 export type Digest = { title: string; body: string; empty: boolean }
 
-const KIND: Record<string, string> = { medir: 'medir', instalar: 'instalar', entregar: 'entregar', otro: 'cita' }
+const KIND: Record<string, string> = { medir: 'medir', instalar: 'instalar', entregar: 'entregar', otro: 'cita', recordatorio: 'recordatorio' }
 const DELIVERED = ['instalado', 'liquidado']
 
 export function todayIn(timeZone: string, now = new Date()): string {
@@ -45,7 +45,7 @@ export function buildDigest(rows: DigestRow[], now = new Date()): Digest {
   // Citas de hoy y mañana.
   const visits = of<Appointment>('appointment').filter((a) => !a.deletedAt && !a.done)
   const todays = visits.filter((a) => a.date === today).sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))
-  if (todays.length) lines.push(`📅 Hoy: ${todays.map((a) => `${KIND[a.kind] ?? 'cita'}${hour(a.time)} ${names.get(a.contactId ?? '') ?? a.title}`.trim()).join(', ')}`)
+  if (todays.length) lines.push(`📅 Hoy: ${todays.map((x) => (x.recordatorio && x.kind === 'otro' ? { ...x, kind: 'recordatorio' } : x)).map((a) => `${KIND[a.kind] ?? 'cita'}${hour(a.time)} ${(a.kind === 'recordatorio' && a.title) || (names.get(a.contactId ?? '') ?? a.title)}`.trim()).join(', ')}`)
   const tomorrow = visits.filter((a) => a.date === addDays(today, 1)).length
   if (tomorrow) lines.push(`Mañana: ${tomorrow === 1 ? '1 cita' : `${tomorrow} citas`}`)
 

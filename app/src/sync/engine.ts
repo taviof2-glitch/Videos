@@ -3,6 +3,7 @@
 import { isNetworkError } from './backend'
 import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
+import { citaDeLaNube } from '../data/citaNube'
 import { db as appDb, type AppDB } from '../data/db'
 import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
@@ -58,12 +59,17 @@ const businessOf = (tbl: string, row: Data) => (tbl === 'business' ? row.id : ro
 
 /** La fila tal como viaja: sin los campos que solo viven en el dispositivo. */
 function toServer(tbl: string, row: Data): Data {
+  // Un teléfono sin actualizar no conoce los recordatorios y su Inicio falla: a él le llegan como «Otra cita».
+  if (tbl === 'appointment' && row.kind === 'recordatorio') return { ...row, kind: 'otro', recordatorio: true }
   const local = LOCAL_FIELDS[tbl]
   if (!local) return row
   const out = { ...row }
   for (const f of local) delete out[f]
   return out
 }
+
+/** La fila como se guarda aquí (ver `toServer`). */
+const fromServer = (tbl: string, data: Data): Data => (tbl === 'appointment' ? citaDeLaNube(data) : data)
 
 /** Lo último que este teléfono subió de cada fila: así, cuando regresa en la descarga, no se confunde con el cambio de otra persona. */
 const sent = new Map<string, string>()
@@ -353,7 +359,7 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         }
         continue
       }
-      let data = r.data
+      let data = fromServer(r.tbl, r.data)
       const local = LOCAL_FIELDS[r.tbl]
       if (local) {
         const existing = (await table.get(r.id)) as Data | undefined

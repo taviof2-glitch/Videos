@@ -8,8 +8,8 @@ export class AssistantError extends Error {}
 
 const TIMEOUT_MS = 70_000
 
-/** `cotiza`: esta pantalla sabe recibir muebles armados. `borrador`: lo que hay ahora en el Cotizador, para «el mismo pero de 2.60». */
-export async function askAssistant(messages: ChatMessage[], context: string, o: { cotiza?: boolean; borrador?: string } = {}): Promise<{ text: string; action?: import('../data/assistant').SaleAction | import('../data/actions').AppAction }> {
+/** `cotiza`: esta pantalla sabe recibir muebles armados. `borrador`: lo que hay ahora en el Cotizador, para «el mismo pero de 2.60». `avisos`: sabe de recordatorios y avisos en las citas. `zona`: la del negocio, para «hoy» y «mañana». */
+export async function askAssistant(messages: ChatMessage[], context: string, o: { cotiza?: boolean; borrador?: string; avisos?: boolean; zona?: string } = {}): Promise<{ text: string; action?: import('../data/assistant').SaleAction | import('../data/actions').AppAction }> {
   if (!navigator.onLine) throw new AssistantError('Sin conexión. El asistente necesita internet.')
   const token = await sessionToken().catch(() => undefined)
   if (!token) throw new AssistantError('Entra a tu cuenta en «Cuenta y nube» para usar el asistente.')
@@ -19,7 +19,7 @@ export async function askAssistant(messages: ChatMessage[], context: string, o: 
     const res = await fetch('/api/assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ messages, context, ...(o.cotiza && { cotiza: 1, ...(o.borrador && { borrador: o.borrador }) }) }),
+      body: JSON.stringify({ messages, context, ...(o.cotiza && { cotiza: 1, ...(o.borrador && { borrador: o.borrador }) }), ...(o.avisos && { avisos: 1 }), ...(o.zona && { zona: o.zona }) }),
       signal: ctrl.signal,
     })
     const body = (await res.json().catch(() => null)) as { text?: string; message?: string; action?: import('../data/assistant').SaleAction | import('../data/actions').AppAction } | null
