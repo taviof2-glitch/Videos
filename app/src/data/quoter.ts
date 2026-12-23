@@ -1,5 +1,6 @@
 // Cotizador rápido: del costo real del trabajo (material, horas, sueldo, gastos del taller) al precio que conviene cobrar.
 // Viene del «Cotizador Houselite» que se hizo como página en claude.ai; aquí cada cotización se guarda como una Cotización de Conta.
+import { stamped } from './edits'
 import { DEFAULT_PICNIC, PICNIC_PRICES, picnic, picnicSummary, type PicnicSpec } from './picnic'
 import { DEFAULT_NIDO, nido, nidoSummary } from './nido'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES, tapiz, tapizName, tapizSummary, type TapizSpec } from './tapiz'
@@ -1357,7 +1358,7 @@ export async function ponerNombre(business: Business, quoteId: string, name: str
   if (!name.trim() || sinNombrePropio(name)) throw new Error('Escribe el nombre del cliente')
   const c = await clienteDe(business, { customer: name, phone: '', quoteId })
   const q = await db.quote.get(quoteId)
-  if (q && q.contactId !== c.id) await db.quote.update(quoteId, { contactId: c.id, updatedAt: new Date().toISOString() })
+  if (q && q.contactId !== c.id) await db.quote.update(quoteId, { contactId: c.id, edits: stamped(q.edits), updatedAt: new Date().toISOString() })
 }
 
 /**
