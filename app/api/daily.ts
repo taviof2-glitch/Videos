@@ -3,6 +3,8 @@
 import webpush from 'web-push'
 import { buildDigest, buildWeekly, isSunday, todayIn, type DigestRow } from '../src/data/digest.js'
 import { SUPABASE_KEY, SUPABASE_URL } from './_auth.js'
+import { repairAll } from './_google.js'
+import { warnReconnect } from './push.js'
 
 type Req = { method?: string; headers: Record<string, string | string[] | undefined> }
 type Res = { status: (n: number) => Res; json: (b: unknown) => void }
@@ -12,6 +14,7 @@ export const config = { maxDuration: 60 }
 type Biz = { businessId: string; subs: { endpoint: string; p256dh: string; auth: string }[] | null; rows: DigestRow[] }
 
 export default async function handler(req: Req, res: Res) {
+  const deadline = Date.now() + 45_000
   const secret = process.env.CRON_SECRET
   if (!secret || String(req.headers.authorization ?? '') !== `Bearer ${secret}`) return res.status(401).json({ message: 'sin_permiso' })
   const pub = process.env.VAPID_PUBLIC_KEY
@@ -51,5 +54,7 @@ export default async function handler(req: Req, res: Res) {
       }
     })))
   }
-  return res.json({ businesses: list.length, sent, backups })
+  // Al final: los calendarios de Google se ponen al día con lo que ningún teléfono alcanzó a pedir. Si falla, el resumen ya salió.
+  const calendars = await repairAll(deadline, warnReconnect).catch(() => -1)
+  return res.json({ businesses: list.length, sent, backups, calendars })
 }

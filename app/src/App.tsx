@@ -49,6 +49,7 @@ const Gallery = lazy(() => import('./pages/Gallery'))
 const Trash = lazy(() => import('./pages/Trash'))
 const CashCut = lazy(() => import('./pages/CashCut'))
 const Assistant = lazy(() => import('./pages/Assistant'))
+const MyCalendar = lazy(() => import('./pages/MyCalendar'))
 const Materials = lazy(() => import('./pages/Materials'))
 const Purchases = lazy(() => import('./pages/Purchases'))
 const Stats = lazy(() => import('./pages/Stats'))
@@ -157,6 +158,7 @@ export default function App() {
         <Route path="material" element={<Need perm="inventory"><Materials business={business} /></Need>} />
         <Route path="obras" element={<Jobs business={business} />} />
         <Route path="agenda" element={<Agenda business={business} />} />
+        <Route path="mi-calendario" element={<Need perm="owner"><MyCalendar business={business} /></Need>} />
         <Route path="campanas" element={<Campaigns business={business} />} />
         <Route path="buscar" element={<Search business={business} />} />
         <Route path="taller/:id" element={<Shop business={business} />} />

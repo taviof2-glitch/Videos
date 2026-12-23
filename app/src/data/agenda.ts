@@ -232,3 +232,24 @@ export async function calendarPending(businessId: string, today: string): Promis
   }
   return out.sort((x, y) => x.event.date.localeCompare(y.event.date))
 }
+
+/** Citas por venir que se agregaron a mano al calendario de este teléfono. Las que ya se borraron aquí salen en `calendarPending`, para quitarlas. */
+export async function handAdded(businessId: string, today: string): Promise<CalEvent[]> {
+  const sent = Object.entries(readSent(businessId))
+  const rows = await db.appointment.bulkGet(sent.map(([id]) => id))
+  return sent.filter((_, i) => rows[i] && !rows[i].deletedAt).map(([, s]) => s.event).filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''))
+}
+
+export const TEST_TITLE = 'Prueba de Houselite'
+
+/** Cita de prueba: dentro de 10 minutos, con aviso a los 5. Si ya hay una, se mueve esa. */
+export async function testAppointment(businessId: string, timeZone: string, now = Date.now()): Promise<Appointment> {
+  const at = now + 10 * 60_000
+  const input: AppointmentInput = { kind: 'recordatorio', title: TEST_TITLE, date: dayKey(at, timeZone), time: timeKey(at, timeZone), alarms: [5] }
+  const old = await findTest(businessId)
+  return old ? updateAppointment(old.id, input) : createAppointment(businessId, input)
+}
+
+export async function findTest(businessId: string): Promise<Appointment | undefined> {
+  return (await db.appointment.where('businessId').equals(businessId).toArray()).find((a) => a.title === TEST_TITLE && a.kind === 'recordatorio' && !a.deletedAt)
+}
