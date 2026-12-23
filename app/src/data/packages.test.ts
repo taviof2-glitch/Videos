@@ -9,7 +9,7 @@ describe('paquetes', () => {
     const pk = PACKAGES[0]
     const lines = packageLines(cfg, types, pk, mats)
     expect(lines).toHaveLength(2)
-    const full = lineOf(cfg, types, { ...DEFAULT_FORM, type: 'cocina_inf', q: 3 }, mats).priceCents
+    const full = lineOf(cfg, types, { ...DEFAULT_FORM, type: 'cocina_inf', q: 3, tv: 3 }, mats).priceCents
     expect(lines[0].priceCents).toBeLessThan(full)
     expect(lines[0].priceCents).toBeGreaterThan(full * 0.94)
     expect(lines[0].priceCents % 100).toBe(0)

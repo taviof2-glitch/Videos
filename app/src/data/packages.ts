@@ -14,7 +14,7 @@ export function packageLines(cfg: QuoterConfig, types: Record<string, JobType>, 
   return pk.items
     .filter((i) => types[i.type])
     .map((i) => {
-      const form: QuoterForm = { ...DEFAULT_FORM, type: i.type, q: i.q }
+      const form: QuoterForm = { ...DEFAULT_FORM, type: i.type, q: i.q, tv: 3, ...(i.type === 'cocina_sup' && { conBajos: true }) }
       const l = lineOf(cfg, types, form, mats, over)
       const priceCents = Math.round((l.priceCents * (100 - pk.off)) / 10000) * 100
       return { ...l, priceCents, detail: [l.detail, `paquete «${pk.name}», ${pk.off}% menos`].filter(Boolean).join(', ') }
@@ -25,5 +25,5 @@ export const APPLIANCES = ['Estufa / parrilla', 'Campana', 'Horno', 'Tarja', 'Re
 
 /** Un electrodoméstico como renglón de la cotización: se cobra tal cual, sin horas de taller. */
 export function applianceLine(name: string, priceCents: number, costCents: number): QLine {
-  return { name: `${name.trim()} (electrodoméstico)`, detail: 'opcional: se puede quitar sin mover lo demás', q: 1, u: 'piezas', priceCents, costCents: Math.min(costCents || priceCents, priceCents), hours: 0, form: { ...DEFAULT_FORM, type: 'otro', q: 1, km: 0, cub: false } }
+  return { name: `${name.trim()} (electrodoméstico)`, detail: 'opcional: se puede quitar sin mover lo demás', q: 1, u: 'piezas', priceCents, costCents: Math.min(costCents || priceCents, priceCents), materialCents: Math.min(costCents || priceCents, priceCents), hours: 0, form: { ...DEFAULT_FORM, type: 'otro', q: 1, km: 0, cub: false } }
 }

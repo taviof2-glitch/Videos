@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { calcQuote, DEFAULT_CONFIG, DEFAULT_FORM, DEFAULT_TYPES, type QuoterForm } from '../data/quoter'
-import { F0, nextF, wholeQty, type QuoterF } from './quoterDraft'
+import { calcBase, defaultOpts, defaultValues, templateOf, type BaseState } from '../data/bases'
+import { nuevo, sellar } from '../data/carpentry'
+import { DEFAULT_SPECS } from '../data/cutlist'
+import type { QuoteInbox } from '../data/quoteInbox'
+import { calcQuote, DEFAULT_CONFIG, DEFAULT_FORM, DEFAULT_TYPES, type QLine, type QuoterForm } from '../data/quoter'
+import type { Business, Product } from '../data/types'
+import { conExtras, DESK_0, DOOR_0, draftDeForm, draftDePlantilla, entrar, extrasDe, F0, formDeBorrador, MED_0, nextF, propioDe, SIMPLE_0, wholeQty, type Hoy, type Pantalla, type QuoterDraft, type QuoterF } from './quoterDraft'
 
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
 /** Lo mismo que hace la pantalla con las opciones escritas. */
@@ -27,5 +32,73 @@ describe('cambiar de mueble en el Cotizador', () => {
     expect(wholeQty('juego', 1.6)).toBe(2)
     expect(wholeQty('metros lineales', 2.4)).toBe(2.4)
     expect(wholeQty('piezas', 0)).toBe(0)
+  })
+})
+
+const biz = { id: 'b', name: 'Taller', currency: 'MXN', country: 'MX' } as unknown as Business
+const cfg = DEFAULT_CONFIG
+const estado = (key: string, iguales = 1): BaseState => { const t = templateOf(key); return { key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), iguales } } }
+const trabajo = (st: BaseState): QuoterForm => { const b = calcBase(st, cfg); return { ...DEFAULT_FORM, type: 'otro', q: 1, cub: false, base: st, xmat: b.material, xhrs: b.hours } }
+/** El borrador de una pantalla, de vuelta a trabajo (lo que hace el Cotizador al pintarlo). */
+const aForm = (d: QuoterDraft): QuoterForm => formDeBorrador({ simple: SIMPLE_0, desk: DESK_0, door: DOOR_0, med: MED_0(), ...d } as unknown as Pantalla, DEFAULT_TYPES, [])
+const buzon = (form: QuoterForm, accion: QuoteInbox['accion'] = 'auto'): QuoteInbox => ({ v: 1, id: 'x', at: '', accion, origen: 'foto', items: [{ kind: 'form', form, label: 'Cómoda' }] })
+const hoy = (draft: QuoterDraft, todo: QLine[] = []): Hoy => ({ draft, form: aForm(draft), todo, vacio: false, solo: false })
+
+describe('piezas corregidas (tv) en el borrador', () => {
+  it('con «4 iguales» en pantalla, una cómoda de foto cotiza 1 y con las piezas corregidas', () => {
+    const cuatro = draftDeForm(sellar(trabajo(estado('buro', 4))))
+    const { draft } = entrar(buzon(trabajo(estado('comoda'))), hoy(cuatro), biz, [])
+    const f = aForm(draft)
+    expect(f.base?.opts.iguales || 1).toBe(1)
+    expect(f.q).toBe(1)
+    expect([f.tv, f.base?.opts.tv]).toEqual([3, 3])
+    expect(calcQuote(cfg, DEFAULT_TYPES, f).priceCents).toBe(calcQuote(cfg, DEFAULT_TYPES, trabajo(estado('comoda'))).priceCents)
+  })
+  it('un borrador de antes no trae tv y se arma como siempre; cambiarlo tampoco se lo pone', () => {
+    const viejo = draftDeForm(trabajo(estado('comoda')))
+    expect(aForm(viejo).tv).toBeUndefined()
+    const { draft } = entrar(buzon(trabajo(estado('comoda')), 'cambiar'), { ...hoy(viejo) }, biz, [])
+    expect(aForm(draft).tv).toBeUndefined()
+    expect(aForm(entrar(buzon(trabajo(estado('buro')), 'cambiar'), hoy(viejo), biz, []).draft).tv).toBe(3)
+  })
+  it('un producto del inventario entra como renglón, con su costo para el anticipo', () => {
+    const p = { id: 'p', name: 'Sala', priceCents: 900000, costCents: 500000 } as Product
+    const { draft } = entrar({ ...buzon(trabajo(estado('buro'))), accion: 'agregar', items: [{ kind: 'product', productId: 'p', q: 2, label: 'Sala' }] }, hoy(draftDeForm(trabajo(estado('buro')))), biz, [p])
+    expect(draft.lines).toMatchObject([{ name: 'Sala', q: 2, priceCents: 1800000, costCents: 1000000, materialCents: 1000000 }])
+    expect((draft.lines as QLine[])[0].id).toBeTruthy()
+  })
+})
+
+describe('material y horas extra', () => {
+  it('empiezan en 0 y $300 se conservan al cambiar el ancho', () => {
+    const a = trabajo(estado('comoda')), pa = propioDe(a, cfg)!
+    const f = { ...F0, type: 'otro', km: '5', xmat: String(a.xmat), xhrs: String(a.xhrs) }
+    expect(extrasDe(f, pa)).toEqual({ mat: 0, hrs: 0 })
+    const con300 = { ...f, ...conExtras(pa, { mat: 300, hrs: 0 }) }
+    expect(extrasDe(con300, pa).mat).toBe(300)
+    const st = estado('comoda'), b = trabajo({ ...st, values: { ...st.values, ancho: st.values.ancho + 200 } }), pb = propioDe(b, cfg)!
+    const ancha = { ...f, ...conExtras(pb, extrasDe(con300, pa)) }
+    expect(extrasDe(ancha, pb).mat).toBe(300)
+    const p = (x: typeof f, base: BaseState) => calcQuote(cfg, DEFAULT_TYPES, { ...b, base, xmat: Number(x.xmat), xhrs: Number(x.xhrs) }).priceCents
+    // $300 más la ganancia, redondeado a $50.
+    expect(p(ancha, b.base!) - p({ ...f, ...conExtras(pb, { mat: 0, hrs: 0 }) }, b.base!)).toBeGreaterThanOrEqual(35000)
+  })
+})
+
+describe('«Mis muebles de siempre»', () => {
+  it('un mueble con despiece vuelve con el material de hoy, sus extras, su distancia y las piezas corregidas; no trae renglones', () => {
+    const a = trabajo(estado('comoda')), propio = propioDe(a, cfg)!
+    const caro = { ...cfg, hoja: cfg.hoja + 400 }
+    const d = draftDePlantilla({ form: { ...a, xmat: a.xmat + 300 }, propio }, caro, '12')
+    expect('lines' in d || 'quoteId' in d || 'customer' in d).toBe(false)
+    const f = aForm(d)
+    expect(f.xmat).toBeCloseTo(calcBase(a.base!, caro).material + 300, 2)
+    expect([f.km, f.tv, f.base?.opts.tv]).toEqual([12, 3, 3])
+  })
+  it('los guardados antes (por medidas) llevan el precio de hoy, con sus extras', () => {
+    const form: QuoterForm = { ...DEFAULT_FORM, type: 'closet', q: 1, xmat: 200, med: DEFAULT_SPECS.closet }
+    const f = aForm(draftDePlantilla({ form, byMed: true }, cfg, '5'))
+    expect(calcQuote(cfg, DEFAULT_TYPES, f).priceCents).toBe(calcQuote(cfg, DEFAULT_TYPES, nuevo(form)).priceCents)
+    expect(f.xmat).toBe(200)
   })
 })

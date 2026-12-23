@@ -55,7 +55,7 @@ export default function HousePlanner({ business }: { business: Business }) {
   const view = useMemo(() => houseBoxes(plan, rooms, { low, esp: cfg.esp }), [plan, rooms, low, cfg.esp])
   const free = rooms.filter((r) => !plan.rooms.some((p) => p.roomId === r.id))
   const selP = ps.find((p) => p.roomId === sel)
-  const roomTotal = (id: string) => { const r = rooms.find((x) => x.id === id); return r ? r.items.filter((it) => it.mine).reduce((s, it) => s + linePrice(business, itemLine(r, it)).cents, 0) : 0 }
+  const roomTotal = (id: string) => { const r = rooms.find((x) => x.id === id); return r ? r.items.filter((it) => it.mine).reduce((s, it) => s + linePrice(business, itemLine(r, it), roomLines(r)).cents, 0) : 0 }
   const total = ps.reduce((s, p) => s + roomTotal(p.roomId), 0)
   const warns = [...overlaps(plan, rooms), ...ps.flatMap((p) => allWarnings(p.room).map((w) => `${p.room.name}: ${w}`))]
 
@@ -179,6 +179,7 @@ export default function HousePlanner({ business }: { business: Business }) {
           <button type="button" className="btn primary" disabled={!total} onClick={() => void toQuote()}>Guardar como cotización</button>
           <button type="button" className="btn ghost" disabled={!total} onClick={toHouse}>Pasar a Cotizar una casa</button>
         </div>
+        <small className="muted">Los precios van sin flete. Para cobrarlo, pasa a «Cotizar una casa» y pon la distancia.</small>
         {err && <p className="error" role="alert">{err}</p>}
       </section>}
 

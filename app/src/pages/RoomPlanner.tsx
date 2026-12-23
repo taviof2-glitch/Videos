@@ -1,8 +1,11 @@
+import { sellarBase } from '../data/carpentry'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Copy, DoorOpen, Footprints, Plus, Printer, RotateCw, Sparkles, Trash2, TriangleAlert, Undo2, X } from 'lucide-react'
 import { calcBase, type BaseState } from '../data/bases'
-import { linePrice, saveHouseQuote } from '../data/house'
+import { formDeBase, renglonesAEntrada } from '../data/ficha'
+import { linePrice, lineQty, lineTitle, saveHouseQuote, vaConBajos } from '../data/house'
+import { putQuoteInbox } from '../data/quoteInbox'
 import { formatMoney, parseMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings } from '../data/quoter'
 import { area, CATALOG, corners, FIXTURE_NAME, foot, fromDesign, fromHouse, gaps, itemLine, mergeLines, newItem, newRoom, openingZone, rotate, roomBoxes, roomLines, roomText, snapMove, wallName, wallsOf, type Fixture, type FixtureKind, type Obstacle, type Opening, type RoomItem, type RoomState } from '../data/room'
@@ -91,14 +94,14 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const warns = useMemo(() => allWarnings(room), [room])
   const walls = wallsOf(room)
   const selIt = room.items.find((it) => it.id === sel)
-  const priceOf = (it: RoomItem) => linePrice(business, itemLine(room, it)).cents
+  const priceOf = (it: RoomItem) => linePrice(business, itemLine(room, it), roomLines(room)).cents
   const mine = room.items.filter((it) => it.mine)
   const total = mine.reduce((s, it) => s + priceOf(it), 0)
   const casa = readCasa(business)
   const casaHere = casa?.lines.filter((l) => l.on && l.place.trim().toLowerCase() === room.name.trim().toLowerCase()) ?? []
   const kitchenDraft = readJson<{ state: BaseState }>(`houselite-cocina3d-${business.id}`)
   const designDraft = readJson<{ state: BaseState }>(`houselite-diseno-${business.id}`)
-  const designPrice = (st: BaseState) => { try { const r = calcBase(st, cfg); return priceFromCost(cfg, r.material, r.hours, 0, st.opts.suave, baseStd(r)).priceCents } catch { return 0 } }
+  const designPrice = (st: BaseState) => { try { const r = calcBase(sellarBase(st, 3), cfg); return priceFromCost(cfg, r.material, r.hours, 0, st.opts.suave, baseStd(r)).priceCents } catch { return 0 } }
 
   // ---- Arrastrar en el plano ----
   const toPlan = (e: React.PointerEvent) => {
@@ -176,11 +179,24 @@ export default function RoomPlanner({ business }: { business: Business }) {
     try { localStorage.setItem(CASA(business), JSON.stringify(next)) } catch { /* sin espacio */ }
     navigate('/casa')
   }
+  /** Los muebles de este cuarto al Cotizador, cada uno con el precio que se ve aquí. */
+  function toCotizador() {
+    setErr('')
+    const { types } = quoterSettings(business)
+    const x = renglonesAEntrada(mine.map((it) => {
+      const l = itemLine(room, it), cents = priceOf(it), q = lineQty(business, l).q
+      return { nombre: lineTitle(l), cents, q: q || 1, ...(it.src ? { form: formDeBase(it.src, business, 0) } : l.manualCents === undefined && types[l.type] && { form: { type: l.type, q, km: 0, suave: true, pint: false, cub: !!types[l.type].cub, xmat: 0, xhrs: 0, ...(vaConBajos(l, roomLines(room)) && { conBajos: true as const }) } }) }
+    }), business)
+    if (!x) return setErr('Ningún mueble tiene precio todavía: ponle medida o precio.')
+    const quien = { ...(customer.trim() && { nombre: customer.trim() }), ...(phone.trim() && { telefono: phone.trim() }) }
+    if (putQuoteInbox(business.id, { accion: 'auto', origen: 'disenador', ...x, entendi: `${room.name}: ${mine.filter((it) => priceOf(it) > 0).map((it) => it.name).join(', ')}`, client: quien })) navigate('/cotizador')
+    else setErr('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.')
+  }
   async function toQuote() {
     setErr('')
     try {
       // Con varias propuestas: la cotización lleva la más barata y las demás como opciones para que el cliente escoja.
-      const vs = variantsOf(room).map((v) => ({ ...v, total: v.items.filter((it) => it.mine).reduce((s, it) => s + linePrice(business, itemLine(room, it)).cents, 0) })).filter((v) => v.total > 0).sort((a, b) => a.total - b.total)
+      const vs = variantsOf(room).map((v) => ({ ...v, total: v.items.filter((it) => it.mine).reduce((s, it) => s + linePrice(business, itemLine(room, it), roomLines({ ...room, items: v.items })).cents, 0) })).filter((v) => v.total > 0).sort((a, b) => a.total - b.total)
       const base = vs.length > 1 ? { ...room, items: vs[0].items } : room
       const q = await saveHouseQuote(business, { customer, phone, lines: roomLines(base), iva: false, ivaRate: 16, km: 0, m2: area(room) })
       if (vs.length > 1) await saveOptions(q.id, vs.map((v) => ({ name: v.name, priceCents: v.total, desc: v.items.filter((it) => it.mine).map((it) => it.name).join(', ') })))
@@ -500,11 +516,13 @@ export default function RoomPlanner({ business }: { business: Business }) {
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
         </div>
         <div className="quick">
-          <button type="button" className="btn primary" disabled={!mine.length} onClick={() => void toQuote()}>Guardar como cotización</button>
+          <button type="button" className="btn primary" disabled={!mine.length} onClick={toCotizador}>Pasar al Cotizador</button>
+          <button type="button" className="btn ghost" disabled={!mine.length} onClick={() => void toQuote()}>Guardar directo</button>
           <button type="button" className="btn ghost" disabled={!mine.length} onClick={toHouse}>Pasar a Cotizar una casa</button>
           <button type="button" className="btn ghost small" disabled={!mine.length} onClick={() => void navigator.clipboard?.writeText(roomText(room, (it) => money(priceOf(it)))).then(() => say('Lista copiada.'))}>Copiar lista</button>
         </div>
-        {variants.length > 1 && <small className="muted">Con {variants.length} opciones, la cotización lleva la más barata y las demás como opciones: el cliente escoge desde su enlace.</small>}
+        <small className="muted">Los precios van sin flete.</small>
+        {variants.length > 1 && <small className="muted">«Pasar al Cotizador» lleva la opción que estás viendo. «Guardar directo», con {variants.length} opciones, lleva la más barata y las demás como opciones: el cliente escoge desde su enlace.</small>}
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">«Pasar a Cotizar una casa» agrega estos muebles al cuarto «{room.name}» de la casa que estás apuntando (si ya estaban, solo se actualizan).</small></details>
         {err && <p className="error" role="alert">{err}</p>}
       </section>

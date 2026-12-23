@@ -1,3 +1,4 @@
+import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
@@ -10,6 +11,7 @@ import { droppedNote, removeDoc, restoreDoc, saveDoc } from '../data/docs'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { deliveryNow } from '../data/deliveryNow'
+import { putQuoteInbox } from '../data/quoteInbox'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
 import type { Business } from '../data/types'
@@ -78,7 +80,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const saved = useDocs<Saved>(business.id, 'design').filter((x) => x.state.kitchen)
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
-  const r = useMemo(() => calcBase(state, cfg), [state, cfg])
+  const r = useMemo(() => calcBase(sellarBase(state, 3), cfg), [state, cfg])
   const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
@@ -163,12 +165,21 @@ export default function KitchenDesigner({ business }: { business: Business }) {
       else await downloadBlob(b, f.name)
     } finally { setBusy(false) }
   }
+  const formDe = (): QuoterForm => ({ type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: sellarBase({ ...state, kitchen: { ...k, modules: mods } }, 3), tv: 3 })
+  const descripcion = () => `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`
+  /** Lo abre en el Cotizador con el precio que se ve aquí (sin flete). */
+  function toCotizador() {
+    setErr('')
+    const quien = { ...(customer.trim() && { nombre: customer.trim() }), ...(phone.trim() && { telefono: phone.trim() }) }
+    const ok = putQuoteInbox(business.id, { accion: 'auto', origen: 'cocina3d', items: [{ kind: 'form', form: formDe(), label: kitchenTitle(k) }], entendi: kitchenTitle(k), desc: descripcion(), precioVistoCents: price.priceCents, client: quien, avisos: [{ mueble: 0, nivel: 'info', texto: 'Va sin flete: si la obra está lejos, pon los kilómetros.' }] })
+    if (ok) navigate('/cotizador')
+    else setErr('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.')
+  }
   async function toQuote() {
     setErr('')
     try {
-      const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: { ...state, kitchen: { ...k, modules: mods } } } as QuoterForm
       const win = await deliveryNow(business, r.hours)
-      const q = await saveQuoterQuote(business, form, { customer, phone, description: `${kitchenTitle(k)}${state.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[state.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
+      const q = await saveQuoterQuote(business, formDe(), { customer, phone, description: descripcion(), delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
       await attachView(q.id, makeView(kitchenTitle(k), layout.boxes, layout, { color: swatch ? MELAMINA_FALLBACK : MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK, counterColor: COUNTER[state.opts.cubiertaTipo ?? 'post'], view: 'cocina', handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
@@ -303,8 +314,9 @@ export default function KitchenDesigner({ business }: { business: Business }) {
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
         </div>
-        <button type="button" className="btn primary" onClick={() => void toQuote()}>Guardar como cotización</button>
-        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Es la misma cocina de Bases → Cocina completa: la cotización lleva su despiece por módulo para el taller y el material. <Link to="/disenar">Diseñar otro mueble</Link></small></details>
+        <button type="button" className="btn primary" onClick={toCotizador}>Pasar al Cotizador</button>
+        <button type="button" className="btn ghost" onClick={() => void toQuote()}>Guardar directo como cotización</button>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">En el Cotizador le pones flete, IVA o más muebles y la mandas. Lleva su despiece por módulo para el taller y el material. Si la guardas directo, también lleva el 3D para que el cliente lo gire. <Link to="/disenar">Diseñar otro mueble</Link></small></details>
         {err && <p className="error" role="alert">{err}</p>}
       </section>
 

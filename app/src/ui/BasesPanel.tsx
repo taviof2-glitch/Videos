@@ -343,7 +343,7 @@ export default function BasesPanel({ business, cfg, km, state, onChange, onPass,
         <Sheets layout={r.mdf} pieces={r.built.pieces} l={MDF_SHEET.l} a={MDF_SHEET.a} label="Fondo 3 mm" />
       </details>
 
-      <OffcutTools business={business} esp={state.opts.esp} fixed={state.opts.veta} title={baseTitle(state)} sheetPrice={cfg.hoja} sheetArea={cfg.hojaL * cfg.hojaA}
+      <OffcutTools business={business} kerf={cfg.sierra} esp={state.opts.esp} fixed={state.opts.veta} title={baseTitle(state)} sheetPrice={cfg.hoja} sheetArea={cfg.hojaL * cfg.hojaA}
         board={r.built.pieces.filter((p) => !p.mdf).map((p) => ({ n: p.n, l: p.l, a: p.a, q: p.q }))}
         fondo={r.built.pieces.filter((p) => p.mdf).map((p) => ({ n: p.n, l: p.l, a: p.a, q: p.q }))}
         rests={[

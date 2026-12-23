@@ -71,7 +71,7 @@ export const MAX_DRAWER = 1200
 export function standardWarnings(pieces: BPiece[], cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA'> & Partial<Pick<QuoterConfig, 'refile'>>, uso?: ShelfUse, esp = 15): string[] {
   const out = new Set<string>()
   const cm = (mm: number) => Math.round(mm / 10)
-  const util = usableSheet({ l: cfg.hojaL, a: cfg.hojaA, sierra: 0, refile: cfg.refile ?? 10 })
+  const util = usableSheet({ l: cfg.hojaL, a: cfg.hojaA, sierra: 0, refile: cfg.refile ?? 0 })
   for (const p of pieces) {
     const big = Math.max(p.l, p.a), small = Math.min(p.l, p.a)
     const sheet = p.mdf ? MDF_SHEET : util
@@ -94,7 +94,7 @@ export function shopStandards(cfg: Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' 
   return [
     { title: 'Tablero y corte', rules: [
       `Melamina de ${cfg.esp} mm en hoja de ${cfg.hojaL / 1000} × ${cfg.hojaA / 1000} m. Fondos de MDF de 3 mm.`,
-      `La sierra se come ${cfg.sierra} mm por corte y se refilan ${cfg.refile} mm de la orilla de la hoja antes de medir.`,
+      `La sierra se come ${cfg.sierra} mm por corte${cfg.refile > 0 ? ` y se refilan ${cfg.refile} mm de la orilla de la hoja antes de medir` : '; la hoja se usa completa, sin refilar la orilla'}.`,
       'Corta siempre a la medida de la app, en milímetros. No redondees ni «compenses» a ojo.',
       'Primero los cortes largos de lado a lado; después, las piezas de cada tira.',
     ] },

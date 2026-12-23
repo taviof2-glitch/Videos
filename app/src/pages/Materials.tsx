@@ -122,7 +122,7 @@ export default function Materials({ business }: { business: Business }) {
   )
 }
 
-/** Retacera: los sobrantes de cada mueble, agrupados por tipo, grosor y color. Se agregan solos al descontar el material de una obra o guardar los sobrantes de Bases, o a mano. */
+/** Retacera: los sobrantes de cada mueble, agrupados por tipo, grosor y color. Se agregan solos al descontar el material de una obra o guardar los sobrantes de un mueble, o a mano. */
 function Offcuts({ business }: { business: Business }) {
   const groups = groupOffcuts(listOffcuts(business))
   const total = groups.reduce((s, g) => s + g.items.length, 0)
@@ -137,7 +137,7 @@ function Offcuts({ business }: { business: Business }) {
   return (
     <section className="card">
       <h2>Retacera <small className="muted">({total} {total === 1 ? 'retazo' : 'retazos'})</small></h2>
-      <p className="muted">Lo que sobra de cada hoja al hacer un mueble. En Bases y en el despiece, «¿Sale con retacera?» revisa si un proyecto nuevo se puede hacer con esto.</p>
+      <p className="muted">Lo que sobra de cada hoja al hacer un mueble. En el despiece del mueble, «¿Sale con retacera?» revisa si un proyecto nuevo se puede hacer con esto.</p>
       {groups.map((g) => (
         <details key={g.key} className="offcut-group" open={groups.length <= 2}>
           <summary><strong>{g.key}</strong> <small className="muted">· {g.items.length} {g.items.length === 1 ? 'pieza' : 'piezas'} · {g.areaM2} m²</small></summary>

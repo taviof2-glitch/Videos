@@ -6,6 +6,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { QuickPayment } from '../ui/AdvanceField'
 import AcceptPanel from '../ui/AcceptPanel'
+import PonleNombre from '../ui/PonleNombre'
+import { sinNombrePropio } from '../data/quoter'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { getContact, listContacts } from '../data/contacts'
@@ -633,6 +635,8 @@ function AddJob({ business, names, onDone }: { business: Business; names: Map<st
   const [error, setError] = useState('')
   const money = (c: number) => formatMoney(c, business.currency)
   const empty = from === 'sale' ? sales.length === 0 : quotes.length === 0
+  const [nombre, setNombre] = useState(false)
+  const pasar = () => void startJob(id, { deliveryDate: date || undefined }).then((jobId) => { void notifyNewJob(business.id, jobId, actor); onDone() }, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))
   return (
     <section className="card form">
       <h2>Agregar obra</h2>
@@ -647,7 +651,7 @@ function AddJob({ business, names, onDone }: { business: Business; names: Map<st
         <>
           <label>
             {from === 'sale' ? 'Venta fiada' : 'Cotización'}
-            <select value={id} onChange={(e) => setId(e.target.value)}>
+            <select value={id} onChange={(e) => { setId(e.target.value); setNombre(false) }}>
               <option value="">Elige una…</option>
               {from === 'sale'
                 ? sales.map(({ sale, balanceCents }) => <option key={sale.id} value={sale.id}>{formatDay(sale.date.slice(0, 10))} · {names.get(sale.contactId ?? '') ?? 'Cliente'} · {sale.concept || 'Venta'} · {balanceCents > 0 ? `debe ${money(balanceCents)}` : 'ya pagado'}</option>)
@@ -658,9 +662,10 @@ function AddJob({ business, names, onDone }: { business: Business; names: Map<st
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
+      {nombre && <PonleNombre business={business} quoteId={id} onCancel={() => setNombre(false)} onListo={() => { setNombre(false); pasar() }} />}
       <div className="quick">
         <button type="button" className="btn ghost" onClick={onDone}>Cancelar</button>
-        {!empty && <button type="button" className="btn primary" disabled={!id} onClick={() => void startJob(id, { deliveryDate: date || undefined }).then((jobId) => { void notifyNewJob(business.id, jobId, actor); onDone() }, (e) => setError(e instanceof Error ? e.message : 'No se pudo guardar'))}>Pasar a obra</button>}
+        {!empty && <button type="button" className="btn primary" disabled={!id || nombre} onClick={() => { const q = from === 'quote' ? quotes.find((x) => x.id === id) : undefined; if (q && sinNombrePropio(names.get(q.contactId) ?? '')) setNombre(true); else pasar() }}>Pasar a obra</button>}
       </div>
     </section>
   )
@@ -672,7 +677,9 @@ function PendingJobs({ business, names, today, onOpen }: { business: Business; n
   const actor = useActor()
   const [err, setErr] = useState('')
   const [done, setDone] = useState('')
+  const [nombre, setNombre] = useState<string>()
   const money = (c: number) => formatMoney(c, business.currency)
+  const pasar = (p: { id: string; title: string }) => { setErr(''); void startJob(p.id).then((jobId) => { void notifyNewJob(business.id, jobId, actor); setDone(`«${p.title}» ya está en Obras.`); onOpen(jobId) }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo pasar a obra')) }
   if (!list?.length) return null
   return (
     <section className="card" id="sin-obra">
@@ -683,9 +690,10 @@ function PendingJobs({ business, names, today, onOpen }: { business: Business; n
           <li key={p.id} className="pending-job">
             <span>{names.get(p.contactId ?? '') ?? 'Cliente'} · {p.title}<br /><small className="muted">{p.folio} · {formatDay(p.date)} · {money(p.totalCents)}{p.balanceCents > 0 ? ` · debe ${money(p.balanceCents)}` : ' · pagado'}</small></span>
             <span className="row-end">
-              <button type="button" className="btn primary small" onClick={() => { setErr(''); void startJob(p.id).then((jobId) => { void notifyNewJob(business.id, jobId, actor); setDone(`«${p.title}» ya está en Obras.`); onOpen(jobId) }, (e) => setErr(e instanceof Error ? e.message : 'No se pudo pasar a obra')) }}>Pasar a obra</button>
+              <button type="button" className="btn primary small" onClick={() => (p.kind === 'quote' && sinNombrePropio(names.get(p.contactId ?? '') ?? '') ? setNombre(p.id) : pasar(p))}>Pasar a obra</button>
               <button type="button" className="btn ghost small" onClick={() => void setNoJob(p.id, true).then(() => setDone(`«${p.title}» no es obra; ya no sale aquí.`))}>No es obra</button>
             </span>
+            {nombre === p.id && <PonleNombre business={business} quoteId={p.id} onCancel={() => setNombre(undefined)} onListo={() => { setNombre(undefined); pasar(p) }} />}
           </li>
         ))}
       </ul>

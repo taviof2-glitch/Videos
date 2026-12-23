@@ -35,7 +35,7 @@ describe('retacera', () => {
     expect(after.find((x) => x.kind === 'fondo')).toBeTruthy()
     const left = after.filter((x) => x.kind === 'tablero')
     expect(left).toHaveLength(1)
-    expect(left[0]).toMatchObject({ l: 600, a: 596, from: 'Buró' })
+    expect(left[0]).toMatchObject({ l: 600, a: 598, from: 'Buró' })
     expect(groupOffcuts(after).map((g) => g.key)).toEqual(['Fondo 3 mm · Blanco', 'Tablero 16 mm · Blanco'])
   })
 

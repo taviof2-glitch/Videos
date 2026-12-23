@@ -1,11 +1,12 @@
 // La ganancia de cada obra y su lista de compras. Aparte de jobs.ts porque usa el motor del cotizador, que pesa: Inicio
 // (lo primero que abre la app) lo carga después, cuando ya se ve la pantalla.
 import { dayKey } from './dates'
-import { edgeMeters, pack, type CutSpec } from './cutlist'
+import { edgeMeters, type CutSpec, type Piece } from './cutlist'
 import { timerHasHours } from './jobTimer'
 import { STAGES, type JobItem } from './jobs'
 import { cantidad } from './quantity'
 import { calcQuote, deskJob, measuredJob, projectExtras, quoterSettings, type QuoterConfig, type QuoterForm } from './quoter'
+import { newSheets } from './workshop'
 import type { Business, Quote, QuoteJob } from './types'
 
 export type JobProfit = {
@@ -135,17 +136,19 @@ export function jobsProfitBetween(business: Pick<Business, 'quoter' | 'timezone'
 
 export type ShoppingItem = { name: string; qty: number; unit: string }
 
-/** Lo que hay que comprar para una obra con despiece: hojas (según el acomodo), herrajes, tubos y riel. */
+/** Lo que hay que comprar para una obra con despiece por medidas: hojas (las mismas que corta la obra), herrajes, tubos y riel. */
 export function shoppingList(quote: Quote, cfg: QuoterConfig): ShoppingItem[] {
   const cut = quote.quoter?.cut
   if (!cut) return []
-  const specs: CutSpec[] = [cut.spec, ...(cut.more ?? [])]
+  return [...newSheets(quote, { quoter: { cfg } } as Business), ...hardwareItems([cut.spec, ...(cut.more ?? [])], cut.pieces, cfg)]
+}
+
+/** Canto, herrajes, tubos y riel de muebles por medidas. */
+export function hardwareItems(specs: CutSpec[], pieces: Piece[], cfg: QuoterConfig): ShoppingItem[] {
   const out: ShoppingItem[] = []
   const add = (name: string, qty: number, unit: string) => {
     if (qty > 0) out.push({ name, qty: Math.round(qty * 10) / 10, unit })
   }
-  add(`Hoja de melamina de ${cut.spec.grosor} mm (2.44 × 1.22 m)`, pack(cut.pieces, 'melamina', cut.girar).sheets.length, 'hojas')
-  add('Hoja de fondo de 3 mm (2.44 × 1.22 m)', pack(cut.pieces, 'fondo', cut.girar).sheets.length, 'hojas')
   let bisagras = 0, correderas = 0, jaladeras = 0, riel = 0
   for (const s of specs) {
     const t = s.kind === 'escritorio' ? deskJob({ largo: s.largo, fondo: s.fondo, alto: s.alto, cajones: s.cajones, retorno: s.retorno }, cfg) : measuredJob(s, cfg)
@@ -154,12 +157,12 @@ export function shoppingList(quote: Quote, cfg: QuoterConfig): ShoppingItem[] {
     jaladeras += t.j
     if (s.kind === 'closet' && s.puertaTipo === 'corrediza' && s.puertas > 0) riel += s.largo / 100
   }
-  add('Cubrecanto', Math.ceil(edgeMeters(cut.pieces)), 'metros')
+  add('Cubrecanto', Math.ceil(edgeMeters(pieces)), 'metros')
   add('Bisagras', bisagras, 'piezas')
   add('Correderas', correderas, 'pares')
   add('Jaladeras', jaladeras, 'piezas')
   add('Riel para puertas corredizas', riel, 'metros')
-  const tubes = cut.pieces.filter((p) => p.material === 'tubo')
+  const tubes = pieces.filter((p) => p.material === 'tubo')
   add('Tubo para colgar', tubes.reduce((a, p) => a + (p.qty * p.largo) / 100, 0), 'metros')
   add('Soportes de tubo', tubes.reduce((a, p) => a + p.qty * 2, 0), 'piezas')
   return out

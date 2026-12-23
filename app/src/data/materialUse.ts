@@ -2,13 +2,11 @@
 // Al cortarla se descuenta del «Material del taller» y los sobrantes grandes de cada hoja quedan como retazos.
 import { db } from './db'
 import { updateJob } from './jobs'
-import { shoppingList } from './jobProfit'
 import { bestPrice, listMaterials } from './materials'
 import { quoteOfSale } from './transactions'
-import { pack } from './cutlist'
 import { quoteItems, type NeedItem } from './materialNeeds'
-import { quoterSettings } from './quoter'
 import { pedido, sameUnit } from './quantity'
+import { cutPlan } from './workshop'
 import { usableRests, type OffcutDraft } from './offcuts'
 import type { Business, MaterialUse, Offcut, Quote, QuoteJob, WorkMaterial } from './types'
 
@@ -173,18 +171,17 @@ export function planMaterialUse(business: Business, quote: Quote): UsePlan | und
   const edited = quote.job?.materialList
   if (!cut && !edited?.length) return undefined
   const list = listMaterials(business)
-  const items: { name: string; qty: number; unit: string; materialId?: string }[] = edited ?? shoppingList(quote, quoterSettings(business).cfg)
+  const items: { name: string; qty: number; unit: string; materialId?: string }[] = edited ?? quoteItems(quote, business)
   const lines = withColor(items, quote.color).map((i): UseLine => {
     if (i.materialId && list.some((x) => x.id === i.materialId)) return { name: i.name, qty: i.qty, unit: i.unit, materialId: i.materialId }
     const f = findMaterial(i.name, list, i.color)
     return { name: withColorName(i), qty: i.qty, unit: i.unit, materialId: f.id, ...(f.among.length > 0 && { choose: true }) }
   })
-  // Todos los sobrantes aprovechables de cada hoja (el acomodo está en cm; la retacera guarda mm).
+  // Todos los sobrantes aprovechables de cada hoja, del mismo acomodo que se ve en la obra.
   const offcuts: OffcutDraft[] = []
-  if (cut) for (const [material, kind, esp] of [['melamina', 'tablero', cut.spec.grosor], ['fondo', 'fondo', 3]] as const) {
-    pack(cut.pieces, material, cut.girar).sheets.forEach((s, i) => {
-      for (const r of usableRests(s.free.map((f) => ({ w: f.w * 10, h: f.h * 10 })))) offcuts.push({ l: r.l, a: r.a, esp, color: '', kind, from: quote.title || 'Obra', sheet: i + 1 })
-    })
+  if (cut) for (const s of cutPlan(quote, business, quote.job).sheets) {
+    const fondo = s.kind !== 'Tablero'
+    for (const r of usableRests((s.rest ?? []).map((x) => ({ w: x.l, h: x.a })))) offcuts.push({ l: r.l, a: r.a, esp: fondo ? 3 : cut.spec.grosor, color: '', kind: fondo ? 'fondo' : 'tablero', from: quote.title || 'Obra', sheet: s.index })
   }
   return { lines, offcuts }
 }

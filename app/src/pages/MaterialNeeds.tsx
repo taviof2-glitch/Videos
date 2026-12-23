@@ -49,7 +49,7 @@ export default function MaterialNeeds({ business }: { business: Business }) {
   return (
     <>
       <h1>Qué comprar</h1>
-      <p className="muted">Lo que piden las obras que faltan por cortar (despiece del Cotizador, muebles de Bases, estimado por metro y lo que agregues a mano) contra lo que hay en Material del taller.</p>
+      <p className="muted">Lo que piden las obras que faltan por cortar (despiece del Cotizador, estimado por metro y lo que agregues a mano) contra lo que hay en Material del taller.</p>
       <label className="check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} /><span>Contar también las cotizaciones aceptadas que aún no son obra</span></label>
 
       <section className="card">

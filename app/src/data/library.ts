@@ -1,6 +1,7 @@
 // Biblioteca de módulos: los muebles de Bases agrupados en colecciones, listos para ajustar, sumar a un proyecto y
 // sacar el despiece de todo junto. Los nombres, textos y dibujos son nuestros.
-import { baseTitle, calcBaseOnce, combineBuilt, defaultOpts, defaultValues, edgeLength, golaFits, packSheets, sheetOf, MDF_SHEET, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type Template } from './bases'
+import { sellarBase } from './carpentry'
+import { baseTitle, calcBaseOnce, combineBuilt, defaultOpts, defaultValues, conAcomodo, edgeLength, golaFits, planesDe, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type Template } from './bases'
 import { DESIGN_KEY } from './design'
 import { lineOf, type JobOverrides, type JobType, type Mat, type QLine, type QuoterConfig } from './quoter'
 
@@ -72,10 +73,12 @@ export function dimsText(s: BaseState): string {
  * El módulo como un producto de la cotización (mismo cálculo que al cotizarlo solo). Va sin flete: el flete se cobra una
  * vez por cotización, con los `km` del mueble principal.
  */
-export function moduleLine(s: BaseState, cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides, km = 0): QLine {
+export function moduleLine(s0: BaseState, cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides, km = 0): QLine {
+  // Lo que sale de la Biblioteca es nuevo: el mismo precio que tendrá en el Cotizador.
+  const s = sellarBase(s0, 3)
   const r = calcBaseOnce(s, cfg)
   const n = Math.max(1, Math.round(s.opts.iguales || 1))
-  const l = lineOf(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s }, mats, over)
+  const l = lineOf(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s, tv: 3 }, mats, over)
   return { ...l, name: baseTitle(s), detail: [n > 1 ? `${n} iguales` : '', styleText(s.opts)].filter(Boolean).join(', ') }
 }
 
@@ -99,28 +102,24 @@ export type ProjTotals = {
 
 /** Todo el proyecto junto: precio por módulo, un solo despiece y las hojas que pide acomodando todas las piezas juntas. */
 export function projectTotals(mods: ProjMod[], cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides, km = 0): ProjTotals {
-  const results = mods.map((m) => calcBaseOnce(m.state, cfg))
+  const results = mods.map((m) => calcBaseOnce(sellarBase(m.state, 3), cfg))
   const lines = mods.map((m) => moduleLine(m.state, cfg, types, mats, over))
   const built = combineBuilt(results.map((r) => r.built))
-  const boardIdx = built.pieces.flatMap((p, i) => (p.mdf ? [] : [i]))
-  const mdfIdx = built.pieces.flatMap((p, i) => (p.mdf ? [i] : []))
   const veta = mods.some((m) => m.state.opts.veta)
   const raw = edgeLength(built.pieces)
   const priceCents = lines.reduce((a, l) => a + l.priceCents, 0)
   const fleteCents = km > 0 && mods.length ? Math.max(0, moduleLine(mods[0].state, cfg, types, mats, over, km).priceCents - lines[0].priceCents) : 0
-  return {
+  return conAcomodo({
     lines,
     priceCents,
     fleteCents,
     totalCents: priceCents + fleteCents,
     built,
-    board: packSheets(built.pieces, boardIdx, sheetOf(cfg), veta),
-    mdf: packSheets(built.pieces, mdfIdx, { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 }, false),
     m2: results.reduce((a, r) => a + r.m2, 0),
     edge: { d: raw.d * 1.1, g: raw.g * 1.1 },
     modules: mods.reduce((a, m) => a + Math.max(1, Math.round(m.state.opts.iguales || 1)), 0),
     notes: [...new Set(results.flatMap((r) => r.built.notes).filter((n) => !n.startsWith('Precio amarrado')))],
-  }
+  }, planesDe(built.pieces, cfg, veta))
 }
 
 const KEY = (businessId: string) => `houselite-biblioteca-${businessId}`

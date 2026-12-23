@@ -79,55 +79,54 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 69f00f5 «Me la aceptaron»: regresa la opción «Sin anticipo» para pasar la cotización a obra sin cobrar nada
+- ac301f3 Del asistente, la foto y la Biblioteca directo al Cotizador armado con su precio, y un motor de acomodo de cortes nuevo
 - a3152d6 Mapa al día: migraciones 0020 y 0021 aplicadas y funciones con IA limitadas al negocio
 - 3cd8443 Revisión completa de Houselite: 261 hallazgos atendidos, un solo diseño en toda la app y datos más seguros entre teléfonos
 - 2ca1950 Actualiza el bloque de recuperación de sesión en CLAUDE.md
-- cf90efa La entrega de cada cotización se pone sola según las horas de trabajo que hay en el taller
-- 7d754b5 Cotizador de anuncios y logos con luz LED dentro del Cotizador: placa con luz, letras 3D, halo, caja de luz y neón
 
-**In-progress files (48):**
+**In-progress files (80):**
 - CLAUDE.md
-- app/api/_tools.ts
 - app/api/assistant.ts
-- app/scripts/build-artifact.mjs
-- app/src/data/actions.test.ts
-- app/src/data/actions.ts
-- app/src/data/assistant.test.ts
-- app/src/data/assistant.ts
-- app/src/data/assistantMore.ts
+- app/api/furniture.ts
 - app/src/data/bases.ts
-- app/src/data/cutOptimizer.test.ts
-- app/src/data/cutOptimizer.ts
-- app/src/data/cutlist.ts
-- app/src/data/front.test.ts
-- app/src/data/front.ts
-- app/src/data/kitchen.ts
-- app/src/data/kitchen3d.ts
-- app/src/data/photoCatalog.ts
-- app/src/data/priceLearning.ts
-- app/src/data/quoter.ts
-- app/src/data/standards.ts
-- app/src/data/tablero.test.ts
-- app/src/data/taller.test.ts
-- app/src/data/types.ts
-- app/src/data/workshop.ts
-- app/src/pages/Assistant.tsx
-- app/src/pages/Quoter.tsx
-- app/src/pages/Shop.tsx
-- app/src/pages/WorkMode.tsx
-- app/src/sync/assistant.ts
-- app/src/ui/PhotoQuote.tsx
-- app/src/ui/WorkCuts.tsx
-- app/src/ui/quoterDraft.ts
-- app/vite.config.ts
-- app/scripts/e2e-cotizador.mjs
 - app/src/data/carpentry.test.ts
-- [truncated — 12 more files]
+- app/src/data/carpentry.ts
+- app/src/data/carrito.test.ts
+- app/src/data/cutProject.ts
+- app/src/data/cutlist.test.ts
+- app/src/data/cutlist.ts
+- app/src/data/despiece.test.ts
+- app/src/data/ficha.test.ts
+- app/src/data/ficha.ts
+- app/src/data/house.ts
+- app/src/data/jobProfit.ts
+- app/src/data/kitchen.ts
+- app/src/data/labels.ts
+- app/src/data/leadTypes.ts
+- app/src/data/library.ts
+- app/src/data/materialNeeds.ts
+- app/src/data/materialUse.ts
+- app/src/data/nido.ts
+- app/src/data/offcuts.test.ts
+- app/src/data/offcuts.ts
+- app/src/data/packages.test.ts
+- app/src/data/packages.ts
+- app/src/data/photoCatalog.ts
+- app/src/data/priceAgree.test.ts
+- app/src/data/quoteInbox.test.ts
+- app/src/data/quoteLines.test.ts
+- app/src/data/quoter.test.ts
+- app/src/data/quoter.ts
+- app/src/data/quoterReopen.test.ts
+- app/src/data/room.ts
+- app/src/data/search.ts
+- [truncated — 45 more files]
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-22 22:12:53 UTC
+**Hook generated:** 2026-12-23 00:28:51 UTC
 <!-- post-compact-recovery-end -->

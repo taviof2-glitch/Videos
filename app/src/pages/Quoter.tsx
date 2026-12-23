@@ -17,7 +17,7 @@ import { cutHabits, forgetPrompt, learnKey, learnedFor, learnPrices, parseSugges
 import { listJobs } from '../data/jobs'
 import { deliveryWindow, windowWhy } from '../data/capacity'
 import { askAssistant } from '../sync/assistant'
-import { formPieces } from '../data/workshop'
+import { formPieces, hasMarks } from '../data/workshop'
 import { Box, CookingPot, Home as HomeIcon, Scissors } from 'lucide-react'
 import PhotoQuote from '../ui/PhotoQuote'
 import PicnicFields from '../ui/PicnicPanel'
@@ -44,8 +44,9 @@ import { formatMoney } from '../data/money'
 import { readNumber } from '../data/number'
 import { costsFor, DOOR_KEY, DOOR_STD, doorFijo, SIMPLE_KEY, RECEPTION_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, DEFAULT_RECEPTION, LED_LABEL, receptionState, type ReceptionSpec, BOARD_KEY, TABLAS_KEY, DEFAULT_TABLAS, tablasCalc, type TablasSpec, BOARD_WOOD_LABEL, DEFAULT_BOARD, boardUnitCents, type BoardSpec, type BoardWood, DEFAULT_SIMPLE, simpleSummary, BUILTIN_MEASURED, MEASURED_KIND, medSummary, DEFAULT_FORM, DESK_KEY, deskSummary, jobOf, calcQuote, quoteMessage, quoterSettings, projectExtras, saveQuoteCut, saveQuoterQuote, qtyText, unitName, lineOf, displayName, displayQty, type QLine, type QuoterForm } from '../data/quoter'
 import { stableKey } from '../data/stableKey'
-import { fillSpecs, heldKeyOf, itemKey, linesWithKm, localToUpload, mergeLocalExtras, pricesAgeDays, pricesTouched, projectLines, saveQuoterExtras, savedPrice, todayBase, todayParts, suggestAdvance, withMyPrice, type QuoterExtras } from '../data/quoter'
-import { getQuote, listQuotes } from '../data/quotes'
+import { fixNotes, sellar, sellarBase, sellarSpec, sinTvBase } from '../data/carpentry'
+import { abrirGuardada, kmSiguiente, regresarCobrado, sinCobrado, conId, noCaben, opcionesQueCuentan, SIN_NOMBRE, sinNombrePropio, sumaCostos, fillSpecs, heldKeyOf, itemKey, linesWithKm, localToUpload, mergeLocalExtras, pricesAgeDays, pricesTouched, projectLines, saveQuoterExtras, savedPrice, todayBase, todayParts, suggestAdvance, withMyPrice, type QuoterExtras } from '../data/quoter'
+import { getQuote, getQuoteItems, listQuotes } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business, Product } from '../data/types'
 import { useCan } from '../ui/actor'
@@ -53,8 +54,8 @@ import CutListPanel from '../ui/CutListPanel'
 import Sketch from '../ui/Sketch'
 import { simpleClosetSketch } from '../data/sketch'
 import { isVanity, vanitySketch } from '../data/vanity-sketch'
-import { aMedias, apartadasDe, conApartadas, soloApartadas, clearLocalPrices, DESK_0, DOOR_0, draftDeForm, entrar, F0, formDeBorrador, juntarConAnterior, loadApartado, loadQuoterDraft, localPrices, MED_0, nextF, pick, saveApartado, saveQuoterDraft, SIMPLE_0, type Hoy, type QuoterDraft, type QuoterF, startSpec, type Tira } from '../ui/quoterDraft'
-import { aplicarCambios, formDeBase, type FichaCambio } from '../data/ficha'
+import { aMedias, DE_UN_TOQUE, apartadasDe, conApartadas, soloApartadas, clearLocalPrices, conExtras, DESK_0, DOOR_0, draftDeForm, draftDePlantilla, entrar, ponerPlantilla, extrasDe, F0, formDeBorrador, juntarConAnterior, contestar, mudarPantalla, pasoAtras, preguntasVivas, tocada, loadApartado, loadQuoterDraft, localPrices, MED_0, nextF, pick, propioDe, type Propio, saveApartado, saveQuoterDraft, SIMPLE_0, type Hoy, type QuoterDraft, type QuoterF, startSpec, type Tira } from '../ui/quoterDraft'
+import { formDeBase, type FichaCambio } from '../data/ficha'
 import { formDeIntent } from '../data/photoCatalog'
 import { clearQuoteInbox, peekQuoteInbox, type QuoteInbox } from '../data/quoteInbox'
 import LiveNum from '../ui/LiveNum'
@@ -75,6 +76,15 @@ const num = (s: string) => Math.max(0, readNumber(s) ?? (parseFloat(s) || 0))
 type Tab = 'cotizar' | 'biblioteca' | 'bases' | 'servicios' | 'despiece' | 'costos' | 'guardadas' | 'aprendido'
 
 /** Cotizador rápido: del costo real del trabajo al precio que conviene cobrar; cada cotización se guarda en Cotizaciones. */
+/** ¿Lo que trae el borrador usa las piezas corregidas? Lo de antes no lo dice y se queda como estaba; recién abierto, sí. */
+const tvDe = (d: QuoterDraft): 2 | 3 | undefined => (!d.f ? 3 : d.tv === 2 || d.tv === 3 ? d.tv : undefined)
+/** El material del puro mueble que ya va en el borrador (los de antes no lo guardaban: se saca de sus piezas). */
+const propioDeBorrador = (d: QuoterDraft, cfg: Parameters<typeof propioDe>[1], conf?: Parameters<typeof propioDe>[2]): Propio | undefined => {
+  const p = pick<Propio | undefined>(d, 'propio', undefined), f = d.f as QuoterF | undefined
+  return p ?? (f && propioDe({ type: f.type, xmat: num(f.xmat), xhrs: num(f.xhrs), base: d.baseSnap as BaseState | undefined, serv: d.servSnap as ServState | undefined, parts: d.partsSnap as Part[] | undefined }, cfg, conf))
+}
+/** El mueble que se arma en Bases: el del borrador, o uno nuevo con las piezas corregidas. */
+const baseDe = (d: QuoterDraft, cfg: Parameters<typeof initialBase>[0]): BaseState => { const b = pick<BaseState | undefined>(d, 'base', undefined) ?? initialBase(cfg); return tvDe(d) || !d.baseSnap ? sellarBase(b, tvDe(d) ?? 3) : b }
 /** Muebles de Bases que NO se cotizan directo en Cotizar: llevan su propia pantalla (asistente de cocina, diseño libre). */
 const NOT_INLINE = ['cocina', DESIGN_KEY]
 /** Otras palabras con las que la gente busca cada mueble. */
@@ -185,7 +195,10 @@ export default function Quoter({ business }: { business: Business }) {
   const setAnuncio = (t: AnuncioSpec) => { setAnuncioRaw(t); keepPrices('anuncio', anuncioS, t) }
   // Cambia cuando la foto llena Bases, para que el panel tome las medidas nuevas.
   const [basesKey, setBasesKey] = useState(0)
-  const [base, setBase] = useState<BaseState>(() => pick<BaseState | undefined>(d0, 'base', undefined) ?? initialBase(cfg))
+  const [base, setBase] = useState<BaseState>(() => baseDe(d0, cfg))
+  // Piezas corregidas (2) o como siempre; y el material y horas que ya son del mueble, para enseñar aparte lo extra.
+  const [tv, setTv] = useState<2 | 3 | undefined>(() => tvDe(d0))
+  const [propio, setPropio] = useState<Propio | undefined>(() => propioDeBorrador(d0, cfg, servConf))
   const [baseSnap, setBaseSnap] = useState<BaseState | undefined>(() => pick(d0, 'baseSnap', undefined))
   // Pestaña Servicios: el servicio que se está calculando, el que se pasó al cotizador y las partidas juntas.
   const [serv, setServ] = useState<ServState>(() => { const sv = pick<ServState | undefined>(d0, 'serv', undefined); if (sv && SERVICES.some((x) => x.key === sv.key)) return sv; const s = SERVICES.find((x) => isOn(x.key, servConf)) ?? SERVICES[0]; return { key: s.key, values: serviceDefaults(s) } })
@@ -194,6 +207,8 @@ export default function Quoter({ business }: { business: Business }) {
   const [partsSnap, setPartsSnap] = useState<Part[] | undefined>(() => pick(d0, 'partsSnap', undefined))
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>()
   const [busy, setBusy] = useState(false)
+  const guardando = useRef(false)
+  const nombreRef = useRef<HTMLInputElement>(null)
   // «Mis costos» se queda abierta (escondida) después de la primera vez, para no perder lo que ibas cambiando.
   const [costsOpen, setCostsOpen] = useState(false)
   if (tab === 'costos' && !costsOpen) setCostsOpen(true)
@@ -221,8 +236,6 @@ export default function Quoter({ business }: { business: Business }) {
   const isAnuncio = !(ANUNCIO_KEY in types) && f.type === ANUNCIO_KEY
   const isTapiz0 = !(TAPIZ_KEY in types) && f.type === TAPIZ_KEY
   const isTarima = !(TARIMA_KEY in types) && f.type === TARIMA_KEY
-  // Los de tarima se portan igual que los tapizados: sin herrajes, fondo, material ni laca.
-  const isTapiz = isTapiz0 || isTarima || isAnuncio
   const hasBoard = !(BOARD_KEY in types)
   const isBoard = hasBoard && f.type === BOARD_KEY
   const isTablas = !(TABLAS_KEY in types) && f.type === TABLAS_KEY
@@ -238,11 +251,17 @@ export default function Quoter({ business }: { business: Business }) {
   const isMed = !!medKind && (byMed || builtin)
   const [sinFondo, setSinFondo] = useState(() => pick(d0, 'sinFondo', false))
   const medSpec: CutSpec | undefined = medKind && { ...toMedSpec(medKind, med), ...(sinFondo && { sinFondo: true }) }
-  const form: QuoterForm = formDeBorrador({ f, sinFondo, mat, byMed, med, simple, desk, door, board, tablas: tablasS, recep, picnic: pic, nido: nidoS, tapiz: tapizS, tarima: tarimaS, anuncio: anuncioS, baseSnap, servSnap, partsSnap }, types, mats)
-  const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(deskSpec.retorno && { retorno: deskSpec.retorno }), ...(sinFondo && { sinFondo: true }) } : isMed ? medSpec : undefined
+  const form: QuoterForm = formDeBorrador({ f, sinFondo, mat, byMed, med, simple, desk, door, board, tablas: tablasS, recep, picnic: pic, nido: nidoS, tapiz: tapizS, tarima: tarimaS, anuncio: anuncioS, baseSnap, servSnap, partsSnap, tv }, types, mats)
+  const cutSpecNow: CutSpec | undefined = isDesk ? { kind: 'escritorio', largo: deskSpec.largo, alto: deskSpec.alto, fondo: deskSpec.fondo, cajones: deskSpec.cajones, puertas: 0, entrepanos: 0, divisiones: 0, grosor: 15, ...(deskSpec.retorno && { retorno: deskSpec.retorno }), ...(sinFondo && { sinFondo: true }), ...(tv && { tv }) } : isMed && medSpec ? { ...medSpec, ...(tv && { tv }) } : undefined
   const type = jobOf(types, form, cfg) ?? Object.values(types)[0]
   // Se recalcula con cualquier cambio del trabajo (todo lo que va en `form`), así ninguna opción nueva se queda sin mover el precio.
   const formKey = stableKey(form)
+  // Lo que se arma sigue al día con «Mis costos»: el material del mueble es el de hoy y los extras no se mueven.
+  const propioHoy = useMemo(() => (f.type === 'otro' && baseSnap ? propioDe({ type: 'otro', base: baseSnap, xmat: 0, xhrs: 0 }, cfg) : undefined), [f.type, baseSnap, cfg])
+  if (!quoteId && propioHoy && propio && (Math.abs(propioHoy.mat - propio.mat) > 0.001 || Math.abs(propioHoy.hrs - propio.hrs) > 0.001)) { setPropio(propioHoy); setF({ ...f, ...conExtras(propioHoy, extrasDe(f, propio)) }) }
+  const extra = extrasDe(f, propio)
+  // Las opciones que no mueven nada en este mueble no se enseñan.
+  const cuentan = useMemo(() => opcionesQueCuentan(cfg, types, form), [cfg, types, formKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const rToday = useMemo(() => calcQuote(cfg, types, form, mats, over), [cfg, types, mats, over, formKey]) // eslint-disable-line react-hooks/exhaustive-deps
   // Los demás muebles del proyecto (se agregan en la pestaña Despiece) se cobran aparte, salvo que se pida no sumarlos.
   const moreSpecs = cutSpecNow ? (cutPrefs?.more ?? []) : []
@@ -288,11 +307,15 @@ export default function Quoter({ business }: { business: Business }) {
   const driftCents = my?.sugCents ? Math.max(5000, Math.round((my.cents * r0.priceCents) / my.sugCents / 5000) * 5000) : 0
   // Tu propio precio quedó por debajo de lo que te cuesta: se ve sin abrir nada.
   const under = canSeeCosts && !solo && !!my && r.priceCents < r.costCents
-  const adv = suggestAdvance(total, cfg.anticipo, solo ? 0 : r.materialCents + project.reduce((a, e) => a + e.result.materialCents, 0))
+  const costos = sumaCostos(r, { project, lines, soloLineas: solo })
+  const varios = solo || lines.length > 0 || project.length > 0
+  const adv = suggestAdvance(total, cfg.anticipo, costos.materialCents)
   const advance = adv.cents
 
   // Todo lo que hay en pantalla, tal como se guarda.
-  const borrador: QuoterDraft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablas: tablasS, recep, picnic: pic, nido: nidoS, tapiz: tapizS, tarima: tarimaS, anuncio: anuncioS, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, soloKey, soloMoved, held }
+  // La distancia de la obra antes de un mueble de precio fijo (sin flete): va en el borrador para no perderla al recargar.
+  const [kmAntes, setKmAntes] = useState<string | undefined>(() => pick(d0, 'kmAntes', undefined))
+  const borrador: QuoterDraft = { f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablas: tablasS, recep, picnic: pic, nido: nidoS, tapiz: tapizS, tarima: tarimaS, anuncio: anuncioS, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, soloKey, soloMoved, held, tv, propio, kmAntes }
   // Lo que llegó del asistente, la foto o la Biblioteca: qué se entendió y lo que había antes, por si se quiere regresar.
   // Si la guardada que estaba en pantalla ya no se abrió sola, lo que decía de ella tampoco: solo queda lo que siga a medias.
   const [ap0] = useState(() => {
@@ -322,7 +345,7 @@ export default function Quoter({ business }: { business: Business }) {
     if (tira && tiraSig.current === undefined) { tiraSig.current = sig; saveApartado(business.id, { tira, sig }) }
     setMovida(!!tira && sig !== tiraSig.current)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablasS, recep, pic, nidoS, tapizS, tarimaS, anuncioS, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, soloKey, soloMoved, held, cleanTick, buzon, tira, pristine])
+  }, [business.id, tab, f, simple, desk, door, byMed, med, cutPrefs, withSketch, mat, sumMore, lines, customer, phone, desc, delivery, autoDel, iva, quoteId, board, tablasS, recep, pic, nidoS, tapizS, tarimaS, anuncioS, base, baseSnap, serv, servSnap, parts, partsSnap, mine, sinFondo, soloKey, soloMoved, held, tv, propio, kmAntes, cleanTick, buzon, tira, pristine])
 
   // Abrir una cotización guardada (?q=id) para verla o cambiarla.
   // El cotizador se queda abierto aunque estés en otra pestaña: solo lee la dirección cuando de verdad estás aquí.
@@ -377,39 +400,44 @@ export default function Quoter({ business }: { business: Business }) {
       if (!q?.quoter) return
       dejar([...(aMedias(ahora) ? [ahora] : []), ...apartadasDe(tira)])
       const s = q.quoter
+      // Lo que se le cambió a mano (artículos, precios, descuentos) también llega.
+      const g = abrirGuardada(business, q, await getQuoteItems(q.id))
       const c = await getContact(q.contactId)
       // Material y horas del mueble como salen hoy (más sus extras); el precio guardado se respeta aparte (`held`).
       const now = s.base ? { ...todayBase(cfg, { ...s, base: s.base }, over), parts: undefined } : s.parts?.length ? todayParts(cfg, { ...s, parts: s.parts }, over) : { xmat: s.xmat, xhrs: s.xhrs, parts: undefined }
-      const was = savedPrice(business, q)
+      const was = g.sinPantalla ? undefined : savedPrice(business, q, g.lines, g.more)
       // La de puras líneas trae el flete en sus productos: se enseña la distancia con que se hicieron.
-      const km = s.soloLineas ? Math.max(s.km, ...(s.lines ?? []).map((l) => l.form.km || 0)) : s.km
+      const km = g.sinPantalla ? Math.max(s.km, ...g.lines.map((l) => l.form.km || 0)) : s.km
       setF({ type: s.type, q: String(s.q), km: String(km), suave: s.suave, pint: s.pint, cub: s.cub, xmat: String(now.xmat), xhrs: String(now.xhrs) })
       setSinFondo(!!s.sinFondo)
+      setKmAntes(s.kmAntes === undefined ? undefined : String(s.kmAntes))
+      setTv(s.tv)
+      setPropio(s.serv && s.std ? s.std : propioDe({ type: s.type, base: s.base, serv: s.serv, parts: now.parts, xmat: now.xmat, xhrs: now.xhrs }, costsFor(cfg, over, 'otro'), servConf))
       setMine(s.mine ? { key: learnKey(s), cents: was?.mainCents ?? s.mine.cents, extras: s.mine.extras ?? [], sugCents: s.mine.sugCents } : undefined)
       setWithSketch(!!s.sketch)
       setMat(s.mat ?? '')
       setSumMore(s.sumMore !== false)
-      setLines(s.lines ?? [])
-      setCutPrefs(s.cut ? { grosor: s.cut.spec.grosor, girar: s.cut.girar, more: s.cut.more } : undefined)
+      setLines(g.lines)
+      setCutPrefs(s.cut ? { grosor: s.cut.spec.grosor, girar: s.cut.girar, more: g.more } : undefined)
       restoreSpecs(s)
       setByMed(!!s.med || !(s.type in MEASURED_KIND))
-      setCustomer(c?.name ?? '')
+      setCustomer(c && !sinNombrePropio(c.name) ? c.name : '')
       setPhone(c?.phone ?? '')
       setDesc(s.desc)
       setDelivery(s.delivery)
       // Si la entrega se puso sola, sigue al día con la carga del taller; si la escribió el dueño, se respeta.
       setAutoDel(!!s.deliveryAuto)
-      setIva(s.iva)
+      setIva(q.taxRate > 0)
       setQuoteId(q.id)
       setCleanTick((n) => n + 1)
-      setMsg(undefined)
+      setMsg(g.descuentoCents > 0 ? { ok: true, text: `Trae ${money(g.descuentoCents)} de descuento, ya restado del precio. Si cambias el mueble, sale con su precio completo.` } : undefined)
       setBaseSnap(s.base)
       if (s.base) setBase(s.base)
       setServSnap(s.serv)
       if (s.serv) setServ(s.serv)
       setPartsSnap(now.parts)
       setParts(now.parts ?? [])
-      setSoloKey(s.soloLineas ? '*' : null)
+      setSoloKey(g.sinPantalla ? '*' : null)
       // Con «Mi precio» el total ya es el del dueño: lo que se respeta es el sugerido de entonces.
       setHeld(!was ? undefined : !s.mine ? { key: '*', cents: was.cents } : s.mine.sugCents ? { key: '*', cents: s.mine.sugCents + was.projectCents } : undefined)
       setTab('cotizar')
@@ -426,18 +454,28 @@ export default function Quoter({ business }: { business: Business }) {
     setCustomer(pick(d, 'customer', '')); setPhone(pick(d, 'phone', '')); setDesc(pick(d, 'desc', '')); setDelivery(pick(d, 'delivery', '2 a 3 semanas')); setAutoDel(pick(d, 'autoDel', true)); setIva(pick(d, 'iva', false)); setQuoteId(pick(d, 'quoteId', undefined))
     setBoard(pick(d, 'board', DEFAULT_BOARD)); setTablas(pick(d, 'tablas', DEFAULT_TABLAS)); setRecep(pick(d, 'recep', DEFAULT_RECEPTION)); setNido(pick(d, 'nido', DEFAULT_BASE))
     setPicRaw(startSpec(d, 'picnic', DEFAULT_PICNIC, px.picnic)); setTapizRaw(startSpec(d, 'tapiz', DEFAULT_TAPIZ, px.tapiz)); setTarimaRaw(startSpec(d, 'tarima', DEFAULT_TARIMA, px.tarima)); setAnuncioRaw(startSpec(d, 'anuncio', DEFAULT_ANUNCIO, px.anuncio))
-    setBase(pick<BaseState | undefined>(d, 'base', undefined) ?? initialBase(cfg)); setBaseSnap(pick(d, 'baseSnap', undefined))
+    setTv(tvDe(d)); setPropio(propioDeBorrador(d, cfg, servConf))
+    setBase(baseDe(d, cfg)); setBaseSnap(pick(d, 'baseSnap', undefined))
     if (d.serv) setServ(d.serv as ServState)
     setServSnap(pick(d, 'servSnap', undefined)); setParts(pick<Part[]>(d, 'parts', [])); setPartsSnap(pick(d, 'partsSnap', undefined)); setSinFondo(pick(d, 'sinFondo', false))
+    setKmAntes(pick(d, 'kmAntes', undefined))
     setBasesKey((n) => n + 1)
     setMsg(undefined)
   }
 
   /** Los productos que suma el precio de ahora, con el que está en pantalla al final. */
-  const todoAhora = (): QLine[] => (solo || (pristine && !lines.length) ? lines : [...lines, { ...lineOf(cfg, types, form, mats, over), priceCents: r.priceCents }, ...projectLines(cfg, types, form, project, mats, over)])
+  const todoAhora = (): QLine[] => (solo || (pristine && !lines.length) ? lines : [...lines, ...enPantalla()])
+  /** Lo de pantalla como productos: el mueble con su precio y, en su mismo grupo, los demás de su proyecto. */
+  function enPantalla(): QLine[] {
+    const main = conId({ ...lineOf(cfg, types, form, mats, over), priceCents: r.priceCents })
+    return [main, ...projectLines(cfg, types, form, project, mats, over).map((l) => conId(l, main.id))]
+  }
   /** Lo de ahora, para poder regresar a ello tal cual. */
-  const antesDe = (): QuoterDraft => ({ ...borrador, tab: tab === 'costos' || tab === 'biblioteca' ? 'cotizar' : tab, clean: clean.current, vacio: pristine && !lines.length })
-  const ponerTira = (t: Tira | undefined) => { tiraSig.current = undefined; setMovida(false); setTira(t); if (!t) saveApartado(business.id, undefined) }
+  const antesDe = (): QuoterDraft => ({ ...borrador, tab: tab === 'costos' || tab === 'biblioteca' ? 'cotizar' : tab, clean: clean.current, vacio: pristine && !lines.length && ![customer, phone, desc].some((t) => t.trim()), intacta: !!tira && !movida && !tocada(tira) && tira.modo !== 'agregado' && DE_UN_TOQUE.includes(tira.origen), resumen: `${solo ? lines.map((l) => l.name).join(', ') : [...lines.map((l) => l.name), shownName].join(', ')} · ${money(total)}` })
+  /** `ya`: la pantalla ya se había movido, así que no se vuelve a ofrecer «Deshacer» de lo de antes. */
+  const ponerTira = (t: Tira | undefined, ya = false) => { tiraSig.current = t && ya ? '-' : undefined; setMovida(!!t && ya); setTira(t); if (!t) saveApartado(business.id, undefined); else if (ya) saveApartado(business.id, { tira: t, sig: '-' }) }
+  /** El mueble de pantalla se fue a la lista o se cambió por otro: la tira lo sigue, sin tocar lo demás. */
+  const mudar = (id?: string) => { if (!tira?.lugares.includes('*')) return; const t = mudarPantalla(tira, id); setTira(t); saveApartado(business.id, { tira: t, sig: tiraSig.current }) }
   /** Ya se pasó a otra cosa: solo se queda la forma de recuperar las cotizaciones a medias. */
   function dejar(list: QuoterDraft[]) {
     const t = soloApartadas(list, tira?.origen)
@@ -461,20 +499,23 @@ export default function Quoter({ business }: { business: Business }) {
   }
   /** Lo que llega desde esta misma pantalla (foto o Biblioteca). */
   const cargarAqui = (x: Omit<QuoteInbox, 'v' | 'id' | 'at'>) => cargar({ ...x, v: 1, id: crypto.randomUUID(), at: new Date().toISOString() })
-  /** Regresa todo como estaba antes de lo que llegó. */
+  /** Regresa un paso: la última respuesta, o todo como estaba antes de lo que llegó. Lo que esté a medias se aparta, no se borra. */
   function deshacer() {
     if (!tira) return
-    const a = tira.antes
+    const p = pasoAtras(tira), a = p.draft, ahora = antesDe()
     ponerBorrador(a)
     if (a.clean) setCleanTick((n) => n + 1)
     setTab(a.tab === 'servicios' || a.tab === 'despiece' ? a.tab : 'cotizar')
-    dejar([...(tira.junta ? [tira.junta] : []), ...(tira.apartadas ?? [])])
+    if (movida && aMedias(ahora)) dejar([ahora, ...apartadasDe(p.tira)])
+    else ponerTira(p.tira, p.movida)
   }
   /** Trae la apartada y aparta la de ahora: ninguna se pierde. */
   function recuperar(i: number) {
     const list = apartadasDe(tira), a = list[i], ahora = antesDe()
     if (!a) return
     ponerBorrador(a)
+    // La dirección ya no es la de la guardada que se quitó.
+    if (params.get('q')) setParams({}, { replace: true })
     const t = soloApartadas([...(aMedias(ahora) ? [ahora] : []), ...list.filter((_, j) => j !== i)], tira?.origen)
     ponerTira(t && { ...t, nota: 'Esta es la que tenías antes.' })
   }
@@ -485,20 +526,17 @@ export default function Quoter({ business }: { business: Business }) {
   }
   function agregarALaAnterior() {
     if (!tira) return
-    ponerBorrador(juntarConAnterior(tira.antes, todoAhora(), business))
-    ponerTira({ ...tira, modo: 'agregado', lugares: [], preguntas: undefined, nota: undefined, antes: antesDe(), ...(aMedias(tira.antes) && { junta: tira.antes }) })
+    const ahora = antesDe(), todo = todoAhora()
+    ponerBorrador(juntarConAnterior(tira.antes, todo, business))
+    ponerTira({ ...mudarPantalla(tira, solo ? '' : todo[lines.length]?.id), modo: 'agregado', nota: undefined, antes: ahora, previa: { draft: ahora, tira, movida } })
   }
   /** Un botón de las preguntas: cambia el mueble al que se refiere (el de pantalla o uno de la lista). */
   function responder(i: number, cambios: FichaCambio[]) {
-    if (!tira) return
-    const k = tira.lugares[cambios[0]?.mueble ?? 0] ?? '*'
-    const at = k === '*' ? -1 : lines.findIndex((l) => itemKey(l.form) === k)
-    const c = k === '*' ? aplicarCambios(form, cambios, business) : at >= 0 ? aplicarCambios(lines[at].form, cambios, business) : undefined
-    const quedan = tira.preguntas?.filter((_, j) => j !== i)
-    if (!c) { ponerTira({ ...tira, preguntas: quedan }); return }
-    if (at < 0) ponerBorrador({ ...borrador, ...draftDeForm(c.form), mine: undefined })
-    else setLines(lines.map((l, j) => (j === at ? lineOf(cfg, types, c.form, mats, over) : l)))
-    ponerTira({ ...tira, preguntas: quedan, cambio: [...(tira.cambio ?? []), ...c.antesDespues], lugares: tira.lugares.map((y) => (y === k && at >= 0 ? itemKey(c.form) : y)) })
+    const c = tira && contestar(tira, i, cambios, antesDe(), solo ? undefined : form, movida, business)
+    if (!c) return
+    if (c.form) ponerBorrador({ ...borrador, ...draftDeForm(c.form), tv, propio: propio && propioDe(c.form, cfg, servConf), mine: undefined })
+    else setLines(c.lines!)
+    ponerTira(c.tira)
   }
 
   /** Pone en pantalla las medidas y opciones de un mueble guardado (cotización o «mueble de siempre»), sea del tipo que sea. */
@@ -526,37 +564,50 @@ export default function Quoter({ business }: { business: Business }) {
     if (openId) setParams({}, { replace: true })
   }
 
+  /** La distancia de la obra: si un mueble de precio fijo la quitó y nadie la movió, vuelve la que estaba. */
+  const kmObra = () => { const k = kmSiguiente({ km: num(f.km), kmAntes: kmAntes === undefined ? undefined : num(kmAntes), base: solo ? undefined : baseSnap, soloLineas: solo }, lines); setKmAntes(undefined); return k === undefined ? f.km : String(k) }
   /** Cambia la distancia. Si la cotización lleva solo productos ya agregados, se mueve su flete (sin agregar otro mueble). */
   function changeKm(km: string) {
+    // Un 0 escrito a mano se respeta en el siguiente mueble.
+    setKmAntes(km.trim() && num(km) === 0 ? '0' : undefined)
     setF({ ...f, km })
     if (solo && num(km) > 0) setLines(linesWithKm(cfg, types, lines, num(km), mats, over))
   }
 
   /** Pasa a la lista lo que está en pantalla, con los demás muebles de su proyecto, y deja de cobrarlo aparte. */
   function addCurrent() {
-    const more = projectLines(cfg, types, form, project, mats, over)
-    setLines([...lines, { ...lineOf(cfg, types, form, mats, over), priceCents: r.priceCents }, ...more])
+    const todo = enPantalla(), more = todo.slice(1)
+    setLines([...lines, ...todo])
+    mudar(todo[0].id)
     if (more.length && cutPrefs) setCutPrefs({ ...cutPrefs, more: [] })
     setSoloKey(soloNow)
     setMsg({ ok: true, text: more.length ? `${shownName} y ${more.length === 1 ? 'el otro mueble' : `los otros ${more.length} muebles`} del proyecto quedaron en la cotización (${money(r.priceCents + more.reduce((a, l) => a + l.priceCents, 0))}). Ahora elige arriba el siguiente producto.` : `${shownName} quedó en la cotización (${money(r.priceCents)}). Ahora elige arriba el siguiente producto.` })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  async function save() {
+  /** Guarda la cotización. Con `envio`, WhatsApp ya se abrió con el mismo toque (es un enlace): aquí solo se guarda a la par. */
+  async function save(o: { envio?: boolean } = {}) {
+    // Dos toques seguidos no guardan dos cotizaciones.
+    if (guardando.current) return
+    guardando.current = true
     setBusy(true)
     setMsg(undefined)
     try {
-      const q = await saveQuoterQuote(business, form, { ...extras, phone, quoteId, cutPrefs, sketch: withSketch, sumMore, myPriceCents: my?.cents, myExtras: my?.extras, heldCents, ...(autoDel && win && delivery === win.text && { deliveryWin: win }) })
+      const q = await saveQuoterQuote(business, form, { ...extras, sinNombre: true, phone, quoteId, cutPrefs, sketch: withSketch, sumMore, propio, ...(kmAntes !== undefined && { kmAntes: num(kmAntes) }), myPriceCents: my?.cents, myExtras: my?.extras, heldCents, ...(autoDel && win && delivery === win.text && { deliveryWin: win }) })
       setQuoteId(q.id)
+      // Se borró el nombre pero la cotización sigue siendo de su cliente: se enseña quién es.
+      if (!customer.trim() || sinNombrePropio(customer)) { const c = await getContact(q.contactId); if (c) { if (!sinNombrePropio(c.name)) setCustomer(c.name); else if (customer.trim()) setCustomer(''); if (c.phone && !phone.trim()) setPhone(c.phone) } }
       setHeld(solo ? undefined : { key: heldKey, cents: r0.priceCents + project.reduce((n, e) => n + e.result.priceCents, 0) })
       haptic()
       setCleanTick((n) => n + 1)
       // Ya quedó guardada: la tira deja de hablar de ella y solo sigue lo que esté a medias.
       soltarTira()
-      setMsg({ ok: true, text: `${quoteId ? 'Cotización actualizada.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
+      setMsg({ ok: true, text: `${quoteId ? 'Cotización actualizada.' : o.envio ? 'Guardada en Cotizaciones.' : 'Cotización guardada en Cotizaciones.'}${q.quoter?.cut ? ' Lleva su despiece.' : ''}` })
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : 'No se pudo guardar' })
+      const why = err instanceof Error ? err.message : 'No se pudo guardar'
+      setMsg({ ok: false, text: o.envio ? `El mensaje se abrió en WhatsApp, pero la cotización no se guardó: ${why}. Lo que llevas sigue aquí.` : why })
     }
+    guardando.current = false
     setBusy(false)
   }
 
@@ -572,22 +623,14 @@ export default function Quoter({ business }: { business: Business }) {
   const bars: [string, number][] = [['Material', r.materialCents], ['Tu sueldo', r.laborCents], ['Taller y gasolina', r.shopCents], ['Ganancia', r.profitCents]]
   const topBar = Math.max(1, ...bars.map(([, v]) => v))
 
+  // Un «mueble de siempre» cambia solo el mueble que se arma: los productos ya agregados, el cliente y la entrega se quedan.
   const applyTemplate = (state: unknown) => {
-    const s = state as { form: QuoterForm; desc?: string; byMed?: boolean }
-    const m = s.form
-    setF({ type: m.type, q: String(m.q), km: f.km, suave: m.suave, pint: m.pint, cub: m.cub, xmat: String(m.xmat), xhrs: String(m.xhrs) })
-    setSinFondo(!!m.sinFondo)
-    setMat(m.mat ?? '')
-    restoreSpecs(m)
-    setByMed(s.byMed ?? (!!m.med || !(m.type in MEASURED_KIND)))
-    // Un mueble de siempre es de los rápidos: nada de un mueble de Bases o servicio anterior se queda pegado.
-    setBaseSnap(undefined); setServSnap(undefined); setPartsSnap(undefined)
-    setDesc(s.desc ?? '')
-    setQuoteId(undefined)
-    setLines([])
-    setSoloKey(null)
-    setHeld(undefined)
-    setMsg({ ok: true, text: 'Plantilla puesta: revisa las medidas y pon el cliente.' })
+    const todo = todoAhora()
+    const p = ponerPlantilla(antesDe(), todo, draftDePlantilla(state, cfg, kmObra(), servConf), (state as { desc?: string }).desc)
+    if (p.aparta) dejar([p.aparta, ...apartadasDe(tira)])
+    else mudar(p.suma && !solo ? todo[lines.length]?.id : undefined)
+    ponerBorrador(p.draft)
+    setMsg({ ok: true, text: p.suma ? 'Listo: es un producto más de esta cotización. Revisa las medidas.' : 'Plantilla puesta: revisa las medidas y pon el cliente.' })
   }
   // La barra / desayunador se cotiza con su mueble de Bases (cubierta de 60, base a elegir y repisero).
   const pickType = (v: string) => {
@@ -596,7 +639,9 @@ export default function Quoter({ business }: { business: Business }) {
     const desk = (hasDesk && v === DESK_KEY) || (hasSimple && v === SIMPLE_KEY) || v === PICNIC_KEY || v === NIDO_KEY || v === TAPIZ_KEY || v === TARIMA_KEY || v === ANUNCIO_KEY || v === TABLAS_KEY
     const kind = desk ? undefined : MEASURED_KIND[v]
     // Mueble nuevo = opciones como recién abierto: nada del anterior (cubierta, pintado, fondo, extras, cantidad) se arrastra.
-    setF(nextF(f, v))
+    setF(nextF({ ...f, km: kmObra() }, v))
+    mudar()
+    setTv(3); setPropio(undefined); setMat('')
     setSinFondo(false)
     setSoloKey(null)
     if (baseSnap || servSnap || partsSnap) { setBaseSnap(undefined); setServSnap(undefined); setPartsSnap(undefined); setDesc(''); setMsg(undefined) }
@@ -604,15 +649,42 @@ export default function Quoter({ business }: { business: Business }) {
   }
   // Muebles de Bases que se eligen desde aquí: se cotizan aquí mismo con su despiece exacto (medidas bajo el selector).
   // El nombre y las medidas (en cm) ya salen solos en el mensaje: la descripción queda libre para lo que escriba el dueño.
-  const applyBase = (st: BaseState, more: Partial<typeof f> = {}) => { const br = calcBase(st, cfg); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined); setDesc((d) => (baseSnap && d === baseTitle(baseSnap) ? '' : d)); setSinFondo(false); setSoloKey(null); setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: st.opts.suave, ...more }) }
-  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; if (NOT_INLINE.includes(key)) { applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }); setDesc(''); setMsg({ ok: true, text: `Listo: «${t.name}» ya tiene precio con las medidas normales. Ábrela para acomodar sus módulos.` }); return } applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, t.ref ? { km: '0' } : {}); setDesc(''); setMsg({ ok: true, text: t.ref ? `Listo: «${t.name}» con tu precio de referencia ($${t.ref.pesos.toLocaleString('es-MX')}), sin flete. Cambia medidas o cajones y el precio se ajusta en proporción.` : `Listo: «${t.name}» ya tiene precio. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
+  const applyBase = (st0: BaseState, more: Partial<typeof f> = {}, nuevo = false) => {
+    // Uno nuevo lleva las piezas corregidas y empieza sin extras; al que ya estaba se le respetan los dos.
+    const st = nuevo ? sellarBase(st0, 3) : st0
+    const br = calcBase(st, cfg), suyo = { mat: br.material, hrs: br.hours }
+    if (nuevo) { mudar(); setTv(3); setMat('') }
+    setPropio(suyo); setBase(st); setBaseSnap(st); setServSnap(undefined); setPartsSnap(undefined)
+    setDesc((d) => (baseSnap && d === baseTitle(baseSnap) ? '' : d))
+    setSinFondo(false); setSoloKey(null)
+    setF({ ...f, type: 'otro', q: '1', ...conExtras(suyo, nuevo ? { mat: 0, hrs: 0 } : extra), pint: false, cub: false, suave: st.opts.suave, ...more })
+  }
+  const sinFlete = () => { if (num(f.km) > 0) setKmAntes(f.km); return '0' }
+  const openBase = (key: string) => { const t = TEMPLATES.find((x) => x.key === key); if (!t) return; if (NOT_INLINE.includes(key)) { applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), cubierta: key === 'cocina' }, ...(key === 'cocina' && { kitchen: structuredClone(DEFAULT_KITCHEN) }) }, { km: kmObra() }, true); setDesc(''); setMsg({ ok: true, text: `Listo: «${t.name}» ya tiene precio con las medidas normales. Ábrela para acomodar sus módulos.` }); return } applyBase({ ...initialBase(cfg), key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, { km: t.ref ? sinFlete() : kmObra() }, true); setDesc(''); setMsg({ ok: true, text: t.ref ? `Listo: «${t.name}» con tu precio de referencia ($${t.ref.pesos.toLocaleString('es-MX')}), sin flete. Cambia medidas o cajones y el precio se ajusta en proporción.` : `Listo: «${t.name}» ya tiene precio. Cambia las medidas si hace falta, escribe el cliente y guárdala.` }) }
+  /** Lo guardado de antes se arma como siempre hasta que el dueño pide las piezas corregidas. El precio no se mueve. */
+  function usarCorregidas() {
+    const g = sellar(form)
+    setTv(2)
+    if (g.base) { setBaseSnap(g.base); setBase(g.base) }
+    if (g.parts) { setPartsSnap(g.parts); setParts(g.parts) }
+    setLines(lines.map((l) => ({ ...l, form: sellar(l.form) })))
+    setMsg({ ok: true, text: 'Listo: ya usa las piezas corregidas. El precio es el mismo; guárdala para que se queden.' })
+  }
+  // Si el taller ya marcó piezas de esta obra, sus piezas no se cambian.
+  const conMarcas = useMemo(() => hasMarks(quoteId ? allQuotes?.find((q) => q.id === quoteId)?.job : undefined), [quoteId, allQuotes])
+  const corregir = useMemo(() => { if (conMarcas) return []; try { return [...new Set([...(solo || form.tv ? [] : fixNotes(form)), ...lines.flatMap((l) => (l.form.tv ? [] : fixNotes(l.form)))])] } catch { return [] } }, [formKey, lines, solo, conMarcas]) // eslint-disable-line react-hooks/exhaustive-deps
+  const grandes = useMemo(() => (shop.source === 'propuesto' ? [] : noCaben(cfg, shop.pieces, !lines.length && (form.base ? form.base.opts.veta : cutPrefs?.girar === false))), [cfg, shop, lines.length, formKey, cutPrefs]) // eslint-disable-line react-hooks/exhaustive-deps
+  // El cierre suave de un mueble con despiece va en el propio mueble.
+  const suaveBase = useMemo(() => { if (!baseSnap || f.type !== 'otro' || NOT_INLINE.includes(baseSnap.key)) return false; try { return calcBase(baseSnap, cfg).material !== calcBase({ ...baseSnap, opts: { ...baseSnap.opts, suave: !baseSnap.opts.suave } }, cfg).material } catch { return false } }, [baseSnap, f.type, cfg])
+  /** Trabajo a ojo: solo lleva el material y las horas que se escriben. */
+  const aOjo = f.type === 'otro' && !baseSnap && !servSnap && !partsSnap
   // El mueble de Bases que se cotiza aquí mismo (sin salir de Cotizar): sus medidas salen bajo el selector.
-  const inlineInfo = (() => { if (!(f.type === 'otro' && baseSnap) || NOT_INLINE.includes(baseSnap.key)) return ''; try { const br = calcBase(baseSnap, cfg); const n = br.board.sheets.length; return `${Math.round(br.m2 * 100) / 100} m² de tablero en piezas · ${n} hoja${n === 1 ? '' : 's'}${br.precio != null && !templateOf(baseSnap.key).lista && !templateOf(baseSnap.key).ref ? ` · a $${cfg.m2Precio.toLocaleString('es-MX')} el m², más herrajes y trabajo que pasen del ${cfg.m2Herr} %` : br.precio != null ? ' · precio amarrado a tu precio de lista' : ''}` } catch { return '' } })()
+  const inlineInfo = (() => { if (!(f.type === 'otro' && baseSnap) || NOT_INLINE.includes(baseSnap.key)) return ''; try { const br = calcBase(baseSnap, cfg); const n = br.board.sheets.length; return `${Math.round(br.m2 * 100) / 100} m² de tablero en piezas · ${n} hoja${n === 1 ? '' : 's'}${br.porMetro ? ' · a tu precio por metro, mueble completo' : br.precio != null && !templateOf(baseSnap.key).lista && !templateOf(baseSnap.key).ref ? ` · a $${cfg.m2Precio.toLocaleString('es-MX')} el m², más herrajes y trabajo que pasen del ${cfg.m2Herr} %` : br.precio != null ? ' · precio amarrado a tu precio de lista' : ''}` } catch { return '' } })()
   const inlineT = f.type === 'otro' && baseSnap && !NOT_INLINE.includes(baseSnap.key) ? TEMPLATES.find((x) => x.key === baseSnap.key) : undefined
   // Todo lo que se puede cotizar, por familias y con su dibujo (lo rápido y lo de despiece exacto juntos, para encontrarlo a la primera).
   const famOf = (k: string, n: string) => { const x = `${k} ${n}`; return /cocina|alacena/i.test(x) ? 'Cocinas' : /cl[oó]set|ropero|vestidor/i.test(x) ? 'Clósets y roperos' : /tv/i.test(x) ? 'Muebles de TV' : /barra|isla|mostrador/i.test(x) ? 'Barras e islas' : /puerta/i.test(x) ? 'Puertas' : /escritorio/i.test(x) ? 'Escritorios' : /librero|repisa/i.test(x) ? 'Repisas y libreros' : /cama|bur[oó]/i.test(x) ? 'Recámaras y burós' : /ba[ñn]o/i.test(x) ? 'Baños' : 'Otros trabajos' }
   const pickAll: PickItem[] = [
-    ...Object.entries(types).map(([k, t]) => ({ v: k, n: t.n, g: famOf(k, t.n), tag: k in MEASURED_KIND ? 'Rápido: por medidas o por metro' : `Rápido: por ${unitName(t.u)}`, alias: PICK_ALIAS[k] })),
+    ...Object.entries(types).map(([k, t]) => ({ v: k, n: t.n, g: famOf(k, t.n), tag: k === 'cocina_inf' ? 'Parte de una cocina, por metro' : k === 'cocina_sup' ? 'Mueble suelto, por medidas o por metro' : k in MEASURED_KIND ? 'Rápido: por medidas o por metro' : `Rápido: por ${unitName(t.u)}`, alias: PICK_ALIAS[k] })),
     ...(hasDesk ? [{ v: DESK_KEY, n: 'Escritorio a la medida', g: 'Escritorios', tag: 'Rápido: por medidas' }] : []),
     ...Object.entries(BUILTIN_MEASURED).filter(([k]) => !(k in types)).map(([k, n]) => ({ v: k, n, g: famOf(k, n), tag: 'Rápido: por medidas' })),
     ...(hasSimple ? [{ v: SIMPLE_KEY, n: 'Clóset sencillo abierto (con tubos)', g: 'Clósets y roperos', tag: 'Rápido: por medidas', alias: 'ropero armario' }] : []),
@@ -625,7 +697,7 @@ export default function Quoter({ business }: { business: Business }) {
     ...(!(TARIMA_KEY in types) ? [{ v: TARIMA_KEY, n: 'Muebles de tarima (bancas, mesas, jardineras)', g: 'Madera y tapizados', tag: 'Por pieza', alias: 'pallet palet' }] : []),
     ...(!(TAPIZ_KEY in types) ? [{ v: TAPIZ_KEY, n: 'Sillas, bancas, sillones y cabeceras tapizadas', g: 'Madera y tapizados', tag: 'Madera sólida y tela', alias: 'sofa sala comedor' }] : []),
     { v: 'srv:espejo', n: 'Espejo a la medida', g: 'Otros trabajos', tag: 'Por cm²', alias: 'vidrio luna cristal baño tocador' },
-    ...TEMPLATES.filter((x) => !BASE_DUPES.includes(x.key)).map((x) => ({ v: `base:${x.key}`, n: x.name, g: x.group as string, tag: 'Con despiece exacto', alias: PICK_ALIAS[x.key] })),
+    ...TEMPLATES.filter((x) => !BASE_DUPES.includes(x.key)).map((x) => ({ v: `base:${x.key}`, n: x.name, g: x.group as string, tag: x.key === 'cocina' ? 'Cocina completa, por metro' : x.group === 'Cocinas' ? 'Mueble suelto, por despiece' : 'Con despiece exacto', alias: PICK_ALIAS[x.key] })),
   ]
   const pickOrder = ['Lo que más cotizas', ...GROUPS, 'Cortes y tablas', 'Madera y tapizados', 'Anuncios', 'Otros trabajos'] as string[]
   // Arriba, lo que más ha cotizado (de sus cotizaciones guardadas).
@@ -654,6 +726,7 @@ export default function Quoter({ business }: { business: Business }) {
         {iva ? `${money(price)} + IVA ${IVA_RATE} % · ` : ''}
         {solo ? (lines.length > 1 ? `${lines.length} productos · ` : '') : lines.length ? `${lines.length + 1 + project.length} productos · ` : project.length ? `${project.length + 1} muebles · ` : form.q > 0 ? `${money(Math.round(r.priceCents / form.q))} por ${unitName(type.u)} · ` : ''}{Math.round(quoteHours)} h de trabajo
       </small>}
+      {!miss && !solo && form.tv === 3 && form.base?.key === 'cocina' && <small className="muted">{form.base.opts.cubierta ? 'Incluye bajos, alacenas y cubierta' : 'Incluye bajos y alacenas; no incluye cubierta'}</small>}
     </PriceCard>
   )
 
@@ -677,7 +750,7 @@ export default function Quoter({ business }: { business: Business }) {
       <p className="tab-help">{{ cotizar: 'Lo de todos los días: eliges el mueble, pones medidas y sale el precio.', biblioteca: 'Módulos listos: elige, ajusta la medida, arma el proyecto y sale el precio con el despiece de todo.', bases: 'El mismo mueble a detalle: plano, vista 3D, acomodo en hojas y lista de herrajes.', servicios: 'Trabajos que no son mueble (instalar, reparar, barnizar) y cotizaciones con varias partidas.', despiece: 'Las piezas a cortar del mueble que tienes puesto, con sus medidas y cantos.', costos: 'Tus precios de material, herrajes, sueldo y ganancia. De aquí sale todo lo demás.', guardadas: 'Las cotizaciones que hiciste aquí; toca una para abrirla y cambiarla.', aprendido: 'Lo que la app ha aprendido de tus cotizaciones y obras para atinarle mejor al precio.' }[tab as string] ?? ''}</p>
 
       {tab === 'cotizar' && tira && (
-        <TiraEntrada tira={tira} movida={movida} onCerrar={soltarTira} onDeshacer={deshacer} onRecuperar={recuperar} onBorrar={borrarApartada} onAgregar={agregarALaAnterior} onResponder={responder} />
+        <TiraEntrada tira={tira} preguntas={preguntasVivas(tira, lines, solo ? undefined : shownName)} movida={movida} onCerrar={soltarTira} onDeshacer={deshacer} onRecuperar={recuperar} onBorrar={borrarApartada} onAgregar={agregarALaAnterior} onResponder={responder} />
       )}
       {(tab === 'cotizar' || tab === 'bases' || tab === 'servicios') && (
         <PhotoQuote business={business} products={products} onIntent={(i, g) => {
@@ -695,8 +768,17 @@ export default function Quoter({ business }: { business: Business }) {
             <div className="note-box warn price-drift" role="status">
               <p>Se respeta el precio que ya le diste al cliente ({money(r0.priceCents)}). Calculado hoy sale en <strong>{money(rToday.priceCents)}</strong>.</p>
               <div className="price-drift-btns">
-                <button type="button" className="btn ghost small" onClick={() => setHeld(undefined)}>Usar el de hoy</button>
+                <button type="button" className="btn ghost small" onClick={() => { setHeld(undefined); if (cutPrefs?.more?.length) setCutPrefs({ ...cutPrefs, more: sinCobrado(cutPrefs.more) }) }}>Usar el de hoy</button>
               </div>
+            </div>
+          )}
+          {corregir.length > 0 && (
+            <div className="note-box info price-drift" role="note">
+              <div>
+                <strong>Hay piezas corregidas para {lines.length ? 'estos muebles' : 'este mueble'}.</strong> Se armó con las medidas de antes. El precio no cambia.
+                <details className="mini-fold"><summary>Ver qué cambia</summary><ul>{corregir.map((t) => <li key={t}>{t}</li>)}</ul></details>
+              </div>
+              <div className="price-drift-btns"><button type="button" className="btn ghost small" onClick={usarCorregidas}>Usar las piezas corregidas</button></div>
             </div>
           )}
           {drift && my && (
@@ -715,7 +797,7 @@ export default function Quoter({ business }: { business: Business }) {
 
           <section className="card form">
             <h2 className="step-h" id="paso-1"><b>1</b>¿Qué vas a cotizar?</h2>
-            <FurniturePicker value={form.base && pickAll.some((i) => i.v === `base:${form.base!.key}`) ? `base:${form.base.key}` : form.type} items={pickItems} onPick={(v) => (v.startsWith('base:') ? openBase(v.slice(5)) : pickType(v))} />
+            <FurniturePicker value={form.base && pickAll.some((i) => i.v === `base:${form.base!.key}`) ? `base:${form.base.key}` : form.type} nombre={form.base?.key === DESIGN_KEY ? shownName : undefined} items={pickItems} onPick={(v) => (v.startsWith('base:') ? openBase(v.slice(5)) : pickType(v))} />
             {(templates.length > 0 || tplEdit) && (
               <div className="tpl">
                 <div className="row-between"><strong>Mis muebles de siempre</strong>{templates.length > 0 && <button type="button" className="link" onClick={() => setTplEdit(!tplEdit)}>{tplEdit ? 'Listo' : 'Quitar'}</button>}</div>
@@ -938,18 +1020,19 @@ export default function Quoter({ business }: { business: Business }) {
               </label>}
             </div>
             {!isBoard && <ZoneChips business={business} km={f.km} onPick={(km) => changeKm(String(km))} />}
-            {!isBoard && !isTablas && !isPicnic && !isTapiz && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
-            {!isBoard && !isTablas && !isRecep && !isPicnic && !isNido && !isTapiz && f.type !== 'otro' && <label className="check"><input type="checkbox" checked={!sinFondo} onChange={(e) => setSinFondo(!e.target.checked)} /><span>Lleva fondo trasero</span></label>}
-            {mats.length > 0 && !isBoard && !isRecep && !isPicnic && !isNido && !isTapiz && (
+            {suaveBase && baseSnap && <label className="check"><input type="checkbox" checked={baseSnap.opts.suave} onChange={(e) => applyBase({ ...baseSnap, opts: { ...baseSnap.opts, suave: e.target.checked } })} /><span>Herrajes de cierre suave</span></label>}
+            {cuentan.suave && <label className="check"><input type="checkbox" checked={f.suave} onChange={(e) => setF({ ...f, suave: e.target.checked })} /><span>Herrajes de cierre suave</span></label>}
+            {cuentan.fondo && <label className="check"><input type="checkbox" checked={!sinFondo} onChange={(e) => setSinFondo(!e.target.checked)} /><span>Lleva fondo trasero</span></label>}
+            {mats.length > 0 && cuentan.mat && (
               <label>
                 <span>Material <small className="muted">(precio de la hoja)</small></span>
-                <select value={form.mat ?? ''} onChange={(e) => { setMat(e.target.value); if (/mdf/i.test(e.target.value) && !f.pint) setF({ ...f, pint: true }) }}>
+                <select value={form.mat ?? ''} onChange={(e) => { setMat(e.target.value); if (/mdf/i.test(e.target.value) && !f.pint && cuentan.pint) setF({ ...f, pint: true }) }}>
                   <option value="">Melamina de siempre · {money(cfg.hoja * 100)}</option>
                   {mats.map((m) => <option key={m.n} value={m.n}>{m.n} · {money(m.hoja * 100)}</option>)}
                 </select>
               </label>
             )}
-            {((mats.length > 0 && !isBoard && !isRecep && !isPicnic && !isNido && !isTapiz && form.type !== 'otro') || isNido) && (
+            {((mats.length > 0 && cuentan.mat) || isNido) && (
               <details className="mini-fold">
                 <summary>Comparar materiales</summary>
                 <ul className="compare-list">
@@ -995,29 +1078,30 @@ export default function Quoter({ business }: { business: Business }) {
                 <small className="muted">Los demás muebles se agregan y se quitan en la pestaña «Despiece».</small>
               </div>
             )}
-            {!type.pint && !isBoard && !isTablas && !isRecep && !isPicnic && !isTapiz && <label className="check"><input type="checkbox" checked={f.pint} onChange={(e) => setF({ ...f, pint: e.target.checked })} /><span>Acabado pintado (laca con pistola)</span></label>}
+            {cuentan.pint && <label className="check"><input type="checkbox" checked={f.pint} onChange={(e) => setF({ ...f, pint: e.target.checked })} /><span>Acabado pintado (laca con pistola)</span></label>}
             {type.cub ? <label className="check"><input type="checkbox" checked={f.cub} onChange={(e) => setF({ ...f, cub: e.target.checked })} /><span>Incluye cubierta</span></label> : null}
-            {f.type === 'otro' && !baseSnap && !servSnap && !partsSnap && <p className="note-box">«Otro a la medida» no tiene medidas: pon abajo cuánto llevas de <strong>material</strong> y cuántas <strong>horas</strong>, y sale el precio.</p>}
-            {!isBoard && <details className="mini-fold" open={(f.type === 'otro' && !baseSnap && !servSnap && !partsSnap) || undefined}><summary>{f.type === 'otro' && !baseSnap ? 'Material y horas del trabajo' : 'Material u horas extra'}</summary><div className="two">
+            {aOjo && <p className="note-box">«Otro a la medida» no tiene medidas: pon abajo cuánto llevas de <strong>material</strong> y cuántas <strong>horas</strong>, y sale el precio.</p>}
+            {!isBoard && <details className="mini-fold" open={aOjo || extra.mat > 0 || extra.hrs > 0 || undefined}><summary>{aOjo ? 'Material y horas del trabajo' : 'Material u horas extra'}</summary><div className="two">
               <label>
-                Material extra <small className="muted">($)</small>
-                <input value={f.xmat} onChange={(e) => setF({ ...f, xmat: e.target.value })} inputMode="decimal" />
+                {aOjo ? 'Material $' : 'Material extra $'}
+                <LiveNum value={extra.mat} onChange={(n) => setF({ ...f, ...conExtras(propio, { ...extra, mat: Math.max(0, n) }) })} />
               </label>
               <label>
-                Horas extra
-                <input value={f.xhrs} onChange={(e) => setF({ ...f, xhrs: e.target.value })} inputMode="decimal" />
+                {aOjo ? 'Horas' : 'Horas extra'}
+                <LiveNum value={extra.hrs} onChange={(n) => setF({ ...f, ...conExtras(propio, { ...extra, hrs: Math.max(0, n) }) })} />
               </label>
             </div></details>}
+            {grandes.length > 0 && <p className="notice warn" role="status">No {grandes.length === 1 ? 'cabe' : 'caben'} en la hoja: {grandes.slice(0, 4).join(', ')}{grandes.length > 4 ? ` y ${grandes.length - 4} más` : ''}. {grandes.length === 1 ? 'Pártela en dos' : 'Pártelas en dos'} o cambia la medida de la hoja en Mis costos.</p>}
             <button type="button" className="btn ghost" disabled={!!r0.error || !(form.q > 0) || r.priceCents <= 0} onClick={addCurrent}>{solo ? '＋ Agregar otro igual a esta cotización' : '＋ Agregar otro producto a esta cotización'}</button>
           </section>
 
-          <QuoterAddOns cfg={cfg} types={types} mats={mats} over={over} money={money} onAdd={(more, what, pack) => { setLines([...lines, ...more]); if (solo || (pack && !lines.length && pristine)) setSoloKey(soloNow); setMsg({ ok: true, text: `Agregaste ${what} a la cotización.` }) }} />
+          <QuoterAddOns cfg={cfg} types={types} mats={mats} over={over} money={money} onAdd={(more, what, pack) => { setLines([...lines, ...more.map((l) => conId({ ...l, materialCents: l.materialCents ?? (l.hours ? 0 : l.costCents), form: sellar(l.form, 3) }))]); if (solo || (pack && !lines.length && pristine)) setSoloKey(soloNow); setMsg({ ok: true, text: `Agregaste ${what} a la cotización.` }) }} />
 
           {lines.length > 0 && (
             <section className="card">
               <h2>Productos de esta cotización</h2>
               <ol className="moves quoter-lines">
-                {lines.map((l, i) => <li key={i}><span>{i + 1}. {l.name} · {qtyText(l.q, l.u)}{l.detail ? <><br /><small className="muted">{l.detail}</small></> : null}</span><span className="row-end"><strong className="money">{money(l.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setLines(lines.filter((_, j) => j !== i)); setMsg({ ok: true, text: `Quitaste ${l.name.toLowerCase()} de la cotización.` }) }} aria-label={`Quitar ${l.name}`}>Quitar</button></span></li>)}
+                {lines.map((l, i) => <li key={l.id ?? i}><span>{i + 1}. {l.name} · {qtyText(l.q, l.u)}{l.detail ? <><br /><small className="muted">{l.detail}</small></> : null}</span><span className="row-end"><strong className="money">{money(l.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setLines(lines.filter((_, j) => j !== i)); setMsg({ ok: true, text: `Quitaste ${l.name.toLowerCase()} de la cotización.` }) }} aria-label={`Quitar ${l.name}`}>Quitar</button></span></li>)}
                 {!solo && <li><span><strong>{lines.length + 1}. El que estás armando:</strong> {shownName} · {qtyText(displayQty(form), type.u)}</span><span className="row-end"><strong className="money">{money(r.priceCents)}</strong><button type="button" className="btn ghost small" onClick={() => { setSoloKey(soloNow); setMsg({ ok: true, text: `Quitaste ${shownName.toLowerCase()}: la cotización lleva solo lo de la lista.` }) }} aria-label={`Quitar ${shownName}`}>Quitar</button></span></li>}
               </ol>
               {solo && <button type="button" className="btn ghost" onClick={() => { setMsg({ ok: true, text: 'Elige arriba el siguiente producto.' }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>＋ Armar otro producto</button>}
@@ -1049,9 +1133,12 @@ export default function Quoter({ business }: { business: Business }) {
 
           <section className="card">
             <div className="kv"><span>Anticipo para iniciar ({adv.coversMaterial ? 'cubre el material' : `${cfg.anticipo} %`})</span><strong>{money(advance)}</strong></div>
+            {canSeeCosts && varios && costos.costCents > 0 && (price >= costos.costCents
+              ? <div className="kv"><span>No bajes de <small className="muted">(toda la cotización)</small></span><strong>{money(costos.costCents)}</strong></div>
+              : <p className="note-box">Todo junto te cuesta <strong>{money(costos.costCents)}</strong> y la cotización va en {money(price)}: quedas {money(costos.costCents - price)} abajo.</p>)}
             {canSeeCosts && !isBoard && !solo && (
               <>
-                <details className="mini-fold"><summary>Cómo se arma el precio</summary>
+                <details className="mini-fold"><summary>Cómo se arma el precio{varios ? ` de ${shownName}` : ''}</summary>
                 <ul className="ranking quoter-bars" aria-label="De qué se compone el precio">
                   {bars.map(([n, v]) => (
                     <li key={n}>
@@ -1061,7 +1148,7 @@ export default function Quoter({ business }: { business: Business }) {
                   ))}
                 </ul>
                 </details>
-                {r.profitCents >= 0
+                {varios || (r.profitCents < 0 && form.base && templateOf(form.base.key).ref) ? null : r.profitCents >= 0
                   ? <div className="kv"><span>No bajes de</span><strong>{money(r.costCents)}</strong></div>
                   : (
                     r.priceCents >= r.materialCents + r.shopCents ? (
@@ -1091,7 +1178,7 @@ export default function Quoter({ business }: { business: Business }) {
             <div className="two">
               <label>
                 Cliente
-                <input list="quoter-customers" value={customer} onChange={(e) => { setCustomer(e.target.value); const c = customers.find((x) => x.name.localeCompare(e.target.value.trim(), 'es', { sensitivity: 'base' }) === 0); if (c) setPhone(c.phone) }} placeholder="Nombre" autoComplete="off" />
+                <input ref={nombreRef} list="quoter-customers" value={customer} onChange={(e) => { setCustomer(e.target.value); const c = customers.find((x) => x.name.localeCompare(e.target.value.trim(), 'es', { sensitivity: 'base' }) === 0); if (c) setPhone(c.phone) }} placeholder="Nombre" autoComplete="off" />
                 <datalist id="quoter-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
               </label>
               <label>
@@ -1104,7 +1191,7 @@ export default function Quoter({ business }: { business: Business }) {
               <input value={delivery} onChange={(e) => { setDelivery(e.target.value); setAutoDel(false) }} />
               {win && autoDel && <small className="hint">Se puso sola: {windowWhy(win)}. Si la cambias, se queda la tuya.</small>}
             </label>
-            {win && !autoDel && <button type="button" className="btn ghost small" onClick={() => setAutoDel(true)}>Poner la del taller: {win.text}</button>}
+            {win && !autoDel && <button type="button" className="btn ghost small" style={{ whiteSpace: 'normal', maxWidth: '100%' }} onClick={() => setAutoDel(true)}>Poner la del taller: {win.text}</button>}
             <label>
               Descripción para el cliente
               <input value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Ej. color nogal, 6 puertas" />
@@ -1115,21 +1202,24 @@ export default function Quoter({ business }: { business: Business }) {
           {miss && <p className="notice bad" role="status">Para guardarla o mandarla falta un dato: {miss}</p>}
           <div className="quoter-actions">
             <button type="button" className="btn primary" disabled={busy || !!miss} onClick={() => void save()}>{quoteId ? 'Actualizar cotización' : 'Guardar cotización'}</button>
-            {form.type !== 'otro' && (tplName === undefined
+            {(form.type !== 'otro' || form.base) && (tplName === undefined
               ? <button type="button" className="link tpl-save" onClick={() => setTplName('')}>★ Guardar como «mueble de siempre»</button>
               : (
                 <div className="tpl-new">
                   <input autoFocus value={tplName} onChange={(e) => setTplName(e.target.value)} placeholder="Nombre, ej. Closet 2.40 con puertas" maxLength={60} />
-                  <button type="button" className="btn small primary" disabled={!tplName.trim()} onClick={() => void saveTemplate(business, tplName, { form, desc, byMed }).then(() => { setTplName(undefined); setMsg({ ok: true, text: 'Guardado en «Mis muebles de siempre»: lo encuentras arriba.' }) }, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Guardar</button>
+                  <button type="button" className="btn small primary" disabled={!tplName.trim()} onClick={() => void saveTemplate(business, tplName, { form, desc, byMed, ...(propio && { propio }) }).then(() => { setTplName(undefined); setMsg({ ok: true, text: 'Guardado en «Mis muebles de siempre»: lo encuentras arriba.' }) }, (e) => setMsg({ ok: false, text: e instanceof Error ? e.message : 'No se pudo guardar' }))}>Guardar</button>
                   <button type="button" className="btn small ghost" onClick={() => setTplName(undefined)}>Cancelar</button>
                 </div>
               ))}
             {miss
               ? <button type="button" className="btn sale" disabled>Enviar por WhatsApp</button>
-              : <a className="btn sale" href={whatsappLink(text, phone, business.country)} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>}
+              : <a className="btn sale" href={whatsappLink(text, phone, business.country)} target="_blank" rel="noopener noreferrer" onClick={() => void save({ envio: true })}>Enviar por WhatsApp</a>}
             <button type="button" className="btn ghost" disabled={!!miss} onClick={() => void copy()}>Copiar texto</button>
           </div>
           {msg && <p className={msg.ok ? 'success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
+          {!customer.trim() && !miss && (quoteId
+            ? <p className="notice warn">Quedó como «{phone.trim() || SIN_NOMBRE}»: falta el nombre del cliente. <button type="button" className="link" onClick={() => nombreRef.current?.focus()}>Ponle nombre</button> antes de pasarla a obra y vuelve a guardarla.</p>
+            : <small className="muted">Sin el nombre del cliente también se guarda: queda como «{phone.trim() || SIN_NOMBRE}» y se lo pones después.</small>)}
           {quoteId && (
             <div className="quick">
               <button type="button" className="btn ghost" onClick={() => navigate(`/cotizaciones/${quoteId}`)}>Ver la cotización</button>
@@ -1143,22 +1233,27 @@ export default function Quoter({ business }: { business: Business }) {
 
       {tab === 'biblioteca' && (
         <Library business={business} cfg={cfg} types={types} mats={mats} over={over} km={num(f.km)} money={money}
-          onOpenBase={(st) => { setBase(st); setBasesKey((n) => n + 1); setTab('bases') }}
+          onOpenBase={(st) => { setBase(sellarBase(st, 3)); setBasesKey((n) => n + 1); setTab('bases') }}
           onQuote={(states, more) => {
             if (!states.length) return
             // El primer módulo queda como el mueble principal, con los km del formulario: el flete se cobra una vez.
             const [first, ...rest] = states
-            cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(first, business, num(f.km)), label: baseTitle(first) }], ...(rest.length && { lines: more.slice(1) }), entendi: rest.length ? `Tu proyecto de ${states.length} módulos` : templateOf(first.key).name })
+            cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(first, 3), business, num(f.km)), label: baseTitle(first) }], ...(rest.length && { lines: more.slice(1) }), entendi: rest.length ? `Tu proyecto de ${states.length} módulos` : templateOf(first.key).name })
           }} />
       )}
 
       {tab === 'bases' && (
         <BasesPanel
           key={`${quoteId ?? 'nueva'}-${basesKey}`}
-          business={business} cfg={cfg} km={num(f.km)} state={base} onChange={setBase} showCosts={canSeeCosts}
-          onAdd={(s, br) => setParts([...parts, { id: crypto.randomUUID(), name: baseTitle(s), material: br.material, hours: br.hours, base: s }])}
-          onPass={(s, br) => {
-            setF({ ...f, type: 'otro', q: '1', xmat: String(br.material), xhrs: String(br.hours), pint: false, cub: false, suave: s.opts.suave })
+          business={business} cfg={cfg} km={num(f.km)} state={base} onChange={(b) => setBase(b.key !== baseSnap?.key ? sellarBase(b, 3) : b)} showCosts={canSeeCosts}
+          onAdd={(s, br) => setParts([...parts, { id: crypto.randomUUID(), name: baseTitle(s), material: br.material, hours: br.hours, base: sellarBase(s, 3) }])}
+          onPass={(s0, br) => {
+            // El mismo mueble que ya estaba conserva sus extras y sus piezas; otro empieza de cero, con las corregidas.
+            const mismo = f.type === 'otro' && baseSnap?.key === s0.key, suyo = { mat: br.material, hrs: br.hours }
+            const s = !mismo ? sellarBase(s0, 3) : tv ? sellarBase(s0, tv) : sinTvBase(s0)
+            if (!mismo) { mudar(); setTv(3); setMat('') }
+            setPropio(suyo)
+            setF({ ...f, type: 'otro', q: '1', ...conExtras(suyo, mismo ? extra : { mat: 0, hrs: 0 }), pint: false, cub: false, suave: s.opts.suave })
             setSinFondo(false)
             setSoloKey(null)
             // La cocina del asistente y el diseño libre no tienen medidas fijas: ahí la descripción lleva su resumen.
@@ -1179,7 +1274,10 @@ export default function Quoter({ business }: { business: Business }) {
           parts={parts} onAdd={(p) => setParts([...parts, p])} onRemove={(id) => setParts(parts.filter((p) => p.id !== id))} onClear={() => setParts([])}
           onGoCosts={canSeeCosts ? () => setTab('costos') : undefined}
           onPass={(s, sr) => {
-            setF({ ...f, type: 'otro', q: '1', xmat: String(sr.material), xhrs: String(sr.hours), pint: false, cub: false })
+            const suyo = { mat: sr.material, hrs: sr.hours }
+            mudar()
+            setTv(3); setPropio(suyo); setMat('')
+            setF({ ...f, type: 'otro', q: '1', ...conExtras(suyo, f.type === 'otro' && servSnap?.key === s.key ? extra : { mat: 0, hrs: 0 }), pint: false, cub: false })
             setSinFondo(false)
             setSoloKey(null)
             setDesc('')
@@ -1192,7 +1290,10 @@ export default function Quoter({ business }: { business: Business }) {
           onPassParts={() => {
             const mat = parts.reduce((a, p) => a + p.material, 0)
             const hrs = parts.reduce((a, p) => a + p.hours, 0)
-            setF({ ...f, type: 'otro', q: '1', xmat: String(mat), xhrs: String(hrs), pint: false, cub: false })
+            const suyo = { mat, hrs }
+            if (!partsSnap) { mudar(); setTv(3); setMat('') }
+            setPropio(suyo)
+            setF({ ...f, type: 'otro', q: '1', ...conExtras(suyo, f.type === 'otro' && partsSnap ? extra : { mat: 0, hrs: 0 }), pint: false, cub: false })
             setSinFondo(false)
             setSoloKey(null)
             setDesc(parts.map((p) => p.name).join('; '))
@@ -1226,8 +1327,8 @@ export default function Quoter({ business }: { business: Business }) {
             initial={cutSpecNow ? { ...cutSpecNow, ...(cutPrefs && { grosor: cutPrefs.grosor }) } : undefined}
             initialMore={cutPrefs?.more}
             initialGirar={cutPrefs?.girar}
-            onSpecs={(specs, girar) => { const next = { grosor: specs[0].grosor, girar, more: specs.slice(1) }; if (stableKey(next) !== stableKey(cutPrefs ?? { grosor: 15, girar: true, more: [] })) setCutPrefs(next) }}
-            onSave={quoteId ? async (specs, girar) => { await saveQuoteCut(quoteId, specs, girar); setCutPrefs({ grosor: specs[0].grosor, girar, more: specs.slice(1) }) } : undefined}
+            onSpecs={(specs, girar) => { const next = { grosor: specs[0].grosor, girar, more: regresarCobrado(specs.slice(1), cutPrefs?.more, form) }; if (stableKey(next) !== stableKey(cutPrefs ?? { grosor: 15, girar: true, more: [] })) setCutPrefs(next) }}
+            onSave={quoteId ? async (specs0, girar) => { const specs = [specs0[0], ...regresarCobrado(specs0.slice(1), cutPrefs?.more, form)]; await saveQuoteCut(quoteId, tv ? specs.map((s) => sellarSpec(s, tv)) : specs, girar); setCutPrefs({ grosor: specs[0].grosor, girar, more: specs.slice(1) }) } : undefined}
           />}
         </>
       )}
@@ -1269,14 +1370,22 @@ export default function Quoter({ business }: { business: Business }) {
 const TIRA_TITULO: Record<Tira['modo'], string> = { puesto: 'Entendí', nueva: 'Entendí', agregado: 'Lo agregué a tu cotización', cambiado: 'Cambié' }
 
 /** Arriba de Cotizar: qué se entendió, lo que falta por decir (con botones) y cómo regresar a lo de antes. */
-function TiraEntrada({ tira, movida, onCerrar, onDeshacer, onRecuperar, onBorrar, onAgregar, onResponder }: { tira: Tira; movida: boolean; onCerrar: () => void; onDeshacer: () => void; onRecuperar: (i: number) => void; onBorrar: (i: number) => void; onAgregar: () => void; onResponder: (i: number, cambios: FichaCambio[]) => void }) {
+function TiraEntrada({ tira, preguntas, movida, onCerrar, onDeshacer, onRecuperar, onBorrar, onAgregar, onResponder }: { tira: Tira; preguntas: ReturnType<typeof preguntasVivas>; movida: boolean; onCerrar: () => void; onDeshacer: () => void; onRecuperar: (i: number) => void; onBorrar: (i: number) => void; onAgregar: () => void; onResponder: (i: number, cambios: FichaCambio[]) => void }) {
   const que = tira.modo === 'cambiado' ? tira.cambio?.join(' · ') || tira.entendi : tira.entendi
   const revisar = tira.avisos?.filter((a) => a.nivel !== 'info') ?? [], info = tira.avisos?.filter((a) => a.nivel === 'info') ?? []
   const quien = (d: QuoterDraft) => (typeof d.customer === 'string' && d.customer.trim() ? ` de ${d.customer.trim()}` : '')
   const de = quien(tira.antes), apartadas = apartadasDe(tira)
   // La que se acaba de quitar ya tiene «Deshacer» y «Agregar a la anterior»; las demás se ofrecen siempre.
-  const reciente = tira.modo === 'nueva' && !movida && !tira.nota && aMedias(tira.antes)
-  const hayAlgo = !!que || !!tira.nota || !!tira.preguntas?.length || !!tira.avisos?.length
+  const reciente = tira.modo === 'nueva' && !movida && !tira.nota && !tira.previa && aMedias(tira.antes)
+  const hayAlgo = !!que || !!tira.nota || !!preguntas.length || !!tira.avisos?.length
+  const otras = apartadas.map((a, i) => ({ a, i })).filter(({ i }) => !(reciente && i === 0))
+  const fila = ({ a, i }: { a: QuoterDraft; i: number }) => (
+    <div key={i} className="price-drift-btns">
+      <span>Tu cotización anterior{quien(a)} sigue apartada.{typeof a.resumen === 'string' && <><br /><small className="muted">{a.resumen}</small></>}</span>
+      <button type="button" className="btn ghost small" onClick={() => onRecuperar(i)}>{tira.nota && !i ? 'Volver a la otra' : 'Recuperarla'}</button>
+      <button type="button" className="btn ghost small" aria-label={`Borrar la cotización apartada${quien(a)}`} onClick={() => onBorrar(i)}>Borrar</button>
+    </div>
+  )
   if (movida && !que && !apartadas.length) return null
   return (
     <section className="note-box price-drift" role="status" aria-label="Lo que llegó al Cotizador">
@@ -1284,23 +1393,19 @@ function TiraEntrada({ tira, movida, onCerrar, onDeshacer, onRecuperar, onBorrar
       {tira.nota && <div>{tira.nota}</div>}
       {revisar.map((a, i) => <div key={i} className="field-warn">{a.texto}</div>)}
       {info.map((a, i) => <small key={i} className="muted">{a.texto}</small>)}
-      {tira.preguntas?.map((p, i) => (
-        <div key={p.texto}>
-          <div><strong>{p.texto}</strong></div>
-          {p.botones.length > 0 && <div className="chips wrap" role="group" aria-label={p.texto}>{p.botones.map((b) => <button key={b.texto} type="button" className="chip" onClick={() => onResponder(i, b.cambios)}>{b.texto}</button>)}</div>}
+      {preguntas.map(({ p, i, de: cual }) => (
+        <div key={i}>
+          <div>{cual && <><small className="muted">{cual}</small><br /></>}<strong>{p.texto}</strong></div>
+          {p.botones.length > 0 && <div className="chips wrap" role="group" aria-label={cual ? `${cual}: ${p.texto}` : p.texto}>{p.botones.map((b) => <button key={b.texto} type="button" className="chip" onClick={() => onResponder(i, b.cambios)}>{b.texto}</button>)}</div>}
         </div>
       ))}
-      {tira.modo === 'nueva' && !movida && !tira.nota && <div>Empecé una cotización nueva. {tira.antes.clean ? `La${de} sigue guardada sin cambios.` : `La anterior${de} quedó apartada.`}</div>}
-      {apartadas.map((a, i) => (reciente && i === 0 ? null : (
-        <div key={i} className="price-drift-btns">
-          <span>Tu cotización anterior{quien(a)} sigue apartada.</span>
-          <button type="button" className="btn ghost small" onClick={() => onRecuperar(i)}>{tira.nota && !i ? 'Volver a la otra' : 'Recuperarla'}</button>
-          <button type="button" className="btn ghost small" aria-label={`Borrar la cotización apartada${quien(a)}`} onClick={() => onBorrar(i)}>Borrar</button>
-        </div>
-      )))}
+      {tira.modo === 'nueva' && !movida && !tira.nota && !tira.previa && <div>Empecé una cotización nueva. {tira.antes.intacta ? 'Con «Deshacer» vuelves al mueble que estaba.' : tira.antes.clean ? `La${de} sigue guardada sin cambios.` : `La anterior${de} quedó apartada.`}</div>}
+      {otras.length === 1 ? fila(otras[0]) : otras.length > 1 && (
+        <details className="mini-fold"><summary>Tienes {otras.length} cotizaciones apartadas</summary>{otras.map(fila)}</details>
+      )}
       <div className="price-drift-btns">
         {!movida && !tira.nota && tira.modo === 'nueva' && !tira.antes.vacio && <button type="button" className="btn ghost small" onClick={onAgregar}>Agregar a la anterior</button>}
-        {!movida && (!tira.nota || tira.modo !== 'nueva') && <button type="button" className="btn ghost small" onClick={onDeshacer}>Deshacer</button>}
+        {!movida && (!tira.nota || tira.modo !== 'nueva') && <button type="button" className="btn ghost small" onClick={onDeshacer}>{tira.previa && tira.previa.tira.modo === tira.modo ? 'Deshacer este cambio' : 'Deshacer'}</button>}
         {hayAlgo && <button type="button" className="btn ghost small" onClick={onCerrar}>Cerrar</button>}
       </div>
     </section>

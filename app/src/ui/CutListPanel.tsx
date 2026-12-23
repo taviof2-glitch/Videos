@@ -1,10 +1,12 @@
 import { fromCutPieces } from '../data/labels'
 import ToCutsButton from './ToCuts'
 import { useEffect, useMemo, useState } from 'react'
+import { sheetOf, type SheetSpec } from '../data/bases'
 import { quoterSettings } from '../data/quoter'
+import type { SavedPlan } from '../data/sheetPlan'
 import OffcutTools from './OffcutTools'
 import { usableRests } from '../data/offcuts'
-import { cutListText, DEFAULT_SPECS, edgeMeters, furnitureLabels, KIND_LABEL, pack, projectTitle, projectPieces, SHEET, type CutSpec, type FurnitureKind, type Material, type Piece, type SheetLayout } from '../data/cutlist'
+import { cutListText, DEFAULT_SPECS, edgeMeters, furnitureLabels, hojaDe, KIND_LABEL, pack, planCm, projectTitle, projectPieces, type CutSpec, type FurnitureKind, type Material, type Piece, type SheetLayout } from '../data/cutlist'
 import { whatsappLink } from '../data/reminder'
 import { downloadBlob } from './share'
 import type { Business } from '../data/types'
@@ -23,7 +25,7 @@ const MATERIALS: [Material, (grosor: number) => string][] = [
 
 /**
  * Despiece de un proyecto: uno o varios muebles, con las piezas por cortar y cómo acomodarlas
- * todas juntas en hojas de 2.44 × 1.22 m.
+ * todas juntas en las hojas del taller.
  */
 export default function CutListPanel({ business, initial, initialMore, initialGirar, onSave, onSpecs }: {
   business: Business
@@ -91,12 +93,13 @@ export default function CutListPanel({ business, initial, initialMore, initialGi
 }
 
 /** El dibujo de una hoja con sus piezas. Las piezas se numeran y la lista de abajo dice cuál es cuál. */
-function Sheet({ layout, index, total }: { layout: SheetLayout; index: number; total: number }) {
+function Sheet({ layout, index, total, hoja }: { layout: SheetLayout; index: number; total: number; hoja: SheetSpec }) {
+  const L = hoja.l / 10, A = hoja.a / 10
   return (
     <figure className="cut-sheet">
       <figcaption>Hoja {index} de {total} · {layout.usedPct} % aprovechado</figcaption>
-      <svg viewBox={`-1 -1 ${SHEET.largo + 2} ${SHEET.ancho + 2}`} role="img" aria-label={`Acomodo de la hoja ${index}: ${layout.pieces.length} piezas`}>
-        <rect x="0" y="0" width={SHEET.largo} height={SHEET.ancho} className="cut-board" />
+      <svg viewBox={`-1 -1 ${L + 2} ${A + 2}`} role="img" aria-label={`Acomodo de la hoja ${index}: ${layout.pieces.length} piezas`}>
+        <rect x="0" y="0" width={L} height={A} className="cut-board" />
         {layout.pieces.map((p, i) => {
           const small = Math.min(p.w, p.h) < 16 || Math.max(p.w, p.h) < 40
           return (
@@ -117,17 +120,32 @@ function Sheet({ layout, index, total }: { layout: SheetLayout; index: number; t
 }
 
 /** La lista de piezas y el acomodo en hojas (también se usa para ver el despiece guardado en una cotización). */
-export function CutListResults({ business, specs, girar, pieces: saved }: { business: Business; specs: CutSpec[]; girar: boolean; /** Piezas guardadas; si no, se calculan de las medidas. */ pieces?: Piece[] }) {
+export function CutListResults({ business, specs, girar, pieces: saved, sheetPlan }: { business: Business; specs: CutSpec[]; girar: boolean; /** Piezas guardadas; si no, se calculan de las medidas. */ pieces?: Piece[]; /** El acomodo guardado con la cotización. */ sheetPlan?: SavedPlan }) {
   const [msg, setMsg] = useState('')
+  const [busca, setBusca] = useState(false)
+  const { cfg } = quoterSettings(business)
+  const hoja = sheetOf(cfg)
+  const o = { hoja, guardado: sheetPlan }
   const pieces = useMemo(() => saved ?? projectPieces(specs), [saved, JSON.stringify(specs)]) // eslint-disable-line react-hooks/exhaustive-deps
-  const text = cutListText(specs, girar, saved)
+  const text = cutListText(specs, girar, saved, o)
+  // Se busca un acomodo mejor sin trabar la pantalla; el número de hojas puede bajar.
+  useEffect(() => {
+    const quit = new AbortController()
+    const pend = MATERIALS.map(([m]) => planCm(pieces, m, girar, o)).filter((p) => p.list.length && !p.plan.terminado)
+    if (!pend.length) return
+    const t = setTimeout(() => {
+      setBusca(true)
+      void Promise.all(pend.map((p) => p.lector.mejora(p.plan, quit.signal))).catch(() => undefined).then(() => { if (!quit.signal.aborted) setBusca(false) })
+    }, 500)
+    return () => { clearTimeout(t); quit.abort(); setBusca(false) }
+  }, [pieces, girar, sheetPlan, hoja.l, hoja.a, hoja.sierra, hoja.refile]) // eslint-disable-line react-hooks/exhaustive-deps
   const grosor = specs[0]?.grosor ?? 15
   const canto = edgeMeters(pieces)
 
   async function labels() {
     try {
       const { cutLabelsPdf } = await import('./documents')
-      const groups = MATERIALS.map(([material, label]) => ({ label: label(grosor), sheets: pack(pieces, material, girar).sheets })).filter((g) => g.sheets.length)
+      const groups = MATERIALS.map(([material, label]) => ({ label: label(grosor), sheets: pack(pieces, material, girar, o).sheets })).filter((g) => g.sheets.length)
       const pdf = await cutLabelsPdf(projectTitle(specs), groups)
       if (await downloadBlob(new Blob([pdf as BlobPart], { type: 'application/pdf' }), 'etiquetas-de-corte.pdf')) setMsg('Etiquetas descargadas.')
     } catch (e) {
@@ -138,7 +156,7 @@ export function CutListResults({ business, specs, girar, pieces: saved }: { busi
   async function sct(material: 'melamina' | 'fondo') {
     const { sketchCutFromCm } = await import('../data/bases')
     const name = `despiece${material === 'fondo' ? '-fondos' : ''}.sct`
-    const ok = await downloadBlob(new Blob([sketchCutFromCm(pieces, material, girar)], { type: 'application/octet-stream' }), name)
+    const ok = await downloadBlob(new Blob([sketchCutFromCm(pieces, material, girar, o)], { type: 'application/octet-stream' }), name)
     setMsg(ok ? `Se descargó ${name}: ábrelo en SketchCut PRO.` : 'No se pudo descargar el archivo.')
   }
 
@@ -159,7 +177,8 @@ export function CutListResults({ business, specs, girar, pieces: saved }: { busi
         MATERIALS.map(([material, label]) => {
           const mine = pieces.filter((p) => p.material === material)
           if (!mine.length) return null
-          const { sheets, tooBig } = pack(pieces, material, girar)
+          const h = hojaDe(material, hoja)
+          const { sheets, tooBig } = pack(pieces, material, girar, o)
           return (
             <section className="card" key={material}>
               <div className="row-between">
@@ -174,18 +193,18 @@ export function CutListResults({ business, specs, girar, pieces: saved }: { busi
                   ))}
                 </tbody>
               </table>
-              {tooBig.map((p) => <p className="note-box bad" key={p.name}>{p.name} ({p.largo} × {p.ancho} cm) no cabe en una hoja de 244 × 122: hay que unir dos piezas.</p>)}
-              {sheets.map((s, i) => <Sheet key={i} layout={s} index={i + 1} total={sheets.length} />)}
+              {tooBig.map((p) => <p className="note-box bad" key={p.name}>{p.name} ({p.largo} × {p.ancho} cm) no cabe en una hoja de {h.l / 10} × {h.a / 10}: hay que unir dos piezas.</p>)}
+              {sheets.map((s, i) => <Sheet key={i} layout={s} index={i + 1} total={sheets.length} hoja={h} />)}
             </section>
           )
         })
       )}
 
       {pieces.length > 0 && (
-        <OffcutTools business={business} esp={grosor} fixed={!girar} title={projectTitle(specs)} sheetPrice={quoterSettings(business).cfg.hoja}
+        <OffcutTools business={business} kerf={cfg.sierra} esp={grosor} fixed={!girar} title={projectTitle(specs)} sheetPrice={cfg.hoja} sheetArea={hoja.l * hoja.a}
           board={pieces.filter((p) => p.material === 'melamina').map((p) => ({ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty }))}
           fondo={pieces.filter((p) => p.material === 'fondo').map((p) => ({ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty }))}
-          rests={(['melamina', 'fondo'] as const).flatMap((m) => pack(pieces, m, girar).sheets.flatMap((s, i) =>
+          rests={(['melamina', 'fondo'] as const).flatMap((m) => pack(pieces, m, girar, o).sheets.flatMap((s, i) =>
             usableRests(s.free.map((f) => ({ w: f.w * 10, h: f.h * 10 }))).map((r) => ({ ...r, esp: m === 'fondo' ? 3 : grosor, kind: m === 'fondo' ? ('fondo' as const) : ('tablero' as const), sheet: i + 1 })),
           ))} />
       )}
@@ -204,7 +223,8 @@ export function CutListResults({ business, specs, girar, pieces: saved }: { busi
 
       {pieces.length > 0 && (
         <>
-          <p className="muted">Medidas en centímetros, hojas de 244 × 122 cm y 4 mm de disco entre cortes. Es una guía: revisa las medidas contra tu herraje (correderas, bisagras) antes de cortar.</p>
+          {busca && <p className="muted" role="status">Buscando un acomodo mejor…</p>}
+          <p className="muted">Medidas en centímetros, hojas de {hoja.l / 10} × {hoja.a / 10} cm{hoja.refile > 0 ? ` refiladas ${hoja.refile / 10} cm por orilla` : ' sin refilar'} y {hoja.sierra} mm de disco entre cortes. Es una guía: revisa las medidas contra tu herraje (correderas, bisagras) antes de cortar.</p>
           <div className="quoter-actions">
             <a className="btn sale" href={whatsappLink(text, '', business.country)} target="_blank" rel="noopener noreferrer">Enviar lista por WhatsApp</a>
             <button type="button" className="btn ghost" onClick={() => void copy()}>Copiar lista</button>

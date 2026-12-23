@@ -4,7 +4,7 @@
 // para que pase: solo cambia el renglón de un mueble cuando el dueño acepta su precio nuevo (ver PRECIO_NUEVO en carpentry.ts).
 import { describe, expect, it } from 'vitest'
 import { TEMPLATES, calcBase, defaultOpts, defaultValues, templateOf, type BaseState } from './bases'
-import { cutList, DEFAULT_SPECS, type CutSpec, type FurnitureKind } from './cutlist'
+import { cutList, deFabrica, DEFAULT_SPECS, type CutSpec, type FurnitureKind } from './cutlist'
 import { DESIGN_PRESETS } from './design'
 import { DEFAULT_KITCHEN, type KitchenState } from './kitchen'
 import { calcQuote, DEFAULT_CONFIG, DEFAULT_DESK, DEFAULT_FORM, DEFAULT_RECEPTION, DEFAULT_SIMPLE, DEFAULT_TYPES, DESK_KEY, MEASURED_KIND, receptionState, RECEPTION_KEY, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
@@ -45,7 +45,7 @@ function cases(): Record<string, QuoterForm> {
     out[`cocina · ${n}, gola y oculta`] = ofBase({ key: 'cocina', values: {}, opts: { ...defaultOpts(DEFAULT_CONFIG, k), gola: true, corredera: 'oculta', cubierta: true }, kitchen })
   }
   for (const [type, kind] of Object.entries(MEASURED_KIND) as [string, FurnitureKind][]) {
-    const d = DEFAULT_SPECS[kind]
+    const d = deFabrica(kind)
     out[`${type} · por medidas`] = ofMed(type, d)
     for (const largo of [60, 135, 215]) for (const [puertas, cajones] of [[0, 0], [2, 0], [0, 3], [2, 2]]) for (const divisiones of [0, 2]) {
       out[`${type} · ${largo} cm, ${puertas}p ${cajones}c ${divisiones}d`] = ofMed(type, { ...d, largo, puertas, cajones, divisiones, ...(cajones === 2 && { grosor: 18 }) }, cajones === 3 ? { sinFondo: true, q: 2, km: 12 } : {})

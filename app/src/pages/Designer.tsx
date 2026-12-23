@@ -1,13 +1,15 @@
+import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
 import { baseTitle, calcBase, edgeText, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, designSummary, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { deliveryNow } from '../data/deliveryNow'
+import { putQuoteInbox } from '../data/quoteInbox'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
 import { droppedNote, removeDoc, restoreDoc, saveDoc } from '../data/docs'
@@ -94,7 +96,7 @@ export default function Designer({ business }: { business: Business }) {
   const design = state.design ?? DEFAULT_DESIGN
   const W = state.values.ancho, H = state.values.alto, D = state.values.fondo
   const layout = useMemo(() => layoutDesign(design, W, H, D, state.opts.esp), [design, W, H, D, state.opts.esp])
-  const r = useMemo(() => calcBase(state, cfg), [state, cfg])
+  const r = useMemo(() => calcBase(sellarBase(state, 3), cfg), [state, cfg])
   const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatch = swatches.find((s) => s.id === color)
@@ -171,12 +173,21 @@ export default function Designer({ business }: { business: Business }) {
       else await downloadBlob(b, f.name)
     } finally { setBusy(false) }
   }
+  const formDe = (): QuoterForm => ({ type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: sellarBase(state, 3), tv: 3 })
+  const descripcion = () => `Diseño ${W}×${H}×${D} mm: ${designSummary(design)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`
+  /** Lo abre en el Cotizador con el precio que se ve aquí (sin flete). */
+  function toCotizador() {
+    setErr('')
+    const quien = { ...(customer.trim() && { nombre: customer.trim() }), ...(phone.trim() && { telefono: phone.trim() }) }
+    const ok = putQuoteInbox(business.id, { accion: 'auto', origen: 'disenador', items: [{ kind: 'form', form: formDe(), label: baseTitle(state) }], entendi: baseTitle(state), desc: descripcion(), precioVistoCents: price.priceCents, client: quien, avisos: [{ mueble: 0, nivel: 'info', texto: 'Va sin flete: si la obra está lejos, pon los kilómetros.' }] })
+    if (ok) navigate('/cotizador')
+    else setErr('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.')
+  }
   async function toQuote() {
     setErr('')
     try {
-      const form = { type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: state } as QuoterForm
       const win = await deliveryNow(business, r.hours)
-      const q = await saveQuoterQuote(business, form, { customer, phone, description: `Diseño ${W}×${H}×${D} mm: ${designSummary(design)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`, delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
+      const q = await saveQuoterQuote(business, formDe(), { customer, phone, description: descripcion(), delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
       await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? MELAMINA_FALLBACK : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
@@ -333,8 +344,9 @@ export default function Designer({ business }: { business: Business }) {
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
         </div>
         {!sizeOk && <p className="notice warn" role="status">Revisa las medidas: así no se puede fabricar, por eso no sale precio.</p>}
-        <button type="button" className="btn primary" disabled={!layout.ok || !sizeOk} onClick={() => void toQuote()}>Guardar como cotización</button>
-        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Al guardarlo como cotización lleva su despiece completo: al pasarla a obra sirven el taller (modo corte, piezas, perforaciones y armado), el material necesario y las etiquetas. <Link to="/cotizador">Ir al Cotizador</Link></small></details>
+        <button type="button" className="btn primary" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar al Cotizador</button>
+        <button type="button" className="btn ghost" disabled={!layout.ok || !sizeOk} onClick={() => void toQuote()}>Guardar directo como cotización</button>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">En el Cotizador le pones flete, IVA o más muebles y lo mandas. Lleva su despiece completo: al pasarla a obra sirven el taller (modo corte, piezas, perforaciones y armado), el material necesario y las etiquetas. Si la guardas directo, también lleva el 3D para que el cliente lo gire.</small></details>
         {err && <p className="error" role="alert">{err}</p>}
       </section>
 

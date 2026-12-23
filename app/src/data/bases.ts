@@ -1,10 +1,14 @@
 // Bases: muebles con despiece automático en milímetros (piezas con cantos, herrajes, horas, acomodo en hojas y precio).
 // Las fórmulas son reglas de taller redactadas con nuestras palabras; las medidas de los modelos son guía y se verifican en obra.
 import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
-import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, slideOf, slidingLeaf, usoDe } from './carpentry'
+import { avisoHojaAncha, hojaCorrediza, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
+import { costoHora, precioCloset, type Closet } from './precioMetro'
+import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, sellarBase, slideOf, slidingLeaf, usoDe } from './carpentry'
+import { lectorPlan, planCm, type LectorPlan, type PackOpts, type Piece as CmPiece } from './cutlist'
 import { optimize } from './cutOptimizer'
-import { counterMeters, DEFAULT_KITCHEN, kitchenTitle, moduleState, modulesOf, type KitchenState } from './kitchen'
+import { counterMeters, DEFAULT_KITCHEN, isUpper, kitchenTitle, moduleState, modulesOf, wallLen, walls, type KitchenState } from './kitchen'
 import type { QuoterConfig } from './quoter'
+import type { SheetPlan } from './sheetPlan'
 import { standardWarnings } from './standards'
 
 /** Canto de cada pieza en 4 letras: largo 1, largo 2, ancho 1, ancho 2. D = delgado, G = grueso (2 mm), - = sin canto. */
@@ -21,6 +25,8 @@ export type BPiece = {
   mdf?: boolean
   /** Lleva ranura para el fondo del cajón (4 × 8 mm a 18 mm del borde). */
   ranura?: boolean
+  /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */
+  fiel?: true
 }
 
 export type Hardware = {
@@ -73,8 +79,8 @@ export type BaseOpts = {
   frente?: 'liso' | 'shaker'
   /** Corredera oculta (debajo del cajón) en vez de la telescópica. */
   corredera?: 'tele' | 'oculta'
-  /** 2 = arma las piezas corregidas (ver carpentry.ts). Sin esto, el despiece de siempre. No lo pone `defaultOpts`. */
-  tv?: 2
+  /** 2 = arma las piezas corregidas (ver carpentry.ts); 3 = además cobra por metro el clóset y la cocina (precioMetro.ts). Sin esto, el despiece de siempre. No lo pone `defaultOpts`. */
+  tv?: 2 | 3
 }
 
 export type Tablero = 'melamina' | 'mdf' | 'madera'
@@ -205,13 +211,18 @@ const doors = (out: BPiece[], hw: Hardware, n: number, alto: number, ancho: numb
 }
 
 /** Dos hojas corredizas (sistema de riel arriba y abajo) para un frente de ancho W y alto H. */
-const slidingDoors = (out: BPiece[], hw: Hardware, W: number, H: number) => {
-  const hoja = slidingLeaf(KITS.closet, W, H, 2)
+const slidingDoors = (out: BPiece[], hw: Hardware, W: number, H: number, nueva?: ReturnType<typeof hojaCorrediza>) => {
+  const hoja = nueva ?? { ...slidingLeaf(KITS.closet, W, H, 2), riel: W }
   out.push({ n: 'Hoja corrediza', l: hoja.h, a: hoja.w, q: 2, e: 'GGGG' })
-  hw.riel += W / 1000
+  hw.riel += hoja.riel / 1000
   hw.jal += 2
   return 2
 }
+
+/** La regla de las corredizas de «Mis costos» (la pasa `buildBase` con las medidas). */
+const reglaV = (v: Record<string, number>): ReglaCorrediza => ({ alto: v.__corrAlto ?? RIEL_DOBLE_J.alto, ancho: v.__corrAncho ?? RIEL_DOBLE_J.ancho, riel: v.__corrRiel ?? RIEL_DOBLE_J.riel })
+/** Lo que ocupa el riel adentro del mueble (mm): las piezas de adentro se quedan esto más cortas de fondo. */
+const RIEL_FONDO = 100
 
 // ——— Muebles ———
 
@@ -398,7 +409,7 @@ export const TEMPLATES: Template[] = [
       f('torres', 'Torres', 2, 1, 8), f('alto', 'Alto', 2200, 1500, 2700), f('cajones', 'Cajones por torre', 0, 0, 6), f('puertas', 'Puertas abatibles por torre (0 = sin puertas)', 2, 0, 2),
       { k: 'corrediza', label: 'Puertas corredizas para todo el frente', def: 0, choices: [[0, 'No'], [1, 'Sí']] }, { k: 'maletero', label: 'Maletero', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, f('tubos', 'Tubos por torre', 1, 0, 2),
     ],
-    tips: ['Cada torre mide 60 de ancho y 60 de fondo; el espacio que sobra al lado queda libre para colgar.', 'Con corredizas se descuentan 178 mm de alto por los rieles.'],
+    tips: ['Cada torre mide 60 de ancho y 60 de fondo; el espacio que sobra al lado queda libre para colgar.', 'Con corredizas, cada hoja mide 5 cm menos que el alto del hueco y la mitad del ancho más 5 cm.'],
     dims: (v) => [int(v.torres) * TOWER, v.alto, TOWER],
     build: (v, o) => {
       const e = o.esp
@@ -427,9 +438,12 @@ export const TEMPLATES: Template[] = [
       const pieces = tower.map((p) => ({ ...p, q: p.q * t }))
       const all = scaleHw(hw, t)
       puertas *= t
-      if (v.corrediza) puertas += slidingDoors(pieces, all, t * W, H)
+      // Las hojas van por delante de las torres, de muro a muro y de piso a techo.
+      const hoja = v.corrediza && o.tv ? hojaCorrediza(t * W, H, 2, reglaV(v)) : undefined
+      if (v.corrediza) puertas += slidingDoors(pieces, all, t * W, H, hoja)
       all.pata += 4 * t
-      return { pieces, hw: all, puertas, cajones: nc * t, notes: [] }
+      const ancha = hoja && avisoHojaAncha(hoja.w)
+      return { pieces, hw: all, puertas, cajones: nc * t, notes: ancha ? [ancha] : [] }
     },
   },
   {
@@ -486,10 +500,11 @@ export const TEMPLATES: Template[] = [
       if (z) out.push({ n: 'Zoclo (frente y atrás)', l: Wi, a: z, q: 2, e: 'D---' })
       if (tp) out.push({ n: 'Tapeta', l: Wi, a: tp, q: 1, e: 'D---' })
       const s = Math.max(1, int(v.secciones))
-      if (s > 1) out.push({ n: 'División vertical', l: H - 2 * e - z, a: D, q: s - 1, e: 'D---' })
+      const corr = v.corrediza && o.tv ? RIEL_FONDO : 0
+      if (s > 1) out.push({ n: 'División vertical', l: H - 2 * e - z, a: D - corr, q: s - 1, e: 'D---' })
       const Ws = rd((Wi - (s - 1) * e) / s)
       const nc = int(v.cajones)
-      const dint = D - (o.fondo === 'embutido' ? 22 : 0)
+      const dint = D - (o.fondo === 'embutido' ? 22 : 0) - corr
       if (nc) {
         drawers(nc, { wh: Ws, dint, tapaW: Ws - 4, tapaH: 200, e, holg: v.__holg, hw, out })
         out.push({ n: 'Repisa sobre cajones', l: Ws, a: dint, q: 1, e: 'D---' })
@@ -498,7 +513,9 @@ export const TEMPLATES: Template[] = [
       hw.tubo += Math.max(0, tubos * Ws) / 1000
       hw.sop += tubos * 2
       let puertas = 0
-      if (v.corrediza) puertas = slidingDoors(out, hw, W, H)
+      // Las corregidas corren en el claro: entre los laterales y de la base al techo (o a la tapeta).
+      const nueva = corr ? hojaCorrediza(Wi, H - 2 * e - z - tp, 2, reglaV(v)) : undefined
+      if (v.corrediza) puertas = slidingDoors(out, hw, W, H, nueva)
       else {
         const n = int(v.puertas)
         puertas = doors(out, hw, n, H - z - 3, doorWidth(W, n))
@@ -509,8 +526,8 @@ export const TEMPLATES: Template[] = [
       const n = int(v.puertas)
       const hoja = slidingLeaf(KITS.closet, W, H, 2)
       const adentro = [...fOpenCols(e, e + tp, Wi, H - 2 * e - z - tp, s, 0, e), ...fDrawersOf(e, H - z - e - nc * 203, Ws, nc, Ws - 4, 200)]
-      const front = fClip([...adentro, ...(v.corrediza ? fDoorsOf(0, Math.max(0, (178 - z) / 2), W, 2, hoja.w, hoja.h, true) : fDoorsOf(3, 1, W - 6, n, doorWidth(W, n), H - z - 3))], W, H)
-      return { pieces: out, hw, puertas, cajones: nc, notes: ['Puertas de cubrir: verifica en obra.'], front }
+      const front = fClip([...adentro, ...(v.corrediza ? nueva ? fDoorsOf(e, e + tp + (H - 2 * e - z - tp - nueva.h) / 2, Wi, 2, nueva.w, nueva.h, true) : fDoorsOf(0, Math.max(0, (178 - z) / 2), W, 2, hoja.w, hoja.h, true) : fDoorsOf(3, 1, W - 6, n, doorWidth(W, n), H - z - 3))], W, H)
+      return { pieces: out, hw, puertas, cajones: nc, notes: [...(nueva ? [] : ['Puertas de cubrir: verifica en obra.']), ...(nueva && avisoHojaAncha(nueva.w) ? [avisoHojaAncha(nueva.w)!] : [])], front }
     },
   },
   {
@@ -1894,7 +1911,7 @@ export const TEMPLATES: Template[] = [
   {
     key: 'closet_corredizo', name: 'Clóset con puertas corredizas', group: 'Clósets y roperos', fondo: 'sobrepuesto', piso: true,
     fields: [f('ancho', 'Ancho', 1800, 1200, 2400), f('alto', 'Alto', 2300, 1800, 2440), f('fondo', 'Fondo', 600, 500, 650), f('divisiones', 'Divisiones verticales', 1, 0, 2), f('repisas', 'Repisas', 4, 0, 10), f('cajones', 'Cajones', 3, 0, 6), f('tubos', 'Tubos para colgar', 2, 0, 4)],
-    tips: ['Las hojas corredizas se traslapan 3 cm; el interior queda 10 cm más corto de fondo para el riel.', 'Más de 2.40 m de ancho: hazlo en dos cuerpos.'],
+    tips: ['Las hojas corredizas se enciman 10 cm; el interior queda 10 cm más corto de fondo para el riel.', 'Más de 2.40 m de ancho: hazlo en dos cuerpos.'],
     dims: WHD,
     build: (v, o) => {
       const e = o.esp
@@ -1910,12 +1927,14 @@ export const TEMPLATES: Template[] = [
       const nc = int(v.cajones)
       drawers(nc, { wh: sec, dint: D - 100, tapaW: sec - 6, tapaH: 200, e, holg: v.__holg, hw, out })
       hw.tubo += (int(v.tubos) * sec) / 1000
-      const puertas = slidingDoors(out, hw, W, H - 80)
+      const claro = H - 80 - 2 * e
+      const nueva = o.tv ? hojaCorrediza(Wi, claro, 2, reglaV(v)) : undefined
+      const puertas = slidingDoors(out, hw, W, H - 80, nueva)
       backPanel(out, H - 80, W, o.fondo)
-      const hoja = slidingLeaf(KITS.closet, W, H - 80, 2)
+      const hoja = nueva ?? slidingLeaf(KITS.closet, W, H - 80, 2)
       // Las hojas tapan los cajones, que van adentro.
-      const front: FrontPart[] = fClip([...fDrawersOf(e, H - 80 - e - nc * 203, sec, nc, sec - 6, 200), ...fDoorsOf(0, 89, W, 2, hoja.w, hoja.h, true)], W, H)
-      return { pieces: out, hw, puertas, cajones: nc, notes: [], front }
+      const front: FrontPart[] = fClip([...fDrawersOf(e, H - 80 - e - nc * 203, sec, nc, sec - 6, 200), ...(nueva ? fDoorsOf(e, e + (claro - hoja.h) / 2, Wi, 2, hoja.w, hoja.h, true) : fDoorsOf(0, 89, W, 2, hoja.w, hoja.h, true))], W, H)
+      return { pieces: out, hw, puertas, cajones: nc, notes: nueva && avisoHojaAncha(nueva.w) ? [avisoHojaAncha(nueva.w)!] : [], front }
     },
   },
   // ——— Cocina ———
@@ -2050,17 +2069,17 @@ export const TEMPLATES: Template[] = [
   {
     key: 'puertas_closet', name: 'Puertas corredizas para closet', group: 'Puertas', fondo: 'ninguno',
     fields: [f('ancho', 'Ancho del hueco', 1800, 1000, 3600), f('alto', 'Alto del hueco', 2300, 1800, 2440), { ...f('hojas', 'Hojas', 2, 2, 4), count: true as const }],
-    tips: ['Para cerrar un clóset de obra: solo las hojas con su riel arriba y abajo.', 'Cada hoja se traslapa 3 cm con la de al lado.'],
+    tips: ['Para cerrar un clóset de obra: solo las hojas con su riel arriba y abajo.', 'Con riel doble J: cada hoja mide 5 cm menos de alto que el hueco y se encima con la de al lado.'],
     dims: (v) => [v.ancho, v.alto, 0],
-    build: (v) => {
+    build: (v, o) => {
       const n = clamp(int(v.hojas), 2, 4)
-      const hoja = slidingLeaf(KITS.soloPuertas, v.ancho, v.alto, n as 2 | 3 | 4)
+      const hoja = o.tv ? hojaCorrediza(v.ancho, v.alto, n, reglaV(v)) : { ...slidingLeaf(KITS.soloPuertas, v.ancho, v.alto, n as 2 | 3 | 4), riel: v.ancho }
       const out: BPiece[] = [{ n: 'Hoja corrediza', l: hoja.h, a: hoja.w, q: n, e: 'GGGG' }]
       const hw = noHw()
-      hw.riel += v.ancho / 1000
+      hw.riel += hoja.riel / 1000
       hw.jal += n
-      const front: FrontPart[] = fDoorsOf(0, 30, v.ancho, n, hoja.w, hoja.h, true)
-      return { pieces: out, hw, puertas: n, cajones: 0, notes: ['Hojas de más de 1.22 m de ancho no salen de una hoja de tablero: agrega otra hoja corrediza.'], front }
+      const front: FrontPart[] = fDoorsOf(0, (v.alto - hoja.h) / 2, v.ancho, n, hoja.w, hoja.h, true)
+      return { pieces: out, hw, puertas: n, cajones: 0, notes: o.tv ? (avisoHojaAncha(hoja.w) ? [avisoHojaAncha(hoja.w)!] : []) : ['Hojas de más de 1.22 m de ancho no salen de una hoja de tablero: agrega otra hoja corrediza.'], front }
     },
   },
   {
@@ -2566,7 +2585,7 @@ function mergePieces(list: BPiece[]): BPiece[] {
 function normalize(p: BPiece): BPiece {
   const l = rd(p.l)
   const a = rd(p.a)
-  if (l >= a) return { ...p, l, a }
+  if (l >= a || p.fiel) return { ...p, l, a }
   const e = p.e.padEnd(4, '-')
   return { ...p, l: a, a: l, e: e[2] + e[3] + e[0] + e[1] }
 }
@@ -2678,7 +2697,7 @@ export const golaRows = (cajones: number) => (cajones >= 2 ? 1 + fl(cajones / 2)
  * `l` y la tapa de cajón en `a`). Son reglas de taller generales: el saque y la luz exacta se verifican con el perfil y
  * la corredera que se compren.
  */
-type StyleCfg = Partial<Pick<QuoterConfig, 'golaLuz' | 'golaC' | 'golaUnero' | 'shakerMarco'>>
+type StyleCfg = Partial<Pick<QuoterConfig, 'corrAlto' | 'corrAncho' | 'corrRiel' | 'golaLuz' | 'golaC' | 'golaUnero' | 'shakerMarco'>>
 
 function styleBuilt(b: Built, key: string, W: number, o: BaseOpts, cfg: StyleCfg = {}): Built {
   const LUZ = cfg.golaLuz ?? GOLA_LUZ, C = cfg.golaC ?? GOLA_C, UNERO = cfg.golaUnero ?? GOLA_UNERO, MARCO = clamp(cfg.shakerMarco ?? SHAKER_MARCO, 30, 150)
@@ -2770,7 +2789,7 @@ export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
 /** Arma el mueble: piezas (ya multiplicadas por «cuántos iguales»), herrajes y conteos. */
 export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg): Built {
   const t = templateOf(s.key)
-  const v = { ...clampCounts(t, { ...defaultValues(t), ...s.values }), __holg: cfg.holgCajon }
+  const v = { ...clampCounts(t, { ...defaultValues(t), ...s.values }), __holg: cfg.holgCajon, ...(cfg.corrAlto != null && { __corrAlto: cfg.corrAlto }), ...(cfg.corrAncho != null && { __corrAncho: cfg.corrAncho }), ...(cfg.corrRiel != null && { __corrRiel: cfg.corrRiel }) }
   const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, s.opts) : t.build(v, s.opts)
   const n = Math.max(1, int(s.opts.iguales))
   const [fw, fh] = s.key === 'cocina' || s.key === DESIGN_KEY ? [0, 0] : t.dims(v)
@@ -2799,7 +2818,7 @@ export type Layout = { sheets: Sheet[]; tooBig: number[] }
  * Guillotina «mejor ajuste por el lado corto»: piezas de mayor a menor, cada una al hueco donde sobre menos por su lado corto,
  * y el hueco se parte por el eje que deja el sobrante más grande. `fixed` = no girar (veta). `idx` dice qué piezas acomodar.
  */
-/** Acomodo de las hojas: el optimizador del despiece en su modo rápido (se recalcula a cada cambio en pantalla). */
+/** Acomodo rápido directo, sin guardar ni mejorar. Lo que se ve en pantalla sale de `BaseResult.board`; este lo usa la base de cama, que cobra por hojas. */
 export const packSheets = (pieces: BPiece[], idx: number[], sheet: SheetSpec, fixed: boolean): Layout => optimize(pieces, idx, sheet, fixed, true)
 
 /** Acomodo sencillo de una sola pasada (el de antes); queda de referencia para las pruebas. */
@@ -2876,9 +2895,14 @@ export function edgeLength(pieces: BPiece[]): { d: number; g: number } {
 }
 
 export type BaseResult = {
+  /** Es el mueble de referencia tal cual (ver `Template.ref`). */
+  exacto?: boolean
+  /** Su precio es por metro lineal del mueble completo (precioMetro.ts). */
+  porMetro?: boolean
   built: Built
-  board: Layout
-  mdf: Layout
+  /** Hojas de tablero y de fondo. Se acomodan hasta que alguien las lee: el precio no depende de ellas. */
+  board: SheetPlan
+  mdf: SheetPlan
   boardIdx: number[]
   mdfIdx: number[]
   /** Metros de canto ya con el 10 % de desperdicio. */
@@ -2906,6 +2930,20 @@ export function sheetOf(cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA' | 'sierra' | '
   return { l: cfg.hojaL, a: cfg.hojaA, sierra: cfg.sierra, refile: cfg.refile }
 }
 
+/** Hoja de fondo de 3 mm: no se refila. */
+const mdfSheet = (cfg: Pick<QuoterConfig, 'sierra'>): SheetSpec => ({ l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 })
+/** El acomodo del tablero y del fondo de una lista de piezas, con la hoja y el disco de «Mis costos». */
+export function planesDe(pieces: BPiece[], cfg: Pick<QuoterConfig, 'hojaL' | 'hojaA' | 'sierra' | 'refile'>, veta: boolean): { board: LectorPlan; mdf: LectorPlan; boardIdx: number[]; mdfIdx: number[] } {
+  const boardIdx = pieces.flatMap((p, i) => (p.mdf ? [] : [i])), mdfIdx = pieces.flatMap((p, i) => (p.mdf ? [i] : []))
+  return { board: lectorPlan(pieces, boardIdx, sheetOf(cfg), { veta }), mdf: lectorPlan(pieces, mdfIdx, mdfSheet(cfg), { veta: false }), boardIdx, mdfIdx }
+}
+/** Agrega `board` y `mdf` como propiedades que se calculan al leerlas. */
+export function conAcomodo<T extends object>(r: T, p: { board: LectorPlan; mdf: LectorPlan }): T & { board: SheetPlan; mdf: SheetPlan } {
+  return Object.defineProperties(r, { board: { enumerable: true, get: () => p.board() }, mdf: { enumerable: true, get: () => p.mdf() } }) as T & { board: SheetPlan; mdf: SheetPlan }
+}
+
+type SinHojas = Omit<BaseResult, 'board' | 'mdf'>
+
 /**
  * El despiece con su costo y su precio. El precio sigue el estándar del taller (`cfg.m2Precio` por m² de tablero en
  * piezas, ver `calcBaseRaw`). Si el mueble tiene precio de lista (`Template.lista`, con sus medidas de fábrica) o de
@@ -2915,7 +2953,8 @@ export function calcBase(s: BaseState, cfg: QuoterConfig): BaseResult {
   const r = calcListed(s, cfg)
   // Lo que se sale del estándar del taller (puertas muy anchas, repisas largas sin apoyo, piezas que no caben en la hoja) sale como aviso.
   const avisos = standardWarnings(r.built.pieces, cfg, usoDe(s.key), s.opts.esp).map((w) => `${STD_NOTE}${w}`)
-  return avisos.length ? { ...r, built: { ...r.built, notes: [...r.built.notes, ...avisos] } } : r
+  const { board, mdf } = planesDe(r.built.pieces, cfg, s.opts.veta)
+  return conAcomodo(avisos.length ? { ...r, built: { ...r.built, notes: [...r.built.notes, ...avisos] } } : r, { board, mdf })
 }
 
 // Lo ya calculado, amarrado al objeto de costos: al guardar otros en «Mis costos» empieza de cero.
@@ -2937,25 +2976,88 @@ export function calcBaseOnce(s: BaseState, cfg: QuoterConfig): BaseResult {
 }
 
 const LISTA_NOTE = 'Precio amarrado a tu precio de lista'
-/** `acomodar` = false: solo el dinero, sin acomodar las piezas en hojas (el precio no depende del acomodo). */
-function calcListed(s: BaseState, cfg: QuoterConfig, acomodar = true): BaseResult {
+/** Las piezas y el dinero, sin las hojas (el precio no depende del acomodo). */
+function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
   const tv = s.opts.tv ?? s.kitchen?.tv
+  // Lo nuevo con precio de referencia (el carrito de $1,299) sale en su precio tal cual, sin redondearlo a 50.
+  const refer = templateOf(s.key).ref
+  if (tv === 3 && refer) { const r = calcListed(sellarBase(s, 2), cfg), p = refer.pesos * Math.max(1, int(s.opts.iguales)); return { ...r, ...(r.precio != null && Math.abs(r.precio - p) < 0.005 && { precio: p, exacto: true }) } }
+  const metro = tv === 3 ? porMetro(s, cfg) : undefined
+  if (metro != null) return { ...calcBaseRaw(s, cfg), precio: metro, porMetro: true }
   if (tv && !PRECIO_NUEVO.has(s.key)) {
     // Piezas corregidas con el dinero de siempre: el material, las horas, los m² y el precio salen del despiece de antes.
     const { precio: _p, ...now } = calcBaseRaw(s, cfg)
-    const was = calcListed(sinTvBase(s), cfg, false)
+    const was = calcListed(sinTvBase(s), cfg)
     const lista = was.built.notes.filter((n) => n.startsWith(LISTA_NOTE))
     return { ...now, built: { ...now.built, notes: [...now.built.notes, ...lista] }, material: was.material, parts: was.parts, hours: was.hours, m2: was.m2, ...(was.precio != null && { precio: was.precio }) }
   }
-  const r = calcBaseRaw(s, cfg, acomodar)
+  const r = calcBaseRaw(s, cfg)
   const t = templateOf(s.key)
   const anchor = t.ref ?? (t.lista ? { v: {}, pesos: t.lista } : undefined)
   if (!anchor || r.precio == null) return r
   const rv = { ...defaultValues(t), ...anchor.v }
-  const ref = calcBaseRaw({ key: s.key, values: rv, opts: { ...defaultOpts(cfg, t), ...(tv && { tv }) } }, cfg, false)
+  const ref = calcBaseRaw({ key: s.key, values: rv, opts: { ...defaultOpts(cfg, t), ...(tv && { tv }) } }, cfg)
   if (!(ref.precio! > 0)) return r
   const note = `${LISTA_NOTE}: $${anchor.pesos.toLocaleString('es-MX')} el de ${t.dims(rv).filter((x) => x > 0).join(' × ')} mm. Por m² (sin lista) este saldría en $${(Math.ceil(r.precio / 50) * 50).toLocaleString('es-MX')}.`
   return { ...r, precio: (anchor.pesos * r.precio) / ref.precio!, built: { ...r.built, notes: [...r.built.notes, note] } }
+}
+
+/** Lo que cuesta un mueble con su despiece: material y horas, en pesos. */
+const costoRaw = (s: BaseState, cfg: QuoterConfig) => { const r = calcBaseRaw(s, cfg); return r.material + r.hours * costoHora(cfg) }
+
+/** El clóset, ropero o clóset corredizo de Bases como lo ve la cuenta por metro; nada si es otro mueble. */
+export function closetDe(s: BaseState): Closet | undefined {
+  const t = templateOf(s.key)
+  const v = clampCounts(t, { ...defaultValues(t), ...s.values }), sinFondo = s.opts.fondo === 'ninguno'
+  const dim = { ancho: v.ancho, alto: v.alto, fondo: v.fondo, sinFondo }
+  if (s.key === 'closet') {
+    const n = Math.max(1, int(v.torres))
+    return { ...dim, ancho: n * TOWER, fondo: TOWER, puertas: v.corrediza ? 2 : n * int(v.puertas), corrediza: !!v.corrediza, cajones: n * int(v.cajones), repisas: 0, tubos: n * int(v.tubos) }
+  }
+  if (s.key === 'ropero') return { ...dim, puertas: v.corrediza ? 2 : int(v.puertas), corrediza: !!v.corrediza, cajones: int(v.cajones), repisas: 0, tubos: Math.min(Math.max(1, int(v.secciones)), int(v.tubos)) }
+  if (s.key === 'closet_corredizo') return { ...dim, puertas: 2, corrediza: true, cajones: int(v.cajones), repisas: int(v.repisas), tubos: int(v.tubos) }
+  return undefined
+}
+
+/** Metros que se cobran de una cocina: el largo de sus paredes, con cada esquina contada una sola vez (60 cm). */
+export function metrosCocina(k: KitchenState): number {
+  const largo = walls(k).reduce((a, p) => a + wallLen(k, p), 0) / 1000
+  return Math.max(0, largo - 0.6 * (k.forma === 'L' ? 1 : k.forma === 'U' ? 2 : 0))
+}
+
+/** Lo que se cobra por una alacena suelta con su despiece ($, sin redondear). */
+export function precioAlacena(cfg: QuoterConfig, v: { ancho: number; alto?: number; fondo?: number; puertas?: number; repisas?: number }): number {
+  const t = templateOf('alacena')
+  const s: BaseState = { key: 'alacena', values: { ...defaultValues(t), ...v }, opts: { ...defaultOpts(cfg, t), tv: 2 } }
+  return calcListed(s, cfg).precio ?? costoRaw(s, cfg) * (1 + cfg.margen / 100)
+}
+
+/** El precio por metro de «Mis costos» (clóset completo, cocina con todo) aplicado a este mueble; nada si no va por metro. */
+function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
+  const t = templateOf(s.key), n = Math.max(1, int(s.opts.iguales)), gana = 1 + cfg.margen / 100
+  const closet = closetDe(s)
+  if (closet) {
+    const precio = precioCloset(closet, cfg)
+    if (precio == null) return undefined
+    // Tablero, frentes, correderas o patas distintas de las normales: lo que cuesten de más, con su ganancia.
+    const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 } }
+    return n * precio + gana * Math.max(0, costoRaw(s, cfg) - costoRaw(normal, cfg))
+  }
+  if (s.key !== 'cocina' || !(cfg.cocinaMl > 0)) return undefined
+  const k = s.kitchen ?? DEFAULT_KITCHEN, metros = metrosCocina(k)
+  const de = (kitchen: KitchenState, opts: BaseOpts) => {
+    const mods = modulesOf(kitchen), parte = (altos: boolean): BaseState => ({ ...s, kitchen: { ...kitchen, modules: mods.filter((m) => isUpper(m) === altos) }, opts: { ...opts, cubierta: false } })
+    const altos = calcBaseRaw(parte(true), cfg)
+    return { bajos: costoRaw(parte(false), cfg), altos: mods.some(isUpper) ? (altos.precio ?? gana * (altos.material + altos.hours * costoHora(cfg))) : 0, cub: opts.cubierta ? gana * counterMeters(mods) * cubPrice(cfg, opts.cubiertaTipo) * n : 0 }
+  }
+  // La cocina de referencia: las mismas paredes con sus módulos solos, alacenas y cubierta de postformado.
+  const { modules: _m, ...sola } = k
+  const ref = de({ ...sola, alacenas: true, sobreRefri: true, torre: false }, { ...defaultOpts(cfg, t), suave: s.opts.suave, iguales: n, cubierta: true, tv: 3 })
+  const hoy = de(k, s.opts)
+  if (!(ref.bajos > 0)) return undefined
+  // Lo de abajo es lo que queda del precio por metro al quitar alacenas y cubierta (nunca menos de la tercera parte).
+  const total = cfg.cocinaMl * metros * n
+  return (Math.max(total / 3, total - ref.altos - ref.cub) * hoy.bajos) / ref.bajos + hoy.altos + hoy.cub
 }
 
 /** Muebles cuya «Base» antes se llamaba «Piso» y no contaba ángulos: siguen igual, para que su costo no cambie por el puro nombre. */
@@ -2980,7 +3082,7 @@ export function fasteners(pieces: BPiece[], hw: Hardware, key?: string) {
   return { screws, tornillos, angulos, tapas, clavos }
 }
 
-function calcBaseRaw(s: BaseState, cfg: QuoterConfig, acomodar = true): BaseResult {
+function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
   const tablero: Tablero = s.opts.tablero ?? 'melamina'
   const raw0 = buildBase(s, cfg)
   // MDF y madera no llevan cubrecanto: los cantos se lijan y se pintan o barnizan con lo demás.
@@ -2990,9 +3092,6 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig, acomodar = true): BaseResu
   const t = templateOf(s.key)
   const boardIdx = built.pieces.flatMap((p, i) => (p.mdf ? [] : [i]))
   const mdfIdx = built.pieces.flatMap((p, i) => (p.mdf ? [i] : []))
-  const nada: Layout = { sheets: [], tooBig: [] }
-  const board = acomodar ? packSheets(built.pieces, boardIdx, sheetOf(cfg), s.opts.veta) : nada
-  const mdf = acomodar ? packSheets(built.pieces, mdfIdx, { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 }, false) : nada
   const raw = edgeLength(built.pieces)
   const edge = { d: raw.d * 1.1, g: raw.g * 1.1 }
   const hw = built.hw
@@ -3066,7 +3165,7 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig, acomodar = true): BaseResu
     const fino = herr + (built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta) * perHour
     precio = Math.max(cfg.m2Min * n, base + (1 + cfg.margen / 100) * (Math.max(0, fino - (base * cfg.m2Herr) / 100) + extra + extraHrs * perHour))
   }
-  return { built, board, mdf, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours, m2, ...(precio != null && { precio }) }
+  return { built, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours, m2, ...(precio != null && { precio }) }
 }
 
 /** Precio por metro de la cubierta según su tipo. */
@@ -3167,15 +3266,10 @@ const CM_EDGES: [RegExp, string][] = [
 ]
 export const cmEdges = (name: string, material = 'melamina') => (material === 'fondo' ? '----' : CM_EDGES.find(([re]) => re.test(name))?.[1] ?? '----')
 
-/** El despiece del cotizador normal (medidas en cm, hojas de 244 × 122) para SketchCut PRO. */
-export function sketchCutFromCm(pieces: { name: string; qty: number; largo: number; ancho: number; material: string }[], material: 'melamina' | 'fondo', girar: boolean): string {
-  const list: BPiece[] = pieces
-    .filter((p) => p.material === material && p.qty > 0)
-    .map((p) => normalize({ n: p.name, l: Math.round(p.largo * 10), a: Math.round(p.ancho * 10), q: p.qty, e: cmEdges(p.name, material), ...(material === 'fondo' && { mdf: true }) }))
-  const idx = list.map((_, i) => i)
-  const sheet = { l: 2440, a: 1220 }
-  const lay = packSheets(list, idx, { ...sheet, sierra: 4, refile: 0 }, !girar)
-  return writeSct(list, lay, idx, sheet, 0, !girar)
+/** El despiece del cotizador normal (medidas en cm) para SketchCut PRO: sale del mismo acomodo que se ve en pantalla. */
+export function sketchCutFromCm(pieces: CmPiece[], material: 'melamina' | 'fondo', girar: boolean, o: PackOpts = {}): string {
+  const { list, plan, sheet } = planCm(pieces, material, girar, o)
+  return writeSct(list.map((p) => ({ ...p, e: cmEdges(p.n, material) })), plan, list.map((_, i) => i), sheet, sheet.refile, !girar)
 }
 
 export function writeSct(pieces: BPiece[], lay: Layout, idx: number[], sheet: { l: number; a: number }, refile: number, veta: boolean): string {

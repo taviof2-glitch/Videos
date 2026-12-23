@@ -1,11 +1,15 @@
-// Despiece: de las medidas de un mueble a la lista de piezas por cortar y su acomodo en hojas de 2.44 × 1.22 m.
+// Despiece: de las medidas de un mueble a la lista de piezas por cortar y su acomodo en las hojas del taller.
 // Todo en centímetros. Es una guía de taller: las fórmulas son las de un mueble de melamina armado «costados por fuera».
 
+import type { BPiece, SheetSpec } from './bases'
+import type { OptLayout } from './cutOptimizer'
+import { hojaCorrediza, type ReglaCorrediza } from './corredizas'
 import { PIEZA } from './pieceNames'
+import { improvePlan, mejorPlan, planSheets, planSig, sawSteps, type PlanOpts, type SavedPlan, type SheetPlan } from './sheetPlan'
 
 export const SHEET = { largo: 244, ancho: 122 }
-/** Lo que se come el disco en cada corte (cm). */
-export const KERF = 0.4
+/** La hoja si no se dicen los costos del taller (mm): sin refilar y con disco de 2 mm. */
+export const HOJA: SheetSpec = { l: 2440, a: 1220, sierra: 2, refile: 0 }
 
 export type FurnitureKind = 'bajo' | 'alacena' | 'closet' | 'tv' | 'escritorio' | 'librero' | 'bano' | 'barra'
 export const KIND_LABEL: Record<FurnitureKind, string> = {
@@ -50,8 +54,12 @@ export type CutSpec = {
   costados?: number
   /** No lleva fondo trasero (los fondos de cajón sí van). */
   sinFondo?: boolean
+  /** Lo que ya se cobró por este mueble de un proyecto (centavos), mientras siga igual (`de`: su huella, ver `projectExtras`). */
+  cobrado?: { cents: number; de: string }
   /** 2 = arma las piezas corregidas (ver carpentry.ts). Sin esto, el despiece de siempre. */
-  tv?: 2
+  tv?: 2 | 3
+  /** Closet corredizo: la regla de las hojas del taller, si no es la de fábrica (mm). */
+  corr?: ReglaCorrediza
 }
 
 export type PuertaTipo = 'abatible' | 'corrediza'
@@ -59,7 +67,7 @@ export const PUERTA_LABEL: Record<PuertaTipo, string> = { abatible: 'Abatibles (
 
 export const DEFAULT_SPECS: Record<FurnitureKind, CutSpec> = {
   bajo: { kind: 'bajo', largo: 100, alto: 90, fondo: 58, puertas: 2, cajones: 0, entrepanos: 1, divisiones: 0, grosor: 15 },
-  alacena: { kind: 'alacena', largo: 100, alto: 70, fondo: 32, puertas: 2, cajones: 0, entrepanos: 1, divisiones: 0, grosor: 15 },
+  alacena: { kind: 'alacena', largo: 100, alto: 70, fondo: 30, puertas: 2, cajones: 0, entrepanos: 1, divisiones: 0, grosor: 15 },
   closet: { kind: 'closet', largo: 240, alto: 240, fondo: 60, puertas: 0, cajones: 2, entrepanos: 3, divisiones: 1, grosor: 15, tubos: 2, puertaTipo: 'abatible', maletero: true, costados: 0 },
   tv: { kind: 'tv', largo: 180, alto: 45, fondo: 40, puertas: 2, cajones: 0, entrepanos: 1, divisiones: 2, grosor: 15 },
   escritorio: { kind: 'escritorio', largo: 120, alto: 75, fondo: 60, puertas: 0, cajones: 2, entrepanos: 0, divisiones: 0, grosor: 15 },
@@ -67,13 +75,15 @@ export const DEFAULT_SPECS: Record<FurnitureKind, CutSpec> = {
   bano: { kind: 'bano', largo: 80, alto: 60, fondo: 45, puertas: 2, cajones: 0, entrepanos: 1, divisiones: 0, grosor: 15 },
   barra: { kind: 'barra', largo: 150, alto: 105, fondo: 45, puertas: 0, cajones: 0, entrepanos: 1, divisiones: 1, grosor: 15 },
 }
+/** El mueble de fábrica con que se hizo un trabajo: antes (sin `tv: 3`) la alacena era de 32 de fondo; así lo guardado no cambia de precio ni de piezas. */
+export const deFabrica = (kind: FurnitureKind, tv?: 2 | 3): CutSpec => (kind === 'alacena' && tv !== 3 ? { ...DEFAULT_SPECS.alacena, fondo: 32 } : DEFAULT_SPECS[kind])
 
 /** Lo que mide la cubierta del retorno de un escritorio en L (lo que sobresale del fondo del principal); 0 si es recto. */
 export const deskReturn = (s: { retorno?: number; fondo: number }) => { const r = Math.max(0, s.retorno ?? 0) - Math.max(0, s.fondo); return r >= 30 ? r : 0 }
 
 /** «tubo» no es de hoja: se corta a lo largo (su ancho es 0) y no entra en el acomodo. */
 export type Material = 'melamina' | 'fondo' | 'tubo'
-export type Piece = { name: string; qty: number; largo: number; ancho: number; material: Material }
+export type Piece = { name: string; qty: number; largo: number; ancho: number; material: Material; /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */ fiel?: true }
 
 const r1 = (n: number) => Math.round(n * 10) / 10
 const int = (n: number) => Math.max(0, Math.round(n || 0))
@@ -268,7 +278,8 @@ export function cutList(s: CutSpec): Piece[] {
     const puertas = int(s.puertas)
     if (s.puertaTipo === 'corrediza' && puertas) {
       const k = Math.max(2, puertas)
-      add('Puerta corrediza', k, H - RIEL, (L + TRASLAPE * (k - 1)) / k)
+      if (s.tv) { const hoja = hojaCorrediza(L * 10, H * 10, k, s.corr); add('Puerta corrediza', k, hoja.h / 10, hoja.w / 10) }
+      else add('Puerta corrediza', k, H - RIEL, (L + TRASLAPE * (k - 1)) / k)
     } else if (puertas) add('Puerta', puertas, H - LUZ, L / puertas - LUZ)
     if (cajones) {
       const caja = interior - 2 * CORREDERA
@@ -388,62 +399,133 @@ export function edgeMeters(pieces: Piece[]): number {
   return Math.round(cm / 10) / 10
 }
 
+// ——— El acomodo que se ve en todas las pantallas ———
+
+/** Acomodos completos hechos en la Lista de cortes desde que se abrió la app: los usan también las demás pantallas. */
+const completos = new Map<string, SheetPlan>()
+/** Los rápidos ya hechos, para no repetirlos en cada pantalla. */
+const rapidos = new Map<string, SheetPlan>()
+const guarda = (m: Map<string, SheetPlan>, sig: string, p: SheetPlan) => { m.delete(sig); m.set(sig, p); if (m.size > 60) m.delete(m.keys().next().value!); return p }
+
+/**
+ * El acomodo de una lista de piezas, el mismo en el Cotizador, el proyecto, la Lista de cortes, lo guardado y la obra.
+ * La huella se saca solo con las piezas de ese material, en su orden: así no importa si la lista trae también fondos.
+ */
+export type LectorPlan = {
+  /** El que se dibuja: el guardado, el ya mejorado, el de la Lista de cortes o el rápido. */
+  (guardado?: SavedPlan): SheetPlan
+  /** Solo el guardado (si es de estas mismas piezas y opciones). */
+  guardado(g?: SavedPlan): SheetPlan | undefined
+  /** El guardado, el ya mejorado o el de la Lista de cortes, sin calcular nada. */
+  visto(g?: SavedPlan): SheetPlan | undefined
+  /** Busca uno mejor en segundo plano; desde ahí lo enseñan todas las pantallas. */
+  mejora(start?: SheetPlan, signal?: AbortSignal): Promise<SheetPlan>
+  /** La huella de estas piezas y opciones. */
+  huella(): string
+  /** Un acomodo con el índice de guardado, pasado al de estas piezas. */
+  deGuardado(p: SheetPlan): SheetPlan
+  /** Cómo se guarda en `SavedPlan.tablero` o `SavedPlan.fondo`. */
+  paraGuardar(p?: SheetPlan): { sig: string; plan: SheetPlan }
+  /** Un acomodo completo hecho aparte: se queda para todas las pantallas. */
+  recuerda(l: OptLayout): SheetPlan
+}
+
+export function lectorPlan(pieces: BPiece[], idx: number[], sheet: SheetSpec, o: PlanOpts = {}): LectorPlan {
+  const at = new Map(idx.map((i, n) => [i, n]))
+  const igual = idx.every((i, n) => i === n)
+  const mueve = <T extends { sheets: OptLayout['sheets']; tooBig: number[] }>(p: T, to: (i: number) => number): T => (igual ? p : { ...p, sheets: p.sheets.map((s) => ({ ...s, placed: s.placed.map((q) => ({ ...q, i: to(q.i) })) })), tooBig: p.tooBig.map(to) })
+  const junta = (i: number) => at.get(i) ?? -1, suelta = (n: number) => idx[n] ?? -1
+  let c: { list: BPiece[]; seq: number[]; o: PlanOpts } | undefined
+  const compacto = () => (c ??= igual && pieces.length === idx.length ? { list: pieces, seq: idx, o } : {
+    list: idx.map((i) => pieces[i]), seq: idx.map((_, n) => n),
+    o: { ...o, ...(o.turn && { turn: idx.map((i) => o.turn![i]) }), ...(o.lock && { lock: idx.map((i) => o.lock![i]) }), ...(o.fijas && { fijas: mueve({ sheets: o.fijas, tooBig: [] }, junta).sheets }) },
+  })
+  let sigs: { suya: string; toda: string } | undefined
+  const huellas = () => (sigs ??= (() => { const k = compacto(), suya = planSig(k.list, k.seq, sheet, k.o); return { suya, toda: igual ? suya : planSig(pieces, idx, sheet, o) } })())
+  // Las pantallas leen el acomodo muchas veces: que sea siempre el mismo objeto mientras no haya uno mejor.
+  let ya: { de: SheetPlan; es: SheetPlan } | undefined
+  const suelto = (p: SheetPlan) => (igual ? p : ya?.de === p ? ya.es : (ya = { de: p, es: mueve(p, suelta) }).es)
+  // Con desempate propio (la obra) no se comparte: la huella no lo distingue.
+  const alInstante = () => { const { suya } = huellas(), k = compacto(); return suelto((!o.puntaje && rapidos.get(suya)) || guarda(o.puntaje ? new Map() : rapidos, suya, planSheets(k.list, k.seq, sheet, k.o))) }
+  let rapido: SheetPlan | undefined
+  const guardado = (g?: SavedPlan) => {
+    if (!g) return undefined
+    const { suya, toda } = huellas()
+    for (const s of [g.tablero, g.fondo]) if (s && Array.isArray(s.plan?.sheets)) { if (s.sig === suya) return suelto(s.plan); if (s.sig === toda) return s.plan }
+    return undefined
+  }
+  const visto = (g?: SavedPlan) => {
+    const { suya, toda } = huellas()
+    const busca = (sig: string) => { let no = false; const p = mejorPlan(sig, undefined, () => { no = true; return undefined as unknown as SheetPlan }); return no ? undefined : p }
+    const s = guardado(g)
+    if (s) return s
+    const p = busca(suya)
+    if (p) return suelto(p)
+    const t = igual ? undefined : busca(toda), f = completos.get(suya)
+    return t ?? (f && suelto(f))
+  }
+  const leer = ((g?: SavedPlan) => visto(g) ?? (rapido ??= alInstante())) as LectorPlan
+  return Object.assign(leer, {
+    guardado, visto, huella: () => huellas().suya, deGuardado: suelto,
+    mejora: async (start?: SheetPlan, signal?: AbortSignal) => { const k = compacto(); return suelto(await improvePlan(k.list, k.seq, sheet, mueve(start ?? leer(), junta), k.o, signal)) },
+    paraGuardar: (p?: SheetPlan) => ({ sig: huellas().suya, plan: mueve(p ?? leer(), junta) }),
+    recuerda: (l: OptLayout) => {
+      const { suya } = huellas(), q = (rapido ??= alInstante())
+      const guias = l.sheets.flatMap((s) => sawSteps(s, sheet).slice(1).map((x) => x.guia))
+      const nuevas = l.sheets.filter((s) => !s.size).length
+      const p: SheetPlan = { ...l, mode: o.mode === 'largo' || o.mode === 'ancho' ? o.mode : 'mixto', bound: q.bound, optimo: nuevas === q.bound, ajustes: guias.filter((g, i) => g !== guias[i - 1]).length, refilados: l.sheets.filter((s) => !s.size && sheet.refile > 0).length * 4, motor: 2, terminado: nuevas === q.bound }
+      guarda(completos, suya, mueve(p, junta))
+      return p
+    },
+  })
+}
+
+/** El acomodo del tablero y del fondo como se guarda con la cotización, la obra o la lista de cortes. */
+export function planGuardado(p: { board?: LectorPlan; mdf?: LectorPlan }, antes?: SavedPlan): SavedPlan {
+  const uno = (l?: LectorPlan) => { const x = l?.paraGuardar(l(antes)); return x && (x.plan.sheets.length || x.plan.tooBig.length) ? x : undefined }
+  const tablero = uno(p.board), fondo = uno(p.mdf)
+  return { at: new Date().toISOString(), ...(tablero && { tablero }), ...(fondo && { fondo }) }
+}
+
 export type Placed = { name: string; x: number; y: number; w: number; h: number }
 /** `rest`: el sobrante rectangular más grande de la hoja (un retazo aprovechable), en cm. */
 export type SheetLayout = { pieces: Placed[]; usedPct: number; rest: { w: number; h: number }; /** Todos los huecos libres de la hoja (cm). */ free: { w: number; h: number }[] }
 export type Packing = { sheets: SheetLayout[]; tooBig: Piece[] }
 
+/** La hoja y el disco del taller («Mis costos») y el acomodo guardado con la cotización o la obra. */
+export type PackOpts = { hoja?: SheetSpec; guardado?: SavedPlan }
+/** La hoja de cada material: el fondo de 3 mm viene de 2.44 × 1.22 y no se refila. */
+export const hojaDe = (material: Material, hoja: SheetSpec = HOJA): SheetSpec => (material === 'fondo' ? { ...HOJA, sierra: hoja.sierra } : hoja)
+
+/** Las piezas de un material (cm) en milímetros, como las usan el taller y el .sct, y su acomodo. */
+export function planCm(pieces: Piece[], material: Material, girar = true, { hoja, guardado }: PackOpts = {}): { list: BPiece[]; de: Piece[]; sheet: SheetSpec; plan: SheetPlan; lector: LectorPlan } {
+  const de = pieces.filter((p) => p.material === material && p.qty > 0)
+  const list = de.map((p): BPiece => {
+    const l = Math.round(p.largo * 10), a = Math.round(p.ancho * 10)
+    return { n: p.name, l: p.fiel ? l : Math.max(l, a), a: p.fiel ? a : Math.min(l, a), q: p.qty, e: '----', ...(p.fiel && { fiel: true as const }), ...(material === 'fondo' && { mdf: true }) }
+  })
+  const sheet = hojaDe(material, hoja)
+  // El fondo no tiene veta: siempre se puede girar, igual que en los muebles de Bases.
+  const lector = lectorPlan(list, list.map((_, i) => i), sheet, { veta: material === 'fondo' ? false : !girar })
+  return { list, de, sheet, plan: lector(guardado), lector }
+}
+
 /**
- * Acomoda las piezas de un material en hojas. Cada pieza va al hueco libre donde mejor ajusta y el sobrante del hueco
- * se parte en dos con un corte recto, así todo sale con cortes de lado a lado (como en la escuadradora).
- * Con `girar` las piezas pueden ir atravesadas; sin él conservan el sentido de la veta (su largo a lo largo de la hoja).
+ * Acomoda las piezas de un material en hojas, con el mismo acomodo que se ve en el Cotizador, la obra y el .sct: todo sale
+ * con cortes de lado a lado (como en la escuadradora). Con `girar` las piezas pueden ir atravesadas; sin él conservan el
+ * sentido de la veta (su largo a lo largo de la hoja).
  */
-export function pack(pieces: Piece[], material: Material, girar = true): Packing {
-  const all: { name: string; w: number; h: number }[] = []
-  const tooBig: Piece[] = []
-  for (const p of pieces.filter((x) => x.material === material)) {
-    if (p.largo > SHEET.largo || p.ancho > SHEET.ancho) tooBig.push(p)
-    else for (let i = 0; i < p.qty; i++) all.push({ name: p.name, w: p.largo, h: p.ancho })
+export function pack(pieces: Piece[], material: Material, girar = true, o: PackOpts = {}): Packing {
+  const { list, de, plan } = planCm(pieces, material, girar, o)
+  const cm = (mm: number) => Math.round(mm) / 10
+  return {
+    sheets: plan.sheets.map((s) => ({
+      pieces: s.placed.map((p) => ({ name: list[p.i].n, x: cm(p.x), y: cm(p.y), w: cm(p.w), h: cm(p.h) })), usedPct: s.usedPct,
+      rest: s.free.reduce((m, f) => (f.w * f.h > m.w * m.h * 100 ? { w: cm(Math.max(f.w, f.h)), h: cm(Math.min(f.w, f.h)) } : m), { w: 0, h: 0 }),
+      free: s.free.map((f) => ({ w: cm(f.w), h: cm(f.h) })),
+    })),
+    tooBig: plan.tooBig.map((i) => de[i]),
   }
-  all.sort((a, b) => b.w * b.h - a.w * a.h || b.w - a.w)
-  type Free = { x: number; y: number; w: number; h: number }
-  const sheets: { free: Free[]; pieces: Placed[] }[] = []
-  const EPS = 0.001
-  for (const p of all) {
-    const options = girar && p.w !== p.h ? [[p.w, p.h], [p.h, p.w]] : [[p.w, p.h]]
-    let best: { sheet: number; free: number; w: number; h: number; score: number } | undefined
-    const tryFit = (si: number) => {
-      sheets[si].free.forEach((f, fi) => {
-        for (const [w, h] of options) {
-          if (w > f.w + EPS || h > f.h + EPS) continue
-          const score = Math.min(f.w - w, f.h - h)
-          if (!best || score < best.score) best = { sheet: si, free: fi, w, h, score }
-        }
-      })
-    }
-    for (let si = 0; si < sheets.length && !best; si++) tryFit(si)
-    if (!best) {
-      sheets.push({ free: [{ x: 0, y: 0, w: SHEET.largo, h: SHEET.ancho }], pieces: [] })
-      tryFit(sheets.length - 1)
-    }
-    const { sheet, free, w, h } = best!
-    const sh = sheets[sheet]
-    const f = sh.free.splice(free, 1)[0]
-    sh.pieces.push({ name: p.name, x: r1(f.x), y: r1(f.y), w, h })
-    const right = f.w - w - KERF
-    const below = f.h - h - KERF
-    // El corte largo se da por el lado que deja el sobrante más aprovechable.
-    if (right > below) {
-      if (right > 0) sh.free.push({ x: f.x + w + KERF, y: f.y, w: right, h: f.h })
-      if (below > 0) sh.free.push({ x: f.x, y: f.y + h + KERF, w, h: below })
-    } else {
-      if (below > 0) sh.free.push({ x: f.x, y: f.y + h + KERF, w: f.w, h: below })
-      if (right > 0) sh.free.push({ x: f.x + w + KERF, y: f.y, w: right, h })
-    }
-  }
-  const area = SHEET.largo * SHEET.ancho
-  const biggest = (free: Free[]) => free.reduce((m, f) => (f.w * f.h > m.w * m.h ? { w: r1(Math.max(f.w, f.h)), h: r1(Math.min(f.w, f.h)) } : m), { w: 0, h: 0 })
-  return { sheets: sheets.map((s) => ({ pieces: s.pieces, usedPct: Math.round((s.pieces.reduce((a, q) => a + q.w * q.h, 0) / area) * 100), rest: biggest(s.free), free: s.free.map((f) => ({ w: r1(f.w), h: r1(f.h) })) })), tooBig }
 }
 
 const num = (n: number) => String(r1(n))
@@ -451,7 +533,7 @@ export const specTitle = (s: CutSpec) => `${KIND_LABEL[s.kind]} de ${num(s.largo
 export const projectTitle = (specs: CutSpec[]) => (specs.length === 1 ? specTitle(specs[0]) : `Proyecto de ${specs.length} muebles`)
 
 /** La lista para copiar o mandar por WhatsApp. */
-export function cutListText(input: CutSpec | CutSpec[], girar = true, saved?: Piece[]): string {
+export function cutListText(input: CutSpec | CutSpec[], girar = true, saved?: Piece[], o: PackOpts = {}): string {
   const specs = Array.isArray(input) ? input : [input]
   const s = specs[0]
   const pieces = saved ?? projectPieces(specs)
@@ -460,8 +542,8 @@ export function cutListText(input: CutSpec | CutSpec[], girar = true, saved?: Pi
   for (const [material, label] of [['melamina', `Melamina de ${s.grosor} mm`], ['fondo', 'Fondo de 3 mm']] as const) {
     const mine = pieces.filter((p) => p.material === material)
     if (!mine.length) continue
-    const { sheets, tooBig } = pack(pieces, material, girar)
-    out.push('', `*${label}* — ${sheets.length} ${sheets.length === 1 ? 'hoja' : 'hojas'} de 244 × 122 cm`)
+    const { sheets, tooBig } = pack(pieces, material, girar, o), hoja = hojaDe(material, o.hoja)
+    out.push('', `*${label}* — ${sheets.length} ${sheets.length === 1 ? 'hoja' : 'hojas'} de ${num(hoja.l / 10)} × ${num(hoja.a / 10)} cm`)
     for (const p of mine) out.push(`${p.qty} × ${p.name}: ${num(p.largo)} × ${num(p.ancho)} cm`)
     for (const p of tooBig) out.push(`⚠ ${p.name} (${num(p.largo)} × ${num(p.ancho)} cm) no cabe en una hoja: hay que unir dos piezas.`)
   }

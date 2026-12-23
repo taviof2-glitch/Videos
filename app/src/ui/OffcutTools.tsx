@@ -11,7 +11,7 @@ const cm = (mm: number) => Math.round(mm) / 10
  * Retacera desde un despiece: «¿Sale con retacera?» revisa si las piezas caben en los retazos guardados (mismo tipo,
  * grosor y color) y «Guardar sobrantes» manda a la retacera lo que dejará cada hoja de este mueble.
  */
-export default function OffcutTools({ business, board, fondo, esp, fixed, title, rests, sheetPrice, sheetArea = 2440 * 1220 }: {
+export default function OffcutTools({ business, board, fondo, esp, fixed, title, rests, sheetPrice, sheetArea = 2440 * 1220, kerf }: {
   business: Business
   /** Piezas de tablero y de fondo en mm. */
   board: NeedPiece[]
@@ -25,6 +25,8 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
   /** Precio de la hoja (pesos) y su área (mm²), para decir cuánto material se ahorra con la retacera. */
   sheetPrice?: number
   sheetArea?: number
+  /** Lo que se come el disco en cada corte (mm), el de «Mis costos». */
+  kerf: number
 }) {
   const stock = listOffcuts(business)
   const colors = offcutColors(stock, 'tablero', esp)
@@ -37,18 +39,18 @@ export default function OffcutTools({ business, board, fondo, esp, fixed, title,
   // Sugerencia automática: cuántas piezas de este mueble saldrían de la retacera (de cualquier color) y cuánto se ahorra.
   const hint = useMemo(() => {
     if (!stock.some((o) => o.kind === 'tablero' && o.esp === esp) || !board.length) return undefined
-    const p = planWithOffcuts(board, stock, { kind: 'tablero', esp }, { fixed })
+    const p = planWithOffcuts(board, stock, { kind: 'tablero', esp }, { fixed, kerf })
     const pieces = p.used.flatMap((u) => u.pieces)
     if (!pieces.length) return undefined
     const area = pieces.reduce((s, x) => s + x.l * x.a, 0)
     return { count: pieces.length, all: p.fits, savedCents: sheetPrice ? Math.round((area / sheetArea) * sheetPrice * 100) : 0 }
-  }, [stock, board, esp, fixed, sheetPrice, sheetArea])
+  }, [stock, board, esp, fixed, kerf, sheetPrice, sheetArea])
 
   function check() {
     setMsg(undefined)
     setPlan({
-      board: planWithOffcuts(board, stock, { kind: 'tablero', esp, color: color || undefined }, { fixed }),
-      ...(fondo.length > 0 && { fondo: planWithOffcuts(fondo, stock, { kind: 'fondo', esp: 3 }) }),
+      board: planWithOffcuts(board, stock, { kind: 'tablero', esp, color: color || undefined }, { fixed, kerf }),
+      ...(fondo.length > 0 && { fondo: planWithOffcuts(fondo, stock, { kind: 'fondo', esp: 3 }, { kerf }) }),
     })
   }
 

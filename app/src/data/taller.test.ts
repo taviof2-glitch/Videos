@@ -10,7 +10,7 @@ import { expandLabels } from './labels'
 import { cutHabits } from './priceLearning'
 import { DEFAULT_CONFIG, DEFAULT_FORM, type QuoterForm } from './quoter'
 import type { Business, QuoterSnapshot } from './types'
-import { proposePieces, saveJobPieces, setPieceState, shopData, toggleAssemblyStep, voiceCommand, type ShopData } from './workshop'
+import { cutPlan, proposePieces, saveJobPieces, setPieceState, shopData, toggleAssemblyStep, voiceCommand, type ShopData } from './workshop'
 
 let biz: Business
 beforeEach(async () => {
@@ -92,6 +92,23 @@ describe('las marcas siguen en su pieza', () => {
     expect(expandLabels(d.pieces).map((u) => [u.no, u.name, u.l, u.a])).toEqual(units.map((u) => [u.no, u.name, u.l, u.a]))
     // Con las corregidas la mesa trae su división: el buró se recorrería una pieza.
     expect(expandLabels(buildBase(sellarBase(mesa), cfg).pieces)).toHaveLength(nMesa + 1)
+  })
+
+  it('la primera marca guarda el acomodo que se ve; al corregir las piezas se quita y el avance empieza de cero', async () => {
+    const j = await obra({ ...form(mesa) })
+    const antes = cutPlan(j.quote, biz, j.job).sheets
+    await setPieceState(j.id, 1, 1, shopData(j.quote, biz, j.job))
+    const j2 = (await listJobs(biz.id))[0]
+    expect(j2.job.sheetPlan?.tablero?.plan.sheets.length).toBe(antes.filter((s) => s.kind === 'Tablero').length)
+    expect(cutPlan(j2.quote, biz, j2.job).sheets).toEqual(antes)
+    // Otra marca, y quitarlas todas, no lo mueven.
+    await setPieceState(j.id, 2, 1, shopData(j2.quote, biz, j2.job))
+    expect((await listJobs(biz.id))[0].job.sheetPlan).toEqual(j2.job.sheetPlan)
+    await saveJobPieces(j.id, [{ n: 'Costado', l: 560, a: 720, q: 1, e: 'D---', fiel: true }, { n: 'Tapa', l: 300, a: 800, q: 1, e: '----' }])
+    const j3 = (await listJobs(biz.id))[0].job
+    expect(j3.sheetPlan).toBeUndefined()
+    expect(j3.pieceState).toBeUndefined()
+    expect(j3.pieces!.map((p) => [p.l, p.a])).toEqual([[560, 720], [800, 300]])
   })
 
   it('con despiece propuesto y marcas de antes: usa la plantilla de siempre y no guarda nada', async () => {

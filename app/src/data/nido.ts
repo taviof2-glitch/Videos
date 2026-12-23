@@ -149,7 +149,7 @@ function finish(s: NidoSpec, cfg: QuoterConfig, pz: BPiece[], o: { L: number; A:
   // En madera, lo que se ve va de madera sólida (por pie tablar, 1" de grueso) y lo demás de triplay.
   const solidas = mat === 'madera' ? piezas.filter(vista) : []
   const hojaPiezas = piezas.filter((p) => !solidas.includes(p))
-  const layout = packSheets(hojaPiezas, hojaPiezas.map((_, i) => i), { l: cfg.hojaL || 2440, a: cfg.hojaA || 1220, sierra: cfg.sierra || 4, refile: cfg.refile || 10 }, false)
+  const layout = packSheets(hojaPiezas, hojaPiezas.map((_, i) => i), { l: cfg.hojaL || 2440, a: cfg.hojaA || 1220, sierra: cfg.sierra ?? 2, refile: cfg.refile ?? 0 }, false)
   const hojas = layout.sheets.length + layout.tooBig.length
   // Canto solo en melamina (MDF se pinta y la madera se barniza).
   const cantoMM = mat === 'melamina' ? piezas.reduce((t, p) => t + p.q * [...p.e].reduce((a, c, i) => a + (c === 'D' ? (i < 2 ? p.l : p.a) : 0), 0), 0) : 0

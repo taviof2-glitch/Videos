@@ -1,3 +1,4 @@
+import { nuevo } from './carpentry'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearQuoteInbox, peekQuoteInbox, putQuoteInbox, type EntradaItem, type QuoteInbox } from './quoteInbox'
 import { aplicarCambios, formDeBase, formDeServicio, resolverFicha, type Ficha } from './ficha'
@@ -64,7 +65,9 @@ describe('ida y vuelta: mismo precio en centavos', () => {
     cocina: formDeBase(base('cocina', { kitchen: structuredClone(DEFAULT_KITCHEN) }), b), servicio: formDeServicio({ key: espejo.key, values: serviceDefaults(espejo) }, b),
     partidas: { type: 'otro', q: 1, km: 10, suave: true, pint: false, cub: false, xmat: 900, xhrs: 5, parts: [{ id: 'p', name: 'Instalar', material: 900, hours: 5 }] }, otro: { type: 'otro', q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 500, xhrs: 3 },
   }
-  for (const [n, f] of Object.entries(casos)) it(n, () => {
+  for (const [n, f0] of Object.entries(casos)) it(n, () => {
+    // Quien manda algo al Cotizador dice el precio de hoy: el mueble ya va marcado como nuevo.
+    const f = nuevo(f0)
     putQuoteInbox('b1', { accion: 'auto', origen: 'asistente', items: [item(f)] })
     const x = peekQuoteInbox('b1')!
     const hoy: Hoy = { draft: {}, form: de('buro'), todo: [], vacio: true, solo: false }
@@ -150,7 +153,7 @@ describe('dónde se pone sin encimar', () => {
     const hoy = enPantalla({ lines: [l, z], mine: { key: 'k', cents: 5 } })
     const r = entrar(buzon({ accion: 'cambiar', items: [item(grande)], renglon: itemKey(B), sobre: { key: itemKey(A), cliente: 'Ana' } }), hoy, b, [])
     const lines = r.draft.lines as { form: QuoterForm; priceCents: number }[]
-    expect(r.tira).toMatchObject({ modo: 'cambiado', lugares: [itemKey(grande)] })
+    expect(r.tira).toMatchObject({ modo: 'cambiado', lugares: [(r.draft.lines as { id: string }[]).find((l) => itemKey((l as unknown as { form: QuoterForm }).form) === itemKey(grande))!.id] })
     expect(clave(r.draft)).toBe('comoda'); expect(r.draft.mine).toEqual({ key: 'k', cents: 5 })
     expect(lines).toHaveLength(2)
     expect(lines[0].form).toMatchObject({ km: 0, base: { values: { ancho: 600 } } })

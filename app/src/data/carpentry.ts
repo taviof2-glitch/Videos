@@ -38,7 +38,7 @@ export const slideOf = (lateral: number) => [...SLIDES].reverse().find((s) => s 
  * hoja sin importar cuántas sean (si se da, manda sobre el traslape). `fondoMenos`: lo que el riel le quita al interior.
  */
 export type SlidingKit = { id: string; nombre: string; altoMenos: number; traslape: number; fondoMenos: number; maxPeso?: number; porHoja?: number }
-/** La regla de cada lugar tal como está hoy. Se junta en una sola cuando el taller confirme las medidas de su juego. */
+/** La regla de cada lugar en lo guardado de antes. Lo nuevo usa una sola (ver corredizas.ts). */
 export const KITS = {
   closet: { id: 'closet', nombre: 'Clóset y ropero', altoMenos: 178, traslape: -16, fondoMenos: 0 },
   soloPuertas: { id: 'soloPuertas', nombre: 'Solo las puertas del clóset', altoMenos: 60, traslape: 50, fondoMenos: 0, porHoja: 25 },
@@ -80,17 +80,21 @@ export function cutSizeOf(p: BPiece, canto: { d: number; g: number; descontar: b
  */
 export const PRECIO_NUEVO = new Set<string>()
 
-export const sellarBase = (b: BaseState): BaseState => ({ ...b, opts: { ...b.opts, tv: 2 }, ...(b.kitchen && { kitchen: { ...b.kitchen, tv: 2 } }) })
-export const sellarSpec = (s: CutSpec): CutSpec => ({ ...s, tv: 2 })
-/** Marca un mueble NUEVO para que use las piezas corregidas. Nunca se le aplica a algo guardado sin que el dueño lo pida. */
-export function sellar(form: QuoterForm): QuoterForm {
+/** 2 = piezas corregidas al precio de siempre. 3 = mueble nuevo: además el clóset y la cocina se cobran por metro (precioMetro.ts). */
+export type Tv = 2 | 3
+export const sellarBase = (b: BaseState, tv: Tv = b.opts.tv ?? 2): BaseState => ({ ...b, opts: { ...b.opts, tv }, ...(b.kitchen && { kitchen: { ...b.kitchen, tv } }) })
+export const sellarSpec = (s: CutSpec, tv: Tv = s.tv ?? 2): CutSpec => ({ ...s, tv })
+/** Pone las piezas corregidas sin mover el precio. Nunca se le aplica a algo guardado sin que el dueño lo pida. */
+export function sellar(form: QuoterForm, tv: Tv = form.tv ?? 2): QuoterForm {
   return {
-    ...form, tv: 2,
-    ...(form.base && { base: sellarBase(form.base) }),
-    ...(form.med && { med: sellarSpec(form.med) }),
-    ...(form.parts && { parts: form.parts.map((p) => (p.base ? { ...p, base: sellarBase(p.base) } : p)) }),
+    ...form, tv,
+    ...(form.base && { base: sellarBase(form.base, tv) }),
+    ...(form.med && { med: sellarSpec(form.med, tv) }),
+    ...(form.parts && { parts: form.parts.map((p) => (p.base ? { ...p, base: sellarBase(p.base, tv) } : p)) }),
   }
 }
+/** Marca un mueble NUEVO: piezas corregidas y precios de hoy. */
+export const nuevo = (form: QuoterForm): QuoterForm => sellar(form, 3)
 
 /** Lo mismo sin el candado, para armar la versión de siempre (con ella se saca el dinero). */
 export function sinTvBase(b: BaseState): BaseState {
@@ -102,7 +106,7 @@ export function sinTvBase(b: BaseState): BaseState {
 }
 export function sinTvSpec(s: CutSpec): CutSpec {
   if (!s.tv) return s
-  const { tv: _s, ...rest } = s
+  const { tv: _s, corr: _c, ...rest } = s
   return rest
 }
 export function sinTv<T extends Partial<Pick<QuoterForm, 'base' | 'med' | 'parts' | 'tv'>>>(form: T): T {

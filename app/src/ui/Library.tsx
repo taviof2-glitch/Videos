@@ -1,3 +1,4 @@
+import { sellarBase } from '../data/carpentry'
 import { useEffect, useMemo, useState } from 'react'
 import { Copy, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { Business } from '../data/types'
@@ -31,7 +32,7 @@ export function FrontDraw({ state, cfg, big = false }: { state: BaseState; cfg: 
     try {
       const t = templateOf(state.key)
       const [W, H] = t.dims({ ...defaultValues(t), ...state.values })
-      const b = calcBaseOnce(state, cfg).built
+      const b = calcBaseOnce(sellarBase(state, 3), cfg).built
       return { W, H, front: b.front ?? [], toe: toeOf(b.pieces) }
     } catch { return undefined }
   }, [state, cfg])
@@ -102,7 +103,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
     const s = edit.state
     const t = templateOf(s.key)
     let r: BaseResult | undefined
-    try { r = calcBaseOnce(s, cfg) } catch { r = undefined }
+    try { r = calcBaseOnce(sellarBase(s, 3), cfg) } catch { r = undefined }
     const line = r ? moduleLine(s, cfg, types, mats, over) : undefined
     const pcs = r ? r.built.pieces.reduce((a, p) => a + p.q, 0) : 0
     const abre = s.opts.gola ? 'gola' : s.opts.pushOpen ? 'push' : 'jaladera'

@@ -235,13 +235,13 @@ export function Insights({ business }: { business: Business }) {
             ))}
           </ul>
         )}
-        {hours.some((h) => !h.canFix && Math.abs(h.ratio - 1) >= 0.1) && <small className="muted">El botón sale con 2 obras o más del mismo trabajo. Los muebles de Bases sacan sus horas del despiece: esos se corrigen en Cotizador → Mis costos.</small>}
+        {hours.some((h) => !h.canFix && Math.abs(h.ratio - 1) >= 0.1) && <small className="muted">El botón sale con 2 obras o más del mismo trabajo. Los muebles con despiece sacan sus horas del despiece: esos se corrigen en Cotizador → Mis costos.</small>}
         <Msg note={msg} />
       </section>
 
       <section className="card">
         <h2>Desperdicio de hoja</h2>
-        {!waste || waste.rows.length === 0 ? <p className="muted">Sale con las obras que tienen despiece (Bases o Cotizar por medidas).</p> : (
+        {!waste || waste.rows.length === 0 ? <p className="muted">Sale con las obras que tienen despiece (las hechas en el Cotizador con medidas).</p> : (
           <>
             <div className="fixed-totals">
               <div><small className="muted">Hojas</small><strong>{waste.sheets}</strong></div>
@@ -315,7 +315,7 @@ export function TruckFit({ business }: { business: Business }) {
   const fromJob = (id: string) => {
     const j = jobs?.find((x) => x.id === id)
     const base = j?.quote?.quoter?.base
-    if (!j || !base) return setMsg(bad('Esa obra no viene de Bases: agrégala a mano con sus medidas.'))
+    if (!j || !base) return setMsg(bad('Esa obra no trae mueble con medidas: agrégala a mano con sus medidas.'))
     const tpl = templateOf(base.key)
     const [W, H, D] = tpl.dims({ ...defaultValues(tpl), ...base.values })
     const w = furnitureWeight(calcBase(base, quoterSettings(business).cfg).built.pieces, quoterSettings(business).cfg.esp, base.opts.tablero ?? 'melamina')

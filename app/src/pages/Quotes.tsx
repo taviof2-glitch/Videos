@@ -1,3 +1,4 @@
+import { sinNombrePropio } from '../data/quoter'
 import { RefThumb, useRefs } from '../ui/RefPhoto'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useMemo, useState, useEffect } from 'react'
@@ -62,8 +63,8 @@ export default function Quotes({ business }: { business: Business }) {
       <section className="row-between">
         <h1>Cotizaciones</h1>
         <span className="quick">
-          <Link to="/cotizador" className="btn ghost small"><Zap className="i-inline" aria-hidden /> Cotizador</Link>
-          <Link to="/cotizaciones/nueva" className="btn primary small">+ Cotización</Link>
+          <Link to="/cotizaciones/nueva" className="btn ghost small">A mano</Link>
+          <Link to="/cotizador" className="btn primary small"><Zap className="i-inline" aria-hidden /> Cotizar</Link>
         </span>
       </section>
 
@@ -74,7 +75,8 @@ export default function Quotes({ business }: { business: Business }) {
           <FileText aria-hidden strokeWidth={1.75} />
           <h2>Aún no tienes cotizaciones</h2>
           <p className="muted">Cotiza por pieza, compártela por WhatsApp o PDF y conviértela en venta cuando te la acepten.</p>
-          <Link to="/cotizaciones/nueva" className="btn primary">Crear mi primera cotización</Link>
+          <Link to="/cotizador" className="btn primary">Crear mi primera cotización</Link>
+          <Link to="/cotizaciones/nueva" className="btn ghost">Hacerla a mano</Link>
         </section>
       ) : (
         <>
@@ -113,7 +115,7 @@ export default function Quotes({ business }: { business: Business }) {
             <section className="card list">
               {view.shown.slice(0, limit).map((x) => (
                 <SwipeRow key={x.id} actions={<>
-                  {!x.job && x.status !== 'converted' && x.status !== 'rejected' && <button type="button" className="swipe-act pay" onClick={() => void startJob(x.id).then(() => navigate(`/obras?abrir=${x.id}`), (e) => setSwipeErr(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>}
+                  {!x.job && x.status !== 'converted' && x.status !== 'rejected' && <button type="button" className="swipe-act pay" onClick={() => sinNombrePropio(view.names.get(x.contactId) ?? '') ? navigate(`/cotizaciones/${x.id}`, { state: { nombre: true } }) : void startJob(x.id).then(() => navigate(`/obras?abrir=${x.id}`), (e) => setSwipeErr(e instanceof Error ? e.message : 'No se pudo pasar a obra'))}>Pasar a obra</button>}
                   <a className="swipe-act msg" href={whatsappLink(`Hola ${(view.names.get(x.contactId) ?? '').split(/\s+/)[0]}, te escribo de ${business.name} por la cotización ${docNumber(x)}${x.title ? ` (${x.title})` : ''} de ${money(x.totalCents)}. ¿Qué te pareció? Cualquier duda aquí estoy.`, (customers ?? []).find((c) => c.id === x.contactId)?.phone ?? '', business.country)} target="_blank" rel="noopener noreferrer">Mensaje</a>
                 </>}>
                 <Link to={`/cotizaciones/${x.id}`} className="quote-row">

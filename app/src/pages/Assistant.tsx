@@ -1,7 +1,7 @@
 import { loadAct, loadChat, saveAct, saveChat } from '../ui/chatKeep'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Mic, Send, Sparkles, Square, Volume2, VolumeX } from 'lucide-react'
+import { Camera, Mic, Send, Sparkles, Square, Volume2, VolumeX } from 'lucide-react'
 import { businessContext, clavesParaCotizar, executeSale, prepararCotizacion, textoEnPantalla, type EnCotizador, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
 import { ACTION_TYPES, prepareAction, type AppAction, type Prepared } from '../data/actions'
 import { formatMoney } from '../data/money'
@@ -10,18 +10,18 @@ import { peekQuoteInbox, putQuoteInbox, type QuoteInbox } from '../data/quoteInb
 import { loadQuoterDraft } from '../ui/quoterDraft'
 import { dayKey } from '../data/dates'
 import type { Business } from '../data/types'
-import { askAssistant, type ChatMessage } from '../sync/assistant'
+import { listProducts } from '../data/products'
+import { analyzeFurniture, askAssistant, fotoAEntrada, listaParaFotos, prepararFotos, type ChatMessage, type ClaseFoto } from '../sync/assistant'
 import { useSyncStatus } from '../sync/runner'
 import { useDictation } from '../ui/dictation'
 import { canSpeak, setVoiceOn, speak, stopSpeaking, voiceOn } from '../ui/speech'
 import SaleCard from '../ui/SaleCard'
 import TicketReader from '../ui/TicketReader'
-import { Receipt } from 'lucide-react'
 import { jobNotice, notifyTeam } from '../sync/push'
 import { notifyPayment, notifySale } from '../ui/jobNotify'
 import { useActor } from '../ui/actor'
 
-const IDEAS = ['Agrega una venta de ', '¿Qué tengo en la agenda esta semana?', '¿Cómo va la meta del mes?', '¿A quién le cobro primero?', '¿Qué mueble me deja más por hora?', 'Agenda una instalación ', '¿Para cuándo puedo entregar una obra nueva?']
+const IDEAS = ['Cotiza un clóset de ', 'Agrega una venta de ', '¿Qué tengo en la agenda esta semana?', '¿Cómo va la meta del mes?', '¿A quién le cobro primero?', '¿Qué mueble me deja más por hora?', 'Agenda una instalación ', '¿Para cuándo puedo entregar una obra nueva?']
 
 // La conversación se queda aunque se cambie de pantalla o se cierre la app (se guarda en el teléfono).
 const kept = new Map<string, ChatMessage[]>()
@@ -67,7 +67,14 @@ export default function Assistant({ business }: { business: Business }) {
   const aqui = useRef(donde)
   useEffect(() => { aqui.current = donde; return () => { aqui.current = '' } }, [donde])
   const [link, setLink] = useState<string>()
-  const [ticket, setTicket] = useState(false)
+  const [ticket, setTicket] = useState<{ data: string; preview: string }>()
+  // Los tickets que faltan por leer cuando llegaron varias fotos: se leen de uno en uno.
+  const [otras, setOtras] = useState<{ data: string; preview: string }[]>([])
+  // Chats compartidos que llegaron mientras leía otra cosa.
+  const [porLeer, setPorLeer] = useState<{ chat: string; recortado?: boolean }[]>([])
+  // La última foto (o chat compartido): se queda para corregir qué era sin pedir otra.
+  const [foto, setFoto] = useState<{ fotos: { data: string; preview: string }[]; text: string; clase?: ClaseFoto }>()
+  const camara = useRef<HTMLInputElement>(null)
   const [allIdeas, setAllIdeas] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const actor = useActor()
@@ -124,6 +131,7 @@ export default function Assistant({ business }: { business: Business }) {
     if (!q || busy) return
     const next: ChatMessage[] = [...messages, { role: 'user', content: q }]
     setMessages(next)
+    setFoto(undefined)
     setText('')
     setProblem('')
     setOther(undefined)
@@ -176,6 +184,68 @@ export default function Assistant({ business }: { business: Business }) {
     }
   }
 
+  /** Lee la foto (o el chat que se compartió) y abre lo que toca: el ticket aquí mismo, y un mueble o un chat en el Cotizador. */
+  async function leerFoto(que: { files?: File[]; sobran?: number; text?: string; recortado?: boolean; clase?: ClaseFoto }) {
+    if (busy) return
+    setProblem(que.sobran ? `Solo leo 4 fotos a la vez: ${que.sobran === 1 ? 'manda la otra' : `manda las otras ${que.sobran}`} después.` : ''); setOther(undefined); setPorAbrir(undefined); setLink(undefined); setTicket(undefined); setOtras([])
+    setBusy(true)
+    let f = foto
+    const antes = messages
+    const next: ChatMessage[] = [...messages, { role: 'user', content: que.clase === 'mueble' ? 'No, es un mueble.' : que.clase === 'ticket' ? 'No, es un ticket.' : que.text ? 'Cotiza este chat.' : que.files && que.files.length > 1 ? `Te mandé ${que.files.length} fotos.` : que.files ? 'Te mandé una foto.' : 'Vuelve a leerla.' }]
+    const di = (content: string) => setMessages([...next, { role: 'assistant', content: que.recortado ? `${content} El chat es largo: leí solo lo último.` : content }])
+    const abreTicket = (fotos: { data: string; preview: string }[], texto: string) => { setTicket(fotos[0]); setOtras(fotos.slice(1)); di(fotos.length > 1 ? `${texto} Empiezo con la primera foto; al terminar sigo con ${fotos.length === 2 ? 'la otra' : `las otras ${fotos.length - 1}`}.` : texto) }
+    try {
+      if (que.files) f = { fotos: await prepararFotos(que.files), text: '' }
+      else if (que.text) f = { fotos: [], text: que.text }
+      if (!f) return
+      setMessages(next)
+      // Ya se sabe que es un ticket: no hace falta volver a preguntar qué es.
+      if (que.clase === 'ticket') { setFoto({ ...f, clase: 'ticket' }); abreTicket(f.fotos, 'Va, la leo como ticket de compra.'); return }
+      setFoto({ ...f, clase: undefined })
+      const products = await listProducts(business.id)
+      const g = await analyzeFurniture({ ...(f.fotos.length > 0 && { images: f.fotos.map((x) => x.data), mediaType: 'image/jpeg' }), text: f.text, catalog: await listaParaFotos(business, products), ficha: 1, ...(que.clase && { clase: que.clase }) })
+      const clase = g.clase ?? 'mueble'
+      setFoto({ ...f, clase })
+      if (clase === 'ticket' && f.fotos.length) { abreTicket(f.fotos, 'Es un ticket de compra: lo leo para que lo revises.'); return }
+      if (clase === 'otro' || clase === 'ticket') { di(`No vi nada que cotizar.${g.explanation ? ` ${g.explanation}` : ''}`); return }
+      const entrada = await fotoAEntrada(g, business, products, clase === 'chat' ? 'chat' : 'foto')
+      if (!entrada) { di('No pude armar ese mueble. Dime qué es y sus medidas.'); return }
+      const precio = formatMoney(entrada.precioVistoCents, business.currency), texto = `${entrada.entendi}. Sale en ${precio}.`
+      const abre = aqui.current === '/asistente'
+      if (abre && !putQuoteInbox(business.id, entrada)) { di(texto); setProblem(SIN_ESPACIO); return }
+      di(`${texto}${abre ? ' Ya está en el Cotizador.' : ''}`)
+      if (abre) navigate('/cotizador')
+      else {
+        const lines = [...(entrada.entendi ? [entrada.entendi] : []), `Precio: ${precio}`, ...(entrada.avisos ?? []).filter((a) => a.nivel !== 'info').map((a) => a.texto)]
+        tarjetaDe(lines, entrada)
+        saveAct(business.id, { type: 'cotizar_mueble', pregunta: '', tarjeta: { lines, inbox: entrada } })
+      }
+    } catch (e) {
+      setMessages(antes)
+      setProblem(e instanceof Error ? e.message : 'No se pudo leer la foto.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  // Un chat que se compartió desde WhatsApp («Cotizar este chat»).
+  const lugar = useLocation()
+  const compartido = useRef<string>(undefined)
+  useEffect(() => {
+    const chat = lugar.pathname === '/asistente' ? (lugar.state as { chat?: unknown } | null)?.chat : undefined
+    if (typeof chat !== 'string' || !chat.trim() || compartido.current === lugar.key) return
+    compartido.current = lugar.key
+    // Se quita de la dirección para que recargar o regresar no lo vuelva a leer (y a cobrar).
+    setPorLeer((l) => [...l, { chat, recortado: (lugar.state as { recortado?: boolean }).recortado }])
+    navigate('/asistente', { replace: true, state: null })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lugar])
+  useEffect(() => {
+    if (busy || !porLeer.length || lugar.pathname !== '/asistente') return
+    setPorLeer(porLeer.slice(1))
+    void leerFoto({ text: porLeer[0].chat, recortado: porLeer[0].recortado })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, porLeer, lugar])
+
   return (
     <div className="chat">
       <div className="row-between">
@@ -185,7 +255,7 @@ export default function Assistant({ business }: { business: Business }) {
             {readAloud ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />} {readAloud ? 'Voz' : 'Sin voz'}
           </button>
         )}
-        {messages.length > 0 && !busy && <button type="button" className="link" onClick={() => { setMessages([]); setPending(undefined); setOther(undefined); setLink(undefined); contextRef.current = undefined }}>Nueva conversación</button>}
+        {messages.length > 0 && !busy && <button type="button" className="link" onClick={() => { setMessages([]); setPending(undefined); setOther(undefined); setLink(undefined); setTicket(undefined); setOtras([]); setFoto(undefined); contextRef.current = undefined }}>Nueva conversación</button>}
       </div>
       {!st.session && (
         <Link to="/cuenta" className="alert">Entra a tu cuenta para usar el asistente<span>Entrar</span></Link>
@@ -194,7 +264,7 @@ export default function Assistant({ business }: { business: Business }) {
         <section className="card chat-intro">
           <div className="ai-hello" aria-hidden><span className="ai-big"><i /><svg viewBox="184 184 656 656"><g fill="none" stroke="currentColor" strokeWidth="92" strokeLinecap="round" strokeLinejoin="round"><path d="M344 314v396M680 314v396" /><path d="M344 534l168-90 168 90" /></g></svg></span><Sparkles className="s1" /><Sparkles className="s2" /><Sparkles className="s3" /></div>
           <h2 className="ai-title">Hola, ¿en qué te ayudo?</h2>
-          <p>Pregúntame lo que sea de la app: ventas, obras, agenda, material, retacera, cotizaciones, corte, impuestos o ganancias. También registro ventas, gastos, abonos, citas y más, o te llevo a la pantalla que necesites.</p>
+          <p>Pregúntame lo que sea de la app: ventas, obras, agenda, material, retacera, cotizaciones, corte, impuestos o ganancias. También registro ventas, gastos, abonos, citas y más, o te llevo a la pantalla que necesites. Con la cámara me mandas la foto de un mueble, un chat o un ticket de compra.</p>
           <div className={allIdeas ? 'chips all' : 'chips'}>
             {IDEAS.map((i) => <button key={i} type="button" className="chip" disabled={busy} onClick={() => (i.endsWith(' ') ? setText(i) : void send(i))}>{i}</button>)}
           </div>
@@ -235,7 +305,16 @@ export default function Assistant({ business }: { business: Business }) {
         )}
         {other && typeof other === 'string' && <p className="error" role="alert">{other}</p>}
         {link && <Link to={link} className="btn ghost">Ver lo que se registró</Link>}
-        {ticket && <TicketReader business={business} onClose={() => setTicket(false)} onDone={(m, expenseId) => { contextRef.current = undefined; setTicket(false); setMessages((ms) => [...ms, { role: 'assistant', content: m }]); setLink(expenseId ? `/gasto/${expenseId}` : '/material') }} />}
+        {ticket && <TicketReader key={ticket.data.length} photo={ticket} business={business} onClose={() => setTicket(undefined)} onDone={(m, expenseId) => { contextRef.current = undefined; setTicket(undefined); setFoto(undefined); setMessages((ms) => [...ms, { role: 'assistant', content: m }]); setLink(expenseId ? `/gasto/${expenseId}` : '/material') }} />}
+        {!ticket && !busy && otras.length > 0 && <button type="button" className="btn ghost" onClick={() => { setTicket(otras[0]); setOtras(otras.slice(1)) }}>Leer {otras.length === 1 ? 'la otra foto' : `la siguiente foto (faltan ${otras.length})`}</button>}
+        {busy && porLeer.length > 0 && <small className="muted">Al terminar leo el otro chat que compartiste.</small>}
+        {foto && !busy && !(foto.clase === 'chat' && !foto.fotos.length) && (
+          <div className="chips wrap" role="group" aria-label={foto.fotos.length ? 'La foto' : 'El chat'}>
+            {foto.clase && foto.clase !== 'mueble' && foto.clase !== 'chat' && <button type="button" className="chip" onClick={() => void leerFoto({ clase: 'mueble' })}>No, es un mueble</button>}
+            {foto.clase && foto.clase !== 'ticket' && foto.fotos.length > 0 && <button type="button" className="chip" onClick={() => void leerFoto({ clase: 'ticket' })}>No, es un ticket</button>}
+            {!foto.clase && <button type="button" className="chip" onClick={() => void leerFoto({})}>{foto.fotos.length ? 'Volver a leer la foto' : 'Volver a leer el chat'}</button>}
+          </div>
+        )}
         <div ref={end} className="chat-end" />
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}
@@ -246,10 +325,11 @@ export default function Assistant({ business }: { business: Business }) {
           aria-label={voice.listening ? 'Terminar y mandar' : 'Dictar con la voz'} onClick={() => voice.toggle(text)}>
           {voice.listening ? <Square aria-hidden /> : <Mic aria-hidden />}
         </button>
-        {/* Sin nada escrito, el segundo botón sirve para mandar la foto de un ticket; al escribir se vuelve «Enviar». */}
-        {!voice.listening && (text.trim() || ticket
+        <input ref={camara} type="file" accept="image/*" multiple hidden onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) void leerFoto({ files: fs.slice(0, 4), sobran: Math.max(0, fs.length - 4) }) }} />
+        {/* Sin nada escrito, el segundo botón es la cámara (mueble, chat o ticket: se reconoce solo); al escribir se vuelve «Enviar». */}
+        {!voice.listening && (text.trim()
           ? <button type="submit" className="btn dark" disabled={busy || !text.trim()} aria-label="Enviar"><Send aria-hidden /></button>
-          : <button type="button" className="btn ghost" disabled={busy} aria-label="Mandar foto de un ticket de compra" title="Mandar foto de un ticket de compra" onClick={() => setTicket(true)}><Receipt aria-hidden /></button>)}
+          : <button type="button" className="btn ghost" disabled={busy} aria-label="Mandar una foto: un mueble, un chat o un ticket" title="Mandar una foto: un mueble, un chat o un ticket" onClick={() => camara.current?.click()}><Camera aria-hidden /></button>)}
       </form>
     </div>
   )

@@ -1,5 +1,6 @@
 // Cotizar desde una foto, de todo: muebles de Bases, tablas de picar, trabajos de Cotizar (closets, cocinas, escritorio…),
 // servicios de obra y productos del inventario. Arma la lista que ve el asistente y convierte su respuesta en qué abrir.
+import { nuevo, sellarBase } from './carpentry'
 import { defaultOpts, defaultValues, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
 import { DEFAULT_SPECS, type CutSpec } from './cutlist'
 import { formDeBase, formDeServicio, repartir } from './ficha'
@@ -141,7 +142,7 @@ export function photoIntent(g: PhotoGuess, business: Business, products: Product
 
 /** Lo que reconoció la foto, como trabajo listo para el Cotizador (siempre ahí, nunca en otra pestaña). */
 export function formDeIntent(i: PhotoIntent, business: Business): EntradaItem {
-  const nueva = (type: string, x: Partial<QuoterForm>): EntradaItem => ({ kind: 'form', label: i.label, form: { type, q: 1, km: DEFAULT_FORM.km, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, ...x } })
+  const nueva = (type: string, x: Partial<QuoterForm>): EntradaItem => ({ kind: 'form', label: i.label, form: nuevo({ type, q: 1, km: DEFAULT_FORM.km, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, ...x }) })
   switch (i.kind) {
     case 'product': return { kind: 'product', productId: i.product.id, q: i.q, label: i.label }
     case 'board': return nueva(BOARD_KEY, { board: i.board, q: i.q })
@@ -153,7 +154,7 @@ export function formDeIntent(i: PhotoIntent, business: Business): EntradaItem {
         const v = i.state.values
         return nueva(RECEPTION_KEY, { recep: { largo: (v.ancho || 2400) / 10, alto: (v.alto || 1100) / 10, fondo: (v.fondo || 600) / 10, retorno: (v.retorno || 0) / 10, cajoneras: v.cajoneras ?? 1, cajones: v.cajones || 3, led: v.led ?? 1, lambrin: v.lambrin !== 0 } })
       }
-      return { kind: 'form', label: i.label, form: formDeBase(i.state, business) }
+      return { kind: 'form', label: i.label, form: nuevo(formDeBase(sellarBase(i.state, 3), business)) }
     }
   }
 }

@@ -20,7 +20,7 @@ export type KitchenState = {
   /** La lista editada a mano; si falta, se reparte sola. */
   modules?: KModule[]
   /** 2 = los aparatos nunca se enciman con el esquinero ni la fila rebasa la pared (ver carpentry.ts). Sin esto, el reparto de siempre. */
-  tv?: 2
+  tv?: 2 | 3
 }
 
 export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'esquinero' | 'ajuste' | 'alacena' | 'torre'

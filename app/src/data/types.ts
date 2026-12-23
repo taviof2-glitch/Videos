@@ -531,6 +531,8 @@ export interface QuoteJob {
   cutDir?: 'auto' | 'largo' | 'ancho'
   /** Si las piezas se pueden girar en la hoja y en los retazos (si no se dice: sí, salvo color con veta). */
   rotate?: boolean
+  /** El acomodo con que se está cortando esta obra: se guarda con la primera marca para que las hojas ya no se muevan. */
+  sheetPlan?: import('./sheetPlan').SavedPlan & { /** La hoja y el disco de ese día: aunque cambien en «Mis costos», una obra empezada no se mueve. */ hoja?: import('./bases').SheetSpec }
   /** Avance de cada pieza del despiece (clave = número de etiqueta): 1 cortada, 2 enchapada, 3 armada. */
   pieceState?: Record<string, number>
   /** Pasos de la hoja de armado ya palomeados (su lugar en la lista, desde 0). */
@@ -621,8 +623,8 @@ export interface QuoterSnapshot {
   soloLineas?: true
   /** No lleva fondo trasero. */
   sinFondo?: boolean
-  /** 2 = se cotizó con las piezas corregidas (ver carpentry.ts). Sin esto, su despiece sale como siempre. */
-  tv?: 2
+  /** 2 = se cotizó con las piezas corregidas (ver carpentry.ts); 3 = además con el precio por metro (precioMetro.ts). Sin esto, su despiece y su precio salen como siempre. */
+  tv?: 2 | 3
   /** Tabla de picar (cm). */
   board?: import('./quoter').BoardSpec
   /** Tablas de melamina sueltas (cm). */
@@ -660,6 +662,8 @@ export interface QuoterSnapshot {
   mat?: string
   /** false si los demás muebles del proyecto no se suman al precio. */
   sumMore?: boolean
+  /** La distancia de la obra (km) que quitó un mueble de precio fijo: la toma el siguiente mueble que se elija. */
+  kmAntes?: number
   /** Si el boceto del mueble va dentro de la cotización que recibe el cliente (imagen y PDF). */
   sketch?: boolean
   /** Si salió de la pestaña Bases: el mueble, sus medidas y opciones (para volver a abrirlo ahí). */
@@ -668,6 +672,8 @@ export interface QuoterSnapshot {
   serv?: import('./services').ServState
   /** Si junta varias partidas (muebles de Bases y servicios). */
   parts?: import('./services').Part[]
+  /** El acomodo en hojas que se vio al cotizar (ver `sheetPlan.ts`): lo usan la lista de cortes, la obra, el .sct y la impresión si las piezas siguen iguales. */
+  sheetPlan?: import('./sheetPlan').SavedPlan
   cut?: { spec: import('./cutlist').CutSpec; /** Los demás muebles del proyecto, acomodados en las mismas hojas. */ more?: import('./cutlist').CutSpec[]; girar: boolean; pieces: import('./cutlist').Piece[] }
 }
 
@@ -800,6 +806,8 @@ export interface HouseLine {
   note: string
   /** Precio puesto a mano por pieza (centavos); si falta, lo calcula el cotizador. */
   manualCents?: number
+  /** 3 = con los precios por metro de hoy. Los renglones de antes no lo traen y se cobran como siempre. */
+  tv?: 3
   /** Cocina en L (1) o en U (2): esquinas que no se cobran dos veces. */
   corners?: number
   /** Cajas o paquetes en que se lleva (para las etiquetas). */

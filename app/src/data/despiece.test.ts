@@ -58,9 +58,11 @@ test('los retazos no se refilan: una pieza del tamaño justo del retazo sale de 
 
 test('las piezas se giran para caber en el retazo, salvo que se diga que no', () => {
   const pieces = [{ n: 'Tira', l: 125, a: 300, q: 1, e: '----' }]
-  const off = (rotate?: boolean) => workshop.cutPlan(undefined, business, { ...job, pieces, rotate, useOffcuts: [{ l: 125, a: 310, kind: 'tablero' }] } as QuoteJob, 'x').sheets.filter((s) => s.offcut)
-  expect(off()[0].steps[0]).toMatchObject({ w: 300, h: 125 })
-  expect(off(false)).toHaveLength(0)
+  const off = (l: number, a: number, rotate?: boolean) => workshop.cutPlan(undefined, business, { ...job, pieces, rotate, useOffcuts: [{ l, a, kind: 'tablero' }] } as QuoteJob, 'x').sheets.filter((s) => s.offcut)
+  expect(off(125, 310)[0].steps[0]).toMatchObject({ w: 300, h: 125 })
+  expect(off(310, 125, false)).toHaveLength(0)
+  // Sin girar, el largo del retazo es el que se escribió: en uno de 125 × 310 la pieza va como está.
+  expect(off(125, 310, false)[0].steps[0]).toMatchObject({ w: 125, h: 300 })
 })
 
 test('el despiece de la obra sale tal cual para SketchCut, con un archivo por retazo', () => {

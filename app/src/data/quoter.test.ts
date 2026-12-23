@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createBusiness } from './business'
-import { listContacts } from './contacts'
+import { calcBase, defaultOpts, defaultValues, templateOf } from './bases'
+import { getContact, listContacts } from './contacts'
 import { db } from './db'
 import { DEFAULT_SPECS, cutList, edgeMeters } from './cutlist'
 import { buildQuoteDoc } from './quote-document'
-import { projectExtras, setQuoteSketch, saveQuoteCut, calcQuote, measuredJob, medSummary, DEFAULT_DESK, DESK_KEY, deskJob, DEFAULT_CONFIG, DEFAULT_FORM, DEFAULT_TYPES, quoteMessage, quoterSettings, saveQuoterQuote, saveQuoterSettings } from './quoter'
+import { BOARD_KEY, lineOf, NIDO_KEY, noCaben, opcionesQueCuentan, PICNIC_KEY, RECEPTION_KEY, SIN_NOMBRE, TABLAS_KEY, TAPIZ_KEY, TARIMA_KEY, type QuoterForm, projectExtras, setQuoteSketch, saveQuoteCut, calcQuote, measuredJob, medSummary, DEFAULT_DESK, DESK_KEY, deskJob, DEFAULT_CONFIG, DEFAULT_FORM, DEFAULT_TYPES, quoteMessage, quoterSettings, saveQuoterQuote, saveQuoterSettings } from './quoter'
 import { getQuote, getQuoteItems, listQuotes } from './quotes'
 import type { Business } from './types'
 
@@ -115,6 +116,35 @@ describe('guardar como cotización de Conta', () => {
     await expect(saveQuoterQuote(biz, { ...DEFAULT_FORM, q: 0 }, x)).rejects.toThrow('mayor que cero')
     await expect(saveQuoterQuote(biz, { ...DEFAULT_FORM, type: 'no-existe' }, x)).rejects.toThrow('ya no existe')
     expect(await listQuotes(biz.id)).toEqual([])
+  })
+
+  it('sin nombre también se guarda si se pide: tres envíos usan un solo contacto', async () => {
+    const vacio = { ...x, customer: '', phone: '', sinNombre: true }
+    const qs = [await saveQuoterQuote(biz, DEFAULT_FORM, vacio), await saveQuoterQuote(biz, DEFAULT_FORM, vacio), await saveQuoterQuote(biz, DEFAULT_FORM, vacio)]
+    expect(await listQuotes(biz.id)).toHaveLength(3)
+    expect(new Set(qs.map((q) => q.contactId)).size).toBe(1)
+    expect((await listContacts(biz.id, 'customer')).map((c) => c.name)).toEqual([SIN_NOMBRE])
+  })
+
+  it('sin nombre pero con teléfono: el cliente se llama como el teléfono, y al ponerle nombre es el mismo', async () => {
+    const tel = { ...x, customer: '', phone: '378 123 4567', sinNombre: true }
+    const a = await saveQuoterQuote(biz, DEFAULT_FORM, tel), b = await saveQuoterQuote(biz, DEFAULT_FORM, { ...tel, phone: '3781234567' })
+    expect(b.contactId).toBe(a.contactId)
+    expect((await getContact(a.contactId))?.name).toBe('378 123 4567')
+    const c = await saveQuoterQuote(biz, DEFAULT_FORM, { ...tel, customer: 'Rosa', quoteId: a.id })
+    expect(c.contactId).toBe(a.contactId)
+    expect(await listContacts(biz.id, 'customer')).toMatchObject([{ name: 'Rosa', phone: '378 123 4567' }])
+  })
+
+  it('el teléfono de un cliente que ya existe usa a ese cliente, y actualizar sin nombre no le cambia el suyo', async () => {
+    const olga = await saveQuoterQuote(biz, DEFAULT_FORM, { ...x, customer: 'Olga', phone: '3781234567' })
+    expect((await saveQuoterQuote(biz, DEFAULT_FORM, { ...x, customer: '', phone: '378 123 4567', sinNombre: true })).contactId).toBe(olga.contactId)
+    expect((await saveQuoterQuote(biz, DEFAULT_FORM, { ...x, customer: '', phone: '', sinNombre: true, quoteId: olga.id })).contactId).toBe(olga.contactId)
+    // La genérica no se renombra: es de todas las que van sin nombre.
+    const g = await saveQuoterQuote(biz, DEFAULT_FORM, { ...x, customer: '', phone: '', sinNombre: true })
+    const eva = await saveQuoterQuote(biz, DEFAULT_FORM, { ...x, customer: 'Eva', phone: '', quoteId: g.id })
+    expect(eva.contactId).not.toBe(g.contactId)
+    expect((await getContact(g.contactId))?.name).toBe(SIN_NOMBRE)
   })
 })
 
@@ -460,5 +490,44 @@ describe('costos por trabajo', () => {
     const f = { type: 'tv', q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, med: DEFAULT_SPECS.tv }
     const q = await saveQuoterQuote(fresh, f, { customer: 'Ana', description: '', delivery: '', iva: false, ivaRate: 16, phone: '' })
     expect(q.subtotalCents).toBe(calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, f, [], { tv: { margen: 5 } }).priceCents)
+  })
+})
+
+describe('lo que se le dice al cliente es lo que se cobra', () => {
+  const say = (f: QuoterForm) => quoteMessage(biz, DEFAULT_CONFIG, DEFAULT_TYPES, f, calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, f), { ...x, customer: '' })
+  const con: Partial<QuoterForm> = { mat: 'MDF 15 mm', pint: true, suave: true }
+  it('un mueble con despiece no menciona pintado, material ni cierre: ahí no se cobran', () => {
+    const t = templateOf('comoda'), base = { key: t.key, values: defaultValues(t), opts: defaultOpts(DEFAULT_CONFIG, t) }
+    const b = calcBase(base, DEFAULT_CONFIG)
+    const f: QuoterForm = { ...DEFAULT_FORM, type: 'otro', q: 1, base, xmat: b.material, xhrs: b.hours, ...con }
+    expect(opcionesQueCuentan(DEFAULT_CONFIG, DEFAULT_TYPES, f)).toEqual({ mat: false, pint: false, suave: false, fondo: false })
+    for (const txt of [say(f), lineOf(DEFAULT_CONFIG, DEFAULT_TYPES, f).detail]) expect(txt).not.toMatch(/pintado|MDF|cierre suave/)
+  })
+  it('en cada trabajo, lo que no mueve el costo no se dice', () => {
+    for (const type of [...Object.keys(DEFAULT_TYPES), RECEPTION_KEY, TAPIZ_KEY, TARIMA_KEY, NIDO_KEY, PICNIC_KEY, TABLAS_KEY, BOARD_KEY, DESK_KEY]) {
+      const f: QuoterForm = { ...DEFAULT_FORM, type, q: 1, ...con }
+      const cost = (g: Partial<QuoterForm>) => calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, { ...f, ...g }, [{ n: 'MDF 15 mm', hoja: 900 }]).costCents
+      const dicho = say(f)
+      if (dicho.includes('acabado pintado')) expect(cost({ pint: false }), type).not.toBe(cost({}))
+      if (dicho.includes('cierre suave')) expect(cost({ suave: false }), type).not.toBe(cost({}))
+      if (dicho.includes('MDF 15 mm')) expect(cost({ mat: undefined }), type).not.toBe(cost({}))
+    }
+    // Donde sí se cobran, sí se dicen.
+    expect(say({ ...DEFAULT_FORM, ...con })).toMatch(/MDF 15 mm, acabado pintado, con cubierta, herrajes de cierre suave/)
+  })
+  it('sin nombre el saludo no dice «Cliente sin nombre» ni un teléfono', () => {
+    const r = calcQuote(DEFAULT_CONFIG, DEFAULT_TYPES, DEFAULT_FORM)
+    for (const customer of ['', SIN_NOMBRE, '378 123 4567']) expect(quoteMessage(biz, DEFAULT_CONFIG, DEFAULT_TYPES, DEFAULT_FORM, r, { ...x, customer })).toMatch(/^Hola, te comparto/)
+  })
+})
+
+describe('piezas que no caben en la hoja', () => {
+  it('se miden contra la hoja ya refilada y dicen cuál es', () => {
+    const p = (n: string, l: number, a: number, mdf?: boolean) => ({ n, l, a, ...(mdf && { mdf }) })
+    expect(noCaben(DEFAULT_CONFIG, [p('Costado', 2420, 1200), p('Fondo', 2440, 1220, true)])).toEqual([])
+    expect(noCaben(DEFAULT_CONFIG, [p('Costado', 2600, 580)])).toEqual(['Costado (260 × 58 cm)'])
+    // Con veta no se puede acostar.
+    expect(noCaben(DEFAULT_CONFIG, [p('Puerta', 600, 2000)])).toEqual([])
+    expect(noCaben(DEFAULT_CONFIG, [p('Puerta', 600, 2000)], true)).toHaveLength(1)
   })
 })

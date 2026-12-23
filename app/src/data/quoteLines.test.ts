@@ -3,7 +3,7 @@ import { createBusiness } from './business'
 import { db } from './db'
 import { baseTitle, calcBase, defaultOpts, defaultValues, initialBase, templateOf } from './bases'
 import { packageLines, PACKAGES } from './packages'
-import { calcQuote, DEFAULT_CONFIG, DEFAULT_TYPES, displayName, lineOf, qtyText, quoteMessage, saveQuoterQuote, TAPIZ_KEY, type QuoterForm } from './quoter'
+import { calcQuote, conId, sumaCostos, DEFAULT_CONFIG, DEFAULT_TYPES, displayName, lineOf, qtyText, quoteMessage, saveQuoterQuote, TAPIZ_KEY, type QuoterForm } from './quoter'
 import { getQuoteItems } from './quotes'
 import { tapizOf } from './tapiz'
 import type { Business } from './types'
@@ -103,5 +103,32 @@ describe('muebles de Bases en la cotización del cliente', () => {
 describe('cantidades con su unidad', () => {
   it('en singular o plural, venga como venga guardada la unidad', () => {
     expect([qtyText(1, 'juegos'), qtyText(2, 'juego'), qtyText(2, 'juegos'), qtyText(1, 'piezas'), qtyText(3, 'metros lineales')]).toEqual(['1 juego', '2 juegos', '2 juegos', '1 pieza', '3 metros lineales'])
+  })
+})
+
+describe('piso y anticipo con varios productos', () => {
+  const cfg = DEFAULT_CONFIG, l1 = conId(lineOf(cfg, DEFAULT_TYPES, sillas)), l2 = conId(lineOf(cfg, DEFAULT_TYPES, { ...banca, km: 0 }))
+  it('suman los 3 renglones, también cuando la cotización lleva solo la lista', () => {
+    const r = calcQuote(cfg, DEFAULT_TYPES, banca)
+    expect(l1.id).toBeTruthy()
+    expect(l1.materialCents).toBe(calcQuote(cfg, DEFAULT_TYPES, sillas).materialCents)
+    expect(sumaCostos(r, { lines: [l1, l2] })).toEqual({ costCents: r.costCents + l1.costCents + l2.costCents, materialCents: r.materialCents + l1.materialCents! + l2.materialCents! })
+    expect(sumaCostos(r, { lines: [l1, l2], soloLineas: true })).toEqual({ costCents: l1.costCents + l2.costCents, materialCents: l1.materialCents! + l2.materialCents! })
+  })
+  it('el anticipo guardado y el del mensaje cubren el material de los 3', async () => {
+    // Material caro contra un precio bajo: el 50 % no alcanza y manda el material de todos.
+    const caro = { ...l1, priceCents: 300000, materialCents: 280000 }, otro = { ...l2, priceCents: 200000, materialCents: 190000 }
+    const r = calcQuote(cfg, DEFAULT_TYPES, banca), mat = r.materialCents + 470000
+    const q = await saveQuoterQuote(biz, banca, { ...x, lines: [caro, otro] })
+    expect(mat).toBeGreaterThan(q.totalCents / 2)
+    expect(q.advanceCents).toBe(Math.ceil(mat / 10000) * 10000)
+    expect(quoteMessage(biz, cfg, DEFAULT_TYPES, banca, r, { ...x, lines: [caro, otro] })).toContain(`Anticipo para iniciar: $${(q.advanceCents! / 100).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`)
+    const solo = await saveQuoterQuote(biz, banca, { ...x, lines: [caro, otro], soloLineas: true })
+    expect(solo.advanceCents).toBe(470000)
+  })
+  it('los renglones guardados antes (sin su material) dejan el anticipo como estaba', async () => {
+    const { materialCents: _m, id: _i, ...viejo } = l1
+    const q = await saveQuoterQuote(biz, banca, { ...x, lines: [viejo], soloLineas: true })
+    expect(q.advanceCents).toBe(Math.round((q.totalCents * cfg.anticipo) / 100))
   })
 })

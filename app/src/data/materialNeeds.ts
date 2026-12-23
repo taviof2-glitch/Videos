@@ -5,14 +5,16 @@ import { calcBase, type BaseState } from './bases'
 import { listContacts } from './contacts'
 import { addDays } from './dates'
 import { listJobs, type JobItem } from './jobs'
-import { shoppingList, type ShoppingItem } from './jobProfit'
+import { hardwareItems, type ShoppingItem } from './jobProfit'
+import { cutList } from './cutlist'
+import { newSheets, quoteBases } from './workshop'
 import { bestPrice, listMaterials } from './materials'
 import { findMaterial, withColor, withColorName } from './materialUse'
 import { sameUnit } from './quantity'
 import { listQuotes } from './quotes'
 import { tarimaItems } from './tarima'
 import { anuncioItems } from './anuncio'
-import { jobOf, quoterSettings, RECEPTION_KEY, receptionState, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import { cutSpecOf, jobOf, quoterSettings, RECEPTION_KEY, TAPIZ_KEY, TARIMA_KEY, ANUNCIO_KEY, type QuoterConfig, type QuoterForm } from './quoter'
 import { tapiz, type TapizSpec } from './tapiz'
 import type { Business, Contact, Quote, WorkMaterial } from './types'
 
@@ -60,35 +62,38 @@ export function tapizItems(spec: TapizSpec, cfg: QuoterConfig, n = 1): ShoppingI
 export type NeedItem = ShoppingItem & { /** Calculado por metro (sin medidas), aproximado. */ est?: boolean; /** Material del taller elegido a mano. */ materialId?: string; /** Color de la cotización, para los tableros que no dicen el suyo. */ color?: string }
 
 /**
- * Todo lo que lleva una cotización: su despiece del Cotizador, los muebles de Bases (sueltos o en partidas) y, si se
- * cotizó por metro sin medidas, un estimado con lo que lleva ese trabajo por unidad (hojas, fondo, herrajes).
+ * Todo lo que lleva una cotización, sumando todos sus productos: las hojas que corta la obra, los herrajes de cada mueble y,
+ * de lo cotizado por metro sin medidas, un estimado con lo que lleva ese trabajo por unidad.
  */
 export function quoteItems(q: Quote, business: Business): NeedItem[] {
   const s = q.quoter
   if (!s) return []
   const { cfg, types } = quoterSettings(business)
-  const items: NeedItem[] = [...shoppingList(q, cfg)]
-  if (s.base) items.push(...baseItems(s.base, cfg))
-  if (s.type === RECEPTION_KEY && s.recep) items.push(...baseItems(receptionState(s.recep, cfg, s.q, s.suave), cfg))
-  for (const p of s.parts ?? []) if (p.base) items.push(...baseItems(p.base, cfg))
-  if (s.type === TAPIZ_KEY && s.tapiz) items.push(...tapizItems(s.tapiz, cfg, s.q || 1))
-  for (const l of s.lines ?? []) if (l.form.type === TAPIZ_KEY && l.form.tapiz) items.push(...tapizItems(l.form.tapiz, cfg, l.q || 1))
-  if (s.type === TARIMA_KEY && s.tarima) items.push(...tarimaItems(s.tarima, cfg, s.q || 1))
-  for (const l of s.lines ?? []) if (l.form.type === TARIMA_KEY && l.form.tarima) items.push(...tarimaItems(l.form.tarima, cfg, l.q || 1))
-  if (s.type === ANUNCIO_KEY && s.anuncio) items.push(...anuncioItems(s.anuncio, s.q || 1))
-  for (const l of s.lines ?? []) if (l.form.type === ANUNCIO_KEY && l.form.anuncio) items.push(...anuncioItems(l.form.anuncio, l.q || 1))
-  if (!items.length) {
-    const t = jobOf(types, s as unknown as QuoterForm, cfg)
-    const n = Math.max(0, s.q || 0)
-    const add = (name: string, per: number, unit: string, whole = true) => { const v = per * n; if (v > 0) items.push({ name, qty: whole ? Math.ceil(v - 1e-9) : r1(v), unit, est: true }) }
-    if (t) {
-      add(s.mat ? `${s.mat} (${cfg.esp} mm)` : `Hoja de melamina de ${cfg.esp} mm`, t.h * (1 + cfg.desp / 100), 'hojas')
-      if (!s.sinFondo) add('Hoja de fondo de 3 mm', t.f, 'hojas')
-      add('Bisagras', t.b, 'piezas')
-      add('Correderas', t.c, 'pares')
-      add('Jaladeras', t.j, 'piezas')
-    }
+  const sinHojas = (l: ShoppingItem[]) => l.filter((i) => i.unit !== 'hojas')
+  // Las hojas de todos los productos juntos, como los corta la obra; los herrajes, de cada mueble.
+  const items: NeedItem[] = [...newSheets(q, business)]
+  if (s.cut) items.push(...hardwareItems([s.cut.spec, ...(s.cut.more ?? [])], s.cut.pieces, cfg))
+  for (const b of quoteBases(q, cfg)) items.push(...sinHojas(baseItems(b, cfg)))
+  const add = (name: string, per: number, n: number, unit: string, whole = true) => { const v = per * n; if (v > 0) items.push({ name, qty: whole ? Math.ceil(v - 1e-9) : r1(v), unit, est: true }) }
+  const propio = (f: QuoterForm, principal: boolean) => {
+    const n = f.q || 1
+    if (f.type === TAPIZ_KEY && f.tapiz) return void items.push(...tapizItems(f.tapiz, cfg, n))
+    if (f.type === TARIMA_KEY && f.tarima) return void items.push(...tarimaItems(f.tarima, cfg, n))
+    if (f.type === ANUNCIO_KEY && f.anuncio) return void items.push(...anuncioItems(f.anuncio, n))
+    if (f.base || f.parts?.length || f.type === RECEPTION_KEY) return
+    const spec = principal ? s.cut?.spec : cutSpecOf(types, f, cfg.esp)
+    if (spec) { if (!principal) items.push(...hardwareItems([spec], cutList(spec), cfg)); return }
+    // Por metro, sin medidas: un estimado con lo que lleva ese trabajo por unidad.
+    const t = jobOf(types, f, cfg), q0 = Math.max(0, f.q || 0)
+    if (!t) return
+    add(f.mat ? `${f.mat} (${cfg.esp} mm)` : `Hoja de melamina de ${cfg.esp} mm`, t.h * (1 + cfg.desp / 100), q0, 'hojas')
+    if (!f.sinFondo) add('Hoja de fondo de 3 mm', t.f, q0, 'hojas')
+    add('Bisagras', t.b, q0, 'piezas')
+    add('Correderas', t.c, q0, 'pares')
+    add('Jaladeras', t.j, q0, 'piezas')
   }
+  if (!s.soloLineas) propio(s as unknown as QuoterForm, true)
+  for (const l of s.lines ?? []) propio(l.form, false)
   return withColor(items, q.color)
 }
 

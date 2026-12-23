@@ -64,7 +64,7 @@ export function byRoom(business: Business, lines: HouseLine[]): { room: string; 
     let g = out.find((x) => x.room.toLowerCase() === room.toLowerCase())
     if (!g) out.push((g = { room, lines: [], cents: 0 }))
     g.lines.push(l)
-    if (l.on) g.cents += linePrice(business, l).cents
+    if (l.on) g.cents += linePrice(business, l, lines).cents
   }
   return out
 }
@@ -97,7 +97,7 @@ export function multiHouse(business: Business, lines: HouseLine[], casas: number
   const gross = one * n
   const total = Math.round(gross * (1 - Math.max(0, descPct) / 100))
   let hours = 0, material = 0
-  for (const l of on) { const c = lineCost(business, l); hours += c.hours; material += c.materialCents }
+  for (const l of on) { const c = lineCost(business, l, on); hours += c.hours; material += c.materialCents }
   const { cfg } = quoterSettings(business)
   const perWeek = Math.max(1, (cfg.hDia || 8) * 6)
   return { oneCents: one, totalCents: total, savedCents: gross - total, materialCents: material * n, hours: Math.round(hours * n), weeks: Math.round(((hours * n) / perWeek) * 10) / 10 }
@@ -122,7 +122,7 @@ export function installPlan(business: Business, lines: HouseLine[], start: strin
   const cap = Math.max(1, hoursPerDay)
   for (const g of byRoom(business, lines.filter((l) => l.on))) {
     for (const l of g.lines) {
-      const h = Math.max(0.5, Math.round(lineCost(business, l).hours * (installPct / 100) * 10) / 10)
+      const h = Math.max(0.5, Math.round(lineCost(business, l, lines).hours * (installPct / 100) * 10) / 10)
       if (cur.lines.length && cur.hours + h > cap) {
         days.push(cur)
         date = work(addDays(date, 1))

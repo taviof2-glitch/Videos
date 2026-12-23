@@ -1,6 +1,7 @@
 // La ficha: lo que el asistente entendió de una frase («clóset de 2.40 con 6 cajones»). El modelo solo dice qué mueble es y
 // qué se dijo; aquí se convierten las unidades, se reparten cajones y puertas, se revisan los rangos y sale el precio.
-import { calcBase, clampCounts, defaultOpts, defaultValues, fieldIssues, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, TEMPLATES, templateOf, type BaseState } from './bases'
+import { nuevo, sellar } from './carpentry'
+import { calcBase, clampCounts, defaultOpts, defaultValues, fieldIssues, closetDe, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, TEMPLATES, templateOf, type BaseState } from './bases'
 import { closetLayout, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
 import { DEFAULT_KITCHEN, MAX_WALL, MIN_WALL, walls, type Forma, type KitchenState } from './kitchen'
 import { DEFAULT_BASE } from './nido'
@@ -8,11 +9,15 @@ import { DEFAULT_PICNIC } from './picnic'
 import { DEFAULT_TAPIZ, tapizOf, TAPIZ_KINDS, type TapizKind } from './tapiz'
 import { DEFAULT_TARIMA, tarimaOf, TARIMA_KINDS, type TarimaKind } from './tarima'
 import {
-  ANUNCIO_KEY, BOARD_KEY, BUILTIN_MEASURED, DEFAULT_BOARD, DEFAULT_DESK, DEFAULT_FORM, DEFAULT_RECEPTION, DEFAULT_SIMPLE, DEFAULT_TABLAS, DESK_KEY, displayName, displayQty, DOOR_KEY,
+  ANUNCIO_KEY, BOARD_KEY, BUILTIN_MEASURED, DEFAULT_BOARD, DEFAULT_DESK, DEFAULT_FORM, DEFAULT_RECEPTION, DEFAULT_SIMPLE, DEFAULT_TABLAS, closetDeMedidas, DESK_KEY, displayName, displayQty, DOOR_KEY,
   lineOf, MEASURED_KIND, NIDO_KEY, PICNIC_KEY, quoterSettings, RECEPTION_KEY, SIMPLE_KEY, TABLAS_KEY, TAPIZ_KEY, TARIMA_KEY, type QuoterForm, type ReceptionSpec,
 } from './quoter'
 import { formatMoney } from './money'
+import { learnKey } from './priceLearning'
 import type { EntradaItem } from './quoteInbox'
+import { closetCompleto } from './precioMetro'
+import { listQuotes } from './quotes'
+import type { QLine } from './quoter'
 import { calcService, isOn, serviceDefaults, SERVICES } from './services'
 import type { Business, Product } from './types'
 
@@ -268,7 +273,7 @@ type Abierto = {
 export function formDeBase(state: BaseState, business: Pick<Business, 'quoter'>, km = DEFAULT_FORM.km): QuoterForm {
   const { cfg } = quoterSettings(business)
   const br = calcBase(state, cfg)
-  return { type: 'otro', q: 1, km: templateOf(state.key).ref ? 0 : km, suave: state.opts.suave, pint: false, cub: false, xmat: br.material, xhrs: br.hours, base: state }
+  return { type: 'otro', q: 1, km: templateOf(state.key).ref ? 0 : km, suave: state.opts.suave, pint: false, cub: false, xmat: br.material, xhrs: br.hours, base: state, ...(state.opts.tv && { tv: state.opts.tv }) }
 }
 
 /** Un servicio como trabajo del Cotizador. */
@@ -628,17 +633,69 @@ const productoDe = (clave: string, products: Product[]) => {
   return clave.startsWith('prod_') ? (id.length >= 6 ? vivos.find((p) => p.id.replace(/[^a-z0-9]/gi, '').toLowerCase().startsWith(id)) : undefined) : vivos.find((p) => p.name.trim().toLowerCase() === clave.trim().toLowerCase())
 }
 
+/** Una parte del mueble: «nicho abierto en medio» o «un módulo sin puertas» no dejan abierto el mueble completo. */
+const PARTE = /(?<![a-z])(?:nichos?|modulos?|espacios?|huecos?|repisas?|entrepanos?|partes?|seccion(?:es)?|torres?|cubos?|areas?|lados?|extremos?|esquinas?|centro|compartimentos?|zapateras?|maleteros?|costados?|divisiones|division|cajon(?:es)?|puertas?)(?![a-z])/
+const NUMEROS: Record<string, number> = { un: 1, una: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10 }
+/**
+ * Lo que dice un texto escrito a mano de las puertas y los cajones: «abierto», «sin puertas», «con 2 puertas», «sin cajones».
+ * `resto`: el texto sin esas palabras. `abierto`: las puertas se quitaron por esa palabra; `con`: dijo que sí lleva puertas.
+ */
+export function leerPuertas(texto: string): { puertas?: number; cajones?: number; abierto?: boolean; con?: boolean; resto: string } {
+  const out: { puertas?: number; cajones?: number; abierto?: boolean; con?: boolean } = {}
+  const partes = llanito(texto).split(/([,;:\n]|\.(?!\d)|(?<![a-z])(?:y|pero)(?![a-z]))/)
+  const resto = partes.map((t0) => {
+    let t = t0.replace(/(?<![a-z0-9.])(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s*(puerta|cajon)(?:e?s)?(?![a-z0-9])/g, (_, n: string, q: string) => { out[q === 'puerta' ? 'puertas' : 'cajones'] ??= NUMEROS[n] ?? Number(n); return ' ' })
+    const parte = (antes: string) => PARTE.test(antes)
+    t = t.replace(/(?<![a-z])(?:sin|no\s+(?:quiero|lleva|lleve)(?:\s+con)?)\s+(?:las\s+|los\s+)?(puertas?|cajon(?:es)?)(?![a-z])/g, (_, q: string, i: number, s: string) => { if (!parte(s.slice(0, i))) out[q.startsWith('p') ? 'puertas' : 'cajones'] ??= 0; return ' ' })
+    t = t.replace(/(?<![a-z])con\s+(?:las\s+|sus\s+|los\s+)?(puertas?|cajon(?:es)?)(?![a-z])/g, (_, q: string, i: number, s: string) => { if (q.startsWith('p') && !parte(s.slice(0, i))) out.con = true; return ' ' })
+    return t.replace(/(?<![a-z])abiert[oa]s?(?![a-z])/g, (_, i: number, s: string) => { if (!parte(s.slice(0, i))) out.abierto = true; return ' ' })
+  }).join('')
+  // Decir que lleva puertas pesa más que un «abierto» suelto.
+  const abierto = !!out.abierto && !out.con && out.puertas === undefined
+  return { ...(out.puertas !== undefined ? { puertas: out.puertas } : abierto && { puertas: 0 }), ...(out.cajones !== undefined && { cajones: out.cajones }), ...(abierto && { abierto }), ...(out.con && { con: true }), resto }
+}
+const llanito = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+
+/** Lo que escribió el cliente («lo quiero abierto», «con 2 puertas»), como datos del mueble. */
+export function datosDeNota(nota: string): FichaDato[] {
+  const { puertas, cajones, abierto } = leerPuertas(nota)
+  const pz = (campo: string, valor: number | undefined, dicho: string): FichaDato[] => (valor === undefined ? [] : [{ campo, valor, unidad: 'pieza', dicho, origen: 'dicho' }])
+  return [...pz('puertas', puertas, abierto ? 'abierto' : puertas === 0 ? 'sin puertas' : `${puertas} puertas`), ...pz('cajones', cajones, cajones === 0 ? 'sin cajones' : `${cajones} cajones`)]
+}
+
+/**
+ * Un clóset del que no se dijo si lleva puertas va completo, como lo cobra el dueño: puertas en todo el frente y sus cajones
+ * por metro. «Abierto», «sin puertas» o un número se respetan. `ofrece`: las puertas que se pusieron solas (se ofrece quitarlas)
+ * o que se quitaron por decir «abierto» (se ofrece ponerlas).
+ */
+function closetPorDecir(m: FichaMueble, clave: string, datos: Dicho[], mueble: number, base: QuoterForm, business: Business): { datos: Dicho[]; ofrece?: 'sin' | 'con'; completas: number } | undefined {
+  if (!['cot_closet', 'closet', 'ropero', 'closet_corredizo'].includes(clave)) return undefined
+  const p = ponerDatos(base, datos, mueble, business), v = p?.form.med ? closetDeMedidas(p.form.med) : p?.form.base && closetDe(p.form.base)
+  if (!p || !v) return undefined
+  const dicho = leerPuertas([...m.detalles, ...m.datos.map((d) => d.dicho)].join(', ')), abierto = dicho.puertas === 0
+  const cuantas = p.puestos.includes('puertas'), tipo = clave === 'closet_corredizo' || p.puestos.some((k) => k.startsWith('corrediza'))
+  const todo = closetCompleto({ ...v, puertas: 1 }, quoterSettings(business).cfg)
+  // Los cajones van parejos por torre: los del metro o, si no salen, los más cercanos hacia abajo.
+  const largo = v.ancho / 10
+  let cajones = todo.cajones
+  while (cajones > 0 && clave === 'cot_closet' && repartir(clave, { largo, torres: p.valores.torres }, { cajones }).aviso?.includes('quedan')) cajones--
+  if (clave === 'closet') cajones -= cajones % Math.max(1, p.valores.torres)
+  const pz = (campo: string, valor: number): Dicho => ({ campo, valor, unidad: 'pieza' })
+  const ofrece = dicho.abierto && !p.valores.puertas ? 'con' as const : !cuantas && !tipo && !abierto && !dicho.con ? 'sin' as const : undefined
+  return { completas: todo.puertas, ...(ofrece && { ofrece }), datos: [...(cuantas || (tipo && clave !== 'cot_closet') ? [] : [pz('puertas', abierto ? 0 : todo.puertas)]), ...(p.puestos.includes('cajones') ? [] : [pz('cajones', cajones)])] }
+}
+
 /** Lo que se puso, en palabras: «ancho 2.40 m, 6 cajones, corredizas». */
 function enPalabras(p: Puesto): string {
   const out: string[] = []
   for (const k of p.puestos) {
     const c = p.campos.find((x) => x.k === k)
     if (!c || k === 'cantidad') continue
-    const n = p.valores[k]
+    const n = p.valores[k], cosa = c.label.toLowerCase().replace(/^puertas abatibles$/, 'puertas')
     if (n === undefined) continue
     if (c.choices === SINO || (c.choices?.length === 2 && c.choices.every(([x]) => x === 0 || x === 1))) out.push(n ? c.label.toLowerCase() : `sin ${c.label.toLowerCase()}`)
     else if (c.choices) out.push(`${c.label.toLowerCase()}: ${(c.choices.find(([x]) => x === n)?.[1] ?? n).toString().toLowerCase()}`)
-    else if (c.u === 'n') out.push(n === 0 ? `sin ${c.label.toLowerCase()}` : n === 1 ? `1 ${c.label.toLowerCase().replace(/ones$/, 'ón').replace(/s$/, '')}` : `${quita0(n)} ${c.label.toLowerCase()}`)
+    else if (c.u === 'n') out.push(n === 0 ? `sin ${cosa}` : n === 1 ? `1 ${cosa.replace(/ones$/, 'ón').replace(/s$/, '')}` : `${quita0(n)} ${cosa}`)
     else out.push(`${c.label.toLowerCase()} ${medidaTexto(Math.round(n * FACTOR[c.u]))}`)
   }
   return out.join(', ')
@@ -678,7 +735,8 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
       return
     }
     if (!c0) { avisos.push({ mueble: i, nivel: 'error', texto: `No reconocí «${m.clave.replace(/^(cot|srv|prod)_/, '').replace(/_/g, ' ')}».` }); return }
-    let datos = m.datos
+    // «Nicho abierto» no es un clóset sin puertas, aunque quien leyó el mensaje lo haya puesto como 0 puertas.
+    let datos = m.datos.filter((d) => !(d.campo === 'puertas' && d.valor === 0 && /abiert|sin\s+(las\s+)?puerta/i.test(d.dicho) && leerPuertas(d.dicho).puertas === undefined))
     // La cocina se dice con sus paredes: con dos es en L y con tres en U, salvo que se diga otra cosa.
     if (c0 === 'cocina' && !datos.some((d) => d.campo === 'forma')) {
       const n = datos.some((d) => /^(paredC|c)$/i.test(d.campo)) ? 3 : datos.some((d) => /^(paredB|b)$/i.test(d.campo)) ? 2 : 1
@@ -688,10 +746,18 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
     const clave = elegirClave(c0, datos, business, usados)
     const base = formInicial(clave, business)!
     const conQ: Dicho[] = m.cantidad > 1 && !datos.some((d) => d.campo === 'cantidad') ? [...datos, { campo: 'cantidad', valor: m.cantidad, unidad: 'pieza' }] : datos
-    const p = ponerDatos(base, conQ, i, business)
+    const closet = closetPorDecir(m, clave, conQ, i, base, business)
+    const p = ponerDatos(base, [...conQ, ...(closet?.datos ?? [])], i, business)
     if (!p) return
+    if (closet) {
+      // De los cajones que nadie pidió no se avisa cómo se repartieron.
+      if (closet.datos.some((d) => d.campo === 'cajones')) p.avisos = p.avisos.filter((a) => a.campo || !/cajones/i.test(a.texto))
+      if (closet.ofrece === 'con') p.preguntas.push({ texto: 'Va abierto, sin puertas. ¿Lo quieres con puertas?', botones: [{ texto: 'Con puertas', cambios: [{ mueble: i, campo: 'puertas', op: 'poner', valor: closet.completas, unidad: 'pieza' }] }] })
+      if (closet.ofrece === 'sin') p.preguntas.push({ texto: `Va completo: ${enPalabras({ ...p, puestos: ['puertas', 'cajones'] }).replace(', ', ' y ')}. ¿Lo quieres abierto?`, botones: [{ texto: 'Sin puertas', cambios: [{ mueble: i, campo: 'puertas', op: 'poner', valor: 0, unidad: 'pieza' }] }] })
+    }
     const ac = ponerAcabado(p.form, m.color, m.material, business)
-    p.form = ac.form
+    // Es un mueble nuevo: piezas corregidas y precios de hoy (el que se dice es el que saldrá en el Cotizador).
+    p.form = nuevo(ac.form)
     puestos[i] = p
     avisos.push(...p.avisos); preguntas.push(...p.preguntas)
     if (f.cliente.km !== undefined) p.form = { ...p.form, km: f.cliente.km }
@@ -702,6 +768,7 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
     if (nota.length) desc.push(f.muebles.length > 1 ? `${nombre}: ${nota.join(', ')}` : nota.join(' · '))
     const origen: Record<string, Origen> = {}
     for (const d of datos) { const c2 = buscaCampo(p.campos, d.campo); if (c2 && p.puestos.includes(c2.k)) origen[c2.k] = d.origen }
+    for (const d of closet?.datos ?? []) origen[d.campo] = 'calculado'
     const line = lineOf(cfg, types, p.form, mats, over)
     precioCents += line.priceCents
     const q = displayQty(p.form), dicho = enPalabras(p)
@@ -764,7 +831,7 @@ export function aplicarCambios(actual: QuoterForm, cambios: FichaCambio[], busin
   }
   if (color) antesDespues.push(`Color: ${color}`)
   if (material) antesDespues.push(`Material: ${material}`)
-  return { form: ac.form, antesDespues, avisos, ...(ac.nota.length && { desc: ac.nota.join(' · ') }), ...(p.preguntas.length && { preguntas: p.preguntas }) }
+  return { form: actual.tv ? sellar(ac.form, actual.tv) : ac.form, antesDespues, avisos, ...(ac.nota.length && { desc: ac.nota.join(' · ') }), ...(p.preguntas.length && { preguntas: p.preguntas }) }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -779,6 +846,51 @@ export function fichaDeForm(form: QuoterForm, business: Business): string {
   if (!a) return ''
   const { cfg, types } = quoterSettings(business)
   return `${a.clave} (${displayName(types, form, cfg)}): ${a.campos.filter((c) => a.valores[c.k] !== undefined).map((c) => `${c.k}=${quita0(a.valores[c.k])}${c.u === 'n' ? '' : c.u}`).join(', ')}`
+}
+
+/** Los campos de una clave con su valor de siempre, para la lista que lee quien ve la foto. */
+export function camposDe(clave: string, business: Business): { k: string; label: string; def: number; choices?: [number, string][] }[] {
+  const f = formInicial(clave, business), a = f && abrir(f, business)
+  return (a?.campos ?? []).filter((c) => c !== CANTIDAD).map((c) => ({ k: c.k, label: `${c.label}${c.u === 'n' ? '' : ` (${c.u})`}`, def: Math.round((a!.valores[c.k] ?? 0) * 100) / 100, ...(c.choices && { choices: c.choices }) }))
+}
+
+/** Un trabajo que ya tiene su precio a la vista (los muebles de un plano). `form`: con qué se calculó; sin él, el precio se puso a mano. */
+export type Renglon = { nombre: string; cents: number; q: number; form?: QuoterForm }
+/**
+ * Los renglones de un plano para el Cotizador, cada uno con el precio que se veía: en pantalla queda el primero cuyo precio
+ * sale igual del cálculo y los demás van en la lista tal cual. `undefined` si ninguno tiene precio.
+ */
+export function renglonesAEntrada(rs: Renglon[], business: Business): { items: EntradaItem[]; lines?: QLine[]; avisos: FichaAviso[]; precioVistoCents: number } | undefined {
+  const { cfg, types, mats, over } = quoterSettings(business)
+  const con = rs.filter((r) => r.cents > 0)
+  if (!con.length) return undefined
+  const aMano = (q: number): QuoterForm => ({ type: 'otro', q, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0 })
+  const todos = con.map((r) => { const form = nuevo({ ...(r.form ?? aMano(r.q)), km: 0 }); return { r, form, line: lineOf(cfg, types, form, mats, over) } })
+  const en = todos.findIndex((x) => x.r.form && x.line.priceCents === x.r.cents)
+  const lines = todos.filter((_, i) => i !== en).map(({ r, line }): QLine => ({ ...line, name: r.nombre, priceCents: r.cents, ...(!r.form && { detail: '', costCents: 0, materialCents: 0, hours: 0 }) }))
+  return {
+    // Si todos traen precio puesto a mano, no hay mueble que poner en pantalla: van todos en la lista.
+    items: en >= 0 ? [{ kind: 'form', form: todos[en].form, label: todos[en].r.nombre }] : [{ kind: 'product', productId: 'plano', q: 1, label: con[0].nombre }],
+    ...(lines.length && { lines }), precioVistoCents: con.reduce((s, r) => s + r.cents, 0),
+    avisos: [{ mueble: 0, nivel: 'info', texto: 'Va sin flete: si la obra está lejos, pon los kilómetros.' }, ...rs.filter((r) => !(r.cents > 0)).map((r) => ({ mueble: 0, nivel: 'revisar' as const, texto: `«${r.nombre}» no tiene precio: no lo pasé.` }))],
+  }
+}
+
+/** Los muebles que se pueden cotizar por su nombre, para el buscador. */
+export function mueblesConNombre(business: Business): { clave: string; nombre: string }[] {
+  const { types } = quoterSettings(business)
+  const claves = [...TEMPLATES.filter((t) => t.key !== 'disenador').map((t) => t.key), BOARD_KEY, ...Object.keys(types).filter((k) => k !== 'otro').map((k) => `cot_${k}`), ...[...Object.keys(BUILTIN_MEASURED), DESK_KEY, SIMPLE_KEY, PICNIC_KEY, NIDO_KEY, TAPIZ_KEY, TARIMA_KEY].filter((k) => !(k in types)).map((k) => `cot_${k}`)]
+  return claves.flatMap((clave) => {
+    const t = TEMPLATES.find((x) => x.key === clave), f = t ? undefined : formInicial(clave, business)
+    return t ? [{ clave, nombre: t.name }] : f ? [{ clave, nombre: displayName(types, f, quoterSettings(business).cfg) }] : []
+  })
+}
+
+/** Cuántas cotizaciones guardadas hay de cada mueble: con eso se escoge entre despiece exacto y por medidas (7.4). */
+export async function usadosDe(businessId: string): Promise<Record<string, number>> {
+  const usados: Record<string, number> = {}
+  for (const q of await listQuotes(businessId)) if (q.quoter) { const k = learnKey(q.quoter); usados[k] = (usados[k] ?? 0) + 1 }
+  return usados
 }
 
 /** Las claves del catálogo con sus campos, cortitas, para el resumen que lee el asistente. */

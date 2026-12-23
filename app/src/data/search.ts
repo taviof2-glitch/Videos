@@ -1,5 +1,5 @@
 // Buscador general: clientes, proveedores, cotizaciones, obras, ventas, pedidos, productos y citas por nombre,
-// teléfono, folio o concepto. Sin acentos ni mayúsculas.
+// teléfono, folio o concepto. Sin acentos ni mayúsculas. También los muebles que se cotizan, ya con su precio.
 import { formatTime } from './agenda'
 import { dayKey, formatDay, formatDayLong } from './dates'
 import { db } from './db'
@@ -7,9 +7,11 @@ import { docNumber } from './folio'
 import { listJobs, STAGE_LABEL } from './jobs'
 import { formatMoney } from './money'
 import { ORDER_STATUS_LABEL } from './orders'
+import { datosDeNota, leerPuertas, mueblesConNombre, resolverFicha, usadosDe, type FichaDato } from './ficha'
+import type { QuoteInbox } from './quoteInbox'
 import type { Business } from './types'
 
-export type Hit = { kind: 'cliente' | 'proveedor' | 'cotización' | 'obra' | 'venta' | 'gasto' | 'pedido' | 'producto' | 'cita'; title: string; detail: string; to: string; date?: string }
+export type Hit = { kind: 'cotizar' | 'cliente' | 'proveedor' | 'cotización' | 'obra' | 'venta' | 'gasto' | 'pedido' | 'producto' | 'cita'; title: string; detail: string; to: string; date?: string; /** Un mueble ya armado: se deja en el buzón del Cotizador al tocarlo. */ entrada?: Omit<QuoteInbox, 'v' | 'id' | 'at'> }
 
 export const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
@@ -20,6 +22,63 @@ export function matches(query: string, ...fields: (string | undefined)[]): boole
   const hay = norm(fields.filter(Boolean).join(' '))
   const digits = hay.replace(/[^\d]/g, '')
   return words.every((w) => hay.includes(w) || (/^\d{3,}$/.test(w) && digits.includes(w)))
+}
+
+/** Otras palabras con las que se busca un mueble. */
+const OTRAS: Record<string, string> = {
+  cot_closet: 'ropero armario vestidor guardarropa', ropero: 'armario guardarropa', buro: 'mesita de noche', comoda: 'cajonera gavetero', tv: 'tele television', cot_tv: 'tele television', librero: 'estante repisero', cot_librero: 'estante repisero',
+  litera: 'camas dobles', cocina: 'cocina integral gabinetes', alacena: 'gabinete alto', barra: 'desayunador', cot_barra: 'desayunador', cot_bano: 'mueble de baño lavabo ovalin', vanity: 'mueble de baño lavabo ovalin', escritorio: 'oficina estudio', cot_escritorio: 'oficina estudio', repisa: 'entrepaño flotante',
+  closet_corredizo: 'corredizo corrediza corredizos corredizas ropero armario', recepcion: 'mostrador recibidor', zapatera: 'zapatos', tabla_picar: 'quesos parota', locker: 'casilleros', vitrina: 'cristalero', torre: 'despensa',
+}
+
+/** «closets», «tocadores»: la misma palabra en plural. */
+const uno = (w: string, p: string) => w.length > 3 && ((w.endsWith('s') && p === w.slice(0, -1)) || (w.endsWith('es') && p === w.slice(0, -2)))
+const SOBRAN = new Set(['de', 'del', 'para', 'con', 'un', 'una', 'el', 'la', 'los', 'las', 'en', 'por', 'x', 'm', 'mt', 'mts', 'metro', 'metros', 'cm', 'cms', 'centimetros', 'mm', 'y', 'ancho', 'largo'])
+/** «clóset de 2.40 sin puertas» → closet, 2.4 m de ancho, 0 puertas. Con dos medidas no se sabe cuál es cuál: van las normales. */
+function leerMueble(query: string): { palabras: string[]; ancho?: number; datos: FichaDato[] } {
+  const datos = datosDeNota(query), t = leerPuertas(query).resto
+  const nums = [...t.matchAll(/(\d+(?:[.,]\d+)?)\s*(mts?|metros?|m|cms?|centimetros|mm)?(?![a-z0-9])/g)]
+  const palabras = t.replace(/\d+(?:[.,]\d+)?\s*(mts?|metros?|cms?|centimetros|mm|m)?(?![a-z0-9])/g, ' ').split(/[^a-z0-9]+/).filter((w) => w && !SOBRAN.has(w))
+  if (nums.length !== 1 || !palabras.length) return { palabras, datos }
+  const v = Number(nums[0][1].replace(',', '.')), u = nums[0][2] ?? ''
+  const m = u === 'mm' ? v / 1000 : u.startsWith('c') ? v / 100 : u ? v : v <= 8 ? (Number.isInteger(v) ? 0 : v) : v >= 30 && v <= 800 ? v / 100 : 0
+  return { palabras, datos, ...(m >= 0.2 && m <= 8 && { ancho: Math.round(m * 1000) / 1000 }) }
+}
+
+/** Los muebles que se parecen a lo que se busca, ya cotizados con medidas normales y el mismo cálculo que usa el asistente. */
+export async function mueblesQueCotizar(business: Business, query: string, max = 3): Promise<Hit[]> {
+  const { palabras, ancho, datos: piezas } = leerMueble(query), q = palabras.join(' ')
+  if (q.length < 3) return []
+  const puntos = (nombre: string, clave: string): number => {
+    const n = norm(nombre), ps = n.split(/[^a-z0-9]+/)
+    if (n.startsWith(q)) return 0
+    if (palabras.every((w) => ps.some((p) => p.startsWith(w) || uno(w, p)))) return 1
+    const todas = `${n} ${norm(OTRAS[clave] ?? '')}`.split(/[^a-z0-9]+/)
+    if (palabras.every((w) => todas.some((p) => p.startsWith(w) || uno(w, p)))) return 2
+    // Sobró alguna palabra («nicho»): si empieza con el nombre del mueble, se ofrece por lo demás, y primero el que más tenga.
+    return todas.some((p) => p === palabras[0] || uno(palabras[0], p)) ? 3 + palabras.filter((w) => !todas.some((p) => p.startsWith(w) || uno(w, p))).length / 100 : 9
+  }
+  const cerca = mueblesConNombre(business).map((m) => ({ ...m, p: puntos(m.nombre, m.clave) })).filter((m) => m.p < 9).sort((a, b) => a.p - b.p).filter((m, _, l) => m.p < 3 || l[0].p >= 3)
+  if (!cerca.length) return []
+  const usados = await usadosDe(business.id)
+  const datos: FichaDato[] = [...(ancho ? [{ campo: 'ancho', valor: ancho, unidad: 'm' as const, dicho: `${ancho} m`, origen: 'dicho' as const }] : []), ...piezas]
+  // Los que no aguantan ese ancho van al final, con sus medidas normales y dicho así.
+  const hits: Hit[] = [], chicos: Hit[] = [], vistos = new Set<string>()
+  for (const m of cerca) {
+    const r = resolverFicha({ accion: 'nuevo', muebles: [{ clave: m.clave, cantidad: 1, datos, color: '', material: '', detalles: [] }], cambios: [], falta: [], cliente: {} }, business, [], usados)
+    const it = r.items[0]
+    if (it?.kind !== 'form' || !(r.precioCents > 0)) continue
+    // El mismo mueble con sus dos cálculos sale una sola vez.
+    const k = `${it.form.type}:${it.form.base?.key ?? ''}`
+    if (vistos.has(k)) continue
+    vistos.add(k)
+    const conAncho = !!ancho && Object.entries(it.origen ?? {}).some(([campo, o]) => o === 'dicho' && campo !== 'puertas' && campo !== 'cajones') && !r.avisos.some((a) => a.nivel === 'error')
+    if (ancho && !conAncho && r.avisos.some((a) => a.nivel === 'error')) continue
+    const como = conAncho ? `de ${ancho} m de ancho` : 'con medidas normales'
+    ;(ancho && !conAncho ? chicos : hits).push({ kind: 'cotizar', title: it.label, detail: `${formatMoney(r.precioCents, business.currency)} ${como}`, to: '/cotizador', entrada: { accion: 'auto', origen: 'buscador', items: r.items, entendi: conAncho || !ancho ? r.entendi : `${it.label} con medidas normales`, precioVistoCents: r.precioCents, ...(r.preguntas.length && { preguntas: r.preguntas }) } })
+    if (hits.length >= max) break
+  }
+  return hits.length ? hits : chicos.slice(0, max)
 }
 
 export async function searchAll(business: Business, query: string, max = 40): Promise<Hit[]> {

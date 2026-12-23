@@ -99,7 +99,7 @@ export default function House({ business }: { business: Business }) {
   }
   const applyPlan = (replace: boolean) => {
     if (!plan) return
-    const got: HouseLine[] = plan.lines.map((l) => ({ id: crypto.randomUUID(), on: true, type: l.type in types || l.type === 'puerta' ? l.type : 'otro', name: l.name, place: l.place, ancho: l.ancho, alto: l.alto, qty: l.qty, note: l.note, ...(l.corners ? { corners: l.corners } : {}) }))
+    const got: HouseLine[] = plan.lines.map((l) => ({ id: crypto.randomUUID(), on: true, type: l.type in types || l.type === 'puerta' ? l.type : 'otro', name: l.name, place: l.place, ancho: l.ancho, alto: l.alto, tv: 3, qty: l.qty, note: l.note, ...(l.corners ? { corners: l.corners } : {}) }))
     setLines(replace ? got : [...lines, ...got])
     if (plan.m2 > 0) setM2(String(plan.m2))
     setPlan(undefined); setMsg(`Se agregaron ${got.length} renglones del plano. Revisa las medidas.`)
@@ -129,7 +129,7 @@ export default function House({ business }: { business: Business }) {
   /** Lleva a lo que no dejó guardar: el nombre del cliente o el renglón prendido que no tiene precio. */
   function showWhatFails() {
     if (!customer.trim()) { const el = document.getElementById('casa-cliente'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus({ preventScroll: true }); return }
-    const zero = lines.find((l) => l.on && linePrice(business, l).cents <= 0)
+    const zero = lines.find((l) => l.on && linePrice(business, l, lines).cents <= 0)
     if (!zero) return
     const room = byRoom(business, lines).find((g) => g.lines.some((l) => l.id === zero.id))?.room
     if (room !== undefined) setClosed((c) => { const n = new Set(c); n.delete(room); return n })
@@ -182,7 +182,7 @@ export default function House({ business }: { business: Business }) {
       {byRoom(business, lines).map((g) => (<details key={g.room} className="house-room" open={!closed.has(g.room)} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setClosed((c) => { const n = new Set(c); if (o) n.delete(g.room); else n.add(g.room); return n }) }}>
       <summary><span>{g.room} <small className="muted">· {g.lines.filter((l) => l.on).length} de {g.lines.length}</small></span><span><Link className="link small-link" to={`/plano?cuarto=${encodeURIComponent(g.room)}`} onClick={(e) => e.stopPropagation()}>Plano</Link> <strong>{money(g.cents)}</strong></span></summary>
       {g.lines.map((l) => {
-        const p = linePrice(business, l)
+        const p = linePrice(business, l, lines)
         const q = lineQty(business, l)
         const t = types[l.type]
         const perUnit = l.type !== 'otro' && t ? `por ${/metro/i.test(t.u) ? 'metro lineal' : /m²/i.test(t.u) ? 'm²' : 'pieza'}` : ''
@@ -290,7 +290,7 @@ export default function House({ business }: { business: Business }) {
           {!quoteId && <button type="button" className="btn ghost" onClick={() => { setLines(blankHouse()); setCustomer(''); setPhone(''); setKm('0'); setM2(''); setCasas('1'); setDesc(''); setMsg('Lista nueva con lo de una casa típica.') }}>Empezar de nuevo</button>}
         </div>
         {msg && <p className="success" role="status">{msg}</p>}
-        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Los precios salen de «Mis costos» del Cotizador (por metro lineal o por pieza). Para el despiece exacto de un mueble, cotízalo después en Bases. <Link to="/cotizador">Ir al Cotizador</Link></small></details>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Los precios salen de «Mis costos» del Cotizador (por metro lineal o por pieza). Para el despiece exacto de un mueble, búscalo por su nombre en el Cotizador. <Link to="/cotizador">Ir al Cotizador</Link></small></details>
       </section>
     </>
   )

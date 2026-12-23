@@ -8,7 +8,7 @@ import { useOverlay } from './useOverlay'
 
 const glyphOf = (i: PickItem) => `${i.v} ${i.n.toLowerCase()}`
 
-export default function FurniturePicker({ value, items, onPick }: { value: string; items: PickItem[]; onPick: (v: string) => void }) {
+export default function FurniturePicker({ value, nombre, items, onPick }: { value: string; /** Cómo se llama lo que está puesto, si no es uno de la lista (un diseño 3D). */ nombre?: string; items: PickItem[]; onPick: (v: string) => void }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [group, setGroup] = useState('')
@@ -38,9 +38,9 @@ export default function FurniturePicker({ value, items, onPick }: { value: strin
 
   return (
     <>
-      <button type="button" className="pick-open" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`Qué se va a hacer: ${cur?.n ?? 'elegir'}. Cambiar`}>
+      <button type="button" className="pick-open" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`Qué se va a hacer: ${nombre ?? cur?.n ?? 'elegir'}. Cambiar`}>
         <TypeGlyph kind={cur ? glyphOf(cur) : 'otro'} />
-        <span className="pick-open-txt"><strong>{cur?.n ?? 'Elige el mueble'}</strong><small>{cur ? `${cur.g} · ${cur.tag}` : 'Toca para ver todos'}</small></span>
+        <span className="pick-open-txt"><strong>{nombre ?? cur?.n ?? 'Elige el mueble'}</strong><small>{nombre ? 'Mueble 3D · Tu diseño' : cur ? `${cur.g} · ${cur.tag}` : 'Toca para ver todos'}</small></span>
         <span className="pick-open-go">Cambiar</span>
       </button>
       {open && (

@@ -82,7 +82,7 @@ export type OffcutPlan = {
  * de la pieza más grande a la más chica, cada una en el hueco donde sobra menos (cortes rectos, con el grueso de la sierra).
  */
 export function planWithOffcuts(pieces: NeedPiece[], stock: Offcut[], filter: { kind: Offcut['kind']; esp: number; color?: string }, opts: { kerf?: number; fixed?: boolean } = {}): OffcutPlan {
-  const kerf = opts.kerf ?? 4
+  const kerf = opts.kerf ?? 2
   const bins = stock.filter((o) => o.kind === filter.kind && o.esp === filter.esp && (!filter.color || colorStem(o.color) === colorStem(filter.color)))
   type Free = { x: number; y: number; w: number; h: number }
   // Retazo: largo en x. Se prueban primero los retazos chicos para no desperdiciar los grandes.

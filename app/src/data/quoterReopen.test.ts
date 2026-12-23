@@ -8,12 +8,14 @@ import { DEFAULT_SPECS } from './cutlist'
 import { db } from './db'
 import { getQuoteItems, createQuote, updateQuote } from './quotes'
 import { chooseOption, optionsToApply, saveOptions } from './quoteOptions'
-import { DEFAULT_CONFIG as cfg, DEFAULT_RECEPTION, DEFAULT_TYPES as types, DESK_KEY, TAPIZ_KEY, calcQuote, itemKey, lineOf, linesWithKm, localToUpload, mergeLocalExtras, projectExtras, projectLines, fillSpecs, heldKeyOf, ANUNCIO_KEY, NIDO_KEY, PICNIC_KEY, RECEPTION_KEY, TARIMA_KEY, quoterSettings, saveQuoterQuote, saveQuoterExtras, saveQuoterSettings, savedPrice, todayBase, todayParts, type QuoterForm } from './quoter'
+import { DEFAULT_CONFIG as cfg, DEFAULT_DESK, DEFAULT_RECEPTION, DEFAULT_SIMPLE, SIMPLE_KEY, DEFAULT_TYPES as types, DESK_KEY, TAPIZ_KEY, calcQuote, itemKey, lineOf, linesWithKm, localToUpload, mergeLocalExtras, projectExtras, projectLines, fillSpecs, heldKeyOf, ANUNCIO_KEY, NIDO_KEY, PICNIC_KEY, RECEPTION_KEY, TARIMA_KEY, quoterSettings, saveQuoterQuote, saveQuoterExtras, saveQuoterSettings, savedPrice, todayBase, todayParts, type QuoterForm } from './quoter'
 import { DEFAULT_PICNIC, PICNIC_PRICES } from './picnic'
 import { DEFAULT_TAPIZ, TAPIZ_PRICES } from './tapiz'
 import { DEFAULT_TARIMA, TARIMA_PRICES } from './tarima'
 import { DEFAULT_BASE, DEFAULT_NIDO } from './nido'
 import { stableKey } from './stableKey'
+import { sellar } from './carpentry'
+import { shopData } from './workshop'
 import { pick, startSpec } from '../ui/quoterDraft'
 import type { Business, Quote } from './types'
 
@@ -197,5 +199,44 @@ describe('la opción que eligió el cliente en su enlace', () => {
     const note = await updateQuote(q.id, { ...input, items, notes: 'Otra nota' })
     expect([note.chosenOption, note.optionApplied, note.optionBase, note.totalCents]).toEqual([1, true, applied.optionBase, 900000])
     expect((await updateQuote(q.id, input)).chosenOption).toBeUndefined()
+  })
+})
+
+describe('piezas corregidas: lo guardado se abre como estaba', () => {
+  const piezas = async (id: string) => { const q = (await db.quote.get(id))!; return shopData(q, (await getCurrentBusiness())!, q.job, q.title).pieces }
+  const med: QuoterForm = { ...opts0, type: 'closet', med: DEFAULT_SPECS.closet }
+  const casos = (): [string, QuoterForm][] => [
+    ['por medidas', med], ['por metro', { ...opts0, type: 'cocina_inf', q: 2, cub: true }], ['escritorio', { ...opts0, type: DESK_KEY, desk: DEFAULT_DESK }], ['clóset sencillo', { ...opts0, type: SIMPLE_KEY, simple: DEFAULT_SIMPLE }],
+    ['recepción', { ...opts0, type: RECEPTION_KEY, recep: DEFAULT_RECEPTION }], ['base de cama', { ...opts0, type: NIDO_KEY, nido: DEFAULT_NIDO }], ['tapizado', { ...opts0, type: TAPIZ_KEY, tapiz: DEFAULT_TAPIZ }], ['tarima', { ...opts0, type: TARIMA_KEY, tarima: DEFAULT_TARIMA }],
+    ['picnic', { ...opts0, type: PICNIC_KEY, picnic: DEFAULT_PICNIC }], ['anuncio', { ...opts0, type: ANUNCIO_KEY, anuncio: { ...DEFAULT_ANUNCIO, texto: 'CAFE' } }], ['a ojo', { ...opts0, type: 'otro', xmat: 900, xhrs: 5 }],
+    ['partidas', { ...opts0, type: 'otro', parts: [{ id: 'a', name: 'Buró', material: calcBase(state('buro'), cfg).material, hours: calcBase(state('buro'), cfg).hours, base: state('buro') }], xmat: calcBase(state('buro'), cfg).material, xhrs: calcBase(state('buro'), cfg).hours }],
+    ...['comoda', 'ropero', 'tv_modular', 'closet_corredizo', 'locker', 'tocador'].filter((k) => TEMPLATES.some((t) => t.key === k)).map((k): [string, QuoterForm] => [k, formOf(state(k), 130)]),
+  ]
+  it('cada tipo guardado sin tv reabre con el mismo total y las mismas piezas; la nueva lleva tv: 2 y cuesta igual', async () => {
+    for (const [n, f] of casos()) {
+      const q = await saveQuoterQuote(biz, f, x), antes = await piezas(q.id)
+      expect(q.quoter!.tv, n).toBeUndefined()
+      const again = await reopen(q)
+      expect([again.totalCents, again.quoter!.tv], n).toEqual([q.totalCents, undefined])
+      expect(await piezas(q.id), n).toEqual(antes)
+      const nueva = await saveQuoterQuote(biz, sellar(f), x)
+      expect([nueva.quoter!.tv, nueva.totalCents], n).toEqual([2, q.totalCents])
+      if (f.base) expect(nueva.quoter!.base!.opts.tv, n).toBe(2)
+      // «Usar las piezas corregidas» en la guardada: mismo precio, piezas de la nueva.
+      const s = again.quoter!
+      const corregida = await saveQuoterQuote(biz, sellar({ ...(s as QuoterForm), ...(s.base && todayBase(cfg, { ...s, base: s.base })) }), { ...x, quoteId: q.id, heldCents: savedPrice(biz, again)!.mainCents })
+      expect(corregida.totalCents, n).toBe(q.totalCents)
+      expect(await piezas(q.id), n).toEqual(await piezas(nueva.id))
+    }
+  }, 60000)
+  it('la de varios productos también: sus renglones conservan sus piezas', async () => {
+    const lines = [lineOf(cfg, types, formOf(state('comoda'))), lineOf(cfg, types, med)]
+    const q = await saveQuoterQuote(biz, med, { ...x, lines, soloLineas: true })
+    expect(q.quoter!.tv).toBeUndefined()
+    const antes = await piezas(q.id)
+    const again = await saveQuoterQuote(biz, { ...opts0, type: 'otro' }, { ...x, lines: q.quoter!.lines, soloLineas: true, quoteId: q.id })
+    expect(again.totalCents).toBe(q.totalCents)
+    expect(await piezas(q.id)).toEqual(antes)
+    expect((await saveQuoterQuote(biz, med, { ...x, lines: lines.map((l) => ({ ...l, form: sellar(l.form) })), soloLineas: true })).quoter!.tv).toBe(2)
   })
 })

@@ -3,7 +3,7 @@ import { TEMPLATES, buildBase, calcBase, defaultOpts, defaultValues, templateOf,
 import { cutSizeOf, doorSize, drawerBox, fixNotes, KITS, PRECIO_NUEVO, sellar, sellarBase, sellarSpec, shelfWarning, sinTv, slidingLeaf, usableSheet, usoDe } from './carpentry'
 import { cutList, DEFAULT_SPECS, type CutSpec } from './cutlist'
 import { DEFAULT_KITCHEN, planKitchen, rowEnd, rowStart, type KitchenState } from './kitchen'
-import { calcQuote, DEFAULT_CONFIG as cfg, DEFAULT_FORM, DEFAULT_TYPES, formCut, type QuoterForm } from './quoter'
+import { calcQuote, DEFAULT_CONFIG, DEFAULT_CONFIG as cfg, DEFAULT_FORM, DEFAULT_TYPES, formCut, type QuoterForm } from './quoter'
 import { standardWarnings } from './standards'
 
 const state = (key: string, v: Record<string, number> = {}, o: Partial<BaseOpts> = {}): BaseState => { const t = templateOf(key); return sellarBase({ key, values: { ...defaultValues(t), ...v }, opts: { ...defaultOpts(cfg, t), ...o } }) }
@@ -42,6 +42,7 @@ describe('reglas de carpintería', () => {
     expect(usoDe('ropero')).toBe('ropa')
   })
   it('los avisos de «no cabe» miden la hoja ya refilada', () => {
+    const cfg = { ...DEFAULT_CONFIG, refile: 10 }
     const p = (l: number, a: number, mdf?: boolean): BPiece => ({ n: 'Panel', l, a, q: 1, e: '----', ...(mdf && { mdf: true }) })
     expect(standardWarnings([p(2420, 1200)], cfg)).toEqual([])
     expect(standardWarnings([p(2421, 600)], cfg)[0]).toMatch(/no cabe en una hoja/)

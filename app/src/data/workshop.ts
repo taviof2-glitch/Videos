@@ -1,15 +1,16 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
-import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, sheetOf, TEMPLATES, writeSct, type BaseState, type BPiece, type Layout, type Hardware } from './bases'
+import { calcBase, defaultOpts, defaultValues, hingesFor, MDF_SHEET, sheetOf, TEMPLATES, writeSct, type BaseState, type BPiece, type Layout, type Hardware, type Sheet, type SheetSpec } from './bases'
 import { sellarBase, sellarSpec } from './carpentry'
 import { mutateJob } from './jobs'
 import { expandLabels, fromCutPieces, type Label } from './labels'
-import { cutList, DEFAULT_SPECS } from './cutlist'
-import { optimize, usefulOffcuts, type Cut } from './cutOptimizer'
+import { cutList, deFabrica, hojaDe, lectorPlan, type LectorPlan } from './cutlist'
+import { optimize, usefulOffcuts, type Cut, type OptLayout } from './cutOptimizer'
 import { nido } from './nido'
 import { BOTTOM_RE, SHELF_RE, SIDE_RE } from './pieceNames'
 import { pieceCodes } from './standards'
-import { formCut, tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import { conRegla, cutSpecOf, formCut, tablasPieces, DESK_KEY, MEASURED_KIND, NIDO_KEY, quoterSettings, RECEPTION_KEY, receptionState, SIMPLE_KEY, type QuoterConfig, type QuoterForm } from './quoter'
+import { planSheets, sawSteps, type PlanOpts, type SawStep, type SheetPlan } from './sheetPlan'
 import type { Business, Quote, QuoteJob, QuoterSnapshot } from './types'
 
 /** Los muebles de Bases que trae una cotización (suelto, barra de recepción y partidas). */
@@ -48,12 +49,63 @@ function extraPieces(q: Quote, cfg: QuoterConfig): BPiece[] {
   return out
 }
 
+/** Los demás productos con medidas propias que no van en `extraPieces`: escritorio a la medida y clóset sencillo. */
+function lineasSueltas(q: Quote, business: Business): BPiece[] {
+  const { cfg, types } = quoterSettings(business)
+  return (q.quoter?.lines ?? []).flatMap((l) => {
+    const spec = l.form.type === DESK_KEY ? cutSpecOf(types, l.form, cfg.esp) : undefined
+    if (spec) return sets(fromCutPieces(cutList(spec)), l.form.q)
+    const s = l.form.type === SIMPLE_KEY && !types[SIMPLE_KEY] ? l.form.simple : undefined
+    const st = s && tplState('closet_sencillo', cfg, { ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas }, l.form.q)
+    return st ? calcBase(l.form.tv ? sellarBase(st) : st, cfg).built.pieces : []
+  })
+}
+
+/**
+ * Las hojas nuevas que hay que comprar para una cotización u obra, del mismo acomodo con que se corta: todos sus productos
+ * juntos, con el acomodo guardado y sin contar los retazos escogidos. Vacío si no hay despiece con medidas.
+ */
+export function newSheets(q: Quote, business: Business): { name: string; qty: number; unit: string }[] {
+  const s = q.quoter
+  if (!s) return []
+  const d = shopData(q, business)
+  if (!d.pieces.length || d.source === 'propuesto') return []
+  const { cfg } = quoterSettings(business)
+  const { sheets, tooBig, hoja, veta } = cutPlan(q, business, q.job)
+  const out: { name: string; qty: number; unit: string }[] = []
+  const add = (name: string, qty: number) => { if (qty > 0) out.push({ name, qty, unit: 'hojas' }) }
+  const medida = (l: number, a: number) => `${(l / 1000).toFixed(2)} × ${(a / 1000).toFixed(2)} m`
+  // Un grupo por tablero distinto: la melamina no se corta de la misma hoja que el MDF.
+  const grupos = new Map<string, { name: string; pieces: BPiece[] }>()
+  const junta = (tablero: string, esp: number, name: string, pieces: BPiece[]) => {
+    const k = `${tablero}|${esp}`, g = grupos.get(k)
+    if (g) g.pieces.push(...pieces); else grupos.set(k, { name, pieces: [...pieces] })
+  }
+  if (s.cut) junta('melamina', s.cut.spec.grosor, `Hoja de melamina de ${s.cut.spec.grosor} mm (${medida(hoja.l, hoja.a)})`, fromCutPieces(s.cut.pieces))
+  for (const b of quoteBases(q, cfg)) {
+    const t = b.opts.tablero ?? 'melamina', esp = b.opts.esp
+    junta(t, esp, t === 'mdf' ? `Hoja de MDF de ${esp} mm` : t === 'madera' ? `Tablero de madera de ${esp} mm` : `Hoja de melamina de ${esp} mm`, calcBase(b, cfg).built.pieces)
+  }
+  const resto = d.source === 'medidas' ? [...extraPieces(q, cfg), ...(hasMarks(q.job) ? [] : lineasSueltas(q, business))] : []
+  const camas = [s, ...(s.lines ?? []).map((l) => l.form)].filter((f) => f.type === NIDO_KEY && f.nido)
+  if (resto.length) {
+    const m = camas.length ? camas[0].nido!.material ?? 'melamina' : 'melamina'
+    junta(m, cfg.esp, m === 'mdf' ? `Hoja de MDF de ${cfg.esp} mm` : m === 'melamina' ? `Hoja de melamina de ${cfg.esp} mm` : `Hoja de triplay de ${cfg.esp} mm`, resto)
+  }
+  const nuevas = (k: CutSheet['kind']) => sheets.filter((x) => x.kind === k && !x.offcut).length
+  const list = [...grupos.values()].filter((g) => g.pieces.some((p) => !p.mdf))
+  if (list.length <= 1 || d.source === 'guardado') add(list[0]?.name ?? `Hoja de melamina de ${cfg.esp} mm`, nuevas('Tablero') + tooBig.filter((u) => !u.mdf).length)
+  else for (const g of list) { const p = lectorPlan(g.pieces, g.pieces.flatMap((x, i) => (x.mdf ? [] : [i])), hoja, { veta })(); add(g.name, p.sheets.length + p.tooBig.length) }
+  add(s.cut ? `Hoja de fondo de 3 mm (${medida(MDF_SHEET.l, MDF_SHEET.a)})` : 'Hoja de fondo de 3 mm', nuevas('Fondo 3 mm'))
+  return out
+}
+
 /**
  * De dónde sale el despiece: `guardado` lo corrigió y guardó el dueño; `medidas` sale de las medidas de la cotización;
  * `propuesto` es uno estándar (por el tipo de mueble o por su nombre) para revisar y guardar; `vacio` no hay de dónde.
  */
 export type ShopSource = 'guardado' | 'medidas' | 'propuesto' | 'vacio'
-export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; source: ShopSource; /** Qué mueble se tomó para proponerlo. */ from?: string }
+export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; source: ShopSource; /** Qué mueble se tomó para proponerlo. */ from?: string; /** El acomodo que se está viendo, para guardarlo con la primera marca. */ acomodo?: () => QuoteJob['sheetPlan'] }
 
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 /** Palabra del nombre → mueble de Bases con el que se propone el despiece (el primero que coincide). */
@@ -94,12 +146,12 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
       for (const [l, n] of Object.entries(b.hw.corr)) more.hw.corr[+l] = (more.hw.corr[+l] ?? 0) + n
     } catch { /* medidas fuera de rango: sin propuesta */ }
   }
-  const form = (f: Pick<QuoterForm, 'type' | 'q' | 'med' | 'simple' | 'base'>) => {
+  const form = (f: Pick<QuoterForm, 'type' | 'q' | 'med' | 'simple' | 'base' | 'tv'>) => {
     if (f.base || f.med) return
     const kind = MEASURED_KIND[f.type]
     if (f.type === SIMPLE_KEY) { const s = f.simple; base(tplState('closet_sencillo', cfg, s ? { ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas } : {}, f.q), 'Closet sencillo') }
     else if (f.type === DESK_KEY) base(tplState('escritorio', cfg, {}, f.q), 'Escritorio')
-    else if (kind) { const d = DEFAULT_SPECS[kind]; const largo = Math.max(30, Math.round((f.q || 1) * 100)); const spec = { ...d, largo }; pieces.push(...fromCutPieces(cutList(nuevas ? sellarSpec(spec) : spec))); from.push(`${largo / 100} m de ${kind === 'bajo' ? 'cocina (bajos)' : kind}`) }
+    else if (kind) { const d = deFabrica(kind, f.tv); const largo = Math.max(30, Math.round((f.q || 1) * 100)); const spec = { ...d, largo }; pieces.push(...fromCutPieces(cutList(nuevas ? sellarSpec(spec) : spec))); from.push(`${largo / 100} m de ${kind === 'bajo' ? 'cocina (bajos)' : kind}`) }
   }
   const s = q?.quoter
   if (s) { form(s); for (const l of s.lines ?? []) form(l.form) }
@@ -117,11 +169,19 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
 }
 
 /** Si la obra ya tiene avance guardado por número de pieza o por paso del armado. */
-const hasMarks = (job?: QuoteJob) => !!job && (Object.keys(job.pieceState ?? {}).length > 0 || !!job.assemblyDone?.length)
+export const hasMarks = (job?: QuoteJob) => !!job && (Object.keys(job.pieceState ?? {}).length > 0 || !!job.assemblyDone?.length)
 
 /** Todas las piezas y herrajes de la cotización (Bases y despiece de Cotizar). */
 export function shopData(q: Quote | undefined, business: Business, job: QuoteJob | undefined = q?.job, title = q?.title ?? ''): ShopData {
+  const d = shopPieces(q, business, job, title)
+  // Se calcula solo si hace falta guardarlo.
+  return Object.defineProperty(d, 'acomodo', { value: () => planToKeep(q, business, job, d.pieces), enumerable: false })
+}
+
+function shopPieces(q: Quote | undefined, business: Business, job: QuoteJob | undefined, title: string): ShopData {
   const out = computedShop(q, business)
+  // Los escritorios y clósets sencillos que van como «otro producto» también se cortan. Una obra con marcas no cambia de piezas.
+  if (q && out.pieces.length && !hasMarks(job)) out.pieces.push(...lineasSueltas(q, business))
   if (job?.pieces?.length && !job.piecesAuto) return { ...out, pieces: job.pieces, source: 'guardado' }
   if (out.pieces.length) return { ...out, ...(job?.pieces?.length && { pieces: job.pieces }), source: 'medidas' }
   // Una obra de antes con piezas ya marcadas sigue con las de siempre: las marcas van por número de pieza.
@@ -160,8 +220,10 @@ function computedShop(q: Quote | undefined, business: Business): ShopData {
 }
 
 /** Las piezas de lo que está en el cotizador ahora mismo (sin guardar), para mandarlas al despiece. */
-export function formPieces(business: Business, f: QuoterForm, lines: QuoterSnapshot['lines'], cutPrefs: Parameters<typeof formCut>[2], title: string): ShopData {
-  const { types } = quoterSettings(business)
+export function formPieces(business: Business, f0: QuoterForm, lines: QuoterSnapshot['lines'], cutPrefs: Parameters<typeof formCut>[2], title: string): ShopData {
+  const { types, cfg } = quoterSettings(business)
+  // Igual que al guardarla: con la regla de corredizas del taller.
+  const f = f0.med ? { ...f0, med: conRegla({ ...f0.med, ...(f0.tv && { tv: f0.tv }) }, cfg) } : f0
   const cut = formCut(types, f, cutPrefs)
   const quoter = { ...f, ...(lines?.length && { lines }), ...(cut && { cut }) } as unknown as QuoterSnapshot
   return shopData({ title, quoter } as Quote, business, undefined, title)
@@ -172,9 +234,9 @@ export const shopUnits = (q: Quote | undefined, business: Business, job?: QuoteJ
 
 /** Guarda el despiece corregido de la obra (o lo quita, para volver al calculado). El avance por pieza empieza de cero: cambian los números. */
 export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined): Promise<void> {
-  const clean = (pieces ?? []).map((p) => ({ ...p, n: p.n.trim(), l: Math.round(Math.max(p.l, p.a)), a: Math.round(Math.min(p.l, p.a)), q: Math.round(p.q) })).filter((p) => p.n && p.l > 0 && p.a > 0 && p.q > 0)
+  const clean = (pieces ?? []).map((p) => ({ ...p, n: p.n.trim(), l: Math.round(p.fiel ? p.l : Math.max(p.l, p.a)), a: Math.round(p.fiel ? p.a : Math.min(p.l, p.a)), q: Math.round(p.q) })).filter((p) => p.n && p.l > 0 && p.a > 0 && p.q > 0)
   await mutateJob(jobId, (job) => {
-    const { pieces: _p, piecesAuto: _a, pieceState: _s, assemblyDone: _d, ...rest } = job
+    const { pieces: _p, piecesAuto: _a, pieceState: _s, assemblyDone: _d, sheetPlan: _h, ...rest } = job
     return { ...rest, ...(clean.length && { pieces: clean }) }
   })
 }
@@ -192,13 +254,20 @@ function keepPieces(job: QuoteJob, data?: ShopData): QuoteJob {
   return { ...job, pieces: data.pieces, piecesAuto: true }
 }
 
+/** La primera marca también guarda el acomodo que se está viendo: desde ahí las hojas de la obra ya no se mueven solas. */
+function keepPlan(job: QuoteJob, data?: ShopData): QuoteJob {
+  if (hasMarks(job)) return job
+  const sheetPlan = data?.acomodo?.()
+  return sheetPlan ? { ...job, sheetPlan } : job
+}
+
 /**
  * Marca el avance de una pieza sobre lo guardado en ese momento: dos toques seguidos en piezas distintas no se pisan.
  * `data` es el despiece que se está viendo (`shopData`): si es propuesto, se queda guardado con la primera marca.
  */
 export async function setPieceState(jobId: string, no: number, state: number, data?: ShopData): Promise<void> {
   await mutateJob(jobId, (job0) => {
-    const { pieceState, ...rest } = keepPieces(job0, data)
+    const { pieceState, ...rest } = keepPlan(keepPieces(job0, data), data)
     const next = { ...(pieceState ?? {}) }
     if (state <= 0) delete next[String(no)]
     else next[String(no)] = Math.min(3, state)
@@ -209,7 +278,7 @@ export async function setPieceState(jobId: string, no: number, state: number, da
 /** Palomea o despalomea un paso del armado sobre lo guardado en ese momento, para que no se pierda al cambiar de pestaña. */
 export async function toggleAssemblyStep(jobId: string, step: number, data?: ShopData): Promise<void> {
   await mutateJob(jobId, (job0) => {
-    const { assemblyDone, ...rest } = keepPieces(job0, data)
+    const { assemblyDone, ...rest } = keepPlan(keepPieces(job0, data), data)
     const cur = assemblyDone ?? []
     const next = cur.includes(step) ? cur.filter((x) => x !== step) : [...cur, step].sort((a, b) => a - b)
     return { ...rest, ...(next.length && { assemblyDone: next }) }
@@ -245,15 +314,15 @@ export function pieceProgress(job: QuoteJob, units: Label[]): { total: number; c
 // ── Modo corte ──────────────────────────────────────────────────────────────────────────────────────────────────────
 export type CutStep = { no: number; name: string; l: number; a: number; edges: string; x: number; y: number; w: number; h: number }
 /** Un corte en su turno: 1 = seccionar la hoja con la sierra circular; 2 = en la sierra de mesa, dentro de la sección `sec`. */
-export type OrderCut = Cut & { stage: 1 | 2; sec?: string }
+export type OrderCut = Cut & { stage: 1 | 2; sec?: string; /** De dónde se mide la guía: la orilla ya refilada (mm). */ orilla?: number }
 /** Pedazo de hoja que sale al seccionar (A, B, C…), medido desde la orilla izquierda y de arriba de la hoja. */
 export type CutSection = { label: string; x: number; y: number; w: number; h: number; nos: number[] }
-export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Retazos que sobran de esta hoja y vale la pena guardar (mm, de mayor a menor). */ rest?: { l: number; a: number }[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[]; /** Árbol de cortes de cada sección (falta si no salió en guillotina). */ roots?: CutRoot[] }
+export type CutSheet = { kind: 'Tablero' | 'Fondo 3 mm'; index: number; l: number; a: number; usedPct: number; steps: CutStep[]; /** Retazos que sobran de esta hoja y vale la pena guardar (mm, de mayor a menor). */ rest?: { l: number; a: number }[]; /** Es un retazo de la obra (no una hoja entera). */ offcut?: boolean; /** Cortes de sierra en orden, cada uno de lado a lado del pedazo que se corta: primero los de seccionar y luego sección por sección. */ cuts: OrderCut[]; /** Secciones de la hoja (vacío si es chica y va directo a la sierra de mesa). */ sections: CutSection[]; /** Árbol de cortes de cada sección (falta si no salió en guillotina). */ roots?: CutRoot[]; /** Los cortes uno por uno, con la guía medida desde la orilla ya refilada. `nos`: las piezas que van en ese corte. */ saw?: (SawStep & { nos: number[] })[] }
 /** Arriba de este largo (mm) la hoja no cabe completa en la sierra de mesa: primero se secciona con la circular. */
 export const SECTION_OVER = 1500
 
-/** Un corte dicho con palabras: «a lo largo, a 500 mm de la orilla de arriba (corta 1200 mm)». Con `o`, medido desde la esquina de esa sección. */
-export function cutText(c: Cut, o: { x: number; y: number } = { x: 0, y: 0 }): string {
+/** Un corte dicho con palabras: «a lo largo, a 500 mm de la orilla de arriba (corta 1200 mm)». Con `o`, medido desde la esquina de esa sección; si no, desde la orilla ya refilada. */
+export function cutText(c: Cut & { orilla?: number }, o: { x: number; y: number } = { x: c.orilla ?? 0, y: c.orilla ?? 0 }): string {
   const vertical = Math.abs(c.x1 - c.x2) < 1
   const len = Math.round(vertical ? Math.abs(c.y2 - c.y1) : Math.abs(c.x2 - c.x1))
   return vertical ? `Atravesado, a ${Math.round(c.x1 - o.x)} mm de la orilla izquierda (corta ${len} mm)` : `A lo largo, a ${Math.round(c.y1 - o.y)} mm de la orilla de arriba (corta ${len} mm)`
@@ -309,15 +378,16 @@ function flat(n: CutNode | null, out: Cut[]) {
  * de orilla a orilla, p. ej. a 1800 mm para un multiusos) y luego cada sección se corta en la sierra de mesa con su orden.
  * Si las piezas no salen con cortes de guillotina, se quedan los cortes del acomodo tal cual.
  */
-export function sectionCuts(l: number, a: number, steps: Pick<CutStep, 'no' | 'x' | 'y' | 'w' | 'h'>[], k: number, fallback: Cut[] = []): { cuts: OrderCut[]; sections: CutSection[]; roots?: CutRoot[] } {
+export function sectionCuts(l: number, a: number, steps: Pick<CutStep, 'no' | 'x' | 'y' | 'w' | 'h'>[], k: number, fallback: Cut[] = [], orilla = 0): { cuts: OrderCut[]; sections: CutSection[]; roots?: CutRoot[] } {
   const ps: Box[] = steps.map(({ no, x, y, w, h }) => ({ no, x, y, w, h }))
-  const root: Reg = { x0: 0, y0: 0, x1: l, y1: a }
+  // Lo que se corta es la hoja ya refilada.
+  const root: Reg = { x0: orilla, y0: orilla, x1: l - orilla, y1: a - orilla }, de = orilla > 0 ? { orilla } : {}
   if (Math.max(l, a) > SECTION_OVER) {
     let vert = l >= a
     let cs = splits(root, ps, vert)
     if (!cs.length) { vert = !vert; cs = splits(root, ps, vert) }
     if (cs.length) {
-      const cuts: OrderCut[] = cs.map((c) => ({ ...lineAt(root, vert, c), stage: 1 }))
+      const cuts: OrderCut[] = cs.map((c) => ({ ...lineAt(root, vert, c), stage: 1, ...de }))
       const sections: CutSection[] = []
       const roots: CutRoot[] = []
       let ok = true
@@ -330,15 +400,15 @@ export function sectionCuts(l: number, a: number, steps: Pick<CutStep, 'no' | 'x
         roots.push({ label, node, ps: s.ps })
         const out: Cut[] = []
         flat(node, out)
-        cuts.push(...out.map((c) => ({ ...c, stage: 2 as const, sec: label })))
+        cuts.push(...out.map((c) => ({ ...c, stage: 2 as const, sec: label, ...de })))
       }
       if (ok) return { cuts, sections, roots }
     }
   }
   const first = fallback[0]
   const node = build(root, ps, first ? Math.abs(first.x1 - first.x2) < 1 : l < a, k)
-  if (node !== false) { const out: Cut[] = []; flat(node, out); return { cuts: out.map((c) => ({ ...c, stage: 2 })), sections: [], roots: [{ label: '', node, ps }] } }
-  return { cuts: fallback.map((c) => ({ ...c, stage: 2 })), sections: [] }
+  if (node !== false) { const out: Cut[] = []; flat(node, out); return { cuts: out.map((c) => ({ ...c, stage: 2, ...de })), sections: [], roots: [{ label: '', node, ps }] } }
+  return { cuts: fallback.map((c) => ({ ...c, stage: 2, ...de })), sections: [] }
 }
 
 /** Un renglón del plan por medida: de qué pedazo se corta y qué sale (con cuántas veces se repite). */
@@ -423,41 +493,114 @@ export function measurePlan(sheets: CutSheet[], kind: CutSheet['kind']): Measure
 }
 export type JobOffcut = NonNullable<QuoteJob['useOffcuts']>[number]
 
-/** Hojas en orden, y en cada una sus piezas de mayor a menor (primero los cortes largos). */
-export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string): { sheets: CutSheet[]; tooBig: Label[] } {
-  const units = shopUnits(q, business, job, title)
-  const { cfg } = quoterSettings(business)
-  const one: BPiece[] = units.map((u) => ({ n: u.name, l: u.l, a: u.a, q: 1, e: '----', mdf: u.mdf }))
-  const sheets: CutSheet[] = []
-  const tooBig: Label[] = []
-  const j = job ?? q?.job
-  const veta = j?.rotate != null ? !j.rotate : !!q?.quoter?.base?.opts.veta
-  const chosen = j?.useOffcuts ?? []
-  const dir = j?.cutDir ?? 'auto'
-  // Cortes de guillotina (de orilla a orilla, como salen en la sierra): primero se llenan los retazos escogidos y lo demás va en hojas enteras.
-  const run = (kind: CutSheet['kind'], idx: number[], spec: { l: number; a: number; sierra: number; refile: number }) => {
-    if (!idx.length) return
-    const stock = chosen.filter((o) => (o.kind === 'fondo') === (kind === 'Fondo 3 mm')).map((o) => ({ l: o.l, a: o.a, q: 1 }))
-    // En «Mixto» se prueban los tres sentidos: menos hojas nuevas, luego más retazo aprovechado y luego menos cambios de guía.
-    let best: { out: CutSheet[]; tooBig: number[]; score: number[] } | undefined
-    for (const d of dir === 'auto' ? (['auto', 'largo', 'ancho'] as const) : [dir]) {
-      const lay = optimize(one, idx, spec, veta, true, { dir: d, stock, stockRefile: 0 })
-      let whole = 0, off = 0
-      const out: CutSheet[] = lay.sheets.map((s, i) => {
-        const l = s.size?.l ?? spec.l, a = s.size?.a ?? spec.a
-        const steps = [...s.placed].sort((m, n) => n.w * n.h - m.w * m.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h }))
-        return { kind, index: s.size ? ++off : ++whole, l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, rest: usefulOffcuts(s.free).map((f) => ({ l: f.w, a: f.h })), ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? []) }
-      })
-      const inStock = out.filter((s) => s.offcut).reduce((t, s) => t + s.steps.reduce((u, p) => u + p.w * p.h, 0), 0)
-      const score = [lay.tooBig.length, whole, -inStock, measurePlan(out, kind).groups.length]
-      if (!best || score.some((v, n) => score.slice(0, n).every((x, m) => x === best!.score[m]) && v < best!.score[n])) best = { out, tooBig: lay.tooBig, score }
-    }
-    sheets.push(...best!.out)
-    for (const i of best!.tooBig) tooBig.push(units[i])
+type Renglones = { rows: BPiece[]; /** Etiqueta (lugar en `expandLabels`) de cada copia de cada renglón. */ copies: number[][] }
+/** Junta los renglones iguales, como el despiece de la cotización, y anota qué etiqueta es cada copia. */
+function rowsOf(pieces: BPiece[]): Renglones {
+  const rows: BPiece[] = [], copies: number[][] = [], at = new Map<string, number>()
+  let no = 0
+  for (const p of pieces) {
+    const k = [p.n, p.l, p.a, p.e, p.mdf ? 1 : 0, p.ranura ? 1 : 0].join('|')
+    let i = at.get(k)
+    if (i === undefined) { i = rows.length; at.set(k, i); rows.push({ ...p }); copies.push([]) } else rows[i].q += p.q
+    for (let c = 0; c < p.q; c++) copies[i].push(no++)
   }
-  run('Tablero', one.flatMap((p, i) => (p.mdf ? [] : [i])), sheetOf(cfg))
-  run('Fondo 3 mm', one.flatMap((p, i) => (p.mdf ? [i] : [])), { l: MDF_SHEET.l, a: MDF_SHEET.a, sierra: cfg.sierra, refile: 0 })
-  return { sheets, tooBig }
+  return { rows, copies }
+}
+/** Pasa el acomodo de renglones y copias a las etiquetas de la obra. */
+function toUnits<T extends OptLayout>(l: T, copies: number[][]): T {
+  const n = copies.map(() => 0)
+  return { ...l, sheets: l.sheets.map((s) => ({ ...s, placed: s.placed.map((p) => ({ ...p, i: copies[p.i][n[p.i]++] })) })), tooBig: l.tooBig.flatMap((i) => copies[i]) }
+}
+
+function toSheets(lay: OptLayout, units: Label[], kind: CutSheet['kind'], spec: SheetSpec, orilla: number): CutSheet[] {
+  let whole = 0, off = 0
+  return lay.sheets.map((s: Sheet, i) => {
+    const l = s.size?.l ?? spec.l, a = s.size?.a ?? spec.a
+    const steps = [...s.placed].sort((m, n) => n.w * n.h - m.w * m.h).map((p) => ({ no: units[p.i].no, name: units[p.i].name, l: units[p.i].l, a: units[p.i].a, edges: units[p.i].edges, x: p.x, y: p.y, w: p.w, h: p.h }))
+    return { kind, index: s.size ? ++off : ++whole, l, a, usedPct: s.usedPct, ...(s.size && { offcut: true }), steps, rest: usefulOffcuts(s.free).map((f) => ({ l: f.w, a: f.h })), ...sectionCuts(l, a, steps, spec.sierra, lay.cuts[i] ?? [], s.size ? 0 : orilla) }
+  })
+}
+/** Desempate del taller: más retazo aprovechado y luego menos cambios de guía. */
+const shopScore = (out: CutSheet[], kind: CutSheet['kind']) => [-out.filter((s) => s.offcut).reduce((t, s) => t + s.steps.reduce((u, p) => u + p.w * p.h, 0), 0), measurePlan(out, kind).groups.length]
+
+const KINDS = ['Tablero', 'Fondo 3 mm'] as const
+type Corrida = { kind: CutSheet['kind']; spec: SheetSpec; plan: OptLayout; /** Con las piezas en etiquetas. */ units: boolean; lector?: LectorPlan }
+/** Los acomodos con el desempate del taller ya hechos (la pantalla de la obra los pide varias veces). */
+const delTaller = new Map<string, SheetPlan>()
+
+/**
+ * El acomodo de la obra: el que se guardó al empezar a cortar o al cotizar; si no hay, el mismo de las demás pantallas con
+ * el desempate del taller. Una obra con marcas de antes, sin acomodo guardado, sigue con el de siempre: nunca se mueve sola.
+ */
+function jobPlans(q: Quote | undefined, business: Business, j: QuoteJob | undefined, pieces: BPiece[]): { corridas: Corrida[]; units: Label[]; copies: number[][]; hoja: SheetSpec; veta: boolean } {
+  const { cfg } = quoterSettings(business)
+  const units = expandLabels(pieces), { rows, copies } = rowsOf(pieces)
+  const marks = hasMarks(j), viejo = marks && !j?.sheetPlan
+  const hoja: SheetSpec = (marks && j?.sheetPlan?.hoja) || sheetOf(cfg)
+  const dir = j?.cutDir ?? 'auto', chosen = j?.useOffcuts ?? []
+  const vetaBase = !!q?.quoter?.base?.opts.veta
+  const conVeta = vetaBase || (q ? quoteBases(q, cfg).some((b) => b.opts.veta) : false) || q?.quoter?.cut?.girar === false
+  const veta = j?.rotate != null ? !j.rotate : viejo ? vetaBase : conVeta
+  const corridas = KINDS.flatMap((kind): Corrida[] => {
+    const fondo = kind === 'Fondo 3 mm'
+    const idx = rows.flatMap((p, i) => (!!p.mdf === fondo ? [i] : []))
+    if (!idx.length) return []
+    const spec = fondo ? hojaDe('fondo', hoja) : hoja
+    // Primero se llenan los retazos escogidos y lo demás va en hojas enteras.
+    const stock = chosen.filter((o) => (o.kind === 'fondo') === fondo).map((o) => ({ l: o.l, a: o.a, q: 1 }))
+    const score = (l: OptLayout) => shopScore(toSheets(l, units, kind, spec, viejo ? 0 : spec.refile), kind)
+    if (viejo) {
+      const one: BPiece[] = units.map((u) => ({ n: u.name, l: u.l, a: u.a, q: 1, e: '----', mdf: u.mdf }))
+      const uidx = one.flatMap((p, i) => (!!p.mdf === fondo ? [i] : []))
+      let best: { plan: OptLayout; score: number[] } | undefined
+      for (const d of dir === 'auto' ? (['auto', 'largo', 'ancho'] as const) : [dir]) {
+        const plan = optimize(one, uidx, spec, veta, true, { dir: d, stock, stockRefile: 0 })
+        const sc = [plan.tooBig.length, plan.sheets.filter((s) => !s.size).length, ...score(plan)]
+        if (!best || sc.some((v, n) => sc.slice(0, n).every((x, m) => x === best!.score[m]) && v < best!.score[n])) best = { plan, score: sc }
+      }
+      return [{ kind, spec, plan: best!.plan, units: true }]
+    }
+    // El fondo de 3 mm no tiene veta.
+    const o: PlanOpts = { veta: fondo ? false : veta, ...(dir !== 'auto' && { mode: dir }), ...(stock.length && { stock, stockRefile: 0 }) }
+    const lector = lectorPlan(rows, idx, spec, o)
+    const visto = lector.guardado(j?.sheetPlan) ?? lector.visto(q?.quoter?.sheetPlan)
+    if (visto) return [{ kind, spec, plan: visto, units: false, lector }]
+    const sig = lector.huella()
+    const pide = () => planSheets(rows, idx, spec, { ...o, puntaje: (l) => score(toUnits(l, copies)) })
+    const guardado = delTaller.get(sig)
+    const taller = guardado ? lector.deGuardado(guardado) : pide()
+    if (!guardado) { delTaller.set(sig, lector.paraGuardar(taller).plan); if (delTaller.size > 40) delTaller.delete(delTaller.keys().next().value!) }
+    const plan = stock.length || dir !== 'auto' ? taller : mismoTotal(taller, lector())
+    return [{ kind, spec, plan, units: false, lector }]
+  })
+  return { corridas, units, copies, hoja, veta }
+}
+/** El del taller, siempre que gaste las mismas hojas que dicen las demás pantallas. */
+const mismoTotal = (taller: SheetPlan, comun: SheetPlan) => (taller.sheets.length === comun.sheets.length && taller.tooBig.length === comun.tooBig.length ? taller : comun)
+
+function planToKeep(q: Quote | undefined, business: Business, j: QuoteJob | undefined, pieces: BPiece[]): QuoteJob['sheetPlan'] {
+  const { corridas, hoja } = jobPlans(q, business, j, pieces)
+  const de = (kind: CutSheet['kind']) => { const c = corridas.find((x) => x.kind === kind); return c?.lector?.paraGuardar(c.plan as SheetPlan) }
+  const tablero = de('Tablero'), fondo = de('Fondo 3 mm')
+  return tablero || fondo ? { at: new Date().toISOString(), hoja, ...(tablero && { tablero }), ...(fondo && { fondo }) } : undefined
+}
+
+/** Hojas en orden, y en cada una sus piezas de mayor a menor (primero los cortes largos). `hoja`: la hoja entera y el disco con que se acomodó; `veta`: las piezas no se giran. */
+export function cutPlan(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string): { sheets: CutSheet[]; tooBig: Label[]; hoja: SheetSpec; veta: boolean } {
+  const j = job ?? q?.job
+  const { corridas, units, copies, hoja, veta } = jobPlans(q, business, j, shopData(q, business, j, title ?? q?.title ?? '').pieces)
+  const sheets: CutSheet[] = [], tooBig: Label[] = []
+  const viejo = hasMarks(j) && !j?.sheetPlan
+  for (const c of corridas) {
+    const lay = c.units ? c.plan : toUnits(c.plan, copies)
+    sheets.push(...toSheets(lay, units, c.kind, c.spec, viejo ? 0 : c.spec.refile).map((s, i) => {
+      const de = lay.sheets[i]
+      const saw = sawSteps(de, c.spec).filter((x) => x.tipo !== 'refila' || x.guia > 0).map((x) => ({ ...x, nos: x.piezas.map((p) => units[de.placed[p].i].no) }))
+      return { ...s, saw }
+    }))
+    for (const i of lay.tooBig) tooBig.push(units[i])
+  }
+  return { sheets, tooBig, hoja, veta }
 }
 
 /** Las hojas ya acomodadas (de un solo tamaño) en un archivo .sct, con cada pieza donde la puso la app. */
@@ -482,14 +625,14 @@ function sheetsToSct(list: CutSheet[], size: { l: number; a: number }, refile: n
  */
 export function jobSketchCut(q: Quote | undefined, business: Business, job?: QuoteJob, title?: string, fondo = false, base = 'obra'): { name: string; text: string }[] {
   const j = job ?? q?.job
-  const { cfg } = quoterSettings(business)
-  const veta = fondo ? false : j?.rotate != null ? !j.rotate : !!q?.quoter?.base?.opts.veta
   const kind: CutSheet['kind'] = fondo ? 'Fondo 3 mm' : 'Tablero'
-  const sheets = cutPlan(q, business, j, title).sheets.filter((s) => s.kind === kind && s.steps.length)
+  const { hoja, sheets: todas, veta: conVeta } = cutPlan(q, business, j, title)
+  const sheets = todas.filter((s) => s.kind === kind && s.steps.length)
+  const veta = !fondo && conVeta
   const whole = sheets.filter((s) => !s.offcut)
   const out: { name: string; text: string }[] = []
   const tag = fondo ? '-fondos' : ''
-  if (whole.length) out.push({ name: `${base}${tag}.sct`, text: sheetsToSct(whole, fondo ? MDF_SHEET : { l: cfg.hojaL, a: cfg.hojaA }, fondo ? 0 : cfg.refile, veta, fondo) })
+  if (whole.length) out.push({ name: `${base}${tag}.sct`, text: sheetsToSct(whole, fondo ? MDF_SHEET : hoja, fondo ? 0 : hoja.refile, veta, fondo) })
   sheets.filter((s) => s.offcut).forEach((s, n) => out.push({ name: `${base}${tag}-retazo-${n + 1}-${Math.round(s.l) / 10}x${Math.round(s.a) / 10}cm.sct`, text: sheetsToSct([s], { l: s.l, a: s.a }, 0, veta, fondo) }))
   return out
 }
@@ -510,8 +653,10 @@ export const CUP_CENTER = 22
 /** Línea de tornillos de bases de bisagra y correderas desde el frente del lateral (sistema 32). */
 export const LINE_37 = 37
 
-export function drillPlans(pieces: BPiece[]): DrillPlan[] {
+export function drillPlans(todas: BPiece[]): DrillPlan[] {
   const out: DrillPlan[] = []
+  // Los barrenos se miden sobre el lado largo, aunque la pieza se haya escrito ancho × alto.
+  const pieces = todas.map((p) => (p.a > p.l ? { ...p, l: p.a, a: p.l } : p))
   const doorHeights = [...new Set(pieces.filter((p) => /^Puerta/i.test(p.n) && !/corrediza/i.test(p.n)).map((p) => p.l))]
   for (const p of pieces) {
     if (p.mdf) continue

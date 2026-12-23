@@ -5,9 +5,12 @@ import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useHere } from '../ui/from'
 import { docNumber } from '../data/folio'
+import { datosDeNota, resolverFicha, usadosDe } from '../data/ficha'
+import { leerPedidoEnLinea } from '../data/leadTypes'
 import { formatMoney, parseMoney } from '../data/money'
 import { cancelOrder, getOrder, getOrderItems, payOrder, reopenOrder, setOrderStatus, shortOf, webCustomer } from '../data/orders'
 import { listProducts } from '../data/products'
+import { putQuoteInbox } from '../data/quoteInbox'
 import { whatsappLink } from '../data/reminder'
 import { formatQuantity } from '../data/quantity'
 import { lineTotal } from '../data/transactions'
@@ -49,6 +52,24 @@ export default function OrderDetail({ business }: { business: Business }) {
   // El cotizador en línea guarda «Nombre · teléfono» juntos: aquí se separan para poder contestarle.
   const web = order.source === 'web' ? webCustomer(order.customerName) : null
   const customerName = web?.name ?? order.customerName
+
+  const pedido = web ? leerPedidoEnLinea(items[0]?.name ?? '') : undefined
+  /** Lo que pidió en línea, armado en el Cotizador: su tipo, sus metros, sus datos y el precio que vio. */
+  async function cotizar() {
+    if (!pedido || !web) return
+    const dato = (campo: string, valor: number) => ({ campo, valor, unidad: 'm' as const, dicho: `${valor} m`, origen: 'dicho' as const })
+    const notas = (order.notes ?? '').replace(/^Desde el cotizador en línea\.\s*/, '').trim()
+    const cliente = { ...(web.name && { nombre: web.name }), ...(web.phone && { telefono: web.phone }) }
+    const r = resolverFicha({ accion: 'nuevo', muebles: [{ clave: pedido.clave, cantidad: 1, datos: [dato('ancho', pedido.metros), ...(pedido.altoM && pedido.clave !== 'cocina' ? [dato('alto', pedido.altoM)] : []), ...(pedido.clave === 'cocina' ? [] : datosDeNota(notas))], color: '', material: '', detalles: [] }], cambios: [], falta: [], cliente }, business, [], await usadosDe(business.id))
+    if (!r.items.length) throw new Error('No pude armar ese mueble. Hazla a mano.')
+    const fuera = r.precioCents < pedido.lo || r.precioCents > pedido.hi
+    const ok = putQuoteInbox(business.id, {
+      accion: 'auto', origen: 'pedido', items: r.items, entendi: r.entendi, preguntas: r.preguntas, client: cliente, precioVistoCents: order.totalCents,
+      avisos: [{ mueble: 0, nivel: fuera ? 'revisar' : 'info', texto: `En línea el cliente vio de ${money(pedido.lo)} a ${money(pedido.hi)}; aquí sale en ${money(r.precioCents)}.` }, ...(pedido.altoM && pedido.clave === 'cocina' ? [{ mueble: 0, nivel: 'info' as const, texto: `Puso ${pedido.altoM} m de alto.` }] : []), ...(notas ? [{ mueble: 0, nivel: 'info' as const, texto: `Escribió: ${notas}` }] : []), ...r.avisos],
+    })
+    if (!ok) throw new Error('Tu teléfono no tiene espacio para pasar el mueble al Cotizador. Borra algo y vuelve a intentar.')
+    navigate('/cotizador')
+  }
 
   async function run(action: () => Promise<unknown>) {
     setError('')
@@ -96,12 +117,13 @@ export default function OrderDetail({ business }: { business: Business }) {
       {open && web && !paying && (
         <>
           <p className="notice info">Pide una cotización formal. Escríbele o hazle su cotización con estos datos.</p>
-          {web.phone && <a className="btn primary" href={whatsappLink('', web.phone, business.country)} target="_blank" rel="noreferrer">Escribirle por WhatsApp</a>}
+          {pedido && <button type="button" className="btn primary" onClick={() => void run(cotizar)}>Cotizar en el Cotizador</button>}
+          {web.phone && <a className={pedido ? 'btn ghost' : 'btn primary'} href={whatsappLink('', web.phone, business.country)} target="_blank" rel="noreferrer">Escribirle por WhatsApp</a>}
           <button
-            type="button" className={web.phone ? 'btn ghost' : 'btn primary'}
+            type="button" className={web.phone || pedido ? 'btn ghost' : 'btn primary'}
             onClick={() => navigate('/cotizaciones/nueva', { state: { lead: { name: web.name, phone: web.phone, title: items[0]?.name ?? '', notes: order.notes } } })}
           >
-            Hacer cotización
+            {pedido ? 'Hacer cotización a mano' : 'Hacer cotización'}
           </button>
         </>
       )}

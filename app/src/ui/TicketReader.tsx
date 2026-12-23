@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Camera, ListChecks, Receipt } from 'lucide-react'
 import { listMaterials, UNITS } from '../data/materials'
 import { formatMoney, parseMoney } from '../data/money'
@@ -28,9 +28,10 @@ const fileBase64 = (file: File) => new Promise<string>((ok, bad) => {
  * Foto del ticket de compra → material del taller y gasto. El asistente lee el ticket; aquí se revisa cada línea
  * (a qué material corresponde, cantidad y precio) y solo se registra al confirmar.
  * Con `prices` lee la lista de precios del proveedor (foto o PDF): solo guarda precios, sin sumar existencia ni gasto.
+ * Con `photo` lee esa foto al abrir, sin pedir otra (la que ya se le mandó al asistente).
  * Con `forJob` (se abrió desde una obra) el gasto ya viene cargado a esa obra.
  */
-export default function TicketReader({ business, onDone, onClose, prices = false, forJob = '' }: { business: Business; onDone?: (msg: string, expenseId?: string) => void; onClose?: () => void; prices?: boolean; forJob?: string }) {
+export default function TicketReader({ business, onDone, onClose, prices = false, forJob = '', photo }: { photo?: { data: string; preview: string }; business: Business; onDone?: (msg: string, expenseId?: string) => void; onClose?: () => void; prices?: boolean; forJob?: string }) {
   const input = useRef<HTMLInputElement>(null)
   const materials = listMaterials(business)
   const suppliers = useLiveQuery(() => listContacts(business.id, 'supplier'), [business.id])
@@ -47,18 +48,18 @@ export default function TicketReader({ business, onDone, onClose, prices = false
   const money = (c: number) => formatMoney(c, business.currency)
   const knownSupplier = supplier.trim() ? matchSupplier(supplier, suppliers ?? []) : undefined
 
-  async function pick(file?: File) {
-    if (!file) return
+  async function pick(file?: File, tomada?: { data: string; preview: string }) {
+    if (!file && !tomada) return
     setError('')
     setRead(undefined)
     setBusy(true)
     try {
       // Más resolución que otras fotos: los tickets tienen letra chica.
-      const isPdf = prices && file.type === 'application/pdf'
+      const isPdf = prices && file?.type === 'application/pdf'
       if (isPdf && file.size > 2_900_000) throw new Error('El PDF pesa demasiado. Manda una foto de la hoja que te interesa.')
-      const photo = isPdf ? { data: await fileBase64(file), preview: '' } : await shrinkPhoto(file, 1800, 0.85)
-      setPreview(photo.preview)
-      const r = await readTicket({ image: photo.data, ...(isPdf && { mediaType: 'application/pdf' }), ...(prices && { kind: 'lista' as const }), materials: materials.map((m) => ({ id: m.id, name: m.name, unit: m.unit })), suppliers: (suppliers ?? []).map((c) => c.name) })
+      const foto = tomada ?? (isPdf ? { data: await fileBase64(file), preview: '' } : await shrinkPhoto(file!, 1800, 0.85))
+      setPreview(foto.preview)
+      const r = await readTicket({ image: foto.data, ...(isPdf && { mediaType: 'application/pdf' }), ...(prices && { kind: 'lista' as const }), materials: materials.map((m) => ({ id: m.id, name: m.name, unit: m.unit })), suppliers: (suppliers ?? []).map((c) => c.name) })
       setRead(r)
       setSupplier(r.supplier)
       setTotal(toInput(r.totalCents))
@@ -70,6 +71,15 @@ export default function TicketReader({ business, onDone, onClose, prices = false
       if (input.current) input.current.value = ''
     }
   }
+
+  // La foto que ya venía se lee una sola vez, cuando ya se sabe quiénes son los proveedores.
+  const leida = useRef<string>(undefined)
+  useEffect(() => {
+    if (!photo || !suppliers || leida.current === photo.data) return
+    leida.current = photo.data
+    void pick(undefined, photo)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo, suppliers])
 
   const set = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
 
@@ -127,7 +137,7 @@ export default function TicketReader({ business, onDone, onClose, prices = false
         {onClose && <button type="button" className="link" onClick={onClose}>Cerrar</button>}
       </div>
       {!read && prices && <p className="muted">Toma la foto de la lista de precios de tu proveedor, o sube la captura o el PDF que te mandó. El asistente saca cada precio y deja al día tu material y el cotizador. No suma existencia ni anota gastos. Tú revisas antes de guardar.</p>}
-      {!read && !prices && <p className="muted">Toma la foto del ticket de la maderería o ferretería. El asistente lo lee, suma lo que compraste al material del taller y anota el gasto. Tú revisas antes de guardar.</p>}
+      {!read && !prices && !(photo && busy) && <p className="muted">Toma la foto del ticket de la maderería o ferretería. El asistente lo lee, suma lo que compraste al material del taller y anota el gasto. Tú revisas antes de guardar.</p>}
       <input ref={input} type="file" {...(prices ? { accept: 'image/*,application/pdf' } : { accept: 'image/*', capture: 'environment' as const })} hidden onChange={(e) => void pick(e.target.files?.[0])} />
       {!read && (
         <button type="button" className="btn primary" disabled={busy} onClick={() => input.current?.click()}>
@@ -193,6 +203,7 @@ export default function TicketReader({ business, onDone, onClose, prices = false
         </>
       )}
       {!read && error && <p className="error" role="alert">{error}</p>}
+      {!read && error && photo && !busy && <button type="button" className="btn ghost" onClick={() => void pick(undefined, photo)}>Volver a leer la misma foto</button>}
     </section>
   )
 }

@@ -28,7 +28,8 @@ import QuoteBadge from '../ui/QuoteBadge'
 import ShareFiles, { WhatsAppImage } from '../ui/ShareFiles'
 import { CutListResults } from '../ui/CutListPanel'
 import { projectTitle } from '../data/cutlist'
-import { setQuoteSketch } from '../data/quoter'
+import { setQuoteSketch, sinNombrePropio } from '../data/quoter'
+import PonleNombre from '../ui/PonleNombre'
 import { STAGE_LABEL, startJob } from '../data/jobs'
 import Sketch from '../ui/Sketch'
 import DocPreview from '../ui/DocPreview'
@@ -40,7 +41,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
   const { id = '' } = useParams()
   const refs = useRefs(business.id)
   const navigate = useNavigate()
-  const navState = useLocation().state as { nueva?: boolean; convertir?: boolean } | null
+  const navState = useLocation().state as { nueva?: boolean; convertir?: boolean; nombre?: boolean } | null
   const fresh = navState?.nueva === true
   const [today] = useState(() => dayKey(Date.now(), business.timezone))
   const actor = useActor()
@@ -48,6 +49,8 @@ export default function QuoteDetail({ business }: { business: Business }) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   // Con `convertir` llega con el panel del cobro ya abierto.
   const [accepting, setAccepting] = useState(navState?.convertir === true)
+  // Sin el nombre del cliente, primero se pregunta (o se sigue así a propósito).
+  const [nombre, setNombre] = useState<'obra' | 'aceptar' | undefined>(navState?.nombre ? 'obra' : undefined)
   // undefined = cargando, null = no existe
   const data = useLiveQuery(async () => {
     const quote = await getQuote(id)
@@ -83,6 +86,10 @@ export default function QuoteDetail({ business }: { business: Business }) {
       setError(err instanceof Error ? err.message : 'No se pudo completar la acción')
     }
   }
+
+  const aObra = () => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate(`/obras?abrir=${quote.id}`) })
+  /** Sin el nombre del cliente se pregunta antes de seguir. */
+  const conNombre = (que: 'obra' | 'aceptar') => { if (contact && sinNombrePropio(contact.name)) setNombre(que); else if (que === 'obra') aObra(); else setAccepting(true) }
 
   return (
     <>
@@ -151,6 +158,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       <Link to={`/presentar/${quote.id}`} className="btn ghost">Enseñar al cliente (sin costos)</Link>
       {quote.house && open && <Link to={`/casa?id=${quote.id}`} className="btn ghost">Seguir editando la casa</Link>}
       <h2 className="step-h out"><b>2</b>¿Qué sigue?</h2>
+      {nombre && <PonleNombre business={business} quoteId={quote.id} onCancel={() => setNombre(undefined)} onListo={() => { setNombre(undefined); if (nombre === 'obra') aObra(); else setAccepting(true) }} />}
       {quote.status === 'converted' && quote.transactionId && !data.orphan && <Link to={`/venta/${quote.transactionId}`} state={{ from: `/cotizaciones/${quote.id}` }} className="btn primary">Ver la venta</Link>}
       {data.orphan && (
         <p className="notice warn">La venta de esta cotización se borró. <button type="button" className="link" onClick={() => void run(() => reopenQuote(quote.id))}>Dejarla como aceptada</button> para poder cobrarla o cambiarla.</p>
@@ -168,8 +176,8 @@ export default function QuoteDetail({ business }: { business: Business }) {
               onCancel={() => setAccepting(false)}
               onDone={(r) => navigate(`/obras?abrir=${quote.id}`, { state: { cobro: { id: quote.id, saleId: r.sale.id, paidCents: r.paidCents, restCents: r.restCents } } })}
             />
-          ) : (
-            <button type="button" className="btn primary" onClick={() => setAccepting(true)}>{quote.job ? 'Se recibió el anticipo' : 'Me la aceptaron'}</button>
+          ) : nombre ? null : (
+            <button type="button" className="btn primary" onClick={() => conNombre('aceptar')}>{quote.job ? 'Se recibió el anticipo' : 'Me la aceptaron'}</button>
           )}
           <div className="quick">
             <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'rejected'))}>Rechazar</button>
@@ -192,6 +200,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       {quote.job && (
         <Link to={`/obras?abrir=${quote.id}`} className="alert">Obra en el taller: {STAGE_LABEL[quote.job.stage]}{quote.job.deliveryDate ? ` · entrega ${formatDay(quote.job.deliveryDate)}` : ''}<span>Ver</span></Link>
       )}
+      {(open || quote.status === 'rejected') && !!quote.quoter && <Link to={`/cotizador?q=${quote.id}`} className="btn ghost">Editar en el Cotizador</Link>}
       {open ? (
         <details className="more-fold">
           <summary>Más opciones</summary>
@@ -199,14 +208,14 @@ export default function QuoteDetail({ business }: { business: Business }) {
             {quote.status === 'pending'
               ? <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'accepted'))}>Aceptada, todavía sin anticipo</button>
               : <button type="button" className="btn ghost" onClick={() => void run(() => setQuoteStatus(quote.id, 'pending'))}>Volver a pendiente</button>}
-            {!quote.job && <button type="button" className="btn ghost" onClick={() => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate(`/obras?abrir=${quote.id}`) })}>Solo pasar a obra (sin cobrar todavía)</button>}
-            <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">Editar la cotización</Link>
+            {!quote.job && <button type="button" className="btn ghost" onClick={() => conNombre('obra')}>Solo pasar a obra (sin cobrar todavía)</button>}
+            <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">{quote.quoter ? 'Editar a mano' : 'Editar la cotización'}</Link>
           </div>
         </details>
       ) : quote.status === 'rejected' ? (
-        <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">Editar la cotización</Link>
+        <Link to={`/cotizaciones/${quote.id}/editar`} className="btn ghost">{quote.quoter ? 'Editar a mano' : 'Editar la cotización'}</Link>
       ) : !quote.job && !data.orphan ? (
-        <button type="button" className="btn ghost" onClick={() => void run(async () => { await startJob(quote.id); void notifyNewJob(business.id, quote.id, actor); navigate(`/obras?abrir=${quote.id}`) })}>Pasar a obra (seguimiento en el taller)</button>
+        <button type="button" className="btn ghost" onClick={() => conNombre('obra')}>Pasar a obra (seguimiento en el taller)</button>
       ) : null}
 
       <details className="more-fold">
@@ -227,7 +236,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
           </summary>
           <label className="check"><input type="checkbox" checked={!!quote.quoter.sketch} onChange={(e) => void run(() => setQuoteSketch(quote.id, e.target.checked))} /><span>Incluir el boceto en la cotización que recibe el cliente (imagen y PDF)</span></label>
           {[quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((sp, i) => <Sketch key={i} spec={sp} />)}
-          <CutListResults business={business} specs={[quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])]} girar={quote.quoter.cut.girar} pieces={quote.quoter.cut.pieces} />
+          <CutListResults business={business} specs={[quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])]} girar={quote.quoter.cut.girar} pieces={quote.quoter.cut.pieces} sheetPlan={quote.quoter.sheetPlan} />
         </details>
       )}
 

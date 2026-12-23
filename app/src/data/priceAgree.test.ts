@@ -1,5 +1,6 @@
+import { sellarBase } from './carpentry'
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SPECS } from './cutlist'
+import { deFabrica, DEFAULT_SPECS } from './cutlist'
 import { calcBase, defaultOpts, defaultValues, templateOf, type BaseState } from './bases'
 import { moduleLine, projectTotals } from './library'
 import { baseStd, calcQuote, DEFAULT_FORM, MEASURED_KIND, priceFromCost, quoterSettings } from './quoter'
@@ -9,7 +10,7 @@ import type { Quote, QuoterSnapshot } from './types'
 describe('los caminos del cotizador dan el mismo precio', () => {
   const { cfg, types, mats } = quoterSettings({})
   const both = (type: string) => {
-    const spec = DEFAULT_SPECS[MEASURED_KIND[type]]
+    const spec = deFabrica(MEASURED_KIND[type])
     const base = { ...DEFAULT_FORM, type, km: 0 }
     return [calcQuote(cfg, types, { ...base, q: 1, med: spec }, mats).priceCents, calcQuote(cfg, types, { ...base, q: spec.largo / 100 }, mats).priceCents]
   }
@@ -81,9 +82,9 @@ describe('escritorio en L', () => {
 
 describe('un módulo vale lo mismo en Biblioteca, Bases y Cotizar', () => {
   const { cfg, types, mats, over } = quoterSettings({})
-  const st = (key: string): BaseState => { const t = templateOf(key); return { key, values: defaultValues(t), opts: defaultOpts(cfg, t) } }
+  const st = (key: string): BaseState => { const t = templateOf(key); return sellarBase({ key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, 3) }
   const enBases = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return priceFromCost(cfg, r.material, r.hours, km, s.opts.suave, baseStd(r)).priceCents }
-  const enCotizar = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return calcQuote(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s }, mats, over).priceCents }
+  const enCotizar = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return calcQuote(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s, tv: 3 }, mats, over).priceCents }
 
   it.each(['coc_bajo', 'coc_caj', 'alacena', 'ropero'])('%s: mismo precio sin flete y con flete', (key) => {
     const s = st(key)

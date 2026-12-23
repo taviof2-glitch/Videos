@@ -284,7 +284,7 @@ export function area(r: RoomState): number {
 // ---------- Precio: los muebles tuyos como renglones de «Cotizar una casa» ----------
 
 export function itemLine(r: RoomState, it: RoomItem): HouseLine {
-  return { id: it.lineId ?? `p-${it.id}`, on: true, type: it.type ?? 'otro', name: it.name, place: r.name, ancho: Math.round(it.w / 10) / 100, alto: Math.round(it.h / 10) / 100, qty: 1, note: `${it.w} × ${it.h} × ${it.d} mm (del plano)`, ...(it.manualCents !== undefined && { manualCents: it.manualCents }) }
+  return { id: it.lineId ?? `p-${it.id}`, on: true, type: it.type ?? 'otro', name: it.name, place: r.name, ancho: Math.round(it.w / 10) / 100, alto: Math.round(it.h / 10) / 100, qty: 1, tv: 3, note: `${it.w} × ${it.h} × ${it.d} mm (del plano)`, ...(it.manualCents !== undefined && { manualCents: it.manualCents }) }
 }
 export const roomLines = (r: RoomState): HouseLine[] => r.items.filter((it) => it.mine).map((it) => itemLine(r, it))
 

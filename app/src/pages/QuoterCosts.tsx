@@ -52,7 +52,7 @@ export default function Costs({ business }: { business: Business }) {
   const tvPreview = calcQuote(liveCfg, types, { type: 'tv' in types ? 'tv' : Object.keys(types)[0], q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, med: DEFAULT_SPECS.tv })
 
   const kitchenSample: CutSpec = { ...DEFAULT_SPECS.bajo, largo: 250 }
-  const kitchenPreview = calcQuote(liveCfg, types, { type: 'cocina_inf' in types ? 'cocina_inf' : Object.keys(types)[0], q: 1, km: 0, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, med: kitchenSample })
+  const kitchenPreview = calcQuote(liveCfg, types, { type: 'cocina_inf' in types ? 'cocina_inf' : Object.keys(types)[0], q: 1, km: 0, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, tv: 3, med: kitchenSample })
 
   const setField = (k: string, field: keyof JobType, v: number) => setTypes({ ...types, [k]: { ...types[k], [field]: v } })
 
@@ -134,8 +134,8 @@ export default function Costs({ business }: { business: Business }) {
         </p>
       </details>
       <details className="card form fold-card">
-        <summary><h2>Bases (despiece en milímetros)</h2></summary>
-        <p className="muted">Lo que usa la pestaña Bases. Son valores aproximados: cámbialos por tus precios reales. La hoja de melamina y el fondo, las bisagras, correderas, jaladeras, tubo, riel y cubierta salen de tus costos de arriba.</p>
+        <summary><h2>Muebles con despiece exacto</h2></summary>
+        <p className="muted">Lo que usan los muebles que llevan despiece exacto. Son valores aproximados: cámbialos por tus precios reales. La hoja de melamina y el fondo, las bisagras, correderas, jaladeras, tubo, riel y cubierta salen de tus costos de arriba.</p>
         <label>
           Medida de la hoja
           <select value={`${cfg.hojaL}x${cfg.hojaA}`} onChange={(e) => { const [l, a] = e.target.value.split('x'); if (l && a) setCfg({ ...cfg, hojaL: l, hojaA: a }) }}>

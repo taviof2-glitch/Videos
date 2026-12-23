@@ -1,10 +1,26 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { calcBase } from './bases'
 import { cutList } from './cutlist'
 import frases from './ficha.frases.json'
-import { aMm, aplicarCambios, cambiosDe, clavesCortas, fichaDeForm, leerFicha, repartir, resolverFicha, valoresDe, type Ficha, type FichaDato, type Unidad } from './ficha'
+import { aMm, aplicarCambios, cambiosDe, clavesCortas, fichaDeForm, formDeBase, leerFicha, renglonesAEntrada, repartir, resolverFicha, valoresDe, type Ficha, type FichaDato, type Unidad } from './ficha'
 import { calcQuote, DEFAULT_CONFIG, quoterSettings, type QuoterForm } from './quoter'
+import { leerPedidoEnLinea } from './leadTypes'
+import { linePrice } from './house'
+import { photoCatalog, tablasFromGuess } from './photoCatalog'
+import { itemLine, newItem, newRoom } from './room'
+import { mueblesQueCotizar } from './search'
+import { initialBase, defaultValues, templateOf } from './bases'
+import { DEFAULT_DESIGN } from './design'
+import { DEFAULT_KITCHEN } from './kitchen'
+import { fotoAEntrada, listaParaFotos, type FurnitureGuess } from '../sync/assistant'
 import type { Business, Product } from './types'
+
+// Claude simulado: cada prueba dice qué contesta y aquí se ve qué se le mandó.
+const ia = vi.hoisted(() => ({ respuestas: [] as unknown[], pedidos: [] as { system: string; messages: { content: { type: string; text?: string }[] }[]; output_config: { format: { schema: { required: string[] } } } }[] }))
+vi.mock('@anthropic-ai/sdk', () => {
+  class Falla extends Error {}
+  return { default: class { static AuthenticationError = Falla; static RateLimitError = Falla; static APIError = Falla; beta = { messages: { create: async (x: never) => { ia.pedidos.push(x); return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(ia.respuestas.shift()) }] } } } } } }
+})
 
 const b = { id: 'b1', name: 'Taller', currency: 'MXN', timezone: 'America/Mexico_City', country: 'MX' } as unknown as Business
 const d = (campo: string, valor: number, unidad: Unidad = 'sin_unidad'): FichaDato => ({ campo, valor, unidad, dicho: '', origen: 'dicho' })
@@ -229,5 +245,119 @@ describe('correcciones de la revisión', () => {
     // 8 no se reparte parejo en 3 columnas: queda en 9, nunca en 12, y se dice.
     expect(v(k).cajones).toBe(8); expect(v(r.form).cajones).toBe(9); expect(r.antesDespues.join()).toMatch(/8.*9/)
     expect(v(pon(forma(ficha('locker', [d('columnas', 3, 'pieza'), d('puertas', 9, 'pieza')])), 'columnas', 2).form).puertas).toBe(10)
+  })
+})
+
+describe('la foto', () => {
+  beforeEach(() => { ia.respuestas = []; ia.pedidos = [] })
+  const pide = async (x: object) => { const { analyze } = await import('../../api/furniture'); const r = await analyze(x as never); return { status: r.status, body: (await r.json()) as FurnitureGuess & { error?: string } } }
+  const dato = (campo: string, valor: number, unidad: Unidad, origen = 'dicho') => ({ campo, valor, unidad, dicho: `${valor}`, origen })
+  const salida = (x: object) => ({ clase: 'mueble', muebles: [], tablas: [], falta: [], supuestos: [], explicacion: 'Es un mueble.', confianza: 'alta', cliente: { nombre: '', telefono: '', cuando: '', fecha: '', direccion: '', resumen: '' }, ...x })
+  const mueble = (clave: string, datos: object[], x: object = {}) => ({ clave, cantidad: 1, datos, color: '', material: '', detalles: [], ...x })
+  const vieja = { clave: 'buro', campos: [{ campo: 'ancho', valor: 500 }, { campo: 'inventado', valor: 3 }], explicacion: 'Un buró.', supuestos: ['Fondo normal'], confianza: 'media', cliente: { nombre: 'Ana', telefono: '33 1111', cuando: '', direccion: '', resumen: '' } }
+
+  it('una app sin actualizar pide y recibe lo mismo de siempre, sin ficha', async () => {
+    ia.respuestas = [vieja]
+    const r = await pide({ image: 'AAAA', text: 'buró de 50', catalog: photoCatalog(b) })
+    expect(r).toEqual({ status: 200, body: { key: 'buro', values: { ancho: 500 }, explanation: 'Un buró.', assumptions: ['Fondo normal'], confidence: 'media', client: { name: 'Ana', phone: '331111', when: '', address: '', summary: '' } } })
+    expect(ia.pedidos).toHaveLength(1)
+    expect(ia.pedidos[0].output_config.format.schema.required).toEqual(['clave', 'campos', 'explicacion', 'supuestos', 'confianza', 'cliente'])
+    expect(ia.pedidos[0].messages[0].content.map((c) => c.type)).toEqual(['image', 'text'])
+  })
+  it('«Enseñar cortes» sigue leyendo las filas de `values`', async () => {
+    ia.respuestas = [{ ...vieja, clave: 'tablas_melamina', campos: [{ campo: 't1_largo', valor: 600 }, { campo: 't1_ancho', valor: 300 }, { campo: 't1_cant', valor: 2 }] }]
+    const r = await pide({ text: '2 de 60x30', catalog: photoCatalog(b).filter((c) => c.key === 'tablas_melamina') })
+    expect(tablasFromGuess(r.body.values).tablas).toEqual([{ n: 'Tabla 1', largo: 60, ancho: 30, q: 2, e: '----' }])
+  })
+  it('con ficha: fotos numeradas antes del texto, campos de hoy más la ficha, y el mismo precio que el asistente', async () => {
+    ia.respuestas = [salida({ muebles: [mueble('buro', [dato('ancho', 50, 'cm'), dato('cajones', 2, 'pieza', 'visto')], { color: 'nogal' })] })]
+    const lista = await listaParaFotos(b, [])
+    const r = await pide({ images: ['AAAA', 'BBBB'], text: 'de 50', catalog: lista, ficha: 1 })
+    expect(ia.pedidos[0].messages[0].content.map((c) => c.text?.slice(0, 7) ?? c.type)).toEqual(['Foto 1:', 'image', 'Foto 2:', 'image', '<mueble'])
+    expect(r.body).toMatchObject({ clase: 'mueble', key: 'buro', values: { ancho: 500, cajones: 2 }, confidence: 'alta' })
+    const e = (await fotoAEntrada(r.body, b, [], 'foto'))!
+    expect(e).toMatchObject({ accion: 'auto', origen: 'foto', desc: 'Color: nogal' })
+    expect(e.precioVistoCents).toBe(resolverFicha(ficha('buro', [d('ancho', 50), d('cajones', 2)]), b, []).precioCents)
+  })
+  it('la medida principal que falta se busca una vez más; si ya está, no', async () => {
+    const lista = await listaParaFotos(b, [])
+    ia.respuestas = [salida({ muebles: [mueble('buro', [dato('ancho', 45, 'cm', 'calculado')])] }), { medidas: [{ campo: 'ancho', valor: 52, unidad: 'cm', dicho: '52' }] }]
+    const r = await pide({ image: 'AAAA', text: '', catalog: lista, ficha: 1 })
+    expect(ia.pedidos).toHaveLength(2)
+    expect(r.body.values.ancho).toBe(520)
+    ia.pedidos = []; ia.respuestas = [salida({ muebles: [mueble('buro', [dato('ancho', 45, 'cm')])] })]
+    await pide({ image: 'AAAA', text: '', catalog: lista, ficha: 1 })
+    expect(ia.pedidos).toHaveLength(1)
+  })
+  it('lo que no se puede usar se avisa, no se borra callado', async () => {
+    ia.respuestas = [salida({ muebles: [mueble('buro', [dato('ancho', 50, 'cm'), dato('alto', -3, 'cm'), dato('tubos', 2, 'pieza')])] })]
+    const r = await pide({ text: 'buró', catalog: await listaParaFotos(b, []), ficha: 1 })
+    expect(r.body.avisos?.join()).toContain('alto')
+    const e = await fotoAEntrada(r.body, b, [], 'foto')
+    expect(e!.avisos!.map((a) => a.texto).join()).toMatch(/alto.*tubos/)
+  })
+  it('una lista de medidas llega completa, en la unidad en que se escribió', async () => {
+    ia.respuestas = [salida({ muebles: [mueble('tablas_melamina', [])], tablas: [{ largo: 120, ancho: 40, unidad: 'cm', cantidad: 2, canto: 5 }, { largo: 60, ancho: 8, unidad: 'sin_unidad', cantidad: 1, canto: 0 }] })]
+    const r = await pide({ image: 'AAAA', text: '', catalog: await listaParaFotos(b, []), ficha: 1 })
+    expect(r.body.values).toMatchObject({ t1_largo: 1200, t1_ancho: 400, t1_cant: 2, t1_canto: 5, t2_largo: 600, t2_ancho: 80 })
+    const e = await fotoAEntrada(r.body, b, [], 'foto')
+    expect(e!.items[0]).toMatchObject({ kind: 'form', form: { type: 'tablas_melamina', tablas: { tablas: [{ largo: 120, ancho: 40, q: 2, e: 'DDDD' }, { largo: 60, ancho: 8 }] } } })
+    expect(e!.precioVistoCents).toBeGreaterThan(0)
+  })
+  it('un ticket no trae mueble, y al corregirlo sí', async () => {
+    const lista = await listaParaFotos(b, [])
+    ia.respuestas = [salida({ clase: 'ticket' }), salida({ clase: 'ticket', muebles: [mueble('buro', [dato('ancho', 50, 'cm')])] })]
+    expect((await pide({ image: 'AAAA', text: '', catalog: lista, ficha: 1 })).body).toMatchObject({ clase: 'ticket', key: '' })
+    expect((await pide({ image: 'AAAA', text: '', catalog: lista, ficha: 1, clase: 'mueble' })).body).toMatchObject({ clase: 'mueble', key: 'buro' })
+  })
+  it('un chat trae al cliente y varios muebles; si el servidor es viejo, sirven sus valores', async () => {
+    ia.respuestas = [salida({ clase: 'chat', muebles: [mueble('buro', [dato('ancho', 50, 'cm')], { cantidad: 2 }), mueble('comoda', [])], cliente: { nombre: 'Lupita', telefono: '378 123 4567', cuando: 'para el sábado', fecha: '', direccion: 'Centro 5', resumen: 'Dos burós y una cómoda' } })]
+    const r = await pide({ text: 'chat', catalog: await listaParaFotos(b, []), ficha: 1 })
+    const e = (await fotoAEntrada(r.body, b, [], 'chat'))!
+    expect(e.items).toHaveLength(2)
+    expect(e.client).toMatchObject({ nombre: 'Lupita', telefono: '3781234567', cuando: 'para el sábado' })
+    const viejo = await fotoAEntrada({ key: 'buro', values: { ancho: 500 }, explanation: '', assumptions: [], confidence: 'alta' }, b, [], 'foto')
+    expect(viejo!.items[0]).toMatchObject({ kind: 'form', form: { base: { key: 'buro', values: { ancho: 500 } } } })
+  })
+})
+
+describe('los demás caminos', () => {
+  it('un pedido en línea se lee: tipo, metros y lo que vio el cliente', () => {
+    expect(leerPedidoEnLinea('Closet de 2 m (estimado $11,100–$15,000)')).toEqual({ tipo: 'closet', clave: 'cot_closet', metros: 2, lo: 1_110_000, hi: 1_500_000 })
+    expect(leerPedidoEnLinea('Cocina integral de 3.5 m × 2.4 m de alto (estimado $26,800–$36,200)')).toMatchObject({ clave: 'cocina', metros: 3.5, altoM: 2.4 })
+    expect(leerPedidoEnLinea('Repisa de 2 m')).toBeUndefined()
+    for (const [clave, campo] of [['cot_closet', 'largo'], ['cocina', 'paredA'], ['cot_tv', 'ancho'], ['cot_librero', 'ancho'], ['cot_bano', 'largo'], ['cot_escritorio', 'largo']]) {
+      const r = resolverFicha(ficha(clave, [d('ancho', 1.5, 'm')]), b, []), it = r.items[0]
+      if (it.kind !== 'form') throw new Error(clave)
+      const x = valoresDe(it.form, b)!
+      expect(Math.round((x.valores[campo] ?? x.valores.largo ?? x.valores.ancho) * (/^cot_/.test(x.clave) ? 10 : 1)), clave).toBe(1500)
+      expect(r.precioCents, clave).toBeGreaterThan(0)
+    }
+  })
+  it('buscar «litera» la da ya cotizada; una palabra que no es mueble, nada', async () => {
+    const [h] = await mueblesQueCotizar(b, 'litera')
+    expect(h).toMatchObject({ kind: 'cotizar', to: '/cotizador', entrada: { origen: 'buscador', items: [{ kind: 'form', form: { base: { key: 'litera' } } }] } })
+    expect(h.entrada!.precioVistoCents).toBe(precio(forma(ficha('litera'))))
+    expect(await mueblesQueCotizar(b, 'Fernández')).toEqual([])
+    expect((await mueblesQueCotizar(b, 'closet')).length).toBeGreaterThan(0)
+  })
+  it('el plano pasa cada mueble con el precio que se veía', () => {
+    const { cfg, types } = quoterSettings(b)
+    const room = newRoom(), dis = { ...initialBase(cfg), key: 'disenador', values: { ancho: 1000, alto: 2000, fondo: 500 }, design: DEFAULT_DESIGN }
+    const its = [newItem('closet', room, { mine: true, type: 'closet', w: 2000 }), newItem('cajonera', room, { mine: true, type: 'otro', manualCents: 350_000 }), newItem('cajonera', room, { mine: true, type: 'otro' })]
+    const rs = its.map((it) => { const l = itemLine(room, it), cents = linePrice(b, l).cents; return { nombre: l.name, cents, q: l.type === 'closet' ? 2 : 1, ...(l.type === 'closet' && { form: { type: 'closet', q: 2, km: 0, suave: true, pint: false, cub: !!types.closet.cub, xmat: 0, xhrs: 0 } }) } })
+    const x = renglonesAEntrada([...rs, { nombre: 'Diseño', cents: 777_700, q: 1, form: formDeBase(dis, b, 0) }], b)!
+    expect(x.items[0]).toMatchObject({ kind: 'form', form: { type: 'closet', km: 0 } })
+    expect(x.lines!.map((l) => l.priceCents)).toEqual([350_000, 777_700])
+    expect(x.precioVistoCents).toBe(rs[0].cents + 350_000 + 777_700)
+    expect(x.avisos.map((a) => a.texto).join()).toMatch(/sin flete.*no tiene precio/)
+    expect(renglonesAEntrada([{ nombre: 'x', cents: 0, q: 1 }], b)).toBeUndefined()
+  })
+  it('diseño y cocina 3D: el trabajo sin flete cuesta lo mismo que en su pantalla', () => {
+    const { cfg } = quoterSettings(b)
+    for (const st of [{ ...initialBase(cfg), key: 'disenador', values: { ancho: 1000, alto: 2000, fondo: 500 }, design: DEFAULT_DESIGN }, { ...initialBase(cfg), key: 'cocina', values: defaultValues(templateOf('cocina')), kitchen: DEFAULT_KITCHEN }]) {
+      const r = calcBase(st, cfg)
+      expect(precio(formDeBase(st, b, 0))).toBe(precio({ type: 'otro', q: 1, km: 0, suave: st.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: st }))
+    }
   })
 })

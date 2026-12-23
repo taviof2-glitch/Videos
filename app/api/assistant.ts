@@ -67,7 +67,7 @@ const COTIZA = `
 
 Cotizar muebles (cotizar_mueble):
 - Si piden cotizar algo, usa cotizar_mueble de una vez, aunque falten medidas: la app pone las normales y todo se corrige en pantalla. Pregunta solo con «falta», nunca en el chat.
-- Escribe los números como los dijeron, sin convertirlos ni completar lo que no dijeron. «2.40 por 2.60» es ancho por alto. Los cajones y las puertas van en total.
+- Escribe los números como los dijeron, sin convertirlos ni completar lo que no dijeron. «2.40 por 2.60» es ancho por alto. Los cajones y las puertas van en total. En un clóset «abierto» o «sin puertas» es puertas 0; si no dicen nada de puertas, no las mandes: la app lo pone completo.
 - Elige la clave que más se parezca de «Claves para cotizar». Un clóset con medidas va con cot_closet; una cocina con sus paredes va con cocina; «cocina de 3 metros» sin decir más, también con cocina y en falta «forma».
 - «El mismo pero…», «ahora de…», «mejor con…» cambian lo que está en <en_pantalla>, que es lo que hay en el Cotizador en este momento: manda accion cambiar y solo lo que cambia, con el número en «mueble» del que hablan (0 es el que se está armando; «al buró ponle 60» lleva el número del buró). «La misma pero para Beto»: accion cambiar, sin cambios y con el cliente. «También…» o «agrega…» es agregar.
 - Si solo preguntan cuánto cuesta, accion preguntar_precio.

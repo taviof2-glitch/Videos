@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeMeters, closetLayout, drawerModules, modules, modulesSummary, cutList, cutListText, DEFAULT_SPECS as SPECS, furnitureLabels, KERF, pack, projectPieces, SHEET } from './cutlist'
+import { edgeMeters, closetLayout, drawerModules, modules, modulesSummary, cutList, cutListText, DEFAULT_SPECS as SPECS, furnitureLabels, HOJA, pack, projectPieces, SHEET } from './cutlist'
 
 // Medidas calculadas con melamina de 16 mm (lo de fábrica ahora es 15).
 const DEFAULT_SPECS = Object.fromEntries(Object.entries(SPECS).map(([k, v]) => [k, { ...v, grosor: 16 }])) as typeof SPECS
@@ -54,7 +54,7 @@ describe('acomodo en hojas de 244 × 122', () => {
           }
           for (const a of s.pieces) for (const b of s.pieces) {
             if (a === b) continue
-            const apart = a.x + a.w + KERF <= b.x + 0.01 || b.x + b.w + KERF <= a.x + 0.01 || a.y + a.h + KERF <= b.y + 0.01 || b.y + b.h + KERF <= a.y + 0.01
+            const apart = a.x + a.w + HOJA.sierra / 10 <= b.x + 0.01 || b.x + b.w + HOJA.sierra / 10 <= a.x + 0.01 || a.y + a.h + HOJA.sierra / 10 <= b.y + 0.01 || b.y + b.h + HOJA.sierra / 10 <= a.y + 0.01
             expect(apart).toBe(true)
           }
         }

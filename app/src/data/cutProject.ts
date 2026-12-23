@@ -5,7 +5,9 @@ import { db } from './db'
 import { removeDoc, saveDoc } from './docs'
 import type { BPiece } from './bases'
 import { optimize, usefulOffcuts, type OptLayout } from './cutOptimizer'
+import { lectorPlan } from './cutlist'
 import type { QuoterConfig } from './quoter'
+import type { SavedPlan } from './sheetPlan'
 
 export type Edge = '' | 'D' | 'G'
 export type CutMaterial = { id: string; name: string; esp: number; l: number; a: number; /** Precio de la hoja ($). */ price: number; /** Con veta: las piezas no se giran. */ veta: boolean; /** Retazos u hojas que ya tienes de este material (mm): se usan primero y no se cobran. */ stock?: StockSheet[] }
@@ -24,6 +26,8 @@ export type CutPiece = {
   fijo?: boolean
   /** Cómo va en la hoja: como caiga, a lo largo (sin girar) o atravesada. Si falta: según la veta del material. */
   giro?: import('./cutOptimizer').Turn
+  /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */
+  fiel?: true
 }
 export type CutPrices = { /** Corte por metro de sierra ($), además o en vez del corte por hoja. */ corteM?: number; corteHoja: number; canteadoD: number; canteadoG: number; perforacion: number; ranuraM: number; cantoD: number; cantoG: number }
 export type CutProject = { id: string; name: string; customer: string; materials: CutMaterial[]; pieces: CutPiece[]; updatedAt: string; /** Grueso del disco y refilado de orillas (mm) de este despiece; si faltan, los de «Mis costos». */ sierra?: number; refile?: number
@@ -33,6 +37,8 @@ export type CutProject = { id: string; name: string; customer: string; materials
   descCanto?: boolean; cantoDmm?: number; cantoGmm?: number
   /** En qué unidad se capturan y se leen las medidas (por dentro siempre son mm). */
   unit?: Unit
+  /** El acomodo que ya se vio (en el Cotizador, la obra o aquí): se usa si las piezas y las opciones siguen iguales. */
+  sheetPlan?: SavedPlan
 }
 
 export const UNIT_MM: Record<Unit, number> = { mm: 1, cm: 10, in: 25.4 }
@@ -44,9 +50,11 @@ export const toMm = (v: number, u: Unit = 'mm') => Math.round(v * UNIT_MM[u] * 1
 
 /** Grueso del canto delgado y grueso (mm) para descontarlo. */
 export const edgeMm = (p: Pick<CutProject, 'cantoDmm' | 'cantoGmm'>, e: Edge) => (e === 'D' ? p.cantoDmm ?? 0.5 : e === 'G' ? p.cantoGmm ?? 2 : 0)
+/** Largo y ancho de la pieza: como se escribieron si es `fiel`; si no, el largo es el lado mayor. */
+export const ladosDe = (x: Pick<CutPiece, 'l' | 'a' | 'fiel'>): { L: number; A: number } => (x.fiel ? { L: x.l, A: x.a } : { L: Math.max(x.l, x.a), A: Math.min(x.l, x.a) })
 /** Medida a la que se corta la pieza: la final menos el canto de cada lado, si así se pidió. */
-export function cutSize(p: Pick<CutProject, 'descCanto' | 'cantoDmm' | 'cantoGmm'>, x: Pick<CutPiece, 'l' | 'a' | 'c1' | 'c2' | 'l1' | 'l2'>): { l: number; a: number } {
-  const L = Math.max(x.l, x.a), A = Math.min(x.l, x.a)
+export function cutSize(p: Pick<CutProject, 'descCanto' | 'cantoDmm' | 'cantoGmm'>, x: Pick<CutPiece, 'l' | 'a' | 'c1' | 'c2' | 'l1' | 'l2' | 'fiel'>): { l: number; a: number } {
+  const { L, A } = ladosDe(x)
   if (!p.descCanto) return { l: L, a: A }
   const r = (n: number) => Math.round(n * 10) / 10
   return { l: r(L - edgeMm(p, x.l1) - edgeMm(p, x.l2)), a: r(A - edgeMm(p, x.c1) - edgeMm(p, x.c2)) }
@@ -68,22 +76,26 @@ export const edgesOf = (e: string): Pick<CutPiece, 'c1' | 'c2' | 'l1' | 'l2'> =>
 }
 const edgeStr = (p: CutPiece) => `${p.c1 || '-'}${p.c2 || '-'}${p.l1 || '-'}${p.l2 || '-'}`
 
+const bisagras = (alto: number) => (alto <= 900 ? 2 : alto <= 1500 ? 3 : alto <= 2000 ? 4 : 5)
 /** Piezas de Bases (las de un mueble u obra) a piezas del despiece; los fondos de 3 mm van en su propio material. */
 export function fromBases(pieces: BPiece[], board: CutMaterial, back: CutMaterial): CutPiece[] {
-  return pieces.filter((p) => p.q > 0).map((p) => newPiece(p.mdf ? back.id : board.id, { name: p.n, l: p.l, a: p.a, qty: p.q, ...edgesOf(p.mdf ? '----' : p.e), groove: !!p.ranura, drills35: /^Puerta/i.test(p.n) ? (p.l <= 900 ? 2 : p.l <= 1500 ? 3 : p.l <= 2000 ? 4 : 5) : 0 }))
+  return pieces.filter((p) => p.q > 0).map((p) => newPiece(p.mdf ? back.id : board.id, { name: p.n, l: p.l, a: p.a, qty: p.q, ...(p.fiel && { fiel: true as const }), ...edgesOf(p.mdf ? '----' : p.e), groove: !!p.ranura, drills35: /^Puerta/i.test(p.n) ? bisagras(Math.max(p.l, p.a)) : 0 }))
 }
 
 /** Lo más que se puede pedir de una misma pieza en un renglón. */
 export const MAX_QTY = 500
 
-/** Pega texto de Excel o CSV: largo, ancho, cantidad, nombre (en ese orden; separado por tabulador, coma o punto y coma). */
-export function parsePieces(text: string, materialId: string): CutPiece[] {
+/**
+ * Pega texto de Excel o CSV: largo, ancho, cantidad, nombre (en ese orden; separado por tabulador, coma o punto y coma).
+ * `fiel`: el largo y el ancho se quedan como vienen escritos; si no, el largo es el lado mayor.
+ */
+export function parsePieces(text: string, materialId: string, fiel = false): CutPiece[] {
   const out: CutPiece[] = []
   for (const raw of text.split(/\r?\n/)) {
     const cols = raw.split(/\t|;|,(?=\s*\D)|,(?=\s*\d+\s*(?:[,;\t]|$))/).map((c) => c.trim())
     const nums = cols.map((c) => parseFloat(c.replace(',', '.')))
     if (!(nums[0] > 0 && nums[1] > 0)) continue
-    out.push(newPiece(materialId, { l: Math.round(Math.max(nums[0], nums[1])), a: Math.round(Math.min(nums[0], nums[1])), qty: nums[2] > 0 ? Math.min(MAX_QTY, Math.round(nums[2])) : 1, name: cols.slice(3).join(' ').trim() || `Pieza ${out.length + 1}` }))
+    out.push(newPiece(materialId, { l: Math.round(fiel ? nums[0] : Math.max(nums[0], nums[1])), a: Math.round(fiel ? nums[1] : Math.min(nums[0], nums[1])), ...(fiel && { fiel: true as const }), qty: nums[2] > 0 ? Math.min(MAX_QTY, Math.round(nums[2])) : 1, name: cols.slice(3).join(' ').trim() || `Pieza ${out.length + 1}` }))
   }
   return out
 }
@@ -100,8 +112,12 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
   for (const m of p.materials) {
     const list = p.pieces.filter((x) => x.materialId === m.id && x.l > 0 && x.a > 0 && x.qty > 0)
     if (!list.length) continue
-    const pieces: BPiece[] = list.map((x) => ({ n: x.name || 'Pieza', ...cutSize(p, x), q: x.qty, e: edgeStr(x) }))
-    const layout = optimize(pieces, pieces.map((_, i) => i), { l: m.l, a: m.a, sierra: p.sierra ?? sierra, refile: m.esp <= 6 ? 0 : (p.refile ?? refile) }, m.veta, false, { lock: list.map((x) => !!x.fijo), turn: list.map((x) => x.giro), dir: p.dir, goal: p.goal, stock: m.stock })
+    const pieces: BPiece[] = list.map((x) => ({ n: x.name || 'Pieza', ...cutSize(p, x), q: x.qty, e: edgeStr(x), ...(x.fiel && { fiel: true as const }) }))
+    const idx = pieces.map((_, i) => i), hoja = { l: m.l, a: m.a, sierra: p.sierra ?? sierra, refile: m.esp <= 6 ? 0 : (p.refile ?? refile) }
+    const o = { lock: list.map((x) => !!x.fijo), turn: list.map((x) => x.giro), goal: p.goal, stock: m.stock }
+    const lector = lectorPlan(pieces, idx, hoja, { ...o, mode: p.dir, veta: m.veta })
+    // El que ya se vio en el Cotizador o la obra; si no hay, el completo de siempre, que se queda para las demás pantallas.
+    const layout: OptLayout = lector.visto(p.sheetPlan) ?? lector.recuerda(optimize(pieces, idx, hoja, m.veta, false, { ...o, dir: p.dir }))
     const stockUsed = layout.sheets.filter((sh) => sh.size).length
     // Hojas a comprar = las que sí se dibujan. Lo que no cabe en la hoja no se cobra como hoja: se avisa aparte.
     const sheets = layout.sheets.length - stockUsed
@@ -109,7 +125,7 @@ export function quoteProject(p: CutProject, prices: CutPrices, sierra: number, r
     const totalMm2 = layout.sheets.reduce((s, sh) => s + (sh.size ? sh.size.l * sh.size.a : m.l * m.a), 0)
     plans.push({ material: m, pieces, ids: list.map((x) => x.id), layout, sheets, stockUsed, usedPct: totalMm2 ? Math.round((usedMm2 / totalMm2) * 100) : 0, wasteM2: Math.round((totalMm2 - usedMm2) / 10000) / 100, offcuts: usefulOffcuts(layout.sheets.flatMap((sh) => sh.free)) })
     for (const x of list) {
-      const L = Math.max(x.l, x.a), A = Math.min(x.l, x.a)
+      const { L, A } = ladosDe(x)
       for (const [side, len] of [[x.c1, L], [x.c2, L], [x.l1, A], [x.l2, A]] as const) { if (side === 'D') edgeD += (len * x.qty) / 1000; if (side === 'G') edgeG += (len * x.qty) / 1000 }
       drills += (x.drills35 + x.drills5) * x.qty
       if (x.groove) grooveM += (L * x.qty) / 1000
@@ -138,10 +154,12 @@ export const edgeName = (m: CutMaterial, e: Edge) => (e ? `${m.name} ${e === 'G'
 export function cortecloudJson(p: CutProject): string {
   const parts = p.pieces.filter((x) => x.l > 0 && x.a > 0 && x.qty > 0).map((x) => {
     const m = p.materials.find((y) => y.id === x.materialId) ?? p.materials[0]
-    const L = Math.max(x.l, x.a), A = Math.min(x.l, x.a)
+    const { L, A } = ladosDe(x)
+    // Las bisagras van sobre el lado largo, aunque la puerta se haya escrito ancho × alto.
+    const alto = Math.max(L, A), en = (borde: number, y: number) => (A > L ? { x: y, y: borde } : { x: borde, y })
     const vertical = [
-      ...hingeHoles(L, x.drills35).map((y) => ({ corner: 0, bolthole: false, x: 22, y, depth: 13, diameter: 35, face: 'i' })),
-      ...Array.from({ length: x.drills5 }, (_, i) => ({ corner: 0, bolthole: false, x: 37, y: Math.round(((i + 1) * L) / (x.drills5 + 1)), depth: 12, diameter: 5, face: 'i' })),
+      ...hingeHoles(alto, x.drills35).map((y) => ({ corner: 0, bolthole: false, ...en(22, y), depth: 13, diameter: 35, face: 'i' })),
+      ...Array.from({ length: x.drills5 }, (_, i) => ({ corner: 0, bolthole: false, ...en(37, Math.round(((i + 1) * alto) / (x.drills5 + 1))), depth: 12, diameter: 5, face: 'i' })),
     ]
     const machining = vertical.length || x.groove ? { x: L, y: A, z: m.esp, startSide: 0, horizontalDrills: [], verticalDrills: vertical, furrowMachining: x.groove ? { face: 'i', depth: 8, width: 4, distance: 18 } : null, furrowMachiningPair: null } : undefined
     return { quantity: x.qty, c: L, l: A, function: x.name || 'Pieza', complement: [p.name, p.customer].filter(Boolean).join(' · ') || null, c1: edgeName(m, x.c1), c2: edgeName(m, x.c2), l1: edgeName(m, x.l1), l2: edgeName(m, x.l2), material: `${m.name} ${m.esp} mm (${m.l}x${m.a})`, ...(machining && { machining }) }
@@ -160,8 +178,8 @@ export function projectCsv(p: CutProject): string {
   const q = (s: string | number) => `"${String(s).replace(/"/g, '""')}"`
   const rows = [['Pieza', 'Material', 'Largo', 'Ancho', 'Cantidad', 'Canto L1', 'Canto L2', 'Canto A1', 'Canto A2', 'Perf 35', 'Perf 5', 'Ranura', 'Nota'].map(q).join(',')]
   for (const x of p.pieces) {
-    const m = p.materials.find((y) => y.id === x.materialId)
-    rows.push([x.name, m ? `${m.name} ${m.esp} mm` : '', Math.max(x.l, x.a), Math.min(x.l, x.a), x.qty, x.c1, x.c2, x.l1, x.l2, x.drills35, x.drills5, x.groove ? 'Sí' : '', x.note].map(q).join(','))
+    const m = p.materials.find((y) => y.id === x.materialId), { L, A } = ladosDe(x)
+    rows.push([x.name, m ? `${m.name} ${m.esp} mm` : '', L, A, x.qty, x.c1, x.c2, x.l1, x.l2, x.drills35, x.drills5, x.groove ? 'Sí' : '', x.note].map(q).join(','))
   }
   return rows.join('\n')
 }
