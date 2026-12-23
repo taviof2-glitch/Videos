@@ -79,30 +79,19 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- c496360 Asistente: guardar diciendo «sí», con límites, y el anticipo que se ve es el que se guarda
 - 759bf52 Asistente, etapa 2: varias cosas en un dictado, busca en todos los datos, corrige hablando y deshace
 - 58a4cd6 Asistente, etapa 1: pregunta cuál en vez de adivinar, mejor dictado, lee la tarjeta y citas con alarma
 - edebba5 Los sobrantes de cada hoja se guardan solos en Mis retazos al cortarla, y banco de pruebas de acomodos
 - a3c2f44 Etapa 5 del Cotizador: revisión completa, veta de los retazos y renglones del enlace que suman el total
-- 521427d Etapa 4 del Cotizador: todo en una sola pantalla y piezas que se mueven a mano en la hoja
 
-**In-progress files (12):**
+**In-progress files (1):**
 - CLAUDE.md
-- app/scripts/e2e-asistente.mjs
-- app/src/data/assistantBatch.test.ts
-- app/src/data/assistantBatch.ts
-- app/src/pages/Assistant.tsx
-- app/src/styles/lote.css
-- app/src/ui/LoteCard.tsx
-- app/src/ui/dictation.test.ts
-- app/src/ui/dictation.ts
-- app/src/ui/speech.test.ts
-- app/src/ui/speech.ts
-- replica/MAPA.md
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-23 22:43:33 UTC
+**Hook generated:** 2026-12-23 23:54:45 UTC
 <!-- post-compact-recovery-end -->
