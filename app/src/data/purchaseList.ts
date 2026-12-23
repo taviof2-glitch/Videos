@@ -6,6 +6,7 @@ import { materialNeeds, WHOLE, type Needs } from './materialNeeds'
 import { pedido } from './quantity'
 import { colorStem, listOffcuts } from './offcuts'
 import { type Mat } from './quoter'
+import { alikeCalc, sameSupplier, type ShopLine } from './shoppingNotes'
 import type { Business } from './types'
 
 export type BuyLine = {
@@ -69,8 +70,33 @@ export function matchingOffcuts(name: string, business: Pick<Business, 'offcuts'
   }).length
 }
 
-export function orderMessage(businessName: string, lines: Pick<BuyLine, 'buy' | 'unit' | 'name'>[]): string {
-  return [`Hola, buen día. Les escribo de ${businessName}. Quiero encargar:`, ...lines.map((l) => `• ${pedido(l.buy, l.unit, l.name)}`), '¿Me confirman precio y si lo tienen disponible? Gracias.'].join('\n')
+/** `written`: renglones que apuntó el dueño; van tal como los escribió. */
+export function orderMessage(businessName: string, lines: Pick<BuyLine, 'buy' | 'unit' | 'name'>[], written: string[] = []): string {
+  return [`Hola, buen día. Les escribo de ${businessName}. Quiero encargar:`, ...lines.map((l) => `• ${pedido(l.buy, l.unit, l.name)}`), ...written.map((t) => `• ${t}`), '¿Me confirman precio y si lo tienen disponible? Gracias.'].join('\n')
+}
+
+export type OrderRow = {
+  key: string
+  text: string
+  /** De las obras (calculado) o de lo que apuntó el dueño. */
+  from: 'obras' | 'lista'
+  /** Va marcado de entrada. */
+  on: boolean
+  /** Lo calculado a lo que se parece: por eso no va marcado, para no pedirlo dos veces. */
+  alike?: BuyLine
+  calc?: BuyLine
+}
+
+/**
+ * Lo que puede ir en el pedido a un proveedor (vacío = sin proveedor): lo suyo calculado, lo suyo apuntado y lo que no
+ * tiene proveedor. Lo apuntado que se parece a algo calculado sale sin marcar: el dueño decide si es aparte.
+ */
+export function orderRows(supplier: string, calc: BuyLine[], mine: ShopLine[]): OrderRow[] {
+  const mineHere = mine.filter((l) => !l.done && (!l.supplier || sameSupplier(l.supplier, supplier)))
+  return [
+    ...calc.filter((l) => !l.supplier || sameSupplier(l.supplier, supplier)).map((l): OrderRow => ({ key: `obras:${l.key}`, text: pedido(l.buy, l.unit, l.name), from: 'obras', on: sameSupplier(l.supplier, supplier), calc: l })),
+    ...mineHere.map((l): OrderRow => { const like = alikeCalc(l, calc); return { key: `lista:${l.id}`, text: l.text, from: 'lista', on: !like, ...(like && { alike: like }) } }),
+  ]
 }
 
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()

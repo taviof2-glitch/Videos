@@ -31,6 +31,8 @@ describe('dónde estoy', () => {
   it('lo que es solo del dueño no se ofrece a un empleado', () => {
     const need = new Map(MENU.flatMap((g) => g.items.map((it) => [it.to, it.need] as const)))
     for (const to of ['/papelera', '/negocios', '/empleados', '/horas', '/negocio']) expect(need.get(to), to).toBe('owner')
-    expect(need.get('/material-necesario')).toBe('inventory')
+    expect(need.get('/material')).toBe('inventory')
+    // La lista escrita a mano es de todos; el cálculo y sus precios los cuida la pantalla (MaterialNeeds).
+    for (const to of ['/notas', '/material-necesario']) expect(need.get(to), to).toBeUndefined()
   })
 })

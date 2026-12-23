@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import DateInput from '../ui/DateInput'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, CloudRain, CloudSun, MapPin, Navigation, Phone, Sun, TriangleAlert } from 'lucide-react'
+import { CalendarDays, CalendarPlus, Check, ChevronLeft, ChevronRight, ClipboardCheck, CloudRain, CloudSun, MapPin, Navigation, Phone, Ruler, Sun, TriangleAlert } from 'lucide-react'
 import { alarmLabel, avisosPorSonar, avisosTexto, calendarEvent, calendarPending, calendarState, createAppointment, forgetCalendar, formatTime, KIND_LABEL, kindLabel, KINDS, listAppointments, mapsLink, markInCalendar, overdueAppointments, removeAppointment, setAppointmentDone, toggleChecked, updateAppointment, type AppointmentInput, type CalendarPending } from '../data/agenda'
 import { getContact, listContacts, updateContact } from '../data/contacts'
 import { addDays, dayKey, formatDay, isValidDayKey, weekdayShort, weekStart } from '../data/dates'
@@ -17,6 +17,7 @@ import { useActor } from '../ui/actor'
 import { defaultAlarms, MAX_ALARMS } from '../data/ics'
 import { forecast, weatherWarn, type DayWeather } from '../data/weather'
 import CalendarButton, { ALARM_TRUTH } from '../ui/CalendarButton'
+import { abreTeclado } from '../ui/notes/teclado'
 import ContactSelect from '../ui/ContactSelect'
 import { resolveContactId } from '../ui/forms'
 
@@ -177,6 +178,7 @@ function Item({ a, contact, job, business, today, showDay, onCalendar, onEdit }:
       {a.address && <a className="agenda-map" href={mapsLink(a.address)} target="_blank" rel="noopener noreferrer"><MapPin className="i-inline" aria-hidden /> {a.address}</a>}
       {a.note && <p className="muted">{a.note}</p>}
       {stale && <p className="note-box warn">Esta cita cambió y en tu calendario sigue como estaba. Vuelve a agregarla.</p>}
+      {a.kind === 'medir' && <Link className={`btn ${a.done ? 'ghost' : 'primary'}`} to={`/notas/nueva?cita=${a.id}`} state={{ from: '/agenda' }} onClick={() => abreTeclado('text')}><Ruler aria-hidden /> Anotar medidas</Link>}
       <div className="quick">
         {phone && <a className="btn ghost small" href={`tel:${phone.replace(/[^\d+]/g, '')}`}><Phone aria-hidden /> Llamar</a>}
         {phone && <a className="btn ghost small" href={whatsappLink(a.kind === 'recordatorio' ? `${hello}.` : `${hello} para confirmar la cita: ${kindLabel(a.kind).toLowerCase()} el ${dayTitle(a.date, today).toLowerCase()}${a.time ? ` a las ${formatTime(a.time)}` : ''}.`, phone, business.country)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}

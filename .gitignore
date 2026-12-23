@@ -12,3 +12,6 @@ graphify-out/
 
 # Versión publicada como página (npm run build:artifact)
 dist-artifact
+
+# Capturas de los recorridos (e2e)
+/shots/

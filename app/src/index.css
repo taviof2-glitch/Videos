@@ -372,7 +372,7 @@ a.alert:active { transform: scale(.985); }
 .badge.ok, .badge.yes, .badge.kind-instalar, .badge.kind-venta { background: var(--sale-soft); color: var(--ok-ink); }
 .badge.warn, .badge.low, .badge.no, .badge.kind-entregar, .badge.kind-obra, .badge.kind-pedido { background: var(--warn-soft); color: var(--warn-ink); }
 .badge.bad, .badge.out, .badge.kind-gasto { background: var(--expense-soft); color: var(--bad-ink); }
-.badge.info, .badge.proc, .badge.kind-medir, .badge.kind-cotizacion, .badge.kind-cita { background: var(--info-soft); color: var(--info-ink); }
+.badge.info, .badge.proc, .badge.kind-medir, .badge.kind-cotizacion, .badge.kind-cita, .badge.kind-nota { background: var(--info-soft); color: var(--info-ink); }
 .badge.muted { background: var(--fill); color: var(--ink-2); }
 .empty-state { display: grid; justify-items: center; text-align: center; gap: var(--sp-2); padding: 2.25rem 1.25rem; }
 .empty-state > svg { width: 84px; height: 84px; padding: 22px; border-radius: var(--r-xl); color: var(--gold); background: var(--orb-bg); box-shadow: 0 0 0 10px color-mix(in srgb, var(--gold) 11%, transparent), 0 0 0 22px color-mix(in srgb, var(--gold) 5%, transparent); margin: 1.2rem 0 1.3rem; animation: ai-float 4s ease-in-out 3; }

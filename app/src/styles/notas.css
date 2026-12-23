@@ -1,0 +1,72 @@
+/* Notas: medir y apuntar. Solo usa los tokens de index.css. Se carga con sus pantallas, no al abrir la app. */
+
+/* Elegir qué se mide: todo cabe sin deslizar. */
+.nota-que { display: grid; grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); gap: var(--sp-2); margin: var(--sp-3) 0; }
+.nota-tipo {
+  display: grid; justify-items: center; align-content: start; gap: var(--sp-1); min-width: 0; min-height: 84px; padding: var(--sp-2) var(--sp-1);
+  border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 600; line-height: 1.2; text-align: center; overflow-wrap: anywhere; cursor: pointer;
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.nota-tipo:active { transform: scale(.97); }
+.nota-tipo .glyph, .nota-fila .glyph, .nota-cab .glyph, .nota-cerrada .glyph { width: 40px; height: 40px; flex: none; }
+
+/* La nota */
+.nota { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.nota > * { margin-block: 0; }
+.nota-top { flex-wrap: nowrap; gap: var(--sp-2); }
+.nota-top h1 { font-size: var(--fs-xl); overflow-wrap: anywhere; }
+.nota-top small { flex: none; }
+.nota-caja { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--card); box-shadow: var(--sh-1); }
+.nota-caja:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent); }
+.nota-caja textarea { flex: 1; min-width: 0; min-height: 48px; border: 0; background: transparent; box-shadow: none; resize: none; }
+.nota-caja .btn, .nota-caja .icon-btn { flex: none; }
+.nota-oye { background: var(--expense-soft); color: var(--expense); }
+.nota-entendi { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3) 0; }
+.nota-entendi p { margin: 0; overflow-wrap: anywhere; }
+.nota-entendi .field-warn { display: block; }
+
+/* Una pieza */
+.nota-cab { display: flex; align-items: center; gap: var(--sp-2); }
+.nota-cab h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.nota-cerrada { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 64px; padding-block: var(--sp-2); border: 0; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.nota-cerrada > span, .nota-fila > span { display: grid; gap: var(--sp-half); min-width: 0; overflow-wrap: anywhere; }
+.nota-cerrada > svg:last-child { flex: none; color: var(--muted); }
+.nota-campos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
+.nota-campos > .wide { grid-column: 1 / -1; }
+/* Se escribe parado y con una mano: número grande y fácil de tocar. */
+.nota-campos .con-unidad > input { min-height: 56px; font-size: var(--fs-xl); font-weight: 700; }
+.nota-campos .chip { margin-top: var(--sp-1); }
+.nota-duda .otra-medida { display: none; }
+.nota-abre { display: grid; gap: var(--sp-1); font-weight: 600; font-size: var(--fs-md); color: var(--ink-2); }
+.nota-abre .chips { flex-wrap: wrap; }
+.nota-propia { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-2); align-items: end; }
+.nota-propia label > input { min-height: 56px; }
+.nota-propia .icon-btn { margin-bottom: var(--sp-1); }
+.nota-sigue { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin-top: var(--sp-3); }
+.nota-sigue .btn { padding-inline: var(--sp-2); }
+.nota-flota { position: fixed; right: var(--sp-3); z-index: var(--z-float); width: auto; background: var(--strong); color: var(--on-strong); box-shadow: var(--sh-2); }
+.nota-mas > summary { min-height: var(--tap); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-weight: 600; cursor: pointer; }
+.nota-mas > .form { margin-top: var(--sp-2); }
+.nota-sensor { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); align-items: end; }
+.nota-sensor > small, .nota-sensor > p { grid-column: 1 / -1; }
+.nota-junta { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); align-items: end; }
+.nota-libre { width: 100%; min-height: 45dvh; background: var(--card); }
+
+/* La lista */
+.nota-lista { list-style: none; margin: var(--sp-3) 0 0; }
+.nota-lista > li { display: flex; align-items: center; gap: var(--sp-1); padding-right: var(--sp-2); border-bottom: 1px solid var(--line); }
+.nota-lista > li:last-child { border-bottom: 0; }
+.nota-fila { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-3); min-height: 68px; padding: var(--sp-3) 0 var(--sp-3) var(--sp-4); color: var(--ink); text-decoration: none; }
+.nota-ic { flex: none; width: 40px; height: 40px; padding: var(--sp-2); color: var(--muted); }
+
+/* Campo prestado para que el teclado del iPhone suba en el mismo toque (ver ui/notes/teclado). */
+.nota-prestado { position: fixed; top: 0; left: 0; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; pointer-events: none; }
+
+/* Los nombres solos: caben encima del teclado en un teléfono chico. */
+.nota-que-corto { margin: 0 0 var(--sp-3); }
+.nota-inicio .chip { background: var(--card); box-shadow: var(--sh-1); }
+.nota-que-corto .chip { min-height: var(--tap); padding-inline: var(--sp-3); }
+.nota-hoy { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.nota-hoy .btn { width: 100%; min-width: 0; }
+.nota-hoy span { min-width: 0; overflow-wrap: anywhere; }
+.nota-compra { text-decoration: none; margin-top: var(--sp-3); }

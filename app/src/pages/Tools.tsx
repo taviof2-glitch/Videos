@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
-import { Calculator, Camera, ChevronLeft, ChevronRight, ClipboardList, DraftingCompass, Hammer, Lightbulb, QrCode, Ruler, Scale, Sofa, Timer, Truck, Undo2, type LucideIcon } from 'lucide-react'
+import { Calculator, Camera, ChevronLeft, ChevronRight, ClipboardList, DraftingCompass, Hammer, Lightbulb, QrCode, Ruler, Scale, Sofa, Timer, Truck, type LucideIcon } from 'lucide-react'
 import { edgeText } from '../data/bases'
 import { dayKey, formatDayLong } from '../data/dates'
 import { listJobs } from '../data/jobs'
@@ -21,6 +21,7 @@ import { useWakeLock } from '../ui/useTilt'
 import { loadImage } from '../ui/logo'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import LaserButton from '../ui/LaserButton'
+import PhotoMarker, { type PhotoApi } from '../ui/PhotoMarker'
 
 type Tab = 'calc' | 'mas' | 'nivel' | 'visita' | 'tiempos' | 'herr' | 'negocio' | 'tarjeta' | 'camioneta' | 'conviene' | 'medidas' | 'montaje'
 type Tool = { key: Tab; label: string; hint: string; icon: LucideIcon }
@@ -32,7 +33,7 @@ const GROUPS: { title: string; color: string; tools: Tool[] }[] = [
     { key: 'nivel', label: 'Nivel y ángulos', hint: 'con el teléfono', icon: DraftingCompass },
   ] },
   { title: 'En la visita', color: 'c-orange', tools: [
-    { key: 'visita', label: 'Hoja de visita', hint: 'qué medir y revisar', icon: ClipboardList },
+    { key: 'visita', label: 'Voy a medir', hint: 'notas con medidas', icon: ClipboardList },
     { key: 'medidas', label: 'Foto con medidas', hint: 'marca la foto', icon: Camera },
     { key: 'montaje', label: 'Mueble en su casa', hint: 'así se vería', icon: Sofa },
   ] },
@@ -242,102 +243,30 @@ function WorthIt({ business }: { business: Business }) {
   )
 }
 
-type Line = { x1: number; y1: number; x2: number; y2: number; text: string }
-
-/** Foto del espacio con las medidas marcadas encima: arrastras para trazar la línea y escribes cuánto mide. */
+/** Foto del espacio con las medidas marcadas encima, para mandarla o guardarla en una cotización. */
 function MeasurePhoto({ business }: { business: Business }) {
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const [img, setImg] = useState<HTMLImageElement>()
-  const [lines, setLines] = useState<Line[]>([])
-  const [draft, setDraft] = useState<Line>()
-  const [ask, setAsk] = useState<Line>()
-  const [text, setText] = useState('')
+  const foto = useRef<PhotoApi>(null)
   const [msg, setMsg] = useState<Note>()
   const [quoteId, setQuoteId] = useState('')
   const quotes = useLiveQuery(async () => (await openQuotes(business.id)).slice(0, 40), [business.id])
-
-  useEffect(() => {
-    const c = canvas.current
-    if (!c || !img) return
-    const k = Math.min(1, 1400 / Math.max(img.width, img.height))
-    c.width = Math.round(img.width * k)
-    c.height = Math.round(img.height * k)
-    const ctx = c.getContext('2d')!
-    ctx.drawImage(img, 0, 0, c.width, c.height)
-    const u = Math.max(2, c.width / 260)
-    for (const l of [...lines, ...(draft ? [draft] : [])]) {
-      const [x1, y1, x2, y2] = [l.x1 * c.width, l.y1 * c.height, l.x2 * c.width, l.y2 * c.height]
-      ctx.lineCap = 'round'
-      for (const [color, wd] of [['#000', u * 2.2], ['#ffd23f', u]] as const) {
-        ctx.strokeStyle = color; ctx.lineWidth = wd
-        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
-        const a = Math.atan2(y2 - y1, x2 - x1) + Math.PI / 2
-        for (const [x, y] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * u * 4, y - Math.sin(a) * u * 4); ctx.lineTo(x + Math.cos(a) * u * 4, y + Math.sin(a) * u * 4); ctx.stroke() }
-      }
-      if (l.text) {
-        ctx.font = `700 ${u * 9}px system-ui, sans-serif`
-        const tw = ctx.measureText(l.text).width
-        const [mx, my] = [(x1 + x2) / 2, (y1 + y2) / 2]
-        ctx.fillStyle = 'rgba(0,0,0,.78)'
-        ctx.fillRect(mx - tw / 2 - u * 3, my - u * 7, tw + u * 6, u * 13)
-        ctx.fillStyle = '#ffd23f'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-        ctx.fillText(l.text, mx, my)
-      }
-    }
-  }, [img, lines, draft])
-
-  const pos = (e: React.PointerEvent) => { const r = canvas.current!.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) } }
-  const out = () => new Promise<Blob | null>((ok) => canvas.current!.toBlob(ok, 'image/jpeg', 0.85))
-  async function send() {
-    const b = await out()
+  async function send(blob: () => Promise<Blob | null>) {
+    const b = await blob()
     if (!b) return
     const f = new File([b], 'medidas.jpg', { type: 'image/jpeg' })
     if (canShareFiles()) await shareFile(f, 'Medidas', 'Medidas del espacio').catch(() => downloadBlob(b, f.name))
     else await downloadBlob(b, f.name)
   }
-  async function saveToQuote() {
-    const c = canvas.current!
-    const k = Math.min(1, 900 / Math.max(c.width, c.height))
-    const small = document.createElement('canvas')
-    small.width = Math.round(c.width * k); small.height = Math.round(c.height * k)
-    small.getContext('2d')!.drawImage(c, 0, 0, small.width, small.height)
-    await addMeasurePhoto(quoteId, small.toDataURL('image/jpeg', 0.7)).then(() => setMsg(done('Guardada en la cotización.')), (e) => setMsg(fail(e, 'guardar en la cotización')))
-  }
-
   return (
     <section className="card form tool-card">
-      <p className="muted">Toma la foto del espacio, arrastra el dedo de un punto a otro y escribe cuánto mide.</p>
-      <label className="btn ghost photo-add"><Camera className="i-inline" aria-hidden /> {img ? 'Cambiar foto' : 'Tomar o elegir foto'}
-        <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void loadImage(URL.createObjectURL(f)).then((i) => { setImg(i); setLines([]); setMsg(undefined) }) }} />
-      </label>
-      {img && (
-        <>
-          <div className="measure-stage">
-            <canvas ref={canvas}
-              onPointerDown={(e) => { if (ask) return; e.currentTarget.setPointerCapture(e.pointerId); const p = pos(e); setDraft({ x1: p.x, y1: p.y, x2: p.x, y2: p.y, text: '' }) }}
-              onPointerMove={(e) => { if (draft) { const p = pos(e); setDraft({ ...draft, x2: p.x, y2: p.y }) } }}
-              onPointerUp={() => { if (draft && Math.hypot(draft.x2 - draft.x1, draft.y2 - draft.y1) > 0.04) { setAsk(draft); setText('') } setDraft(undefined) }} />
-          </div>
-          {ask && (
-            <div className="fav-row">
-              <input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder="Ej. 2.40 m" aria-label="Medida" onKeyDown={(e) => { if (e.key === 'Enter') { setLines([...lines, { ...ask, text: text.trim() }]); setAsk(undefined) } }} />
-              <button type="button" className="btn primary small" onClick={() => { setLines([...lines, { ...ask, text: text.trim() }]); setAsk(undefined) }}>Poner</button>
-              <button type="button" className="btn ghost small" onClick={() => setAsk(undefined)}>Cancelar</button>
-            </div>
-          )}
-          <div className="quick">
-            <button type="button" className="btn ghost" disabled={!lines.length} onClick={() => setLines(lines.slice(0, -1))}><Undo2 size={16} aria-hidden /> Deshacer</button>
-            <button type="button" className="btn primary" onClick={() => void send()}>Mandar o guardar</button>
-          </div>
+      <PhotoMarker ref={foto} onNew={() => setMsg(undefined)} send={(blob) => void send(blob)}>
           {quotes && quotes.length > 0 && (
             <div className="fav-row">
               <select aria-label="Cotización" value={quoteId} onChange={(e) => setQuoteId(e.target.value)}><option value="">Guardar en una cotización…</option>{quotes.map((q) => <option key={q.id} value={q.id}>#{q.number} · {q.title}</option>)}</select>
-              <button type="button" className="btn ghost small" disabled={!quoteId} onClick={() => void saveToQuote()}>Guardar</button>
+              <button type="button" className="btn ghost small" disabled={!quoteId} onClick={() => void addMeasurePhoto(quoteId, foto.current!.small()).then(() => setMsg(done('Guardada en la cotización.')), (e) => setMsg(fail(e, 'guardar en la cotización')))}>Guardar</button>
             </div>
           )}
           <small className="muted">En cada cotización caben {MAX_MEASURE_PHOTOS} fotos con medidas; se ven en su detalle y en la obra.</small>
-        </>
-      )}
+      </PhotoMarker>
       <Msg note={msg} />
     </section>
   )

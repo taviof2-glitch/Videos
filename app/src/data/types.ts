@@ -596,7 +596,19 @@ export interface ShopTool {
 }
 
 /** Hoja de visita: lo que se midió y revisó en casa del cliente. */
-export interface VisitSheet { kind: string; values: Record<string, string>; checks: string[]; note?: string; at: string }
+export interface VisitSheet {
+  kind: string
+  values: Record<string, string>
+  checks: string[]
+  note?: string
+  at: string
+  /** La nota de medidas de donde salió: si se vuelve a guardar la misma, se reemplaza en vez de repetirse. */
+  noteId?: string
+  /** Lo que ya decía la hoja antes de guardarle otra encima, en texto. */
+  antes?: string
+  /** Lo mismo, separado por visita, para no repetir la de una nota que se vuelve a guardar. */
+  previas?: { noteId?: string; text: string }[]
+}
 
 /** Cambio pedido a media obra («orden de cambio»). `applied`: ya se sumó a la cotización. */
 export interface JobChangeOrder {

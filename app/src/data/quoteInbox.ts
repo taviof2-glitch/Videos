@@ -22,6 +22,8 @@ export type QuoteInbox = {
   sobre?: Sobre
   /** Con `cambiar`: la huella del producto de la lista que cambia; sin esto, cambia el de pantalla. */
   renglon?: string
+  /** La nota de medidas de donde salió: al guardar la cotización quedan ligadas. */
+  nota?: string
   origen: 'asistente' | 'foto' | 'biblioteca' | 'disenador' | 'cocina3d' | 'pedido' | 'chat' | 'buscador'
 }
 

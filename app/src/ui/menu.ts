@@ -1,6 +1,6 @@
 // El menú de «Más»: la única lista de pantallas por grupo. De aquí salen el menú (pages/More) y la migaja
 // «Más · grupo» de arriba (ui/where), para que una pantalla nueva no quede sin su regreso.
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, UserCog, Trash2, ReceiptText, Clock, type LucideIcon } from 'lucide-react'
+import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, NotebookPen, UserCog, Trash2, ReceiptText, Clock, type LucideIcon } from 'lucide-react'
 
 export type MenuNeed = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 export type MenuItem = { to: string; label: string; hint?: string; icon: LucideIcon; need?: MenuNeed; /** Otras palabras con las que se busca. */ keywords?: string }
@@ -25,6 +25,7 @@ export const MENU: { title: string; color: string; items: MenuItem[] }[] = [
     { to: '/cortes', label: 'Despiece', hint: 'desde cero o de una obra', icon: Scissors, keywords: 'lista de cortes despieces piezas optimizar hojas tableros proveedor' },
   ] },
   { title: 'Obras y taller', color: 'c-indigo', items: [
+    { to: '/notas', label: 'Notas', hint: 'medidas y apuntes', icon: NotebookPen, keywords: 'voy a medir medidas blog bloc apuntar visita puerta ancho alto muro hoja' },
     { to: '/obras', label: 'Obras', icon: Hammer, keywords: 'trabajos proyectos entregas' },
     { to: '/agenda', label: 'Agenda', icon: CalendarDays, keywords: 'citas visitas instalación calendario' },
     { to: '/modo-taller', label: 'Modo taller', hint: 'pantalla grande', icon: HardHat, keywords: 'despiece armado' },
@@ -33,7 +34,7 @@ export const MENU: { title: string; color: string; items: MenuItem[] }[] = [
   ] },
   { title: 'Material y compras', color: 'c-brown', items: [
     { to: '/material', label: 'Material del taller', hint: 'hojas y herrajes', icon: Boxes, need: 'inventory', keywords: 'melamina tablero retacera retazos stock bodega' },
-    { to: '/material-necesario', label: 'Qué comprar', hint: 'para las obras', icon: PackageSearch, need: 'inventory', keywords: 'pedido lista compras faltante' },
+    { to: '/material-necesario', label: 'Qué comprar', hint: 'tu lista y las obras', icon: PackageSearch, keywords: 'mi lista apuntar por comprar pedido compras faltante ferretería' },
     { to: '/compras', label: 'Compras', icon: ShoppingCart, need: 'expenses', keywords: 'tickets facturas gastos' },
     { to: '/proveedores', label: 'Proveedores', icon: Truck, need: 'expenses', keywords: 'contactos maderería' },
     { to: '/inventario', label: 'Inventario', hint: 'productos que vendes', icon: Package, keywords: 'existencias stock' },
