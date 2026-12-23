@@ -383,8 +383,9 @@ export async function voidLinkedTransaction(id: string): Promise<void> {
   await db.transaction('rw', VOID_STORES(), async () => {
     const t = await db.txn.get(id)
     if (!t || t.deletedAt) throw new Error('El movimiento no existe')
-    if (t.status === 'credit' && (await db.payment.where({ transactionId: id }).filter((p) => !p.deletedAt).count()) > 0) {
-      throw new Error('Primero anula los abonos de esta deuda')
+    // Sin su venta, los abonos seguirían contando como dinero cobrado.
+    if ((await db.payment.where({ transactionId: id }).filter((p) => !p.deletedAt).count()) > 0) {
+      throw new Error(t.status === 'credit' ? 'Primero anula los abonos de esta deuda' : t.type === 'sale' ? 'Esta venta ya está pagada y además tiene un abono: primero quita el abono repetido' : 'Este gasto ya está pagado y además tiene un abono: primero quita el abono repetido')
     }
     const now = new Date().toISOString()
     let links: Transaction['voidLinks']

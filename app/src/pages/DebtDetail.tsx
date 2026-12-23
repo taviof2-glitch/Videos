@@ -5,7 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import { useHere } from '../ui/from'
 import { getContact } from '../data/contacts'
 import { dayKey, formatDay } from '../data/dates'
-import { contactDebts, editPayment, groupPayments, isOverdue, sumRemaining, voidPayment } from '../data/debts'
+import { contactDebts, contactPayments, editPayment, groupPayments, isOverdue, ofDeleted, sumRemaining, voidPayment } from '../data/debts'
 import { formatMoney } from '../data/money'
 import { reminderMessage, whatsappLink, whatsappNumber } from '../data/reminder'
 import type { Business } from '../data/types'
@@ -25,7 +25,10 @@ export default function DebtDetail({ business }: { business: Business }) {
   const contact = useLiveQuery(async () => (await getContact(contactId)) ?? null, [contactId])
   const items = useLiveQuery(() => contactDebts(contactId), [contactId])
 
-  if (contact === undefined || !items) return <p className="loading">Cargando…</p>
+  const payments = useLiveQuery(() => contactPayments(contactId), [contactId])
+  const orphans = useLiveQuery(async () => ofDeleted(await contactPayments(contactId)), [contactId])
+
+  if (contact === undefined || !items || !payments) return <p className="loading">Cargando…</p>
   if (contact === null) {
     return (
       <section className="card">
@@ -42,7 +45,7 @@ export default function DebtDetail({ business }: { business: Business }) {
   const overdueCents = sumRemaining(open.filter((i) => isOverdue(i, today)))
   const overdue = overdueCents > 0
   const nextDue = open.map((i) => i.txn.dueDate).filter((d): d is string => !!d).sort()[0]
-  const batches = groupPayments(items.flatMap((i) => i.payments))
+  const batches = groupPayments(payments)
   const reminder =
     receivable && balance > 0
       ? whatsappLink(reminderMessage({ name: contact.name, businessName: business.name, balanceCents: balance, currency: business.currency, dueDate: nextDue, overdue, overdueCents }), contact.phone, business.country)
@@ -94,7 +97,7 @@ export default function DebtDetail({ business }: { business: Business }) {
                 <small className="muted">{formatDay(dayKey(i.txn.date, business.timezone))}{i.txn.dueDate ? ` · límite ${formatDay(i.txn.dueDate)}` : ''}</small>
                 <span className="stock">
                   <strong className="money">{money(i.txn.amountCents)}</strong>
-                  {i.remainingCents === 0 ? <span className="badge ok">Pagada</span> : isOverdue(i, today) ? <span className="badge out">Vencida · {receivable ? 'debe' : 'debes'} {money(i.remainingCents)}</span> : <span className="badge low">{receivable ? 'Debe' : 'Debes'} {money(i.remainingCents)}</span>}
+                  {i.remainingCents === 0 ? <span className="badge ok">Pagada</span> : i.remainingCents < 0 ? <span className="badge low">{receivable ? 'Pagó' : 'Pagaste'} {money(-i.remainingCents)} de más</span> : isOverdue(i, today) ? <span className="badge out">Vencida · {receivable ? 'debe' : 'debes'} {money(i.remainingCents)}</span> : <span className="badge low">{receivable ? 'Debe' : 'Debes'} {money(i.remainingCents)}</span>}
                 </span>
                 {receivable && <Link to={`/venta/${i.txn.id}/comprobante`} state={here} className="small-link debt-receipt">Reenviar comprobante</Link>}
               </li>
@@ -108,11 +111,15 @@ export default function DebtDetail({ business }: { business: Business }) {
           <h2>{receivable ? 'Abonos' : 'Pagos'}</h2>
           {error && <p className="error" role="alert">{error}</p>}
           <ul className="moves">
-            {batches.map((b) => (
+            {batches.map((b) => {
+              const loose = orphans?.filter((o) => o.payment.batchId === b.batchId) ?? []
+              const looseCents = loose.reduce((sum, o) => sum + o.payment.amountCents, 0)
+              return (
               <li key={b.batchId} className="pay-row">
                 <span>
                   {formatDateTime(b.date)}
                   <small className="muted"> · {METHOD_LABEL[b.method]}</small>
+                  {looseCents > 0 && <><br /><small className="warn">{looseCents < b.amountCents ? `${money(looseCents)} son de` : 'Es de'} {loose[0].type === 'sale' ? 'una venta' : 'un gasto'} que se borró</small></>}
                 </span>
                 <strong className="money">{money(b.amountCents)}</strong>
                 {confirmBatch === b.batchId ? (
@@ -144,7 +151,8 @@ export default function DebtDetail({ business }: { business: Business }) {
                   </div>
                 )}
               </li>
-            ))}
+              )
+            })}
           </ul>
         </section>
       )}

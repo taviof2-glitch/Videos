@@ -9,6 +9,9 @@ import { openSale, QUOTE_SALE_STORES, quoteSaleInput, withPayments } from './quo
 import { getItems, invoiceLocked, lineKey, qtyByStock, updateSale } from './transactions'
 import type { Quote, StockMovement, Transaction, TransactionItem } from './types'
 
+/** Ventas sin cotización que cambiaron los dos teléfonos (las anota el motor de sincronización): su inventario también se revisa. */
+export const stockWatchKey = (businessId: string) => `stock:${businessId}`
+
 /**
  * Deja en orden las ventas que salieron de una cotización: la que perdió su enlace se vuelve a ligar, la que sigue por
  * cobrar sin abonos ni factura queda igual a su cotización y el inventario cuadra con lo vendido. No toca una venta cambiada
@@ -29,7 +32,11 @@ export async function settlePairs(businessId: string): Promise<number> {
       })
     } catch (e) { failed ??= e }
   }
-  fixed += await db.transaction('rw', QUOTE_SALE_STORES(), async () => matchStock(await mine().toArray()))
+  const watched = ((await db.syncState.get(stockWatchKey(businessId)))?.value ?? []) as string[]
+  fixed += await db.transaction('rw', QUOTE_SALE_STORES(), async () => {
+    const loose = (await db.txn.bulkGet(watched)).filter((t): t is Transaction => !!t && t.type === 'sale' && !t.fromQuote && !t.orderId)
+    return matchStock([...(await mine().toArray()), ...loose])
+  })
   if (failed) throw failed
   return fixed
 }

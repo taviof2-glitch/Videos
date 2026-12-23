@@ -2,6 +2,7 @@
 // El seguimiento vive en la misma cotización o venta (`job`), así viaja con ella entre aparatos.
 import { addDays, dayKey, weekStart } from './dates'
 import { db } from './db'
+import { overpaidBy } from './debts'
 import { jobKey, unsettled } from './jobState'
 import { listQuotes } from './quotes'
 import { softTitle } from './reminder'
@@ -321,8 +322,7 @@ async function paidBySale(businessId: string): Promise<Map<string, number>> {
 const saleBalance = (t: Transaction, paid: Map<string, number>) => (t.status === 'credit' ? Math.max(0, t.amountCents - (paid.get(t.id) ?? 0)) : 0)
 
 const overpaid = (t: Transaction | undefined, paid: Map<string, number>) => {
-  // Una venta ya pagada cuenta completa por sí sola: cualquier abono que tenga es de más.
-  const over = t ? (paid.get(t.id) ?? 0) - (t.status === 'paid' ? 0 : t.amountCents) : 0
+  const over = t ? overpaidBy(t, paid.get(t.id) ?? 0) : 0
   return over > 0 && { overCents: over }
 }
 

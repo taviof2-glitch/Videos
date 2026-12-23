@@ -34,7 +34,8 @@ export async function contactDebts(contactId: string): Promise<DebtItem[]> {
   return toItems(txns, payments).sort((a, b) => a.txn.date.localeCompare(b.txn.date) || a.txn.createdAt.localeCompare(b.txn.createdAt))
 }
 
-export const sumRemaining = (items: DebtItem[]) => items.reduce((sum, i) => sum + i.remainingCents, 0)
+/** Lo que falta. Lo pagado de más en una venta no se resta de lo que se debe en otra: se aclara en esa venta. */
+export const sumRemaining = (items: DebtItem[]) => items.reduce((sum, i) => sum + Math.max(0, i.remainingCents), 0)
 
 /** Saldo pendiente de un contacto (lo que debe o se le debe). */
 export async function contactBalance(contactId: string): Promise<number> {
@@ -150,6 +151,46 @@ export async function voidPayment(batchId: string): Promise<void> {
   const now = new Date().toISOString()
   const n = await db.payment.where('batchId').equals(batchId).filter((p) => !p.deletedAt).modify({ deletedAt: now, updatedAt: now })
   if (n === 0) throw new Error('El abono no existe')
+}
+
+/** Cuánto hay de más en los abonos de una venta o gasto. Si ya está pagado completo cuenta por sí solo: cualquier abono es de más. */
+export const overpaidBy = (t: Pick<Transaction, 'status' | 'amountCents'>, paidCents: number) => Math.max(0, paidCents - (t.status === 'paid' ? 0 : t.amountCents))
+
+/** Lo mismo, con los abonos vivos que tiene hoy. */
+export async function overpaidCents(t: Transaction): Promise<number> {
+  const rows = await db.payment.where({ transactionId: t.id }).filter((p) => !p.deletedAt).toArray()
+  return overpaidBy(t, rows.reduce((sum, p) => sum + p.amountCents, 0))
+}
+
+/** Abonos vivos de un contacto, también los de una venta ya pagada (repetidos): por aquí se ven y se anulan. */
+export async function contactPayments(contactId: string): Promise<Payment[]> {
+  return db.payment.where('contactId').equals(contactId).filter((p) => !p.deletedAt).toArray()
+}
+
+/** De estos abonos, los que son de una venta o gasto que ya se borró. */
+export async function ofDeleted(rows: Payment[]): Promise<{ payment: Payment; type: Transaction['type'] }[]> {
+  const gone = new Map((await db.txn.bulkGet([...new Set(rows.map((p) => p.transactionId))])).flatMap((t) => (t?.deletedAt ? [[t.id, t.type] as const] : [])))
+  return rows.flatMap((payment) => { const type = gone.get(payment.transactionId); return type ? [{ payment, type }] : [] })
+}
+
+export type OrphanPayments = { contactId: string; name: string; type: Transaction['type']; cents: number; /** El contacto también se borró. */ gone?: boolean }
+
+/**
+ * Abonos vivos de una venta (o gasto) que ya se borró: un teléfono la borró mientras el otro le anotaba el abono. Siguen
+ * contando como dinero y nadie los ve en la venta; no se anulan solos porque quizá sí entraron. Uno por contacto y tipo.
+ */
+export async function orphanPayments(businessId: string): Promise<OrphanPayments[]> {
+  const out = new Map<string, OrphanPayments>()
+  for (const { payment: p, type } of await ofDeleted(await listPayments(businessId))) {
+    const k = `${p.contactId}|${type}`
+    const o = out.get(k)
+    if (o) o.cents += p.amountCents
+    else {
+      const c = await db.contact.get(p.contactId)
+      out.set(k, { contactId: p.contactId, name: c?.name ?? '', type, cents: p.amountCents, ...(c?.deletedAt && { gone: true }) })
+    }
+  }
+  return [...out.values()]
 }
 
 /** Quita los abonos de una venta que ya está pagada completa: es el mismo dinero anotado dos veces. No toca abonos de otras ventas. */

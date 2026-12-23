@@ -1,21 +1,27 @@
 // La misma cotización pasa a obra, se cobra o se cambia en dos teléfonos sin señal: al juntarse, la obra y su venta dicen lo
 // mismo en los dos, hay una sola venta, no se pierde dinero y el inventario baja una vez.
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CLASH_KEY, type Clash } from '../sync/clash'
 import { CHILD_TABLES, tableKind } from '../sync/tables'
-import { type Change, type PullRow, syncData, type SyncTransport } from '../sync/engine'
+import { createTestServer, PG_URL, type TestServer } from '../sync/pgTestServer'
+import { type Change, pull, type PullRow, push, syncData, type SyncTransport } from '../sync/engine'
 import { acceptQuote, jobsWithoutSale, passToJob, registerJobSale, removeJobAndSale } from './accept'
 import { balanceForRange } from './balance'
 import { createBusiness } from './business'
 import { createContact } from './contacts'
 import { db } from './db'
-import { addPayment, debtSummary, dropRepeatedPayments } from './debts'
+import { addPayment, contactPayments, debtSummary, contactBalance, contactDebts, dropRepeatedPayments, orphanPayments, overpaidCents, voidPayment } from './debts'
+import { recordIncomingPayment } from './incoming'
+import { setSaleInvoice } from './invoicing'
 import { listJobs, removeJob, setJobStage, startJob } from './jobs'
 import { createProduct } from './products'
 import { convertQuote, createQuote, getQuoteItems, quoteLock, setQuoteStatus, updateQuote } from './quotes'
 import { chooseOption, saveOptions } from './quoteOptions'
 import { matchSale, saleMismatch, settlePairs } from './salePair'
-import type { Transaction } from './types'
-import { getItems, listTransactions, restoreTransaction, updateSale, voidTransaction } from './transactions'
+import { settleJob } from './settle'
+import { statementRows } from './statement'
+import type { SaleInvoice, Transaction } from './types'
+import { createSale, getItems, listTransactions, restoreTransaction, updateSale, voidTransaction } from './transactions'
 
 type Row = Record<string, unknown> & { id: string; deletedAt?: string }
 /** Las reglas del servidor en memoria: el borrado gana, abonos y existencias solo se añaden, las líneas se reemplazan con su documento. */
@@ -33,7 +39,8 @@ function server(page: number): SyncTransport {
           if (rows.get(`${CHILD_TABLES[c.tbl as keyof typeof CHILD_TABLES].parent}:${c.parentId}`)?.deleted_at) continue
           const ids = new Set(list.map((r) => r.id))
           for (const r of [...rows.values()]) if (r.tbl === c.tbl && r.parent_id === c.parentId && !ids.has(r.id) && !r.deleted_at) set(r.tbl, r.data as Row, r.parent_id, 'x')
-          for (const r of list) if (!same(rows.get(`${c.tbl}:${r.id}`)?.data, r)) set(c.tbl, r, c.parentId)
+          // Un renglón idéntico no se reenvía, salvo que estuviera borrado.
+          for (const r of list) { const was = rows.get(`${c.tbl}:${r.id}`); if (!same(was?.data, r) || was?.deleted_at) set(c.tbl, r, c.parentId) }
           continue
         }
         const d = c.row as Row, old = rows.get(`${c.tbl}:${d.id}`), was = old?.data as Row
@@ -48,6 +55,14 @@ function server(page: number): SyncTransport {
   }
 }
 
+/** El mismo teléfono contra el servidor de verdad (solo con SYNC_PG_URL). */
+const user = crypto.randomUUID()
+let pg: TestServer | undefined
+const pgServer = (page: number): SyncTransport => ({
+  push: (biz, changes) => pg!.rpc(user, 'sync_push', [biz, changes]),
+  pull: (biz, after) => pg!.rpc<PullRow[]>(user, 'sync_pull', [biz, after, page]),
+})
+
 type Dump = Record<string, unknown[]>
 const dump = async (): Promise<Dump> => Object.fromEntries(await Promise.all(db.tables.map(async (t) => [t.name, await t.toArray()])))
 const load = async (d: Dump) => {
@@ -60,7 +75,9 @@ const load = async (d: Dump) => {
 let phones: Dump[], cur: number, srv: SyncTransport, B: string, C: string, P: string, Q: string
 const A = 0, OTRO = 1
 const go = async (n: number) => { if (n !== cur) { phones[cur] = await dump(); await load(phones[n]); cur = n } }
-const sync = async (n: number) => { await go(n); await syncData(db, srv, B) }
+// Cada teléfono con su propio motor: recuerda aparte lo que él subió.
+const motor: { pull: typeof pull; push: typeof push; syncData: typeof syncData }[] = [{ pull, push, syncData }, await import(`../sync/engine?${'otro'}`)]
+const sync = async (n: number) => { await go(n); await motor[n].syncData(db, srv, B) }
 /** Suben y bajan los dos hasta quedar al día, empezando por `first`. */
 const both = async (first = A) => { for (let i = 0; i < 6; i++) await sync(i % 2 ? 1 - first : first); await go(A) }
 const input = (cents: number, qty = 0) => ({ title: 'Clóset', contactId: C, validUntil: '2027-01-31', items: [{ name: 'Clóset', quantity: 1, unitPriceCents: cents }, ...(qty ? [{ productId: P, quantity: qty, unitPriceCents: 1000 }] : [])] })
@@ -87,16 +104,28 @@ const owed = (cents: number, stock: number) => ({ cotizacion: cents, renglones: 
 const etapa = (first: number) => (first === A ? { etapa: 'corte' } : {})
 const saleId = async () => (await db.quote.get(Q))!.transactionId!
 
+const factura = (id: string, extra: Partial<SaleInvoice> = {}): SaleInvoice => ({ id, uuid: 'u', series: 'A', folio: '1', at: '2026-12-23T10:00:00.000Z', ...extra })
+/** Uno baja, el otro hace su vuelta completa y hasta entonces el primero sube lo suyo. */
+const cruzados = async (n: number) => { await go(n); await motor[n].pull(db, srv, B); await sync(1 - n); await go(n); await motor[n].push(db, srv, B); await both(1 - n) }
+const deContado = async () => { const s = (await db.txn.get(await saleId()))!; await updateSale(s.id, { items: await getItems(s.id), contactId: C, concept: s.concept }) }
+const renglones = async () => (await getItems(await saleId())).map((i) => [i.name, i.quantity, i.unitPriceCents])
+
 // Con páginas chicas, los renglones llegan aparte de su documento.
-describe.each([['de una vez', 500], ['en páginas de 1', 1]])('dos teléfonos, bajando %s', (_n, page) => {
+const CASES: [string, number, boolean][] = [['de una vez', 500, false], ['en páginas de 1', 1, false], ...(PG_URL ? [['de una vez, Postgres', 500, true], ['en páginas de 1, Postgres', 1, true]] as [string, number, boolean][] : [])]
+describe.each(CASES)('dos teléfonos, bajando %s', (_n, page, real) => {
+  if (real) {
+    beforeAll(async () => { pg = await createTestServer() })
+    afterAll(async () => { await pg?.close() })
+  }
   beforeEach(async () => {
     await Promise.all(db.tables.map((t) => t.clear()))
-    srv = server(page)
+    srv = real ? pgServer(page) : server(page)
     cur = A
     B = (await createBusiness({ name: 'Taller' })).id
     C = (await createContact(B, 'customer', { name: 'Olga' })).id
     P = (await createProduct(B, { name: 'Bisagra', priceCents: 1000, costCents: 500, stock: 20 })).id
     Q = (await createQuote(B, input(10000, 2))).id
+    if (real) await pg!.rpc(user, 'sync_claim_business', [B])
     await syncData(db, srv, B)
     phones = [await dump(), Object.fromEntries(db.tables.map((t) => [t.name, []]))]
     await sync(OTRO)
@@ -166,6 +195,105 @@ describe.each([['de una vez', 500], ['en páginas de 1', 1]])('dos teléfonos, b
       await both(first)
       expect(await seen()).toMatchObject({ cotizacion: 15000, ventas: [[15000, 'credit']] })
       expect(await db.quote.get(Q)).toMatchObject({ chosenOption: 1, options: [{ name: 'Básica' }, { name: 'Media' }] })
+    })
+
+    it('la venta facturada conserva su importe y sus renglones aunque el otro cambie la cotización', async () => {
+      await passToJob(Q)
+      await both()
+      await setSaleInvoice(await saleId(), factura('f1'))
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await both(first)
+      expect(await seen()).toMatchObject({ cotizacion: 20000, ventas: [[12000, 'credit']], porCobrar: 12000, stock: 18, candado: true })
+      expect(await renglones()).toEqual([['Clóset', 1, 10000], ['Bisagra', 2, 1000]])
+      expect(saleMismatch(await db.quote.get(Q), await db.txn.get(await saleId()))).toEqual({ quoteCents: 20000, saleCents: 12000, can: false })
+    })
+
+    it('uno abonó y facturó, y el otro la cobró completa con otro total: gana el importe facturado y queda pagada', async () => {
+      await acceptQuote(Q, { paidCents: 4000, method: 'cash' })
+      await setSaleInvoice(await saleId(), factura('f1'))
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await acceptQuote(Q, { paidCents: 20000, method: 'cash' })
+      await both(first)
+      expect(await seen()).toMatchObject({ cotizacion: 20000, ventas: [[12000, 'paid']], porCobrar: 0, stock: 18 })
+      expect(await renglones()).toEqual([['Clóset', 1, 10000], ['Bisagra', 2, 1000]])
+      expect(await overpaidCents((await db.txn.get(await saleId()))!)).toBe(4000)
+    })
+
+    it('uno cancela la factura y el otro toca la venta: no vuelve a salir vigente', async () => {
+      await passToJob(Q)
+      await setSaleInvoice(await saleId(), factura('f1'))
+      await both()
+      await setSaleInvoice(await saleId(), factura('f1', { canceled: true }))
+      await go(OTRO)
+      await db.txn.update(await saleId(), { noJob: true, updatedAt: new Date().toISOString() })
+      await both(first)
+      expect(await seen()).toMatchObject({ candado: false })
+      expect((await db.txn.get(await saleId()))?.invoice).toMatchObject({ id: 'f1', canceled: true })
+    })
+
+    it.each([['cambia los artículos', true], ['solo abona', false]])('la misma venta: uno %s y abona, el otro la pasa a contado: queda pagada', async (_x, edits) => {
+      await passToJob(Q)
+      await both()
+      if (edits) await updateQuote(Q, input(9000, 3))
+      await addPayment(C, 4000, { transactionId: await saleId() })
+      await go(OTRO)
+      await deContado()
+      await both(first)
+      expect(await seen()).toMatchObject({ ventas: [[12000, 'paid']], porCobrar: 0, cobrado: 16000, stock: 18 })
+      expect(await renglones()).toEqual([['Clóset', 1, 10000], ['Bisagra', 2, 1000]])
+      expect(await overpaidCents((await db.txn.get(await saleId()))!)).toBe(4000)
+    })
+
+    it('uno guarda opciones y el otro cambia el precio: quedan las dos cosas', async () => {
+      await passToJob(Q)
+      await both()
+      await saveOptions(Q, [{ name: 'Básica', priceCents: 12000, desc: '' }, { name: 'Media', priceCents: 15000, desc: '' }])
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await both(first)
+      expect(await seen()).toMatchObject(owed(20000, 15))
+      for (const n of [A, OTRO]) { await go(n); expect((await db.quote.get(Q))?.options).toMatchObject([{ name: 'Básica' }, { name: 'Media' }]) }
+    })
+
+    it('uno quita las opciones y el otro cambia el precio: no regresan', async () => {
+      await saveOptions(Q, [{ name: 'Básica', priceCents: 12000, desc: '' }])
+      await both()
+      await saveOptions(Q, undefined)
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await both(first)
+      for (const n of [A, OTRO]) { await go(n); expect(await db.quote.get(Q)).toMatchObject({ totalCents: 20000 }); expect((await db.quote.get(Q))?.options).toBeUndefined() }
+    })
+
+    it('sin obra: uno anota un abono y el otro el pago completo; la venta lo avisa y no se borra con el abono puesto', async () => {
+      const i = { id: Q, kind: 'aceptada' as const, contactId: C, cents: 12000 }
+      await recordIncomingPayment(B, i, 4000)
+      await go(OTRO)
+      await recordIncomingPayment(B, i, 12000)
+      await both(first)
+      expect(await seen()).toMatchObject({ ventas: [[12000, 'paid']], cobrado: 16000 })
+      const id = await saleId()
+      expect(await overpaidCents((await db.txn.get(id))!)).toBe(4000)
+      await expect(voidTransaction(id)).rejects.toThrow('primero quita el abono repetido')
+      await dropRepeatedPayments(id)
+      await voidTransaction(id)
+      expect((await balanceForRange(B)).incomeCents).toBe(0)
+      expect(statementRows(await db.txn.where('contactId').equals(C).toArray(), await db.payment.where('contactId').equals(C).toArray())).toEqual([])
+    })
+
+    it('los dos liquidan la misma obra: hay un abono de más y se puede anular en Deudas', async () => {
+      await passToJob(Q)
+      await both()
+      await settleJob(B, Q)
+      await go(OTRO)
+      await settleJob(B, Q)
+      await both(first)
+      expect(await seen()).toMatchObject({ ventas: [[12000, 'credit']], cobrado: 24000 })
+      expect(await overpaidCents((await db.txn.get(await saleId()))!)).toBe(12000)
+      await voidPayment((await contactPayments(C))[0].batchId)
+      expect(await overpaidCents((await db.txn.get(await saleId()))!)).toBe(0)
     })
 
     it('igual, si el que cobró todo ya había subido', async () => {
@@ -309,6 +437,222 @@ describe.each([['de una vez', 500], ['en páginas de 1', 1]])('dos teléfonos, b
     })
   })
 
+  describe.each([['uno', A], ['el otro', OTRO]])('se cruzan al sincronizar y %s sube al último', (_o, last) => {
+    const quieto = async () => { for (const n of [A, OTRO]) { await go(n); expect(await db.outbox.count()).toBe(0) } }
+
+    it('uno anotó un abono y el otro que pagó todo: el pago completo no se pierde', async () => {
+      await acceptQuote(Q, { paidCents: 4000, method: 'cash' })
+      await go(OTRO)
+      await acceptQuote(Q, { paidCents: 12000, method: 'transfer' })
+      await cruzados(last)
+      expect(await seen()).toMatchObject({ ventas: [[12000, 'paid']], ligada: true, porCobrar: 0, cobrado: 16000, stock: 18 })
+      expect(await renglones()).toEqual([['Clóset', 1, 10000], ['Bisagra', 2, 1000]])
+      expect(await db.txn.get(await saleId())).toMatchObject({ paymentMethod: 'transfer' })
+      await quieto()
+    })
+
+    it('la venta pagada llevaba otros artículos: quedan los suyos completos', async () => {
+      await acceptQuote(Q, { paidCents: 4000, method: 'cash' })
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await acceptQuote(Q, { paidCents: 20000, method: 'cash' })
+      await cruzados(last)
+      expect(await seen()).toMatchObject({ ventas: [[20000, 'paid']], cobrado: 24000, stock: 15 })
+      expect(await renglones()).toEqual([['Clóset', 1, 15000], ['Bisagra', 5, 1000]])
+      await quieto()
+    })
+
+    it('el que abonó volvió a subir la venta (sus renglones llegan antes que ella)', async () => {
+      await acceptQuote(Q, { paidCents: 4000, method: 'cash' })
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await acceptQuote(Q, { paidCents: 20000, method: 'cash' })
+      await go(A)
+      await pull(db, srv, B)
+      await sync(OTRO)
+      await go(A)
+      await push(db, srv, B)
+      await db.txn.update(await saleId(), { noJob: true })
+      await push(db, srv, B)
+      await both(last)
+      expect(await seen()).toMatchObject({ ventas: [[20000, 'paid']], cobrado: 24000, stock: 15 })
+      expect(await renglones()).toEqual([['Clóset', 1, 15000], ['Bisagra', 5, 1000]])
+      await quieto()
+    })
+
+    it('uno la facturó y el otro cambió la cotización: la factura sigue, con su importe', async () => {
+      await passToJob(Q)
+      await both()
+      await setSaleInvoice(await saleId(), factura('f1'))
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await cruzados(last)
+      expect(await seen()).toMatchObject({ ventas: [[12000, 'credit']], stock: 18 })
+      expect(await renglones()).toEqual([['Clóset', 1, 10000], ['Bisagra', 2, 1000]])
+      expect((await db.txn.get(await saleId()))?.invoice).toMatchObject({ id: 'f1' })
+      await quieto()
+    })
+
+    it('uno canceló la factura y el otro tocó la venta: sigue cancelada', async () => {
+      await passToJob(Q)
+      await setSaleInvoice(await saleId(), factura('f1'))
+      await both()
+      await setSaleInvoice(await saleId(), factura('f1', { canceled: true }))
+      await go(OTRO)
+      await db.txn.update(await saleId(), { noJob: true, updatedAt: new Date().toISOString() })
+      await cruzados(last)
+      await seen()
+      expect((await db.txn.get(await saleId()))?.invoice).toMatchObject({ id: 'f1', canceled: true })
+      await quieto()
+    })
+  })
+
+  describe.each([['uno', A], ['el otro', OTRO]])('los dos cambian lo mismo sin saberlo y %s sube al último', (_o, last) => {
+    /** Los avisos de «dos teléfonos cambiaron lo mismo», aparte en cada teléfono. */
+    const avisos: Record<string, string>[] = [{}, {}]
+    beforeEach(() => {
+      avisos[A] = {}
+      avisos[OTRO] = {}
+      vi.stubGlobal('localStorage', { getItem: (k: string) => avisos[cur][k] ?? null, setItem: (k: string, v: string) => { avisos[cur][k] = v } })
+    })
+    afterEach(() => { vi.unstubAllGlobals() })
+    const aviso = (n: number) => (JSON.parse(avisos[n][CLASH_KEY] ?? '[]') as Clash[]).map((c) => [c.what, !!c.theirs])
+    const quieto = async () => { for (const n of [A, OTRO]) { await go(n); expect(await db.outbox.count()).toBe(0) } }
+    const suelta = async () => { const s = await createSale(B, { items: input(10000, 2).items, contactId: C, credit: true }); await both(); return s.id }
+    const cambia = async (id: string, qty: number, credit = true) => { await updateSale(id, { items: input(10000, qty).items, contactId: C, credit }) }
+    const vende = async (id: string) => {
+      const out = []
+      for (const n of [A, OTRO]) { await go(n); const t = await db.txn.get(id); out.push([t?.deletedAt ? 'borrada' : t?.amountCents, t?.status, (await getItems(id)).find((i) => i.productId === P)?.quantity, (await db.product.get(P))!.stock]) }
+      expect(out[1]).toEqual(out[0])
+      return out[0]
+    }
+
+    it('los dos la cobran completa con totales distintos: queda el cobro mayor y se avisa', async () => {
+      await updateQuote(Q, input(15000, 5))
+      await acceptQuote(Q, { paidCents: 20000, method: 'cash' })
+      await go(OTRO)
+      await acceptQuote(Q, { paidCents: 12000, method: 'transfer' })
+      await cruzados(last)
+      expect(await seen()).toMatchObject({ cotizacion: 20000, renglones: 20000, ventas: [[20000, 'paid']], ligada: true, cobrado: 20000, stock: 15 })
+      expect(await renglones()).toEqual([['Clóset', 1, 15000], ['Bisagra', 5, 1000]])
+      expect([...aviso(A), ...aviso(OTRO)]).toContainEqual(['una venta o gasto', expect.any(Boolean)])
+      await quieto()
+    })
+
+    it('igual sin cruzarse: el que ya bajó el cobro mayor no lo pisa con el suyo', async () => {
+      await updateQuote(Q, input(15000, 5))
+      await acceptQuote(Q, { paidCents: 20000, method: 'cash' })
+      await go(OTRO)
+      await acceptQuote(Q, { paidCents: 12000, method: 'transfer' })
+      await both(last)
+      expect(await seen()).toMatchObject({ cotizacion: 20000, ventas: [[20000, 'paid']], cobrado: 20000, stock: 15 })
+      expect([...aviso(A), ...aviso(OTRO)]).toContainEqual(['una venta o gasto', expect.any(Boolean)])
+      await quieto()
+    })
+
+    it('uno sube el precio de la obra y el otro solo mueve la etapa: quedan las dos cosas', async () => {
+      await passToJob(Q)
+      await both()
+      await updateQuote(Q, input(15000, 5))
+      await go(OTRO)
+      await setJobStage(Q, 'corte')
+      await cruzados(last)
+      expect(await seen()).toMatchObject({ ...owed(20000, 15), ...(last === OTRO && { etapa: 'corte' }) })
+      expect(aviso(A)).not.toContainEqual(['una cotización', true])
+      await quieto()
+    })
+
+    it('uno guarda opciones y el otro cambia el precio: no se borra ninguna', async () => {
+      await passToJob(Q)
+      await both()
+      await saveOptions(Q, [{ name: 'Básica', priceCents: 12000, desc: '' }, { name: 'Media', priceCents: 15000, desc: '' }])
+      await go(OTRO)
+      await updateQuote(Q, input(15000, 5))
+      await cruzados(last)
+      expect(await seen()).toMatchObject(owed(20000, 15))
+      for (const n of [A, OTRO]) { await go(n); expect((await db.quote.get(Q))?.options).toHaveLength(2) }
+      await quieto()
+    })
+
+    it('los dos cambian el precio: queda uno completo y se avisa', async () => {
+      await passToJob(Q)
+      await both()
+      await updateQuote(Q, input(15000, 5))
+      await go(OTRO)
+      await updateQuote(Q, input(12000, 7))
+      await cruzados(last)
+      const s = await seen()
+      expect(s).toMatchObject(s.cotizacion === 20000 ? owed(20000, 15) : owed(19000, 13))
+      expect([...aviso(A), ...aviso(OTRO)]).toContainEqual(['una cotización', false])
+      await quieto()
+    })
+
+    describe.each([['cruzados', true], ['uno tras otro', false]])('venta sin cotización, %s', (_c, cross) => {
+      const junta = () => (cross ? cruzados(last) : both(last))
+
+      it('uno la factura y el otro cambia los artículos: el inventario cuadra y se avisa', async () => {
+        const id = await suelta()
+        await setSaleInvoice(id, factura('f1'))
+        await go(OTRO)
+        await cambia(id, 3)
+        await junta()
+        expect(await vende(id)).toEqual([12000, 'credit', 2, 18])
+        expect([...aviso(A), ...aviso(OTRO)]).toContainEqual(['una venta o gasto', expect.any(Boolean)])
+        await quieto()
+      })
+
+      it('uno la pasa a contado y el otro cambia los artículos', async () => {
+        const id = await suelta()
+        await cambia(id, 2, false)
+        await go(OTRO)
+        await cambia(id, 3)
+        await junta()
+        expect(await vende(id)).toEqual([12000, 'paid', 2, 18])
+        expect([...aviso(A), ...aviso(OTRO)]).toContainEqual(['una venta o gasto', expect.any(Boolean)])
+        await quieto()
+      })
+
+      it('los dos cambian los artículos', async () => {
+        const id = await suelta()
+        await cambia(id, 4)
+        await go(OTRO)
+        await cambia(id, 3)
+        await junta()
+        const [cents, , qty, stock] = await vende(id)
+        expect(cents).toBe(10000 + (qty as number) * 1000)
+        expect(stock).toBe(20 - (qty as number))
+        expect([...aviso(A), ...aviso(OTRO)]).toContainEqual(['una venta o gasto', expect.any(Boolean)])
+        await quieto()
+      })
+
+      it('uno la borra y el otro cambia los artículos: regresa todo al inventario', async () => {
+        const id = await suelta()
+        await voidTransaction(id)
+        await go(OTRO)
+        await cambia(id, 3)
+        await junta()
+        for (const n of [A, OTRO]) { await go(n); expect((await db.product.get(P))!.stock).toBe(20) }
+        await quieto()
+      })
+    })
+
+    it('uno borra la venta y el otro le anota un abono: se avisa del dinero suelto y se puede anular', async () => {
+      await passToJob(Q)
+      await both()
+      const id = await saleId()
+      await voidTransaction(id)
+      await go(OTRO)
+      await addPayment(C, 3000, { transactionId: id })
+      await cruzados(last)
+      for (const n of [A, OTRO]) {
+        await go(n)
+        expect(await orphanPayments(B)).toEqual([{ contactId: C, name: 'Olga', type: 'sale', cents: 3000 }])
+      }
+      await voidPayment((await contactPayments(C))[0].batchId)
+      expect(await orphanPayments(B)).toEqual([])
+    })
+  })
+
   it('una vez al día, volver a revisar no escribe nada', async () => {
     await go(OTRO)
     await updateQuote(Q, input(15000, 5))
@@ -364,6 +708,29 @@ describe('un solo teléfono', () => {
     await db.quoteItem.add({ id: crypto.randomUUID(), quoteId: Q, name: 'Clóset', unit: 'pza', quantity: 1, unitPriceCents: 5000, position: 0 })
     await expect(matchSale(Q)).rejects.toThrow()
     expect((await db.txn.get(await saleId()))!.amountCents).toBe(12000)
+  })
+
+  it('lo pagado de más en una venta no se resta de lo que debe en otra', async () => {
+    const cocina = await createSale(B, { amountCents: 9000, contactId: C, credit: true })
+    await createSale(B, { amountCents: 5000, contactId: C, credit: true })
+    await addPayment(C, 9000, { transactionId: cocina.id })
+    const p = (await contactPayments(C))[0]
+    await db.payment.add({ ...p, id: crypto.randomUUID(), batchId: crypto.randomUUID() })
+    expect(await contactBalance(C)).toBe(5000)
+    expect((await contactDebts(C)).map((i) => i.remainingCents).sort()).toEqual([-9000, 5000])
+    await addPayment(C, 5000)
+    expect(await contactBalance(C)).toBe(0)
+  })
+
+  it('una venta de contado con un abono no se borra hasta quitarlo', async () => {
+    const s = await createSale(B, { amountCents: 5000, contactId: C, credit: true })
+    await addPayment(C, 2000, { transactionId: s.id })
+    await db.txn.update(s.id, { status: 'paid' })
+    await expect(voidTransaction(s.id)).rejects.toThrow('primero quita el abono repetido')
+    expect(await contactPayments(C)).toHaveLength(1)
+    await dropRepeatedPayments(s.id)
+    await voidTransaction(s.id)
+    expect((await balanceForRange(B)).incomeCents).toBe(0)
   })
 
   it('quitar solo la obra deja su venta por cobrar', async () => {

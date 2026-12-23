@@ -435,7 +435,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, peek,
       {item.balanceCents > 0 ? <small className="muted">Falta cobrar {money(item.balanceCents)}</small> : (
         <p className="note-box">✓ Ya está <strong>liquidado</strong>{isDelivered(job) ? '.' : ': solo falta entregarlo.'}</p>
       )}
-      <Overpaid business={business} sale={item.sale} overCents={item.overCents} />
+      <Overpaid business={business} sale={item.sale} overCents={item.overCents} quote={item.quote} />
       {job.stage !== 'liquidado' && <SaleMismatch business={business} quote={item.quote} sale={item.sale} />}
       {awaitingPayment(job) && item.balanceCents > 0 && (
         <a className="btn sale" href={whatsappLink(balanceReminder({ customer, businessName: business.name, title: item.title, balanceCents: item.balanceCents, currency: business.currency }), phone, business.country)} target="_blank" rel="noopener noreferrer">Recordar saldo de {money(item.balanceCents)} por WhatsApp</a>
@@ -719,6 +719,8 @@ function PendingJobs({ business, names, today, onOpen }: { business: Business; n
 
 /** Obras de cuando pasar a obra no anotaba la venta: se registran si el dueño quiere, o deja de avisar. */
 function JobsNoSale({ business, jobs, names, money }: { business: Business; jobs: JobItem[]; names: Map<string, string>; money: (c: number) => string }) {
+  // «No avisar» vale para todos los teléfonos: solo lo decide el dueño (o quien puede borrar).
+  const can = useCan()
   const list = useLiveQuery(() => jobsWithoutSale(business.id, jobs), [business.id, jobs])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -738,14 +740,14 @@ function JobsNoSale({ business, jobs, names, money }: { business: Business; jobs
               <span>{label(j)}<br /><small className="muted">{j.folio} · {formatDay(dayKey(j.job.startedAt, business.timezone))} · {money(j.totalCents)}</small></span>
               <span className="row-end">
                 <button type="button" className="btn primary small" disabled={busy} onClick={() => add([j])}>Registrar</button>
-                <button type="button" className="btn ghost small" disabled={busy} onClick={() => run(() => dismissJobSales([j.id]), `«${label(j)}» ya no sale aquí.`)}>No avisar</button>
+                {can('void') && <button type="button" className="btn ghost small" disabled={busy} onClick={() => run(() => dismissJobSales([j.id]), `«${label(j)}» ya no sale aquí.`)}>No avisar</button>}
               </span>
             </li>
           ))}
         </ul>
         {list.length > 1 && (
           <div className="quick">
-            <button type="button" className="btn ghost" disabled={busy} onClick={() => run(() => dismissJobSales(list.map((j) => j.id)), 'Listo, ya no se avisa de esas obras.')}>No avisar de ninguna</button>
+            {can('void') && <button type="button" className="btn ghost" disabled={busy} onClick={() => run(() => dismissJobSales(list.map((j) => j.id)), 'Listo, ya no se avisa de esas obras.')}>No avisar de ninguna</button>}
             <button type="button" className="btn primary" disabled={busy} onClick={() => add(list)}>Registrar las {list.length}</button>
           </div>
         )}

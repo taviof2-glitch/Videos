@@ -5,7 +5,7 @@ import { STAGE_LABEL, startJob } from '../data/jobs'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { listCategories } from '../data/categories'
 import { getContact } from '../data/contacts'
-import { contactDebts, isOverdue } from '../data/debts'
+import { contactDebts, isOverdue, overpaidCents } from '../data/debts'
 import { formatDay } from '../data/dates'
 import { formatMoney } from '../data/money'
 import { formatQuantity } from '../data/quantity'
@@ -21,6 +21,7 @@ import BackLink from '../ui/BackLink'
 import { useBack } from '../ui/from'
 import { useToday } from '../ui/useToday'
 import { QuickPayment } from '../ui/AdvanceField'
+import Overpaid from '../ui/Overpaid'
 import SaleMismatch from '../ui/SaleMismatch'
 
 // La confirmación de borrar sale al final de la pantalla: al abrirla se lleva al centro para que no quede escondida.
@@ -52,6 +53,7 @@ export default function MovementDetail({ business, type }: { business: Business;
     return (await contactDebts(t.contactId)).find((i) => i.txn.id === t.id) ?? null
   }, [t?.id, t?.status, t?.contactId])
 
+  const over = useLiveQuery(async () => (t ? overpaidCents(t) : 0), [t?.id, t?.status, t?.amountCents])
   const quote = useLiveQuery(async () => (t?.type === 'sale' ? ((await quoteOfSale(t)) ?? null) : null), [t?.id, t?.type])
 
   if (t === undefined) return <p className="loading">Cargando…</p>
@@ -134,6 +136,7 @@ export default function MovementDetail({ business, type }: { business: Business;
         <QuickPayment main business={business} contactId={t.contactId} transactionId={t.id} totalCents={t.amountCents} paidCents={debt.paidCents} remainingCents={debt.remainingCents} currency={business.currency} askedCents={quote?.advanceCents} onDone={setCobro} />
       )}
       {cobro && <p className="notice ok" role="status">✓ {cobro.restCents > 0 ? `${cobro.first ? 'Anticipo' : 'Abono'} de ${money(cobro.paidCents)} registrado · falta ${money(cobro.restCents)}` : `${money(cobro.paidCents)} cobrados: ya quedó liquidada`}. <Link to={receiptLink} state={back.state} className="link">Mandar recibo</Link></p>}
+      <Overpaid business={business} sale={t} overCents={over} quote={quote ?? undefined} />
       {isSale && quote && <SaleMismatch business={business} quote={quote} sale={t} />}
       {isSale && !owes && <Link to={receiptLink} state={back.state} className="btn primary">Enviar comprobante</Link>}
       {!isSale && owes && <Link to={`/deudas/${t.contactId}`} className="btn primary">Pagar esta deuda</Link>}

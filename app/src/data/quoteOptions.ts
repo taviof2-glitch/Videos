@@ -20,7 +20,7 @@ export function defaultOptions(totalCents: number): QuoteOption[] {
 export async function saveOptions(quoteId: string, options: QuoteOption[] | undefined): Promise<void> {
   const clean = (options ?? []).filter((o) => o.name.trim() && o.priceCents > 0).slice(0, 4).map((o) => ({ name: o.name.trim(), priceCents: Math.round(o.priceCents), desc: o.desc.trim() }))
   const q = await db.quote.get(quoteId)
-  await db.quote.update(quoteId, { options: clean.length ? clean : undefined, edits: stamped(q?.edits), updatedAt: new Date().toISOString() })
+  await db.quote.update(quoteId, { options: clean.length ? clean : undefined, optionEdits: stamped(q?.optionEdits), updatedAt: new Date().toISOString() })
 }
 
 /** Subtotal (sin IVA) que deja el total lo más cerca posible de `totalCents`: con IVA hay totales que no existen, y ahí queda a un centavo. */

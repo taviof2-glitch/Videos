@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { docNumber } from '../data/folio'
 import { getContact } from '../data/contacts'
+import { overpaidCents } from '../data/debts'
 import { dayKey, formatDay } from '../data/dates'
 import { formatMoney } from '../data/money'
 import { listProducts } from '../data/products'
@@ -25,6 +26,7 @@ import { buildQuoteDoc, quoteFileName, quoteImageName, quoteText } from '../data
 import { billedQuantity, deleteQuote, getQuote, getQuoteItems, isAreaItem, quoteLineDiscount, quoteLineGross, quoteLineNet, setQuoteStatus, quoteLock, saleGone, reopenQuote, autoDeletable, deleteOn, keepQuote } from '../data/quotes'
 import { whatsappLink } from '../data/reminder'
 import type { Business } from '../data/types'
+import Overpaid from '../ui/Overpaid'
 import SaleMismatch from '../ui/SaleMismatch'
 import { getTransaction } from '../data/transactions'
 import QuoteBadge from '../ui/QuoteBadge'
@@ -59,7 +61,8 @@ export default function QuoteDetail({ business }: { business: Business }) {
   const data = useLiveQuery(async () => {
     const quote = await getQuote(id)
     if (!quote) return null
-    return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined, orphan: await saleGone(quote), lock: await quoteLock(quote), sale: quote.transactionId ? await getTransaction(quote.transactionId) : undefined }
+    const sale = quote.transactionId ? await getTransaction(quote.transactionId) : undefined
+    return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined, orphan: await saleGone(quote), lock: await quoteLock(quote), sale, overCents: sale && (await overpaidCents(sale)) }
   }, [id])
   const products = useLiveQuery(() => listProducts(business.id), [business.id])
   const [english, setEnglish] = useState(false)
@@ -170,6 +173,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
       {owed && <p className="muted">Todavía no te pagan nada. Si cambias la cotización, su venta por cobrar cambia igual.</p>}
       {owed && quote.job && !canVoid && <p className="muted">¿Ya no se va a hacer? Pídele al dueño que quite la obra y su venta.</p>}
       {owed && quote.job && canVoid && <p className="muted">¿Ya no se va a hacer? <Link to={`/obras?abrir=${quote.id}`} className="link">Ábrela en Obras</Link> y, hasta abajo, quita la obra y su venta.</p>}
+      <Overpaid business={business} sale={data.sale} overCents={data.overCents} quote={quote} />
       {!data.orphan && <SaleMismatch business={business} quote={quote} sale={data.sale} />}
       {data.orphan && (
         <p className="notice warn">La venta de esta cotización se borró. <button type="button" className="link" onClick={() => void run(() => reopenQuote(quote.id))}>Dejarla como aceptada</button> para poder cobrarla o cambiarla.</p>

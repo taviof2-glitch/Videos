@@ -109,6 +109,8 @@ export interface SaleInvoice {
   at: string
   test?: boolean
   canceled?: boolean
+  /** Los renglones que ampara. Los pone la sincronización al subir la venta, para el teléfono que los haya cambiado sin saber de la factura. */
+  lines?: TransactionItem[]
 }
 
 /** Un material del taller. */
@@ -449,6 +451,8 @@ export interface Quote extends Row {
   lostReason?: string
   /** Marcas de cada cambio de precio, cliente o artículos, para saber cuál teléfono trae lo último (ver `mergeEdits`). */
   edits?: string[]
+  /** Igual, para la lista de opciones: va aparte del precio. */
+  optionEdits?: string[]
 }
 
 export interface View3D { token?: string; title: string; boxes: number[][]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina'; /** Jaladeras del 3D (barra si falta). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Frentes shaker (con marco). */ shaker?: boolean }

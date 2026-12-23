@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backupStatus } from '../data/backup'
 import { balanceForRange, changeVsYesterday } from '../data/balance'
-import { debtSummary } from '../data/debts'
+import { debtSummary, orphanPayments } from '../data/debts'
 import { fixedMonth } from '../data/fixed'
 import { dueThisWeek, isDelivered, isLate, listJobs, pendingJobs, summarizeJobs } from '../data/jobs'
 import { addDays, dayNumber, formatDay, periodRange, shiftAnchor, weekdayLong, weekdayShort } from '../data/dates'
@@ -134,6 +134,7 @@ export default function Home({ business }: { business: Business }) {
   const [used] = useState(readMenuUse)
   const tiles = topMenu(used, { allowed: (it) => menuAllowed(it, isOwner, can), fill: FIRST_USED, skip: HAS_BUTTON })
   const backup = useLiveQuery(() => backupStatus(), [])
+  const orphans = useLiveQuery(() => orphanPayments(business.id), [business.id]) ?? []
   const restock = useLiveQuery(() => listProducts(business.id, { onlyRestock: true }), [business.id]) ?? []
   const money = (c: number) => formatMoney(c, business.currency)
   const short = (c: number) => formatMoneyShort(c, business.currency)
@@ -144,6 +145,7 @@ export default function Home({ business }: { business: Business }) {
   const alerts: { pri: number; to: string; icon: ReactNode; text: string; act: string }[] = []
   if (crm?.dates.length) alerts.push({ pri: 3, to: `/clientes/${crm.dates[0].contactId}`, icon: I(CalendarClock), act: 'Ver', text: crm.dates.length === 1 ? `${crm.dates[0].text} (${crm.dates[0].day === today ? 'hoy' : formatDay(crm.dates[0].day)})` : `${crm.dates[0].text} y ${crm.dates.length - 1} fecha${crm.dates.length > 2 ? 's' : ''} más esta semana` })
   if (crm?.stuck.length) alerts.push({ pri: 2, to: `/obras?abrir=${crm.stuck[0].id}`, icon: I(Hammer), act: 'Ver', text: crm.stuck.length === 1 ? `«${crm.stuck[0].title}» lleva ${crm.stuck[0].days} días en la misma etapa` : `${crm.stuck.length} obras llevan más de 10 días en la misma etapa` })
+  if (can('void') && orphans.length) alerts.push({ pri: 1, to: orphans.length === 1 && !orphans[0].gone ? `/deudas/${orphans[0].contactId}` : orphans.some((o) => o.type === 'sale') ? '/deudas' : '/deudas?t=pagar', icon: I(TriangleAlert), act: 'Revisar', text: `Hay ${money(orphans.reduce((sum, o) => sum + o.cents, 0))} en ${orphans.some((o) => o.type === 'sale') ? 'abonos de una venta' : 'pagos de un gasto'} que se borró` })
   const lowMats = can('inventory') ? listMaterials(business).filter(isLow) : []
   const machineTasks = dueTasks(listMachines(business), today)
   if (visits.length) alerts.push({ pri: 1, to: '/agenda', icon: I(CalendarDays), act: 'Ver', text: visits.length === 1 ? `Hoy: ${KIND_LABEL[visits[0].kind].toLowerCase()}${visits[0].time ? ` a las ${formatTime(visits[0].time)}` : ''}${visits[0].title ? ` · ${visits[0].title}` : ''}` : `${visits.length} citas hoy` })

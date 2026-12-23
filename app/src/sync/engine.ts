@@ -4,11 +4,12 @@ import { isNetworkError } from './backend'
 import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
 import { db as appDb, type AppDB } from '../data/db'
-import { mergeEdits } from '../data/edits'
+import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
 import { roundQty } from '../data/quantity'
-import { settlePairs } from '../data/salePair'
-import type { ProductVariant, Quote, StockMovement } from '../data/types'
+import { settlePairs, stockWatchKey } from '../data/salePair'
+import { invoiceLocked, lineKey } from '../data/transactions'
+import type { ProductVariant, Quote, StockMovement, Transaction, TransactionItem } from '../data/types'
 import { diag } from './diag'
 import { markRemote } from './outbox'
 import { type PhotoStore, syncPhotos } from './photos'
@@ -66,13 +67,14 @@ function toServer(tbl: string, row: Data): Data {
 /** Lo último que este teléfono subió de cada fila: así, cuando regresa en la descarga, no se confunde con el cambio de otra persona. */
 const sent = new Map<string, string>()
 const CLASH_NAME: Record<string, string> = { quote: 'una cotización', contact: 'un contacto', product: 'un producto', appointment: 'una cita', txn: 'una venta o gasto', order: 'un pedido', doc: 'un plano o diseño' }
-function noteClash(tbl: string, id: string, local: Data) {
+/** `theirs`: se quedó lo del otro teléfono. */
+function noteClash(tbl: string, id: string, local: Data, theirs = false) {
   const what = CLASH_NAME[tbl]
   if (!what || typeof localStorage === 'undefined') return
   try {
     const list = (JSON.parse(localStorage.getItem(CLASH_KEY) ?? '[]') as (Clash & { id?: string })[]).filter((c) => c.id !== id).slice(-4)
-    const name = typeof local.name === 'string' ? local.name : typeof local.title === 'string' ? local.title : typeof local.number === 'number' ? `#${local.number}` : ''
-    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now() }]))
+    const name = typeof local.name === 'string' ? local.name : typeof local.title === 'string' ? local.title : typeof local.concept === 'string' ? local.concept : typeof local.number === 'number' ? `#${local.number}` : ''
+    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now(), ...(theirs && { theirs }) }]))
     globalThis.dispatchEvent?.(new Event(CLASH_KEY))
   } catch { /* sin espacio: no se avisa */ }
 }
@@ -87,12 +89,13 @@ async function buildChanges(db: AppDB, businessId: string, keys: { tbl: string; 
     seen.add(key)
     const row = (await db.table(tbl).get(rowId)) as Data | undefined
     if (!row || businessOf(tbl, row) !== businessId) continue
-    changes.push({ tbl, row: toServer(tbl, row) })
     const children = CHILDREN_OF[tbl]
-    if (children) {
-      const rows = (await db.table(children.table).where(children.field).equals(rowId).toArray()) as Data[]
-      changes.push({ tbl: children.table, parentId: rowId, rows })
-    }
+    const rows = children && ((await db.table(children.table).where(children.field).equals(rowId).toArray()) as Data[])
+    // La factura viaja con sus renglones: el servidor no reenvía los que no cambiaron, y al otro teléfono le pueden faltar.
+    const invoice = (row as Partial<Transaction>).invoice
+    const full = tbl === 'txn' && invoice && invoiceLocked({ invoice }) ? { ...row, invoice: { ...invoice, lines: rows } } : row
+    changes.push({ tbl, row: toServer(tbl, full) })
+    if (children) changes.push({ tbl: children.table, parentId: rowId, rows: rows! })
   }
   return changes
 }
@@ -227,9 +230,25 @@ async function recomputeStock(db: AppDB, productIds: Set<string>) {
 /**
  * Mientras dura una descarga: las líneas de documentos que aquí tienen un cambio sin subir (`rows`) y los documentos cuyo
  * precio se tomó de allá (`took`), que también toman sus líneas. Pueden llegar antes que el documento o en otra página.
+ * `mine`: los renglones que tenía aquí una cotización, o una venta pagada o facturada, por si llegaron los de una copia
+ * atrasada (`staleQuote`, `staleSale`).
  */
-type Held = { rows: PullRow[]; took: Record<string, 'edit' | 'paid' | 'replaced'> }
+type Held = { rows: PullRow[]; took: Record<string, 'edit' | 'paid' | 'replaced'>; mine?: Record<string, Data[]> }
 const heldKey = (businessId: string) => `held:${businessId}`
+
+/** Una venta suelta (o cambiada a mano) no tiene con qué compararse: si aquí se cambió y queda lo de allá, hay que decirlo. */
+const byItself = (t: Transaction) => !t.fromQuote || !!t.saleApart
+/** Una de las dos copias (`mine`) trae un cambio que la que se queda (`kept`) no incluye. */
+const lostEdit = (mine: Transaction, kept: Partial<Transaction>) => !kept.deletedAt && byItself(mine) && editUnseen(mine, kept)
+const otherLines = async (db: AppDB, local: Transaction, next: Transaction, lines: TransactionItem[]) =>
+  byItself(local) && (local.amountCents !== next.amountCents || lineKey(await db.txnItem.where('transactionId').equals(local.id).sortBy('position')) !== lineKey(lines))
+
+/** Anota que hay que revisar el inventario de esta venta en cada bajada (`settlePairs`): sus movimientos pueden llegar después. */
+async function watchStock(db: AppDB, businessId: string, id: string) {
+  const key = stockWatchKey(businessId)
+  const ids = ((await db.syncState.get(key))?.value ?? []) as string[]
+  if (!ids.includes(id)) await db.syncState.put({ key, value: [...ids, id].slice(-200) })
+}
 
 /** Aplica una página de filas del servidor en una sola transacción y avanza el cursor. */
 async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
@@ -238,7 +257,12 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
     // Lo que este dispositivo cambió y aún no subió no se pisa: se sube después y el servidor decide.
     const pending = new Set((await db.outbox.toArray()).map((e) => `${e.tbl}:${e.rowId}`))
     const touched = new Set<string>()
+    const came = new Set<string>() // documentos que ya llegaron en esta página
     const held = ((await db.syncState.get(heldKey(businessId)))?.value ?? { rows: [], took: {} }) as Held
+    const replaceLines = async (tbl: ChildTable, parentId: string, lines: Data[]) => {
+      await db.table(tbl).where(CHILD_TABLES[tbl].field).equals(parentId).delete()
+      await db.table(tbl).bulkPut(lines)
+    }
     const child = async (r: PullRow) => {
       const table = db.table(r.tbl)
       const { parent, field } = CHILD_TABLES[r.tbl as ChildTable]
@@ -258,17 +282,47 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
       if (kind === 'child') {
         const { parent } = CHILD_TABLES[r.tbl as ChildTable]
         const key = `${parent}:${r.parent_id}`
-        if (r.parent_id && pending.has(key) && !held.took[key]) held.rows.push(r)
-        else await child(r)
+        if (r.parent_id && pending.has(key) && !held.took[key]) {
+          held.rows.push(r)
+          continue
+        }
+        if ((r.tbl === 'txnItem' || r.tbl === 'quoteItem') && r.parent_id && !pending.has(key) && !came.has(key) && !held.mine?.[key]) {
+          const sale = r.tbl === 'txnItem' ? await db.txn.get(r.parent_id) : undefined
+          const mine = r.tbl === 'quoteItem' || (sale && (sale.status === 'paid' || invoiceLocked(sale))) ? await db.table(r.tbl).where(CHILD_TABLES[r.tbl].field).equals(r.parent_id).toArray() : []
+          if (mine.length) (held.mine ??= {})[key] = mine as Data[]
+        }
+        await child(r)
         continue
       }
-      if (pending.has(`${r.tbl}:${r.id}`)) {
+      const rowKey = `${r.tbl}:${r.id}`
+      came.add(rowKey)
+      let retry = false
+      let mineLines: Data[] | undefined
+      if (r.tbl === 'txn' || r.tbl === 'quote') {
+        const local = (await table.get(r.id)) as Transaction | Quote | undefined
+        const wasPending = pending.has(rowKey)
+        if (local && r.data && !wasPending) {
+          mineLines = held.mine?.[rowKey]
+          if (r.tbl === 'txn' ? staleSale(local, r.data) : staleQuote(local, r.data)) {
+            retry = true
+            pending.add(rowKey)
+            delete held.took[rowKey]
+            await db.outbox.add({ tbl: r.tbl, rowId: r.id }) // a mano: lo que se escribe aquí no se encola solo
+          } else if (r.tbl === 'txn' && (paidTwice(local, r.data) || lostEdit(local as Transaction, r.data))) noteClash('txn', r.id, r.data, true)
+        }
+        if (held.mine) delete held.mine[rowKey]
+        // Los dos cambiaron una venta que no salió de cotización: su inventario se cuadra después de bajar.
+        if (r.tbl === 'txn' && local && r.data && !(local as Transaction).fromQuote && (editUnseen(local, r.data) || ((wasPending || retry) && editUnseen(r.data, local)))) await watchStock(db, businessId, r.id)
+      }
+      if (pending.has(rowKey)) {
         // Otra persona cambió esto mismo mientras aquí había un cambio sin subir: gana el de este teléfono, pero se avisa.
         const local = (await table.get(r.id)) as Data | undefined
         const remoteAt = r.data?.updatedAt as string | undefined
         const two = r.tbl === 'quote' || r.tbl === 'txn' ? r.tbl : undefined
-        const merged = local && r.data && two ? mergeEdits(two, local, r.data, two === 'quote' || !(await db.payment.where({ transactionId: r.id }).filter((p) => !p.deletedAt).count())) : {}
-        if (local && !merged.took && remoteAt && remoteAt !== local.updatedAt && remoteAt !== sent.get(`${r.tbl}:${r.id}`)) noteClash(r.tbl, r.id, local)
+        const merged = local && r.data && two && (retry && two === 'quote' ? mergeStaleQuote(local, r.data) : mergeEdits(two, local, r.data, two === 'quote' || !(await db.payment.where({ transactionId: r.id }).filter((p) => !p.deletedAt).count()))) || {}
+        if (local && r.data && two === 'txn' && ((merged.took === 'paid' && (paidTwice(local, r.data) || lostEdit(local as unknown as Transaction, r.data))) || (merged.lines && await otherLines(db, local as unknown as Transaction, merged.row as unknown as Transaction, merged.lines)))) noteClash('txn', r.id, r.data, true)
+        else if (local && r.data && retry && (two === 'quote' ? 'clash' in merged && merged.clash : paidTwice(local, r.data) || lostEdit(r.data as unknown as Transaction, local))) noteClash(r.tbl, r.id, local)
+        if (local && !retry && !merged.took && !merged.lines && remoteAt && remoteAt !== local.updatedAt && remoteAt !== sent.get(`${r.tbl}:${r.id}`)) noteClash(r.tbl, r.id, local)
         if (local && r.data && two) {
           const mine = merged.row ?? local
           const remote = r.data as Partial<Quote>
@@ -276,7 +330,12 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
           const job = keepJob(mine, remote, sale?.deletedAt ? sale : undefined, pending.has(`txn:${sale?.id}`))
           const kept = (r.tbl === 'quote' && keepSale(job ?? mine, remote, !!sale?.deletedAt)) || job || merged.row
           if (kept) await table.put(kept)
-          if (merged.took) {
+          if (retry && mineLines && !merged.took) await replaceLines(two === 'txn' ? 'txnItem' : 'quoteItem', r.id, mineLines)
+          if (merged.lines) {
+            await replaceLines('txnItem', r.id, merged.lines as unknown as Data[])
+            held.took[rowKey] = 'replaced'
+            held.rows = held.rows.filter((h) => h.parent_id !== r.id)
+          } else if (merged.took) {
             const key = `${r.tbl}:${r.id}`
             held.took[key] = merged.took
             const ready = (h: PullRow) => `${CHILD_TABLES[h.tbl as ChildTable].parent}:${h.parent_id}` === key
@@ -298,7 +357,7 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
       if (r.tbl === 'productVariant' || r.tbl === 'stockMovement') touched.add((data as { productId: string }).productId)
     }
     await recomputeStock(db, touched)
-    if (held.rows.length || Object.keys(held.took).length) await db.syncState.put({ key: heldKey(businessId), value: held })
+    if (held.rows.length || Object.keys(held.took).length || held.mine) await db.syncState.put({ key: heldKey(businessId), value: held })
     await db.syncState.put({ key: cursorKey(businessId), value: Number(rows[rows.length - 1].rev) })
   })
 }
