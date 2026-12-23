@@ -5,12 +5,14 @@ import { CLASH_KEY, type Clash } from './clash'
 import Dexie from 'dexie'
 import { citaDeLaNube } from '../data/citaNube'
 import { db as appDb, type AppDB } from '../data/db'
+import type { Doc } from '../data/docs'
 import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
 import { juntaRetacera } from '../data/offcuts'
 import { roundQty } from '../data/quantity'
 import { settlePairs, stockWatchKey } from '../data/salePair'
 import { invoiceLocked, lineKey } from '../data/transactions'
+import { juntaDespiece } from '../data/versiones'
 import type { Business, ProductVariant, Quote, StockMovement, Transaction, TransactionItem } from '../data/types'
 import { diag } from './diag'
 import { markRemote } from './outbox'
@@ -75,13 +77,13 @@ const fromServer = (tbl: string, data: Data): Data => (tbl === 'appointment' ? c
 const sent = new Map<string, string>()
 const CLASH_NAME: Record<string, string> = { quote: 'una cotización', contact: 'un contacto', product: 'un producto', appointment: 'una cita', txn: 'una venta o gasto', order: 'un pedido', doc: 'un plano o diseño' }
 /** `theirs`: se quedó lo del otro teléfono. */
-function noteClash(tbl: string, id: string, local: Data, theirs = false) {
-  const what = CLASH_NAME[tbl]
+function noteClash(tbl: string, id: string, local: Data, theirs = false, copia?: string) {
+  const what = copia ? 'un despiece' : CLASH_NAME[tbl]
   if (!what || typeof localStorage === 'undefined') return
   try {
     const list = (JSON.parse(localStorage.getItem(CLASH_KEY) ?? '[]') as (Clash & { id?: string })[]).filter((c) => c.id !== id).slice(-4)
     const name = typeof local.name === 'string' ? local.name : typeof local.title === 'string' ? local.title : typeof local.concept === 'string' ? local.concept : typeof local.number === 'number' ? `#${local.number}` : ''
-    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now(), ...(theirs && { theirs }) }]))
+    localStorage.setItem(CLASH_KEY, JSON.stringify([...list, { id, what, name, at: Date.now(), ...(theirs && { theirs }), ...(copia && { copia }) }]))
     globalThis.dispatchEvent?.(new Event(CLASH_KEY))
   } catch { /* sin espacio: no se avisa */ }
 }
@@ -320,6 +322,21 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         if (held.mine) delete held.mine[rowKey]
         // Los dos cambiaron una venta que no salió de cotización: su inventario se cuadra después de bajar.
         if (r.tbl === 'txn' && local && r.data && !(local as Transaction).fromQuote && (editUnseen(local, r.data) || ((wasPending || retry) && editUnseen(r.data, local)))) await watchStock(db, businessId, r.id)
+      }
+      if (r.tbl === 'doc' && r.data) {
+        // Un despiece sabe de qué versiones viene: se queda el más nuevo, y si cada teléfono lo cambió por su lado, los dos.
+        const j = juntaDespiece((await db.doc.get(r.id)) as Doc | undefined, r.data as unknown as Doc, crypto.randomUUID(), pending.has(rowKey))
+        if (j) {
+          await db.doc.bulkPut([j.queda, ...(j.aparte ? [j.aparte] : [])] as Doc[])
+          await db.outbox.where('[tbl+rowId]').equals(['doc', r.id]).delete()
+          // A mano: lo que se escribe aquí no se encola solo.
+          for (const rowId of [...(j.sube ? [r.id] : []), ...(j.aparte ? [j.aparte.id] : [])]) await db.outbox.add({ tbl: 'doc', rowId })
+          if (j.sube) pending.add(rowKey); else pending.delete(rowKey)
+          const nombre = (d: unknown) => ({ name: (d as { name?: string }).name ?? '' })
+          if (j.aparte) noteClash('doc', r.id, nombre(r.data.data), false, nombre(j.aparte.data).name)
+          else if (j.avisa) noteClash('doc', r.id, nombre(j.queda.data))
+          continue
+        }
       }
       if (pending.has(rowKey)) {
         // Otra persona cambió esto mismo mientras aquí había un cambio sin subir: gana el de este teléfono, pero se avisa.

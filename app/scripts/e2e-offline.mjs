@@ -155,7 +155,23 @@ try {
   await page.waitForTimeout(800)
   check((await page.locator('main').innerText()).includes(precio), 'sin red: la guardada tiene el mismo precio')
   await goto(page, '/cortes')
-  check(await page.getByRole('heading', { name: 'Lista de cortes' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'sin red: la Lista de cortes abre')
+  check(await page.getByRole('heading', { name: 'Despiece' }).waitFor({ timeout: 8000 }).then(() => true, () => false), 'sin red: el Despiece abre')
+  // Recargar justo después de un cambio (así se actualiza la app sola) no pierde nada: al volver se guarda, y sin copias.
+  const agrega = async (texto) => {
+    await page.getByLabel('Pega, dicta o escribe tus piezas').fill(texto)
+    await page.locator('button.primary', { hasText: /Agregar \d/ }).first().click()
+  }
+  await agrega('1800 x 500, 2 laterales')
+  await page.waitForTimeout(2500)
+  await agrega('700 x 400, 4 repisas\n1100 x 600, 3 puertas')
+  await page.waitForTimeout(800)
+  await page.reload()
+  await page.waitForTimeout(3000)
+  await page.getByRole('button', { name: 'Nuevo', exact: true }).first().click()
+  await page.getByRole('button', { name: /^Mis despieces/ }).first().click()
+  await page.waitForTimeout(800)
+  const mios = await page.locator('main').innerText()
+  check(/9 piezas/.test(mios) && !/\(copia\)/.test(mios), 'sin red: recargar a media guardada no pierde piezas ni deja copias')
   await goto(page, '/pedidos')
   await page.waitForTimeout(1000)
 

@@ -392,6 +392,9 @@ export async function salesForJobs(businessId: string, includePaid = false, toda
     .sort((a, b) => b.sale.date.localeCompare(a.sale.date))
 }
 
+/** Una obra puede no tener título: se le dice por su folio. */
+export const nombreObra = (j: Pick<JobItem, 'title' | 'folio'>) => j.title.trim() || `Obra ${j.folio}`
+
 /** Algo vendido o aceptado que todavía no es obra. */
 export type PendingJob = { id: string; kind: 'sale' | 'quote'; title: string; contactId?: string; date: string; totalCents: number; balanceCents: number; folio: string }
 

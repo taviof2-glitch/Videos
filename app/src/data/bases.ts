@@ -2161,7 +2161,7 @@ export const TEMPLATES: Template[] = [
       hw.bis += np * 2
       hw.jal += np + nc
       if (nc) hw.corr[450] = nc
-      return { pieces: out, hw, puertas: np, cajones: nc, notes: ['Cotización por hojas: el despiece se hace después, en «Lista de cortes».'] }
+      return { pieces: out, hw, puertas: np, cajones: nc, notes: ['Cotización por hojas: el despiece se hace después, en «Despiece».'] }
     },
   },
   {
