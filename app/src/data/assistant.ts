@@ -1,12 +1,15 @@
 // Resumen del negocio para el asistente: lo mismo que se ve en la app, en texto corto. Sale de los datos del aparato.
 import { balanceForRange } from './balance'
 import { listContacts } from './contacts'
-import { addDays, monthStart, periodRange } from './dates'
+import { addDays, cuando, dayKey, formatDayLong, isValidDayKey, monthStart, periodRange } from './dates'
 import { debtSummary } from './debts'
 import { fixedMonth } from './fixed'
 import { isDelivered, isLate, listJobs, STAGE_LABEL } from './jobs'
 import { isLow, listMaterials } from './materials'
+import { METHOD_LABEL } from './methods'
 import { formatMoney } from './money'
+import { corta, sinPrivado } from './privado'
+import { roundQty } from './quantity'
 import { listOrders } from './orders'
 import { moreContext } from './assistantMore'
 import { listProducts } from './products'
@@ -21,6 +24,7 @@ import { learnKey } from './priceLearning'
 import { conDicho, NUEVO, quien, resolverCon } from './resolve'
 import { displayName, itemKey, lineOf, quoterSettings, type QLine, type QuoterForm } from './quoter'
 import { esOtroCliente, type QuoteInbox, type Sobre } from './quoteInbox'
+import { can, SOLO_OWNER, type Actor } from './team'
 import type { Business, Contact, PaymentMethod, Product, Transaction } from './types'
 
 const MAX_ROWS = 15
@@ -50,19 +54,23 @@ const RECENT = 15
 const NOTA_MAX = 240
 /** Las notas nuevas se agregan al final: van las últimas que quepan, y si falta algo de antes se nota con «…». */
 export function notaReciente(note: string): string {
-  const renglones = note.split('\n').map((l) => l.trim()).filter(Boolean)
+  const renglones = note.split('\n').map(sinPrivado).filter(Boolean)
   let out = ''
   while (renglones.length) {
     const con = [renglones.at(-1)!, out].filter(Boolean).join(' / ')
-    if (con.length > NOTA_MAX) return out ? `… ${out}` : `${con.slice(0, NOTA_MAX)}…`
+    if (con.length > NOTA_MAX) return out ? `… ${out}` : `${corta(con, NOTA_MAX)}…`
     out = con
     renglones.pop()
   }
   return out
 }
 
-/** `query`: lo que se ha dicho en la conversación, para mandar solo los clientes y productos que vienen al caso. */
-export async function businessContext(business: Business, today: string, query = ''): Promise<string> {
+/**
+ * `query`: lo que se ha dicho en la conversación, para mandar solo los clientes y productos que vienen al caso.
+ * `actor`: quién pregunta. Lo que no puede ver en sus pantallas no va (lo mismo que cuida `assistantRead.ts`).
+ */
+export async function businessContext(business: Business, today: string, query = '', actor: Actor = SOLO_OWNER): Promise<string> {
+  const gastos = can(actor, 'expenses'), inventario = can(actor, 'inventory')
   const money = (c: number) => formatMoney(c, business.currency)
   const tz = business.timezone
   const lastMonth = addDays(monthStart(today), -1)
@@ -82,16 +90,16 @@ export async function businessContext(business: Business, today: string, query =
     listContacts(business.id, 'supplier'),
     listCategories(business.id, 'expense'),
   ])
-  const name = new Map(customers.map((c) => [c.id, c.name]))
+  const name = new Map(customers.map((c) => [c.id, sinPrivado(c.name)]))
   const who = (id: string) => name.get(id) ?? 'cliente sin nombre'
-  const bal = (label: string, b: typeof day) => `${label}: cobrado ${money(b.incomeCents)} (${b.salesCount} ventas registradas, contando las de crédito), gastos pagados ${money(b.expenseCents)} (${b.expenseCount} gastos), balance ${money(b.profitCents)}.`
-  const debt = (d: (typeof receivable)['debtors'][number]) => `${d.contact.name}: ${money(d.balanceCents)}${d.overdueCents ? ` (vencido ${money(d.overdueCents)})` : ''}${d.nextDue ? `, fecha límite ${d.nextDue}` : ''}`
+  const bal = (label: string, b: typeof day) => `${label}: cobrado ${money(b.incomeCents)} (${b.salesCount} ventas registradas, contando las de crédito)${gastos ? `, gastos pagados ${money(b.expenseCents)} (${b.expenseCount} gastos), balance ${money(b.profitCents)}` : ''}.`
+  const debt = (d: (typeof receivable)['debtors'][number]) => `${sinPrivado(d.contact.name)}: ${money(d.balanceCents)}${d.overdueCents ? ` (vencido ${money(d.overdueCents)})` : ''}${d.nextDue ? `, fecha límite ${d.nextDue}` : ''}`
   const active = jobs.filter((x) => x.job.stage !== 'liquidado')
   const open = quotes.filter((q) => q.status === 'pending' && !q.job)
   const low = listMaterials(business).filter(isLow)
-  const more = await moreContext(business, today, { jobs, quotes, orders, customers })
+  const more = await moreContext(business, today, { jobs, quotes, orders, customers, actor })
   return [
-    `Negocio: ${business.name}. Hoy es ${today}. Montos en ${business.currency}.`,
+    `Negocio: ${sinPrivado(business.name)}. Hoy es ${today}. Montos en ${business.currency}.`,
     'El balance cuenta lo cobrado y lo pagado; las ventas a crédito cuentan cuando se cobran.',
     '',
     bal('Hoy', day),
@@ -100,21 +108,23 @@ export async function businessContext(business: Business, today: string, query =
     '',
     `Clientes que deben: total ${money(receivable.totalCents)}, vencido ${money(receivable.overdueCents)}.`,
     ...rows('Clientes con saldo', receivable.debtors.map(debt)),
-    `Lo que el negocio debe a proveedores: total ${money(payable.totalCents)}, vencido ${money(payable.overdueCents)}.`,
-    ...rows('Proveedores con saldo', payable.debtors.map(debt)),
+    ...(gastos ? [
+      `Lo que el negocio debe a proveedores: total ${money(payable.totalCents)}, vencido ${money(payable.overdueCents)}.`,
+      ...rows('Proveedores con saldo', payable.debtors.map(debt)),
+    ] : []),
     '',
     ...rows('Obras en curso', active.map((x) => {
       const j = x.job
       const flags = [isLate(j, today) ? 'ATRASADA' : '', isDelivered(j) ? 'entregada sin liquidar' : ''].filter(Boolean).join(', ')
-      return `${x.folio} ${x.title}${x.quote?.color ? ` (color ${x.quote.color})` : ''} — ${who(x.contactId ?? '')}: etapa «${STAGE_LABEL[j.stage]}», entrega ${j.deliveryDate ?? 'sin fecha'}, total ${money(x.totalCents)}, falta cobrar ${money(x.balanceCents)}${flags ? ` [${flags}]` : ''}${j.note?.trim() ? `. Nota: ${notaReciente(j.note)}` : ''}`
+      return `${x.folio} ${sinPrivado(x.title)}${x.quote?.color ? ` (color ${sinPrivado(x.quote.color)})` : ''} — ${who(x.contactId ?? '')}: etapa «${STAGE_LABEL[j.stage]}», entrega ${j.deliveryDate ?? 'sin fecha'}, total ${money(x.totalCents)}, falta cobrar ${money(x.balanceCents)}${flags ? ` [${flags}]` : ''}${j.note?.trim() ? `. Nota: ${notaReciente(j.note)}` : ''}`
     })),
     '',
-    ...rows('Cotizaciones sin cerrar', open.map((q) => `#${q.number} ${q.title} — ${who(q.contactId)}: ${money(q.totalCents)}, ${STATE_TEXT[quoteState(q, today)] ?? ''} hasta ${q.validUntil}`)),
+    ...rows('Cotizaciones sin cerrar', open.map((q) => `#${q.number} ${sinPrivado(q.title)} — ${who(q.contactId)}: ${money(q.totalCents)}, ${STATE_TEXT[quoteState(q, today)] ?? ''} hasta ${q.validUntil}`)),
     '',
-    `Pagos del taller este mes: se esperan ${money(fixed.expectedCents)}, pagado ${money(fixed.paidCents)}, falta ${money(fixed.remainingCents)}.`,
-    ...rows('Pagos del taller', fixed.rows.filter((r) => r.state !== 'no-toca').map((r) => `${r.payment.name}: ${money(r.payment.amountCents)}, ${r.state}${r.state !== 'pagado' ? `, falta ${money(r.remainingCents)}` : ''}`)),
+    ...(gastos ? [`Pagos del taller este mes: se esperan ${money(fixed.expectedCents)}, pagado ${money(fixed.paidCents)}, falta ${money(fixed.remainingCents)}.`,
+    ...rows('Pagos del taller', fixed.rows.filter((r) => r.state !== 'no-toca').map((r) => `${sinPrivado(r.payment.name)}: ${money(r.payment.amountCents)}, ${r.state}${r.state !== 'pagado' ? `, falta ${money(r.remainingCents)}` : ''}`))] : []),
     '',
-    ...rows('Material del taller por comprar', low.map((m) => `${m.name}: quedan ${m.stock} ${m.unit} (mínimo ${m.min})`)),
+    ...(inventario ? rows('Material del taller por comprar', low.map((m) => `${sinPrivado(m.name)}: quedan ${m.stock} ${m.unit} (mínimo ${m.min})`)) : []),
     `Productos del inventario por reabastecer: ${restock.length}.`,
     ...more,
     '',
@@ -124,8 +134,10 @@ export async function businessContext(business: Business, today: string, query =
       const [clientes, productos] = paraVender(business, customers, products, query)
       return [
         clientes,
-        `Proveedores: ${s.shown.map((x) => `${x.name} [${shortId(x.id)}]`).join('; ') || 'ninguno'}${hayMas(s.more)}`,
-        `Categorías de gasto: ${categories.map((x) => x.name).join(', ') || 'ninguna'}`,
+        ...(gastos ? [
+          `Proveedores: ${s.shown.map((x) => `${sinPrivado(x.name)} [${shortId(x.id)}]`).join('; ') || 'ninguno'}${hayMas(s.more)}`,
+          `Categorías de gasto: ${categories.map((x) => sinPrivado(x.name)).join(', ') || 'ninguna'}`,
+        ] : []),
         productos,
       ]
     })(),
@@ -137,8 +149,8 @@ const hayMas = (n: number) => (n > 0 ? ` (y ${n} más que no se mencionan; si pi
 function paraVender(business: Business, customers: Contact[], products: Product[], query: string): [string, string] {
   const c = relevant(customers, query), p = relevant(products, query)
   return [
-    `Clientes: ${c.shown.map((x) => `${x.name} [${shortId(x.id)}]`).join('; ') || 'ninguno'}${hayMas(c.more)}`,
-    `Productos: ${p.shown.map((x) => `${x.name} ${formatMoney(x.priceCents, business.currency)}${x.madeToOrder ? ' sobre pedido' : ''} [${shortId(x.id)}]`).join('; ') || 'ninguno'}${hayMas(p.more)}`,
+    `Clientes: ${c.shown.map((x) => `${sinPrivado(x.name)} [${shortId(x.id)}]`).join('; ') || 'ninguno'}${hayMas(c.more)}`,
+    `Productos: ${p.shown.map((x) => `${sinPrivado(x.name)} ${formatMoney(x.priceCents, business.currency)}${x.madeToOrder ? ' sobre pedido' : ''} [${shortId(x.id)}]`).join('; ') || 'ninguno'}${hayMas(p.more)}`,
   ]
 }
 
@@ -149,7 +161,7 @@ function paraVender(business: Business, customers: Contact[], products: Product[
 export async function saleContext(business: Business, today: string, query = ''): Promise<string> {
   const [customers, products] = await Promise.all([listContacts(business.id, 'customer'), listProducts(business.id)])
   return [
-    `Negocio: ${business.name}. Hoy es ${today}. Montos en ${business.currency}.`,
+    `Negocio: ${sinPrivado(business.name)}. Hoy es ${today}. Montos en ${business.currency}.`,
     'Esta pantalla solo registra ventas. Si preguntan otra cosa, di que aquí solo se registran ventas.',
     '',
     'Para preparar ventas (id corto entre corchetes):',
@@ -171,6 +183,10 @@ export type SaleAction = {
   metodo: 'efectivo' | 'transferencia' | 'tarjeta' | 'otro'
   anticipo: number
   encargo: boolean
+  /** Día en que se vendió; sin él, hoy. */
+  fecha?: string
+  /** Día límite para pagar una venta fiada. */
+  vence?: string
 }
 
 const METHOD: Record<SaleAction['metodo'], PaymentMethod> = { efectivo: 'cash', transferencia: 'transfer', tarjeta: 'card', otro: 'other' }
@@ -190,6 +206,10 @@ export type SalePlan = {
   advanceCents: number
   method: PaymentMethod
   asJob: boolean
+  /** Solo si no fue hoy: el momento que se guarda y el día. */
+  date?: string
+  day?: string
+  dueDate?: string
 }
 
 export async function planSale(business: Business, a: SaleAction): Promise<SalePlan> {
@@ -198,7 +218,8 @@ export async function planSale(business: Business, a: SaleAction): Promise<SaleP
   // La misma regla que las demás acciones: con duda se pregunta, para no cobrarle a otra persona.
   const h = a.cliente_id === NUEVO ? undefined : resolverCon(a.cliente_id, name, customers)
   const contact = h?.ok === 'uno' ? h.item : undefined
-  const lines = a.productos.filter((p) => p.cantidad > 0).map((p) => {
+  // La misma cantidad que se guarda (3 decimales), para que el total de la tarjeta sea el que se cobra.
+  const lines = a.productos.map((p) => ({ ...p, cantidad: roundQty(p.cantidad) })).filter((p) => p.cantidad > 0).map((p) => {
     const product = (p.producto_id && products.find((x) => x.id.startsWith(p.producto_id))) || products.find((x) => norm(x.name) === norm(p.nombre))
     const priceCents = Math.round(Math.max(0, p.precio) * 100)
     return product ? { product, quantity: p.cantidad, priceCents } : { newProduct: { name: p.nombre.trim() || 'Producto', description: p.medidas.trim() }, quantity: p.cantidad, priceCents }
@@ -207,10 +228,15 @@ export async function planSale(business: Business, a: SaleAction): Promise<SaleP
   const totalCents = lines.reduce((s, l) => s + Math.round(l.quantity * l.priceCents), 0)
   const credit = a.pago === 'fiado'
   if (credit && !contact && !name) throw new Error('Una venta fiada necesita cliente.')
+  const today = dayKey(Date.now(), business.timezone), date = cuando(a.fecha, today, business.timezone), dueDate = a.vence?.trim() || undefined
+  if (dueDate && !credit) throw new Error('Solo una venta fiada lleva fecha para pagar.')
+  if (dueDate && !isValidDayKey(dueDate)) throw new Error('No entendí la fecha para pagar.')
+  if (dueDate && dueDate < (date ? a.fecha!.trim() : today)) throw new Error('La fecha para pagar no puede ser antes de la venta.')
   return {
     ...(h?.ok === 'varios' && { escoger: { title: name ? `¿Cuál es «${name}»?` : '¿Qué cliente es?', opciones: [...h.items.slice(0, 8).map((c) => ({ id: c.id, label: quien(c) })), ...(name ? [{ id: NUEVO, label: `Es nuevo: ${name}` }] : [])] } }),
     ...(contact ? { contact, ...(conDicho(contact.name, name) !== contact.name && { dicho: name }) } : name ? { newContact: name } : {}),
     lines, totalCents, credit, advanceCents: credit ? Math.min(totalCents, Math.round(Math.max(0, a.anticipo) * 100)) : 0, method: METHOD[a.metodo] ?? 'cash', asJob: a.encargo,
+    ...(date && { date, day: a.fecha!.trim() }), ...(dueDate && { dueDate }),
   }
 }
 
@@ -224,9 +250,18 @@ export async function executeSale(business: Business, a: SaleAction): Promise<Tr
     const product = l.product ?? (await createProduct(business.id, { name: l.newProduct!.name, priceCents: l.priceCents, madeToOrder: true, ...(l.newProduct!.description && { description: l.newProduct!.description }) }))
     items.push({ productId: product.id, quantity: l.quantity, unitPriceCents: l.priceCents })
   }
-  const sale = await createSale(business.id, { items, contactId: contact?.id, credit: plan.credit, paymentMethod: plan.method, ...(plan.credit && { advanceCents: plan.advanceCents }) })
+  const sale = await createSale(business.id, { items, contactId: contact?.id, credit: plan.credit, paymentMethod: plan.method, date: plan.date, ...(plan.credit && { advanceCents: plan.advanceCents, dueDate: plan.dueDate }) })
   if (plan.asJob) await startJob(sale.id)
   return sale
+}
+
+/** Los días de la venta que no son lo normal: si no fue hoy y para cuándo paga. */
+export const saleDays = (p: SalePlan): string[] => [...(p.day ? [`Fecha: ${formatDayLong(p.day)}`] : []), ...(p.dueDate ? [`Para pagar a más tardar: ${formatDayLong(p.dueDate)}`] : [])]
+
+/** Cómo paga: de contado o fiado, con qué, y si se sigue en Obras. */
+export function salePay(p: SalePlan, currency: string): string {
+  const con = ` (${METHOD_LABEL[p.method].toLowerCase()})`
+  return `${p.credit ? `Fiado${p.advanceCents ? `, con anticipo de ${formatMoney(p.advanceCents, currency)}${con}` : ''}` : `De contado${con}`}${p.asJob ? ', se sigue en Obras' : ''}`
 }
 
 /** Los renglones de la tarjeta de venta, para leerla en voz alta. */
@@ -236,7 +271,8 @@ export function saleLines(p: SalePlan, currency: string): string[] {
     p.contact ? `Cliente: ${conDicho(p.contact.name, p.dicho ?? '')}` : p.newContact ? `Cliente nuevo: ${p.newContact}` : 'Sin cliente',
     ...p.lines.map((l) => `${l.quantity} × ${l.product?.name ?? `${l.newProduct!.name}, producto nuevo`}: ${money(Math.round(l.quantity * l.priceCents))}`),
     `Total: ${money(p.totalCents)}`,
-    `${p.credit ? `Fiado${p.advanceCents ? `, con anticipo de ${money(p.advanceCents)}` : ''}` : 'De contado'}${p.asJob ? ', se sigue en Obras' : ''}`,
+    salePay(p, currency),
+    ...saleDays(p),
   ]
 }
 
@@ -261,8 +297,8 @@ export const clavesParaCotizar = (business: Business) => `\nClaves para cotizar 
 export function textoEnPantalla(business: Business, form: QuoterForm | undefined, cliente = '', lines: QLine[] = []): string {
   if (!form) return ''
   // Cada producto con su número: así «al buró ponle 60» dice a cuál y no se le cambia al de pantalla.
-  const otros = lines.slice(0, 10).map((l, i) => `${i + 1}: ${(esProducto(l.form) ? `${l.name}, cantidad ${l.q}` : fichaDeForm(l.form, business)).replace(/\n/g, ', ').slice(0, 200)}`)
-  return [`0 (en pantalla): ${fichaDeForm(form, business)}`, ...(cliente.trim() ? [`Cliente: ${cliente.trim()}`] : []), ...(otros.length ? ['Otros productos de esta cotización, con su número:', ...otros] : [])].join('\n').slice(0, 2900)
+  const otros = lines.slice(0, 10).map((l, i) => `${i + 1}: ${corta((esProducto(l.form) ? `${sinPrivado(l.name)}, cantidad ${l.q}` : fichaDeForm(l.form, business)).replace(/\n/g, ', '), 200)}`)
+  return corta([`0 (en pantalla): ${fichaDeForm(form, business)}`, ...(cliente.trim() ? [`Cliente: ${sinPrivado(cliente)}`] : []), ...(otros.length ? ['Otros productos de esta cotización, con su número:', ...otros] : [])].join('\n'), 2900)
 }
 /** Un producto del inventario: tiene su precio de venta y no se le cambian medidas. */
 const esProducto = (f: QuoterForm) => f.type === 'otro' && !f.base && !f.serv && !f.parts?.length && !f.xmat && !f.xhrs

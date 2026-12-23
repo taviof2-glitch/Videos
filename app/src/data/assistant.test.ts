@@ -89,10 +89,10 @@ describe('a quién se le vende', () => {
 describe('notas de la obra en el resumen', () => {
   it('va lo más nuevo, no el principio', async () => {
     const { notaReciente } = await import('./assistant')
-    const vieja = `1 dic 2026: quiere luz led ${'x'.repeat(220)}`
+    const vieja = `1 dic 2026: quiere luz led ${'y más '.repeat(37)}`
     expect(notaReciente(`${vieja}\n5 dic 2026: Ya no quiere la luz led`)).toBe('… 5 dic 2026: Ya no quiere la luz led')
     expect(notaReciente('uno\ndos')).toBe('uno / dos')
-    expect(notaReciente('y'.repeat(400)).length).toBeLessThan(250)
+    expect(notaReciente('ya '.repeat(140)).length).toBeLessThan(250)
   })
 })
 
@@ -281,6 +281,64 @@ describe('cotizar un mueble desde el asistente', () => {
   it('los renglones de la venta para leerla', async () => {
     const { saleLines } = await import('./assistant')
     expect(saleLines({ newContact: 'Ana', lines: [{ newProduct: { name: 'Buró', description: '' }, quantity: 2, priceCents: 150_000 }], totalCents: 300_000, credit: true, advanceCents: 100_000, method: 'cash', asJob: true }, 'MXN'))
-      .toEqual(['Cliente nuevo: Ana', '2 × Buró, producto nuevo: $3,000.00', 'Total: $3,000.00', 'Fiado, con anticipo de $1,000.00, se sigue en Obras'])
+      .toEqual(['Cliente nuevo: Ana', '2 × Buró, producto nuevo: $3,000.00', 'Total: $3,000.00', 'Fiado, con anticipo de $1,000.00 (efectivo), se sigue en Obras'])
   })
+})
+
+describe('el resumen para quien no es el dueño', () => {
+  it('no lleva proveedores, gastos, costos del material ni ganancias', async () => {
+    const { createExpense } = await import('./transactions')
+    const b = await createBusiness({ name: 'Taller' })
+    const prov = await createContact(b.id, 'supplier', { name: 'Maderas Secretas' })
+    await createExpense(b.id, { amountCents: 98765, concept: 'Hojas', credit: true, contactId: prov.id, categoryId: undefined } as never)
+    const emp = { name: 'Beto', role: 'employee', permissions: ['balance'] } as never
+    const todo = await businessContext(b, '2026-12-23'), suyo = await businessContext(b, '2026-12-23', '', emp)
+    expect(todo).toContain('Maderas Secretas')
+    for (const x of ['Maderas Secretas', 'debe a proveedores', 'Impuestos estimados', 'Ganancia por obra', 'próximas 4 semanas', 'Pagos del taller', 'gastos pagados']) { expect(todo).toContain(x); expect(suyo).not.toContain(x) }
+  })
+})
+
+describe('lo que nunca sale en el resumen', () => {
+  const NOTA = 'Alarma PIN 4521. CLABE 012180012345678901. https://houselite.app/s/AbCdEf123456'
+  const nada = (t: string) => { for (const x of ['4521', '012180012345678901', 'AbCdEf123456']) expect(t).not.toContain(x) }
+  it('PIN, CLABE ni enlaces privados de obras, citas y pedidos', async () => {
+    const { createAppointment } = await import('./agenda'), { createSale } = await import('./transactions'), { startJob, updateJob } = await import('./jobs')
+    const b = await createBusiness({ name: 'Taller' })
+    const ana = await createContact(b.id, 'customer', { name: 'Ana' })
+    const s = await createSale(b.id, { amountCents: 50_000, credit: true, contactId: ana.id, concept: 'Clóset' } as never)
+    await startJob(s.id)
+    await updateJob(s.id, { note: NOTA })
+    const hoy = '2026-12-23'
+    await createAppointment(b.id, { kind: 'medir', date: hoy, time: '10:00', contactId: ana.id, title: `Medir. ${NOTA}`, address: 'Hidalgo 12, clave 4521', note: '' })
+    await db.order.add({ id: 'p1', businessId: b.id, number: 1, status: 'pending', source: 'web', customerName: 'Beto', notes: NOTA, totalCents: 0, createdAt: hoy, updatedAt: hoy } as never)
+    const t = await businessContext(b, hoy)
+    expect(t).toMatch(/Nota: Alarma PIN \[oculto\]/)
+    expect(t).toContain('Hidalgo 12')
+    expect(t).toContain('Beto')
+    nada(t)
+  })
+  it('ningún recorte parte un emoji', async () => {
+    const { notaReciente } = await import('./assistant')
+    const { corta, cola } = await import('./privado')
+    for (const f of [(s: string) => corta(s, 5), (s: string) => cola(s, 5), notaReciente]) for (const s of ['🪚'.repeat(300), `x${'🪚'.repeat(300)}`]) expect(f(s)).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
+  })
+  it('sin permiso de inventario no va lo que falta de material', async () => {
+    const b = await createBusiness({ name: 'Taller' })
+    const emp = { name: 'Beto', role: 'employee', permissions: ['balance'] } as never
+    const todo = await businessContext(b, '2026-12-23'), suyo = await businessContext(b, '2026-12-23', '', emp)
+    for (const x of ['Material que falta comprar', 'Material con el color sin elegir', 'Obras listas para cortar']) { expect(todo).toContain(x); expect(suyo).not.toContain(x) }
+  })
+})
+
+test('una CLABE escrita en un nombre no sale en el resumen', async () => {
+  const b = await createBusiness({ name: 'House Lite' }), clabe = '012180012345678901', { createProduct } = await import('./products')
+  const ana = await createContact(b.id, 'customer', { name: `Ana CLABE ${clabe}` }), t = await createContact(b.id, 'supplier', { name: 'Tabylam 012 180 0123 4567 8901' })
+  await createProduct(b.id, { name: `Mesa ${clabe}`, priceCents: 1000 })
+  await createSale(b.id, { amountCents: 80_000, credit: true, contactId: ana.id })
+  const { createExpense } = await import('./transactions')
+  await createExpense(b.id, { amountCents: 5_000, concept: 'Hojas', credit: true, contactId: t.id } as never)
+  const todo = `${await businessContext(b, '2026-12-23', 'Ana Tabylam')}\n${await saleContext(b, '2026-12-23', 'Ana')}`
+  expect(todo).toContain('Tabylam [oculto]')
+  expect(todo).toContain('Ana CLABE [oculto]')
+  expect(todo).not.toMatch(/2345 ?678|4567 8901/)
 })

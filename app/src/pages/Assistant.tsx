@@ -1,23 +1,29 @@
-import { loadAct, loadChat, saveAct, saveChat } from '../ui/chatKeep'
+import { loadAct, loadChat, loadPlatica, saveAct, saveChat, savePlatica, type Platica } from '../ui/chatKeep'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Camera, Mic, Send, Sparkles, Square, Volume2, VolumeX, X } from 'lucide-react'
 import { businessContext, clavesParaCotizar, executeSale, precioDicho, prepararCotizacion, saleLines, textoEnPantalla, type EnCotizador, planSale, saleSummary, type SaleAction, type SalePlan } from '../data/assistant'
 import { ACTION_TYPES, prepareAction, type AppAction, type Prepared } from '../data/actions'
-import { calendarFor, markInCalendar } from '../data/agenda'
+import { calendarFor, formatTime, markInCalendar } from '../data/agenda'
+import { agregar, agregarOCambiar, confirmar, corregir, deshacer, dichoDePaso, nombreDePaso, nuevoLote, quitar, repasar, type Lote, type Paso, type PreparadoLote } from '../data/assistantBatch'
 import { formatMoney } from '../data/money'
 import { itemKey, quoterSettings, type QLine, type QuoterForm } from '../data/quoter'
 import { esOtroCliente, peekQuoteInbox, putQuoteInbox, type QuoteInbox } from '../data/quoteInbox'
 import { calcular, IVA_RATE, leerBorrador, loadQuoterDraft, todoDe } from '../ui/quoterDraft'
-import { dayKey } from '../data/dates'
+import { dayKey, formatDay } from '../data/dates'
+import { sinPrivado } from '../data/privado'
 import type { Business } from '../data/types'
 import { listProducts } from '../data/products'
 import { analyzeFurniture, askAssistant, fotoAEntrada, listaParaFotos, prepararFotos, type ChatMessage, type ClaseFoto } from '../sync/assistant'
+import { ahoraTexto, correrTurno, mensajeDe, tocaHiloNuevo } from '../sync/assistantLoop'
+import { creaUsa, hechoDe, porConfirmar, renglonesVivos, siembra, vozDe } from '../sync/assistantUsa'
+import { pideV2, puedeDe } from '../sync/assistantV2'
 import { useSyncStatus } from '../sync/runner'
 import { useDictation, useVerLoUltimo } from '../ui/dictation'
 import { canSpeak, readCard, setVoiceOn, speak, stopSpeaking, voiceOn } from '../ui/speech'
 import CalendarButton from '../ui/CalendarButton'
+import LoteCard from '../ui/LoteCard'
 import SaleCard from '../ui/SaleCard'
 import TicketReader from '../ui/TicketReader'
 import { jobNotice, notifyTeam } from '../sync/push'
@@ -28,6 +34,11 @@ const IDEAS = ['Cotiza un clóset de ', 'Agrega una venta de ', '¿Qué tengo en
 
 // La conversación se queda aunque se cambie de pantalla o se cierre la app (se guarda en el teléfono).
 const kept = new Map<string, ChatMessage[]>()
+const platicas = new Map<string, Platica>()
+const SIN_RED = 'Sin internet no puedo contestar. Tu pregunta se queda aquí: mándala cuando vuelva la señal.'
+const SIN_LUGAR = 'Tu teléfono casi no tiene espacio: si cierras la app se pierde lo que falta por confirmar.'
+/** Con el servidor de antes se pregunta por el ciclo viejo; pasado este rato se vuelve a probar el nuevo. */
+const VIEJO_MS = 10 * 60_000
 
 /** Lo que hay en el Cotizador en este momento: lo que va llegando o lo que quedó en pantalla. */
 function enCotizador(business: Business): EnCotizador & { form?: QuoterForm; lines: QLine[]; cliente: string } {
@@ -59,8 +70,16 @@ const sinContestar = (m: ChatMessage[]) => (m.at(-1)?.role === 'user' ? m.at(-1)
 
 /** Asistente: preguntas sobre el negocio contestadas con los datos de la app. */
 export default function Assistant({ business }: { business: Business }) {
+  const actor = useActor()
+  // Cada quien su plática: la del dueño trae cuentas que un empleado no puede ver.
+  const clave = actor.role === 'owner' ? business.id : `${business.id}-${actor.id ?? actor.name}`
+  return <Chat key={clave} clave={clave} business={business} />
+}
+
+function Chat({ business, clave }: { business: Business; clave: string }) {
   const st = useSyncStatus()
-  const [previa] = useState<ChatMessage[]>(() => kept.get(business.id) ?? loadChat(business.id))
+  const actor = useActor()
+  const [previa] = useState<ChatMessage[]>(() => kept.get(clave) ?? loadChat(clave))
   const pendiente = sinContestar(previa)
   const [messages, setMessages] = useState<ChatMessage[]>(pendiente ? previa.slice(0, -1) : previa)
   const [text, setText] = useState(pendiente)
@@ -79,8 +98,19 @@ export default function Assistant({ business }: { business: Business }) {
   useEffect(() => { aqui.current = donde; return () => { aqui.current = '' } }, [donde])
   const [link, setLink] = useState<string>()
   // La cita que se acaba de guardar: se ofrece pasarla al calendario del teléfono. Si se borra en la Agenda, el botón se quita.
-  const [citaId, setCitaId] = useState<string>()
-  const cita = useLiveQuery(() => (citaId ? calendarFor(citaId) : undefined), [citaId])
+  const [citaIds, setCitaIds] = useState<string[]>([])
+  const citas = useLiveQuery(async () => (await Promise.all(citaIds.map(calendarFor))).filter((c) => !!c), [citaIds]) ?? []
+  // Lo del asistente nuevo. `platica` es lo que se guarda; `lote`, lo que se ve.
+  const [guardada] = useState<Platica>(() => platicas.get(clave) ?? loadPlatica(clave))
+  const platica = useRef(guardada)
+  const [lote, setLote] = useState<Lote | undefined>(guardada.lote)
+  const [preps, setPreps] = useState<Record<string, PreparadoLote>>({})
+  const [pideDeshacer, setPideDeshacer] = useState(false)
+  const [oculto, setOculto] = useState(guardada.oculto)
+  const [paso, setPaso] = useState('')
+  const para = useRef<AbortController>(undefined)
+  const [seParaTurno, setSeParaTurno] = useState(false)
+  const viejoHasta = useRef(0)
   const [ticket, setTicket] = useState<{ data: string; preview: string }>()
   // Los tickets que faltan por leer cuando llegaron varias fotos: se leen de uno en uno.
   const [otras, setOtras] = useState<{ data: string; preview: string }[]>([])
@@ -91,7 +121,6 @@ export default function Assistant({ business }: { business: Business }) {
   const camara = useRef<HTMLInputElement>(null)
   const [allIdeas, setAllIdeas] = useState(false)
   const end = useRef<HTMLDivElement>(null)
-  const actor = useActor()
   // Dictado: el texto aparece mientras hablas y se manda solo al terminar.
   // Si la pregunta fue dictada (o la voz está encendida), la respuesta se lee en voz alta.
   const [readAloud, setReadAloud] = useState(voiceOn)
@@ -130,36 +159,62 @@ export default function Assistant({ business }: { business: Business }) {
   }, [donde])
   useEffect(() => () => stopSpeaking(), [])
   // Si quedó una tarjeta sin confirmar al cerrar la app, se arma otra vez.
-  const restoring = useRef(true)
+  const restoring = useRef(true), claveMueble = `${clave}-mueble`
   useEffect(() => {
-    const act = loadAct<{ type?: string }>(business.id)
+    const act = loadAct<{ type?: string }>(clave), m = loadAct<PorAbrir & { lines: string[]; inbox: PorAbrir }>(claveMueble)
+    if (m) tarjetaDe(m.lines, m.inbox)
     if (!act?.type) { restoring.current = false; return }
     let alive = true
     void (async () => {
       try {
         if (act.type === 'venta') { const plan = await planSale(business, act as SaleAction); if (alive) setPending({ action: act as SaleAction, plan }) }
         else if (act.type === 'cotizar_mueble') {
-          // La tarjeta vuelve tal cual se armó: con lo que hay ahora en el Cotizador podría ser la de otro cliente.
+          // Así lo guardaba la versión anterior. La tarjeta vuelve tal cual se armó: con lo que hay ahora en el Cotizador podría ser la de otro cliente.
           const { pregunta = '', tarjeta } = act as { pregunta?: string; tarjeta?: { lines: string[]; inbox?: PorAbrir } }
           const c = tarjeta ?? (await prepararCotizacion(business, act, pregunta))
           if (alive && c) tarjetaDe(c.lines, c.inbox)
         } else if (ACTION_TYPES.includes(act.type!)) { const prep = await prepareAction(business, act as AppAction, actor); if (alive) { setAccion(act as AppAction); setOther(prep) } }
-      } catch { saveAct(business.id, undefined) }
+      } catch { saveAct(clave, undefined) }
       restoring.current = false
     })()
     return () => { alive = false }
   // Quién entró no la vuelve a armar: al confirmar se revisa otra vez el permiso de quien esté en ese momento.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [business])
-  useEffect(() => { if (!restoring.current && !pending && !other) saveAct(business.id, undefined) }, [pending, other, business.id])
+  // El mueble va en su propio lugar: una venta por confirmar no lo borra, ni él a ella.
   useEffect(() => {
-    kept.set(business.id, messages)
-    saveChat(business.id, messages)
+    if (restoring.current) return
+    if (!pending && (!other || porAbrir)) saveAct(clave, undefined)
+    saveAct(claveMueble, porAbrir && other && typeof other !== 'string' ? { lines: other.lines, inbox: porAbrir } : undefined)
+  }, [pending, other, porAbrir, clave, claveMueble])
+  useEffect(() => {
+    kept.set(clave, messages)
+    saveChat(clave, messages)
     // Con el chat vacío no se mueve la pantalla: se queda arriba, con el título y el aviso de la cuenta a la vista.
     if (messages.length || busy) end.current?.scrollIntoView({ block: 'end' })
-  }, [messages, busy, business.id])
-  useEffect(() => { if (cita?.appointment.id) end.current?.scrollIntoView({ block: 'end' }) }, [cita?.appointment.id])
+  }, [messages, busy, clave])
+  // Si algo se detuvo, la tarjeta ya llevó la pantalla ahí.
+  useEffect(() => { if (citas.length && !porConfirmar(platica.current.lote).some((p) => p.error)) end.current?.scrollIntoView({ block: 'end' }) }, [citas.length])
+  const guardaPlatica = () => { platicas.set(clave, platica.current); return savePlatica(clave, platica.current) }
+  function ponLote(l: Lote | undefined, p?: Record<string, PreparadoLote>) {
+    platica.current = { ...platica.current, lote: l }
+    setLote(l)
+    if (p) setPreps(p)
+    return guardaPlatica()
+  }
+  const avisa = (que: 'hechos' | 'quitados', t: string[]) => { platica.current = { ...platica.current, [que]: [...platica.current[que], ...t] } }
+  // Al abrir, las tarjetas que faltan se arman otra vez con los datos de hoy.
+  useEffect(() => {
+    const l = platica.current.lote
+    if (!l || !porConfirmar(l).length) return
+    let alive = true
+    void repasar(l, business, actor).then((r) => { if (alive) ponLote(r.lote, r.preps) }).catch(() => undefined)
+    return () => { alive = false }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business])
+  useEffect(() => () => para.current?.abort(), [])
 
+  const quitaMueble = () => { setPorAbrir(undefined); setOther(undefined) }
   function tarjetaDe(lines: string[], inbox?: PorAbrir) {
     setPorAbrir(inbox)
     setOther({ title: inbox ? 'Cotización armada' : 'No pude armarla', lines, open: { href: '/cotizador', label: 'Abrir en el Cotizador', external: false }, run: async () => ({ message: '' }) })
@@ -182,7 +237,7 @@ export default function Assistant({ business }: { business: Business }) {
     setMessages((m) => [...m, { role: 'user', content: o.label }, { role: 'assistant', content: `Va.\n${propuesto(prep)}` }])
     setAccion(next)
     setOther(prep)
-    saveAct(business.id, next)
+    saveAct(clave, next)
   }
 
   function leeraVenta(plan: SalePlan | string) {
@@ -197,36 +252,240 @@ export default function Assistant({ business }: { business: Business }) {
     leeraVenta(plan)
     setMessages((m) => [...m, { role: 'user', content: o.label }, { role: 'assistant', content: `Va.\n[Venta propuesta: ${saleSummary({ ...action, cliente: plan.contact?.name ?? action.cliente })}]` }])
     setPending({ action, plan })
-    saveAct(business.id, action)
+    saveAct(clave, action)
   }
 
+  /** Lo de `Confirmar`: guarda, avisa al equipo y ofrece el calendario. */
+  async function confirmaLote(l: Lote, ids: string[]): Promise<Lote> {
+    const guarda = (x: Lote) => { platica.current = { ...platica.current, lote: x }; if (!guardaPlatica()) throw new Error('sin espacio') }
+    const fin = await confirmar(l, ids, business, actor, guarda, (p, r) => {
+      contextRef.current = undefined
+      avisa('hechos', [hechoDe(p)])
+      if (p.action.type === 'venta' && r.creado) void notifySale(business, r.creado.id, actor)
+      if (r.job) notifyTeam(business.id, jobNotice({ ...r.job, by: actor.name }), actor.id)
+      if (r.payment) void notifyPayment(business, r.payment.contactId, r.payment.cents, actor)
+      if (r.calendario) setCitaIds((c) => [...c, r.calendario!.citaId])
+    })
+    const r = await repasar(fin, business, actor)
+    ponLote(r.lote, r.preps)
+    // Una venta sola abre su comprobante, como siempre.
+    const sola = r.lote.pasos.filter((p) => p.estado !== 'quitado')
+    if (sola.length === 1 && sola[0].estado === 'hecho' && sola[0].action.type === 'venta' && sola[0].creado && aqui.current === '/asistente') navigate(`/venta/${sola[0].creado.id}/comprobante`, { state: { nueva: true, from: '/asistente' } })
+    return r.lote
+  }
+  function quitaDelLote(ids: string[]) {
+    const l = platica.current.lote
+    if (!l) return
+    avisa('quitados', porConfirmar(l).filter((p) => ids.includes(p.id)).map((p) => `${p.id}: ${p.titulo}`))
+    const next = quitar(l, ids)
+    ponLote(next)
+    void repasar(next, business, actor).then((r) => ponLote(r.lote, r.preps))
+  }
+  async function escogeEnLote(id: string, campo: string, o: { id: string; label: string }) {
+    const r = await corregir(platica.current.lote!, id, [{ campo, valor: o.id }], business, actor)
+    const todo = await repasar(r.lote, business, actor)
+    ponLote(todo.lote, todo.preps)
+    const voz = vozDe([r.paso])
+    if ((readAloud || conVoz.current) && voz) { stopSpeaking(); readCard(voz.title, voz.lines, voz.cierre) }
+  }
+  function abreDelLote(p: Paso) {
+    // Cuando el toque ya abrió: quitar el botón antes podría detenerlo.
+    setTimeout(() => {
+      const l = platica.current.lote
+      if (!l) return
+      avisa('hechos', [`${p.id}: se abrió «${p.open?.label ?? p.titulo}». No se sabe si la persona terminó ahí.`])
+      ponLote(quitar(l, [p.id]))
+    }, 0)
+  }
+  async function deshaceLote() {
+    const r = await deshacer(platica.current.lote!, business, actor)
+    contextRef.current = undefined
+    avisa('hechos', r.hechos.map((t) => `Se deshizo: ${t}`))
+    ponLote(r.lote)
+    setCitaIds([])
+    return r
+  }
+
+  /** Donde se ponen las tarjetas. Mientras la suya siga en pantalla se usa el mismo, aunque ya lo haya confirmado todo: si no, se perdería sin decirlo ni poder deshacerlo. */
+  const loteDe = (): Lote => {
+    const l = platica.current.lote
+    return l && l.id !== platica.current.oculto ? l : nuevoLote(business.id, l)
+  }
+  /** El mueble armado que no se ha abierto también está en pantalla. */
+  const armado = () => (porAbrir && other && typeof other !== 'string' ? [`sin número: Cotización armada: ${other.lines.join('; ')}. Falta que la persona toque «Abrir en el Cotizador»; todavía no está ahí. Para cambiarla o agregarle, vuelve a armarla completa con cotizar_mueble, accion nuevo.`] : [])
+
+  /**
+   * Antes de preguntar, la tarjeta suelta (de la versión anterior o del ciclo viejo) pasa al lote: así no se pierde, hay una
+   * sola de cada cosa y el asistente sabe que está. Ahí se queda conteste el servidor que conteste: si volviera a su lugar,
+   * una ya guardada saldría otra vez por confirmar.
+   */
+  async function pasaAlLote(): Promise<void> {
+    const viejas = [pending && typeof pending.plan !== 'string' ? pending.action : undefined, other && typeof other !== 'string' && !other.open ? accion : undefined].filter((x) => !!x)
+    // Se quitan de una vez: mientras se arman de nuevo no se pueden confirmar en los dos lados.
+    setPending(undefined)
+    // El mueble armado se queda hasta que lo abra, lo cierre o pida otro.
+    if (!porAbrir) setOther(undefined)
+    for (const v of viejas) {
+      try {
+        const r = await agregar(loteDe(), v, business, actor)
+        ponLote(r.lote, { ...preps, [r.paso.id]: r.prep })
+      } catch (e) { setProblem(`Se quitó lo que estaba por confirmar: ${e instanceof Error ? e.message : 'ya no se puede guardar.'}`) }
+    }
+    if (viejas.length && platica.current.lote) { const r = await repasar(platica.current.lote, business, actor); ponLote(r.lote, r.preps) }
+  }
+
+  /** Lo que propuso el ciclo viejo cuando ya hay tarjetas en pantalla: va con ellas, y si corrige una, la cambia. */
+  async function sumaAlLote(act: SaleAction | AppAction): Promise<string> {
+    const r = await agregarOCambiar(loteDe(), act, business, actor)
+    if (!ponLote(r.lote, r.preps)) setProblem(SIN_LUGAR)
+    if (r.cambiada) avisa('quitados', [`${r.cambiada.id}: ${r.cambiada.titulo}`])
+    porLeerVoz.current = vozDe([r.paso])
+    return [
+      r.cambiada && `Cambié la tarjeta «${nombreDePaso(r.cambiada)}» por esta. Si eran dos cosas distintas, dímelo.`,
+      r.guardada && `Ojo: ya se guardó «${nombreDePaso(r.guardada)}». Si esta la corrige, primero deshaz la otra.`,
+      r.parecida && `También sigue por confirmar «${nombreDePaso(r.parecida)}». Si esta la corrige, quita la otra.`,
+      propuesto({ title: r.paso.titulo, lines: r.paso.lineas, run: async () => ({ message: '' }) }),
+    ].filter(Boolean).join('\n')
+  }
+
+  /**
+   * El asistente nuevo: consulta y arma tarjetas en el teléfono hasta que contesta. `false`: el servidor es el de antes y hay
+   * que preguntar por el ciclo viejo.
+   */
+  async function turnoNuevo(q: string, antes: ChatMessage[]): Promise<boolean> {
+    const hoy = dayKey(Date.now(), business.timezone)
+    const hay = enCotizador(business)
+    let h = platica.current.hilo
+    if (!h || !h.hilo.length || tocaHiloNuevo(h.hilo, h.dia, hoy)) {
+      // Congelado mientras viva el hilo: así cada pregunta reusa el caché. Lo que cambie llega por consultas y por <hecho>.
+      h = { hilo: siembra(antes), dia: hoy, claves: clavesParaCotizar(business), resumen: await businessContext(business, hoy, q, actor) }
+    }
+    const { hechos, quitados } = platica.current
+    const mensaje = mensajeDe({ texto: q, ahora: ahoraTexto(Date.now(), business.timezone), hechos, quitados, porConfirmar: [...renglonesVivos(platica.current.lote), ...armado()], enPantalla: textoEnPantalla(business, hay.form, hay.cliente, hay.lines) })
+    const viejo = platica.current.lote
+    const nuevos = new Set<string>()
+    let mueble: { c: NonNullable<Awaited<ReturnType<typeof prepararCotizacion>>> } | undefined
+    const ctrl = new AbortController()
+    para.current = ctrl
+    setSeParaTurno(true)
+    const usa = creaUsa({
+      business, paso: setPaso,
+      lote: loteDe, enPantalla: () => platica.current.lote,
+      pon: (l, p) => {
+        const ya = new Set(viejo?.id === l.id ? viejo.pasos.map((x) => x.id) : [])
+        for (const x of l.pasos) if (!ya.has(x.id)) nuevos.add(x.id)
+        if (!ponLote(l, p)) setProblem(SIN_LUGAR)
+      },
+      preguntaDeshacer: () => setPideDeshacer(true),
+      cotiza: async (input) => {
+        if (mueble) throw new Error('Ya armaste una cotización en esta respuesta. Van todos los muebles en una sola llamada.')
+        const act = { ...(input as object), type: 'cotizar_mueble' }
+        const c = await prepararCotizacion(business, act, q, hay.form, hay)
+        if (!c) return 'No se armó ningún mueble con eso.'
+        mueble = { c }
+        return [c.texto, ...c.lines].join('\n').replace(/[<>]/g, '')
+      },
+    })
+    const v = await correrTurno({ v: 2, ...(h.pv && { pv: h.pv }), nivel: 'normal', puede: puedeDe(actor), claves: h.claves, resumen: h.resumen, hilo: [...h.hilo, mensaje] }, { pide: pideV2, usa, ahora: () => Date.now() }, ctrl.signal)
+      .finally(() => { para.current = undefined; setSeParaTurno(false); setPaso('') })
+    if (v.error === 'usa_v1') return false
+    const muereHilo = v.error === 'malo' || v.error === 'largo'
+    // Lo que pasó mientras contestaba (confirmó algo) todavía no lo sabe: solo se quita lo que sí se mandó.
+    const listo = v.estado === 'listo'
+    platica.current = {
+      ...platica.current, hilo: muereHilo ? undefined : { ...h, hilo: v.hilo, pv: v.pv },
+      ...(listo && { hechos: platica.current.hechos.slice(hechos.length), quitados: platica.current.quitados.slice(quitados.length) }),
+    }
+    guardaPlatica()
+    const next: ChatMessage[] = [...antes, { role: 'user', content: q }]
+    if (!listo) {
+      askedByVoice.current = false
+      if (v.estado === 'rechazo') { setMessages([...next, { role: 'assistant', content: v.text }]); return true }
+      // La pregunta vuelve al cuadro para no tener que escribirla otra vez. Las tarjetas que ya se pusieron se quedan.
+      setMessages(antes)
+      devuelve(q)
+      setProblem(v.estado === 'sin_red' ? (navigator.onLine ? v.text : SIN_RED) : v.text)
+      return true
+    }
+    const tarjetas = porConfirmar(platica.current.lote).filter((p) => nuevos.has(p.id))
+    const m = mueble as typeof mueble
+    if (!m) {
+      porLeerVoz.current = vozDe(tarjetas)
+      setMessages([...next, { role: 'assistant', content: v.text }])
+      return true
+    }
+    // Un mueble solo se abre de una vez en el Cotizador. Con otras tarjetas por confirmar se queda aquí con su botón, para no dejarlas atrás.
+    const { c } = m, abre = c.abrir && !!c.inbox && !porConfirmar(platica.current.lote).length && aqui.current === '/asistente'
+    const cupo = !abre || putQuoteInbox(business.id, c.inbox!)
+    // Lo que contestó va siempre: puede traer la respuesta a otra pregunta del mismo mensaje.
+    const suyo = /^(Revisa y confirma:|No tengo respuesta para eso\.)$/.test(v.text) ? '' : v.text
+    const deLaApp = abre && cupo ? `${c.texto} Ya está en el Cotizador.` : c.sinAbrir ?? c.texto
+    const dice = tarjetas.length ? v.text : [suyo, deLaApp].filter(Boolean).join('\n')
+    if (!cupo) setProblem(SIN_ESPACIO)
+    if (!abre) porLeerVoz.current = vozDe(tarjetas) ?? { title: c.inbox ? 'Cotización armada' : 'No pude armarla', lines: c.lines, cierre: 'Toca el botón para abrir.' }
+    setMessages([...next, { role: 'assistant', content: dice }])
+    // Esta es la que vale: la que estaba sin abrir se cambia por ella.
+    if (abre && cupo) { quitaMueble(); lleva('/cotizador') }
+    else if (!abre) tarjetaDe(c.lines, c.inbox)
+    return true
+  }
+
+  /** Lo ya guardado se queda dicho en el chat y su tarjeta deja el lugar; vuelve si pide deshacer. */
+  function recoge(): ChatMessage[] {
+    const l = platica.current.lote
+    if (!l || l.id === oculto || porConfirmar(l).length) return messages
+    platica.current = { ...platica.current, oculto: l.id }
+    setOculto(l.id)
+    guardaPlatica()
+    const dicho = l.pasos.filter((p) => p.estado === 'hecho').map((p) => dichoDePaso(p)).join(' ')
+    return dicho ? [...messages, { role: 'assistant', content: dicho }] : messages
+  }
+
+  /** La pregunta que no se contestó vuelve al cuadro, antes de lo que haya escrito mientras tanto. */
+  const devuelve = (q: string) => setText((t) => (t.trim() ? `${q}\n${t}` : q))
+
   const contextRef = useRef<string | undefined>(undefined)
+  const guardando = useRef(false)
+  const guardaSuelta = async (f: () => Promise<void>) => { guardando.current = true; try { await f() } finally { guardando.current = false } }
   async function send(question: string) {
     const q = question.trim()
-    if (!q || busy) return
+    // Se está guardando una tarjeta suelta: hasta que termine no se sabe si hay que pasarla al lote.
+    if (!q || busy || guardando.current) return
     voice.cancel()
     voice.clearError()
-    const next: ChatMessage[] = [...messages, { role: 'user', content: q }]
+    // Sin señal ni se intenta: la pregunta se queda en el cuadro, y las tarjetas en su lugar.
+    if (!navigator.onLine) { askedByVoice.current = false; setText(q); setProblem(SIN_RED); return }
+    const antes = recoge()
+    const next: ChatMessage[] = [...antes, { role: 'user', content: q }]
     conVoz.current = askedByVoice.current
     porLeerVoz.current = undefined
     setMessages(next)
     setFoto(undefined)
     setText('')
     setProblem('')
-    setOther(undefined)
-    setPorAbrir(undefined)
     setLink(undefined)
-    setCitaId(undefined)
+    setCitaIds([])
+    setPideDeshacer(false)
     setBusy(true)
     try {
+      await pasaAlLote()
+      if (Date.now() > viejoHasta.current) {
+        if (await turnoNuevo(q, antes)) return
+        viejoHasta.current = Date.now() + VIEJO_MS
+        // Lo que se platique por el ciclo viejo no queda en el hilo: al volver, empieza otro con lo que se ve.
+        platica.current = { ...platica.current, hilo: undefined }
+      }
       // El resumen se congela durante la conversación para que el caché de la API lo reuse (cuesta ~10 %). Se vuelve a
       // armar al empezar, después de confirmar algo, o si se menciona un cliente o producto que no venía en el resumen.
-      const fresh = await businessContext(business, dayKey(Date.now(), business.timezone), next.map((m) => m.content).join(' '))
+      const fresh = await businessContext(business, dayKey(Date.now(), business.timezone), next.map((m) => m.content).join(' '), actor)
       const ids = (t: string) => t.match(/\[[0-9a-f]{8}\]/g) ?? []
       if (!contextRef.current || ids(fresh).some((id) => !contextRef.current!.includes(id))) contextRef.current = `${fresh}\n${clavesParaCotizar(business)}`
       const context = contextRef.current
       const hay = enCotizador(business)
-      const answer = await askAssistant(next, context, { cotiza: true, borrador: textoEnPantalla(business, hay.form, hay.cliente, hay.lines), avisos: true, zona: business.timezone })
+      // Este ciclo no tiene dónde ver las tarjetas: se le cuentan con la pregunta, sin que se vea en el chat.
+      const vivas = [...renglonesVivos(platica.current.lote), ...armado()]
+      const manda = [...antes.map((m) => (m.role === 'assistant' ? { ...m, content: m.content.split('\n').map(sinPrivado).join('\n') } : m)), { role: 'user' as const, content: vivas.length ? `${q}\n\n[Aviso de la app: en la pantalla hay esto por confirmar, todavía sin guardar:\n${vivas.map(sinPrivado).join('\n')}\nNo lo propongas otra vez. Si la persona corrige algo de ahí, proponlo completo con el mismo concepto o nombre y la app cambia la tarjeta.]` : q }]
+      const answer = await askAssistant(manda, context, { cotiza: true, borrador: textoEnPantalla(business, hay.form, hay.cliente, hay.lines), avisos: true, zona: business.timezone })
       const act = answer.action
       if (act && (act.type as string) === 'cotizar_mueble') {
         const c = await prepararCotizacion(business, act, q, hay.form, hay)
@@ -235,25 +494,29 @@ export default function Assistant({ business }: { business: Business }) {
         if (abre && !putQuoteInbox(business.id, c.inbox!)) { setMessages([...next, { role: 'assistant', content: c.sinAbrir ?? c.texto }]); setProblem(SIN_ESPACIO); return }
         if (!abre) leera({ title: c.inbox ? 'Cotización armada' : 'No pude armarla', lines: c.lines, open: { href: '', label: '', external: false }, run: async () => ({ message: '' }) })
         setMessages([...next, { role: 'assistant', content: `${abre ? c.texto : c.sinAbrir ?? c.texto}${abre ? ' Ya está en el Cotizador.' : ''}` }])
-        if (abre) lleva('/cotizador')
-        else { tarjetaDe(c.lines, c.inbox); saveAct(business.id, { ...act, pregunta: q, tarjeta: { lines: c.lines, inbox: c.inbox } }) }
+        if (abre) { quitaMueble(); lleva('/cotizador') }
+        else tarjetaDe(c.lines, c.inbox)
         return
       }
-      if (act && act.type === 'venta') {
+      // Con algo ya en pantalla todo va junto: dos tarjetas sueltas de lo mismo se podrían guardar las dos.
+      if (act && (act.type === 'venta' || ACTION_TYPES.includes(act.type)) && (porAbrir || porConfirmar(platica.current.lote).length || vivas.length)) {
+        const dice = await sumaAlLote(act).catch((e: unknown) => (e instanceof Error ? e.message : 'No se pudo preparar.'))
+        setMessages([...next, { role: 'assistant', content: `${answer.text}\n${dice}` }])
+      } else if (act && act.type === 'venta') {
         // La venta propuesta queda como mensaje (para que el asistente sepa qué propuso) y como tarjeta para confirmar.
         const sale = act as SaleAction
         const plan = await planSale(business, sale).catch((e: unknown) => (e instanceof Error ? e.message : 'No se pudo preparar la venta'))
         leeraVenta(plan)
         setMessages([...next, { role: 'assistant', content: `${answer.text}\n[Venta propuesta: ${saleSummary(sale)}]` }])
         setPending({ action: sale, plan })
-        saveAct(business.id, sale)
+        saveAct(clave, sale)
       } else if (act && ACTION_TYPES.includes(act.type)) {
         const prep = await prepareAction(business, act as AppAction, actor).catch((e: unknown) => (e instanceof Error ? e.message : 'No se pudo preparar'))
         leera(prep)
         setMessages([...next, { role: 'assistant', content: `${answer.text}\n${propuesto(prep)}` }])
         setAccion(act as AppAction)
         setOther(prep)
-        if (typeof prep !== 'string') saveAct(business.id, act)
+        if (typeof prep !== 'string') saveAct(clave, act)
       } else if (act) {
         // Algo que esta versión todavía no sabe hacer: se dice, nunca un «listo» que no pasó.
         setMessages([...next, { role: 'assistant', content: 'Eso todavía no lo puede hacer esta versión. Actualiza la app: ciérrala y vuelve a abrirla con internet.' }])
@@ -261,8 +524,8 @@ export default function Assistant({ business }: { business: Business }) {
     } catch (e) {
       // La pregunta vuelve al cuadro para no tener que escribirla otra vez.
       askedByVoice.current = false
-      setMessages(messages)
-      setText(q)
+      setMessages(antes)
+      devuelve(q)
       setProblem(e instanceof Error ? e.message : 'El asistente no pudo contestar.')
     } finally {
       setBusy(false)
@@ -271,9 +534,9 @@ export default function Assistant({ business }: { business: Business }) {
 
   /** Lee la foto (o el chat que se compartió) y abre lo que toca: el ticket aquí mismo, y un mueble o un chat en el Cotizador. */
   async function leerFoto(que: { files?: File[]; sobran?: number; text?: string; recortado?: boolean; clase?: ClaseFoto }) {
-    if (busy) return
+    if (busy || guardando.current) return
     voice.clearError()
-    setProblem(que.sobran ? `Solo leo 4 fotos a la vez: ${que.sobran === 1 ? 'manda la otra' : `manda las otras ${que.sobran}`} después.` : ''); setOther(undefined); setPorAbrir(undefined); setLink(undefined); setCitaId(undefined); setTicket(undefined); setOtras([])
+    setProblem(que.sobran ? `Solo leo 4 fotos a la vez: ${que.sobran === 1 ? 'manda la otra' : `manda las otras ${que.sobran}`} después.` : ''); setLink(undefined); setCitaIds([]); setTicket(undefined); setOtras([])
     setBusy(true)
     let f = foto
     const antes = messages
@@ -281,6 +544,7 @@ export default function Assistant({ business }: { business: Business }) {
     const di = (content: string) => setMessages([...next, { role: 'assistant', content: que.recortado ? `${content} El chat es largo: leí solo lo último.` : content }])
     const abreTicket = (fotos: { data: string; preview: string }[], texto: string) => { setTicket(fotos[0]); setOtras(fotos.slice(1)); di(fotos.length > 1 ? `${texto} Empiezo con la primera foto; al terminar sigo con ${fotos.length === 2 ? 'la otra' : `las otras ${fotos.length - 1}`}.` : texto) }
     try {
+      await pasaAlLote()
       if (que.files) f = { fotos: await prepararFotos(que.files), text: '' }
       else if (que.text) f = { fotos: [], text: que.text }
       if (!f) return
@@ -304,7 +568,6 @@ export default function Assistant({ business }: { business: Business }) {
       else {
         const lines = [...(entrada.entendi ? [entrada.entendi] : []), `Precio: ${precio}`, ...(entrada.avisos ?? []).filter((a) => a.nivel !== 'info').map((a) => a.texto)]
         tarjetaDe(lines, entrada)
-        saveAct(business.id, { type: 'cotizar_mueble', pregunta: '', tarjeta: { lines, inbox: entrada } })
       }
     } catch (e) {
       setMessages(antes)
@@ -341,7 +604,7 @@ export default function Assistant({ business }: { business: Business }) {
             {readAloud ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />} {readAloud ? 'Voz' : 'Sin voz'}
           </button>
         )}
-        {messages.length > 0 && !busy && <button type="button" className="link" onClick={() => { voice.cancel(); voice.clearError(); setMessages([]); setPending(undefined); setOther(undefined); setLink(undefined); setCitaId(undefined); setTicket(undefined); setOtras([]); setFoto(undefined); stopSpeaking(); contextRef.current = undefined }}>Nueva conversación</button>}
+        {messages.length > 0 && !busy && <button type="button" className="link" onClick={() => { voice.cancel(); voice.clearError(); setMessages([]); setPending(undefined); quitaMueble(); setLink(undefined); setCitaIds([]); platica.current = { hechos: [], quitados: [] }; ponLote(undefined, {}); setPideDeshacer(false); setTicket(undefined); setOtras([]); setFoto(undefined); stopSpeaking(); contextRef.current = undefined }}>Nueva conversación</button>}
       </div>
       {!st.session && (
         <Link to="/cuenta" className="alert">Entra a tu cuenta para usar el asistente<span>Entrar</span></Link>
@@ -360,26 +623,26 @@ export default function Assistant({ business }: { business: Business }) {
       )}
       <div className="chat-log" aria-live="polite">
         {messages.map((m, i) => <div key={i} className={`bubble ${m.role}`}>{m.content}</div>)}
-        {busy && <div className="bubble assistant typing" role="status" aria-label="Pensando…"><i /><i /><i /></div>}
+        {busy && <div className="bubble assistant typing" role="status" aria-label={paso || 'Pensando…'}>{paso && <span>{paso}</span>}<i /><i /><i /></div>}
         {pending && typeof pending.plan !== 'string' && (
           <SaleCard plan={pending.plan} currency={business.currency} onEscoger={escogeCliente} onCancel={() => { setPending(undefined); setMessages((m) => [...m, { role: 'assistant', content: 'Listo, no registré la venta.' }]) }}
-            onConfirm={async () => {
+            onConfirm={() => guardaSuelta(async () => {
               const sale = await executeSale(business, pending.action)
               contextRef.current = undefined
               void notifySale(business, sale.id, actor)
               setPending(undefined)
               setMessages((m) => [...m, { role: 'assistant', content: `Venta registrada por ${formatMoney(sale.amountCents, business.currency)}.` }])
               navigate(`/venta/${sale.id}/comprobante`, { state: { nueva: true, from: '/asistente' } })
-            }} />
+            })} />
         )}
         {pending && typeof pending.plan === 'string' && <p className="error" role="alert">{pending.plan}</p>}
         {other && typeof other !== 'string' && (
-          <ActionCard prep={other} onEscoger={escoge} onCancel={() => { setOther(undefined); if (!other.open) setMessages((m) => [...m, { role: 'assistant', content: 'Listo, no hice el cambio.' }]) }}
+          <ActionCard prep={other} onEscoger={escoge} onCancel={() => { quitaMueble(); if (porAbrir) avisa('quitados', ['la cotización armada']); if (!other.open) setMessages((m) => [...m, { role: 'assistant', content: 'Listo, no hice el cambio.' }]) }}
             onOpen={(e) => {
               if (porAbrir && !putQuoteInbox(business.id, porAbrir)) { e.preventDefault(); setProblem(SIN_ESPACIO); return }
               setPorAbrir(undefined); setOther(undefined)
             }}
-            onConfirm={async () => {
+            onConfirm={() => guardaSuelta(async () => {
               const r = await other.run()
               contextRef.current = undefined
               if (r.job) notifyTeam(business.id, jobNotice({ ...r.job, by: actor.name }), actor.id)
@@ -387,11 +650,13 @@ export default function Assistant({ business }: { business: Business }) {
               setOther(undefined)
               setMessages((m) => [...m, { role: 'assistant', content: r.message }])
               if (r.link) setLink(r.link)
-              setCitaId(r.calendario?.citaId)
-            }} />
+              setCitaIds(r.calendario ? [r.calendario.citaId] : [])
+            })} />
         )}
         {other && typeof other === 'string' && <p className="error" role="alert">{other}</p>}
-        {cita && <CalendarButton key={cita.appointment.id} event={cita.event} business={business} primary onSent={() => { markInCalendar(cita.appointment, cita.event); setTimeout(() => end.current?.scrollIntoView({ block: 'end' }), 50) }} />}
+        {lote && (lote.id !== oculto || pideDeshacer || porConfirmar(lote).length > 0) && <LoteCard key={lote.id} lote={lote} currency={business.currency} ventas={Object.fromEntries(Object.entries(preps).map(([id, p]) => [id, p.venta]))} pideDeshacer={pideDeshacer}
+          onConfirmar={confirmaLote} onQuitar={quitaDelLote} onEscoger={escogeEnLote} onAbrir={abreDelLote} onDeshacer={deshaceLote} />}
+        {citas.map((cita) => <CalendarButton key={cita.appointment.id} event={cita.event} business={business} primary cual={citas.length > 1 ? `${cita.event.title}, ${formatDay(cita.event.date)}${cita.event.time ? ` ${formatTime(cita.event.time).toLowerCase()}` : ''}` : undefined} onSent={() => { markInCalendar(cita.appointment, cita.event); setTimeout(() => end.current?.scrollIntoView({ block: 'end' }), 50) }} />)}
         {link && <Link to={link} className="btn ghost">Ver lo que se registró</Link>}
         {ticket && <TicketReader key={ticket.data.length} photo={ticket} business={business} onClose={() => setTicket(undefined)} onDone={(m, expenseId) => { contextRef.current = undefined; setTicket(undefined); setFoto(undefined); setMessages((ms) => [...ms, { role: 'assistant', content: m }]); setLink(expenseId ? `/gasto/${expenseId}` : '/material') }} />}
         {!ticket && !busy && otras.length > 0 && <button type="button" className="btn ghost" onClick={() => { setTicket(otras[0]); setOtras(otras.slice(1)) }}>Leer {otras.length === 1 ? 'la otra foto' : `la siguiente foto (faltan ${otras.length})`}</button>}
@@ -419,6 +684,8 @@ export default function Assistant({ business }: { business: Business }) {
           {/* Cada botón con su `key`: si React reusara el de cancelar para «Enviar», el mismo toque mandaría el mensaje. */}
           {voice.listening
             ? <button key="cancelar" type="button" className="btn ghost" aria-label="Cancelar el dictado" title="Cancelar el dictado" onClick={voice.cancel}><X aria-hidden /></button>
+            : seParaTurno
+            ? <button key="parar" type="button" className="btn ghost" aria-label="Detener la respuesta" title="Detener la respuesta" onClick={() => para.current?.abort()}><Square aria-hidden /></button>
             : text.trim()
             ? <button key="enviar" type="submit" className="btn dark" disabled={busy || !text.trim()} aria-label="Enviar"><Send aria-hidden /></button>
             : <button key="foto" type="button" className="btn ghost" disabled={busy} aria-label="Mandar una foto: un mueble, un chat o un ticket" title="Mandar una foto: un mueble, un chat o un ticket" onClick={() => camara.current?.click()}><Camera aria-hidden /></button>}

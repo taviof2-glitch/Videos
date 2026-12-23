@@ -79,57 +79,53 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 58a4cd6 Asistente, etapa 1: pregunta cuál en vez de adivinar, mejor dictado, lee la tarjeta y citas con alarma
 - edebba5 Los sobrantes de cada hoja se guardan solos en Mis retazos al cortarla, y banco de pruebas de acomodos
 - a3c2f44 Etapa 5 del Cotizador: revisión completa, veta de los retazos y renglones del enlace que suman el total
 - 521427d Etapa 4 del Cotizador: todo en una sola pantalla y piezas que se mueven a mano en la hoja
 - 82634bb Etapa 3 del Cotizador y ventas de las obras juntas; ponerle nombre al cliente ya viaja bien entre teléfonos
-- ec84d05 Merge branch 'arreglo-venta-obra' into ccr-7a4e6d58-c3itnk
 
-**In-progress files (50):**
+**In-progress files (35):**
 - CLAUDE.md
-- app/api/_auth.ts
-- app/api/_tools.ts
 - app/api/assistant.ts
-- app/package.json
+- app/scripts/e2e-asistente.mjs
 - app/scripts/e2e-cotizador.mjs
-- app/src/data/actions.test.ts
 - app/src/data/actions.ts
-- app/src/data/agenda.test.ts
-- app/src/data/agenda.ts
 - app/src/data/assistant.test.ts
 - app/src/data/assistant.ts
 - app/src/data/assistantMore.ts
-- app/src/data/backup.test.ts
-- app/src/data/backup.ts
-- app/src/data/batch21.test.ts
 - app/src/data/dates.ts
-- app/src/data/db.ts
-- app/src/data/digest.test.ts
-- app/src/data/digest.ts
-- app/src/data/ics.ts
-- app/src/data/settle.ts
-- app/src/data/types.ts
 - app/src/index.css
-- app/src/pages/Agenda.tsx
+- app/src/main.tsx
 - app/src/pages/Assistant.tsx
-- app/src/pages/Home.tsx
-- app/src/styles/varios.css
-- app/src/sync/assistant.ts
-- app/src/sync/engine.test.ts
-- app/src/sync/engine.ts
-- app/src/ui/JobNotes.tsx
+- app/src/ui/CalendarButton.tsx
 - app/src/ui/SaleCard.tsx
-- app/src/ui/VoiceSale.tsx
-- app/src/ui/WorkCuts.tsx
-- app/src/ui/cortes/Captura.tsx
-- app/src/ui/cotizador/CajaUnica.tsx
-- app/src/ui/dictation.test.ts
-- [truncated — 12 more files]
+- app/src/ui/chatKeep.test.ts
+- app/src/ui/chatKeep.ts
+- replica/MAPA.md
+- app/api/_promptV2.ts
+- app/api/_toolsV2.ts
+- app/api/_v2.ts
+- app/src/data/assistantBatch.test.ts
+- app/src/data/assistantBatch.ts
+- app/src/data/assistantRead.test.ts
+- app/src/data/assistantRead.ts
+- app/src/data/privado.test.ts
+- app/src/data/privado.ts
+- app/src/styles/lote.css
+- app/src/sync/assistantLoop.test.ts
+- app/src/sync/assistantLoop.ts
+- app/src/sync/assistantUsa.test.ts
+- app/src/sync/assistantUsa.ts
+- app/src/sync/assistantV2.test.ts
+- app/src/sync/assistantV2.ts
+- app/src/ui/EscogerCard.tsx
+- app/src/ui/LoteCard.tsx
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-23 19:53:46 UTC
+**Hook generated:** 2026-12-23 21:57:17 UTC
 <!-- post-compact-recovery-end -->

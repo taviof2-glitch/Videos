@@ -1,4 +1,5 @@
 // Recorrido del asistente en Chromium real, 360x780, claro y oscuro: 8 preguntas seguidas, escoger entre varios, voz, y cita al calendario.
+// `platicas`: el asistente nuevo (varias vueltas y varias tarjetas) contra un servidor de mentira que revisa el hilo como el de verdad.
 // Uso: node scripts/e2e-asistente.mjs [carpeta-de-capturas]   (APP_URL=http://localhost:4178 usa un servidor de desarrollo ya abierto)
 // La inteligencia artificial, la sesión, el micrófono y la voz se simulan aquí: no usa llaves ni internet.
 import { spawn } from 'node:child_process'
@@ -20,6 +21,8 @@ for (let i = 0; i < 100; i++) {
 const browser = await chromium.launch()
 let bad = 0
 const rec = (id, ok, note = '') => { if (!ok) bad++; console.log(`${ok ? '✓' : '✗'} ${id}${note ? ` — ${note}` : ''}`) }
+// Los dos primeros recorridos van contra el servidor de antes: la app nueva tiene que seguir funcionando con él.
+const VIEJO = { status: 503, contentType: 'application/json', body: '{"error":"usa_v1"}' }
 const cita = (x) => ({ text: 'Revisa y confirma:', action: { type: 'cita', tipo: 'medir', fecha: '2027-02-05', hora: '10:00', cliente: '', cliente_id: '', titulo: '', direccion: '', nota: '', ...x } })
 
 async function recorrido(tema) {
@@ -29,7 +32,7 @@ async function recorrido(tema) {
   const reqs = [], errs = [], muebles = []
   let ans = { text: 'ok' }
   p.on('pageerror', (e) => errs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && errs.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && !/status of 503/.test(m.text()) && errs.push(m.text()))
   await p.addInitScript((t) => {
     if (t === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
     class Dictado { start() { window.__dictado = this; setTimeout(() => this.onstart?.(), 0) } stop() { setTimeout(() => this.onend?.(), 0) } abort() {} }
@@ -38,11 +41,11 @@ async function recorrido(tema) {
     speechSynthesis.speak = (u) => { window.__voz.push(u.text) }
     speechSynthesis.cancel = () => { window.__voz.push('|calla|') }
   }, tema)
-  await p.route(/\/src\/sync\/assistant\.ts/, async (r) => {
+  await p.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
     const res = await r.fetch()
     await r.fulfill({ response: res, body: (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"') })
   })
-  await p.route(/\/api\/assistant$/, async (r) => { reqs.push(r.request().postDataJSON()); await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ans) }) })
+  await p.route(/\/api\/assistant$/, async (r) => { if (r.request().postDataJSON().v === 2) return r.fulfill(VIEJO); reqs.push(r.request().postDataJSON()); await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ans) }) })
   await p.route(/\/api\/furniture$/, (r) => { muebles.push(1); return r.fulfill({ status: 500, contentType: 'application/json', body: '{}' }) })
   // El clima de la Agenda: sin internet, contesta vacío.
   await p.route(/open-meteo/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
@@ -214,11 +217,11 @@ async function avisos(width, height) {
     class Dictado { start() { window.__dictado = this; setTimeout(() => this.onstart?.(), 0) } stop() { setTimeout(() => this.onend?.(), 0) } abort() {} }
     window.SpeechRecognition = window.webkitSpeechRecognition = Dictado
   })
-  await p.route(/\/src\/sync\/assistant\.ts/, async (r) => {
+  await p.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
     const res = await r.fetch()
     await r.fulfill({ response: res, body: (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"') })
   })
-  await p.route(/\/api\/assistant$/, async (r) => { reqs.push(r.request().postDataJSON()); await r.fulfill({ status: falla ? 500 : 200, contentType: 'application/json', body: JSON.stringify(falla ? { message: 'El asistente no pudo contestar.' } : ans) }) })
+  await p.route(/\/api\/assistant$/, async (r) => { if (r.request().postDataJSON().v === 2) return r.fulfill(VIEJO); reqs.push(r.request().postDataJSON()); await r.fulfill({ status: falla ? 500 : 200, contentType: 'application/json', body: JSON.stringify(falla ? { message: 'El asistente no pudo contestar.' } : ans) }) })
   await p.route(/open-meteo/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
   const go = async (u) => { await p.evaluate((x) => { history.pushState({}, '', x); dispatchEvent(new PopStateEvent('popstate')) }, u); await p.waitForTimeout(700) }
   const oye = (x) => p.evaluate((y) => window.__dictado.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: y, confidence: 0.9 }], { isFinal: false })] }), x)
@@ -288,6 +291,381 @@ async function avisos(width, height) {
   rec(`${t} cortes: «Borrar» quita el aviso`, !(await p.getByText('Para dictar se necesita internet').filter({ visible: true }).count()))
   await context.close()
 }
+
+/** El asistente nuevo: consulta, varias tarjetas, corregir, quitar, confirmar todo, deshacer, detener, sin internet y recargar. */
+async function platicas(tema) {
+  const t = `v2 ${tema}`
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block', timezoneId: 'America/Mexico_City' })
+  const p = await context.newPage()
+  p.setDefaultTimeout(8000)
+  const reqs = [], v1 = [], errs = [], fallas = []
+  let guion = [], tarda = 0
+  p.on('pageerror', (e) => errs.push(e.message))
+  p.on('console', (m) => m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|ERR_ABORTED/.test(m.text()) && errs.push(m.text()))
+  await p.addInitScript((x) => {
+    if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
+    window.__voz = []
+    speechSynthesis.speak = (u) => { window.__voz.push(u.text) }
+    speechSynthesis.cancel = () => undefined
+  }, tema)
+  await p.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, body: (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"') })
+  })
+  await p.route(/open-meteo/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
+  // Lo mismo que revisa el servidor de verdad: alterna, y a cada herramienta le toca su respuesta.
+  const revisa = (h) => {
+    if (h[0]?.role !== 'user' || h.at(-1).role !== 'user') return 'empieza o termina mal'
+    for (const [i, m] of h.entries()) {
+      if (!m.content.length || (i && h[i - 1].role === m.role)) return 'no alterna'
+      const pide = m.content.filter((b) => b.type === 'tool_use').map((b) => b.id).join(), da = (h[i + 1]?.content ?? []).filter((b) => b.type === 'tool_result').map((b) => b.tool_use_id).join()
+      if (pide !== da) return 'herramienta sin respuesta'
+    }
+  }
+  let ids = 0
+  const usa = (name, input = {}) => ({ type: 'tool_use', id: `tu_${++ids}`, name, input })
+  await p.route(/\/api\/assistant$/, async (r) => {
+    const b = r.request().postDataJSON()
+    if (b.v !== 2) { v1.push(b); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"text":"viejo"}' }) }
+    reqs.push(b)
+    const mal = revisa(b.hilo); if (mal) fallas.push(mal)
+    const paso = guion.shift() ?? 'Se acabó el guion.', content = typeof paso === 'string' ? [{ type: 'text', text: paso }] : [{ type: 'thinking', thinking: '', signature: 'f' }, ...paso]
+    if (tarda) await new Promise((s) => setTimeout(s, tarda))
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ v: 2, pv: 'a91c', estado: typeof paso === 'string' ? 'listo' : 'sigue', text: typeof paso === 'string' ? paso : '', turno: { role: 'assistant', content }, uso: { modelo: 'prueba', entrada: 1, cache_leida: 1, cache_escrita: 1, salida: 1 } }) }).catch(() => undefined)
+  })
+  const go = async (u) => { await p.evaluate((x) => { history.pushState({}, '', x); dispatchEvent(new PopStateEvent('popstate')) }, u); await p.waitForTimeout(700) }
+  const shot = async (n) => {
+    const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
+    rec(`${t} ${n}: nada se sale de lado`, w[0] <= w[1], w.join('/'))
+    const chicos = await p.evaluate(() => [...document.querySelectorAll('.chat .card button, .chat .card a, .chat-form button, .chat-log > .btn')].filter((b) => b.offsetParent && (b.offsetHeight < 44 || b.offsetWidth < 44)).map((b) => `${b.textContent || b.ariaLabel} ${b.offsetWidth}x${b.offsetHeight}`))
+    rec(`${t} ${n}: botones de 44 px`, !chicos.length, chicos.join(' | '))
+    if (shots) await p.screenshot({ path: `${shots}/v2-${tema}-${n}.png` })
+  }
+  const caja = p.getByLabel('Tu pregunta')
+  const manda = async (q, ...pasos) => { guion = pasos; await caja.fill(q); await p.getByRole('button', { name: 'Enviar' }).click() }
+  const ask = async (q, ...pasos) => { await manda(q, ...pasos); await p.waitForTimeout(400); await p.locator('.bubble.typing').waitFor({ state: 'detached' }); await p.waitForTimeout(250) }
+  const boton = (name) => p.getByRole('button', { name, exact: true })
+  const voz = () => p.evaluate(() => window.__voz.splice(0).join(' '))
+  const filas = (tabla) => p.evaluate(async (x) => { const l = await indexedDB.databases(); const db = await new Promise((r) => { const q = indexedDB.open(l[0].name); q.onsuccess = () => r(q.result) }); return new Promise((r) => { const q = db.transaction(x).objectStore(x).getAll(); q.onsuccess = () => r(q.result.filter((y) => !y.deletedAt)) }) }, tabla)
+  const ultimo = () => JSON.stringify(reqs.at(-1).hilo.at(-1).content)
+  const gasto = (x) => usa('proponer_gasto', { concepto: 'Gasolina', monto: 500, ...x })
+  const medir = (x) => usa('proponer_cita', { tipo: 'medir', fecha: '2027-02-05', hora: '10:00', cliente: 'Ana Ruiz', ...x })
+
+  await p.goto(BASE)
+  await p.getByLabel('Nombre del negocio *').fill('Carpintería López')
+  await p.getByRole('button', { name: 'Empezar' }).click()
+  await p.getByText('Tu negocio hoy').waitFor()
+  // Una plática guardada por la versión anterior.
+  await p.evaluate(async () => {
+    const { db } = await import('/src/data/db.ts'), { createContact } = await import('/src/data/contacts.ts')
+    const b = (await db.business.toArray())[0]
+    await createContact(b.id, 'customer', { name: 'Lupita Gómez' }); await createContact(b.id, 'customer', { name: 'Lupita Ruiz' })
+    localStorage.setItem(`houselite-asistente-${b.id}`, JSON.stringify({ at: Date.now(), m: [{ role: 'user', content: 'plática de antes' }, { role: 'assistant', content: 'Contesté antes de actualizar.' }] }))
+  })
+  await go('/asistente')
+  rec(`${t} la plática de antes se sigue viendo`, await p.getByText('Contesté antes de actualizar.').isVisible())
+  await boton('Sin voz').click()
+
+  // 1. Tres encargos en una pregunta, con una consulta en medio.
+  tarda = 700
+  await manda('apunta 500 de gasolina, agenda medir con Ana Ruiz el 5 de febrero a las 10 y dime cuánto vendí', [usa('listar', { que: 'ventas' }), gasto(), medir()], 'Te dejé el gasto y la cita listos para confirmar. No hay ventas.')
+  await p.getByText(/Preparando lo que pediste…|Buscando en tus ventas…/).waitFor()
+  rec(`${t} mientras busca dice qué hace y se puede detener`, await boton('Detener la respuesta').isVisible())
+  await shot('1-buscando')
+  await p.getByText('Te dejé el gasto').waitFor(); tarda = 0; await p.waitForTimeout(300)
+  rec(`${t} el hilo empieza con la plática de antes`, reqs[0].hilo[0].content[0].text === 'plática de antes' && reqs[0].v === 2 && reqs[0].puede.includes('owner'))
+  rec(`${t} la segunda vuelta lleva las tres respuestas`, reqs[1].hilo.at(-1).content.length === 3 && /Lista como a1/.test(ultimo()) && /Lista como a2/.test(ultimo()))
+  rec(`${t} salen dos tarjetas y nada guardado`, await p.getByRole('heading', { name: 'Faltan 2 cosas por confirmar' }).isVisible() && !(await filas('txn')).length && !(await filas('appointment')).length)
+  const leido = await voz()
+  rec(`${t} lee la respuesta y el resumen del lote`, /Te dejé el gasto.*Son 2 cosas por confirmar.*Gasto.*Cita.*confirma en la pantalla/.test(leido), leido)
+  await shot('2-dos-tarjetas')
+
+  // 2. Se corrige hablando, y no se propone otra.
+  await ask('el gasto eran 600', [usa('cambiar_pendiente', { accion: 'a1', cambios: [{ campo: 'monto', valor: '600' }] })], 'Corregido: 600.')
+  rec(`${t} corregir cambia la tarjeta`, await p.locator('.lote').getByText(/\$600/).isVisible() && !(await p.locator('.lote').getByText(/\$500/).count()) && (await p.locator('.lote-paso').count()) === 2)
+  rec(`${t} supo qué había por confirmar`, /por_confirmar>\\na1: Gasto por confirmar/.test(JSON.stringify(reqs.at(-2).hilo.at(-1).content)))
+  rec(`${t} lo de antes del hilo no cambia`, JSON.stringify(reqs.at(-1).hilo.slice(0, reqs[1].hilo.length)) === JSON.stringify(reqs[1].hilo) && reqs.at(-1).resumen === reqs[0].resumen)
+
+  // 3. Recargar conserva las tarjetas; se agrega otra y se quita con el dedo.
+  await p.reload(); await p.locator('.lote').waitFor()
+  rec(`${t} al recargar siguen las tarjetas`, (await p.locator('.lote-paso').count()) === 2 && await p.locator('.lote').getByText(/\$600/).isVisible())
+  await ask('y apunta 80 de lija', [gasto({ concepto: 'Lija', monto: 80 })], 'Listo para confirmar.')
+  rec(`${t} la tercera se suma al mismo lote y el hilo sigue`, (await p.locator('.lote-paso').count()) === 3 && reqs.at(-1).hilo.length > 8, String(reqs.at(-1).hilo.length))
+  await p.locator('.lote-paso').filter({ hasText: 'Lija' }).getByRole('button', { name: 'Quitar' }).click(); await p.waitForTimeout(300)
+  rec(`${t} se quita una`, (await p.locator('.lote-paso').count()) === 2)
+
+  // 4. Confirmar todo.
+  await boton('Confirmar todo').click(); await p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor()
+  const g = await filas('txn'), a = await filas('appointment')
+  rec(`${t} confirmar todo guarda las dos y solo esas`, g.length === 1 && g[0].amountCents === 60000 && a.length === 1, `${g.length} gastos, ${a.length} citas`)
+  rec(`${t} ofrece «Agregar con alarma»`, await boton('Agregar con alarma').isVisible())
+  await shot('3-guardado')
+  await ask('gracias', 'De nada.')
+  rec(`${t} lo guardado queda dicho en el chat y su tarjeta se quita`, !(await p.locator('.lote').count()) && await p.locator('.bubble', { hasText: /Cita agendada: .*5 de febrero.*Ana Ruiz\./ }).isVisible())
+  rec(`${t} se entera de lo guardado y lo quitado`, /<hecho>a1 guardado.*gasto [0-9a-f]{8}/.test(ultimo()) && /<quitado>a3/.test(ultimo()))
+  await ask('otra cosa', 'Dime.')
+  rec(`${t} no se lo repite`, !/<hecho>/.test(ultimo()))
+
+  // 5. Deshacer pregunta primero.
+  await ask('me equivoqué, deshaz eso', [usa('deshacer_ultimo')], 'Toca «Sí, deshacer» en la pantalla.')
+  rec(`${t} deshacer pregunta antes`, await p.getByText('¿Deshacer esto?').isVisible() && (await filas('txn')).length === 1)
+  await shot('4-deshacer')
+  await boton('Sí, deshacer').click(); await p.getByText('Se quitó:').waitFor()
+  rec(`${t} deshacer quita lo guardado`, !(await filas('txn')).length && !(await filas('appointment')).length)
+
+  // 6. Dos Lupitas dentro de un lote.
+  await ask('medir con Lupita el 5 y 90 de clavos', [medir({ cliente: 'Lupita' }), gasto({ concepto: 'Clavos', monto: 90 })], 'Escoge cuál Lupita.')
+  rec(`${t} lote con duda: la otra sí se puede confirmar`, (await p.getByRole('group', { name: /Cuál es/ }).getByRole('button').count()) === 3 && await p.getByRole('button', { name: /^Confirmar este \d+: Gasto/ }).isVisible())
+  await shot('5-escoger')
+  await p.getByRole('button', { name: /Lupita Ruiz/ }).click(); await p.waitForTimeout(400)
+  rec(`${t} al escoger ya se puede confirmar todo`, await boton('Confirmar todo').isVisible() && !(await filas('appointment')).length)
+  await boton('Quitar todo').click(); await p.waitForTimeout(300)
+  rec(`${t} quitar todo no guarda nada`, !(await p.locator('.lote').count()) && !(await filas('txn')).length)
+
+  // 7. Detener, y sin internet: la pregunta regresa al cuadro.
+  tarda = 3000
+  await manda('¿cómo va el mes?', 'Tarde.'); await p.waitForTimeout(400)
+  await boton('Detener la respuesta').click(); await p.waitForTimeout(300)
+  rec(`${t} detener regresa la pregunta`, (await caja.inputValue()) === '¿cómo va el mes?' && !(await p.locator('.bubble.typing').count()) && !(await p.getByText('Tarde.').count()))
+  tarda = 0
+  await context.setOffline(true)
+  const van = reqs.length
+  await boton('Enviar').click(); await p.waitForTimeout(400)
+  rec(`${t} sin internet lo dice y no pierde la pregunta`, await p.getByText(/Sin internet no puedo contestar/).isVisible() && (await caja.inputValue()) === '¿cómo va el mes?' && reqs.length === van)
+  await shot('6-sin-internet')
+  await context.setOffline(false)
+
+  // 8. Una venta de ayer, sola: su tarjeta de siempre y su comprobante.
+  await ask('ayer vendí una repisa en 500', [usa('proponer_venta', { productos: [{ nombre: 'Repisa', cantidad: 1, precio: 500 }], pago: 'contado', fecha: await p.evaluate(() => new Date(Date.now() - 30 * 3600_000).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' })) })], 'Lista para confirmar.')
+  rec(`${t} la venta dice su fecha`, await p.getByRole('region', { name: 'Venta por confirmar' }).getByText(/^Fecha: /).isVisible())
+  await shot('7-venta')
+  await boton('Confirmar venta').click(); await p.waitForURL(/\/venta\/.*\/comprobante/)
+  rec(`${t} la venta se guarda con su día`, (await filas('txn')).some((x) => x.type === 'sale' && Date.now() - Date.parse(x.date) > 10 * 3600_000))
+  await go('/asistente')
+
+  // 9. Un mueble va directo al Cotizador; con algo por confirmar se queda con su botón.
+  const closet = () => usa('cotizar_mueble', { accion: 'nuevo', muebles: [{ clave: 'cot_closet', ancho: '2.40', alto: '2.60' }] })
+  await ask('cotiza un clóset de 2.40 por 2.60 y apunta 70 de pijas', [closet(), gasto({ concepto: 'Pijas', monto: 70 })], 'Armé el clóset y te dejé el gasto listo.')
+  rec(`${t} mueble con otra tarjeta: no la deja atrás`, new URL(p.url()).pathname === '/asistente' && await p.getByRole('link', { name: 'Abrir en el Cotizador' }).isVisible() && await p.locator('.lote').isVisible())
+  await shot('8-mueble-y-gasto')
+  await boton('Quitar').click(); await p.waitForTimeout(300)
+  await ask('cotiza un clóset de 2.40 por 2.60', [closet()], 'Armado.')
+  rec(`${t} mueble solo: abre el Cotizador`, new URL(p.url()).pathname === '/cotizador', p.url())
+  await go('/asistente')
+
+  // 10. Mueble y pregunta en el mismo mensaje: la respuesta no se pierde.
+  await ask('cotiza un clóset de 2.40 por 2.60 y dime cuánto vendí', [closet()], 'Armé el clóset. Este mes vendiste $12,345.')
+  await go('/asistente')
+  rec(`${t} mueble y pregunta: se ve la respuesta`, await p.locator('.bubble').last().getByText(/\$12,345[\s\S]*Ya está en el Cotizador/).isVisible())
+
+  // 11. El mueble armado no se va con otro mensaje, y el asistente sabe que está.
+  await ask('cotiza un clóset de 2.40 por 2.60 y apunta 70 de pijas', [closet(), gasto({ concepto: 'Pijas', monto: 70 })], 'Listo.')
+  await ask('gracias', 'De nada.')
+  rec(`${t} el mueble sin abrir se queda y se le cuenta`, await p.getByRole('link', { name: 'Abrir en el Cotizador' }).isVisible() && /Cotización armada/.test(ultimo()))
+  await p.getByRole('button', { name: 'Cerrar', exact: true }).click(); await boton('Quitar').click(); await p.waitForTimeout(300)
+
+  // 12. Una venta que dejó la versión anterior pasa al lote: una sola tarjeta.
+  await p.evaluate(async () => {
+    const { db } = await import('/src/data/db.ts'), b = (await db.business.toArray())[0]
+    localStorage.setItem(`houselite-asistente-tarjeta-${b.id}`, JSON.stringify({ at: Date.now(), a: { type: 'venta', cliente: '', cliente_id: '', telefono: '', productos: [{ nombre: 'Banco', producto_id: '', cantidad: 1, precio: 300, medidas: '' }], pago: 'contado', metodo: 'tarjeta', anticipo: 0, encargo: false } }))
+  })
+  const ventas = (await filas('txn')).length
+  await p.reload(); await boton('Confirmar venta').waitFor()
+  rec(`${t} la venta dice con qué pagaron`, await p.getByText('De contado (tarjeta)').isVisible())
+  await ask('¿sigue ahí la venta?', 'Sí, falta confirmarla.')
+  rec(`${t} venta de la versión anterior: una sola tarjeta y el asistente la conoce`, (await boton('Confirmar venta').count()) === 1 && /Venta por confirmar: .*Banco/.test(ultimo()))
+  await p.reload(); await boton('Confirmar venta').waitFor()
+  rec(`${t} y al recargar sigue siendo una`, (await boton('Confirmar venta').count()) === 1 && (await filas('txn')).length === ventas)
+  await boton('Cancelar').click(); await p.waitForTimeout(300)
+
+  // 13. Lote largo en pantalla chica: algo cambió, se detiene, se ve dónde y el segundo toque no lo guarda.
+  await p.setViewportSize({ width: 360, height: 640 })
+  const roberto = await p.evaluate(async () => {
+    const { db } = await import('/src/data/db.ts'), { createContact } = await import('/src/data/contacts.ts')
+    return (await createContact((await db.business.toArray())[0].id, 'customer', { name: 'Roberto Hernández' })).id
+  })
+  const seVe = (l) => l.evaluate((e) => { const r = e.getBoundingClientRect(), a = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.top >= 0 && !!a && (e === a || e.contains(a) || a.contains(e)) })
+  await ask('varias', [medir({ cliente: 'Roberto Hernández', cliente_id: roberto }), ...[1, 2, 3, 4].map((n) => gasto({ concepto: `Cosa ${n}`, monto: n * 10 }))], 'Van cinco.')
+  const nombres = await p.locator('.lote button').evaluateAll((l) => l.map((e) => e.ariaLabel || e.textContent))
+  rec(`${t} ningún botón del lote se llama igual que otro`, new Set(nombres).size === nombres.length, nombres.join(' | '))
+  await p.evaluate(async (id) => { const { db } = await import('/src/data/db.ts'), { updateContact } = await import('/src/data/contacts.ts'); const c = await db.contact.get(id); await updateContact(id, { ...c, name: 'Rogelio Díaz' }) }, roberto)
+  const citasAntes = (await filas('appointment')).length
+  await boton('Confirmar todo').click(); await p.waitForTimeout(500)
+  rec(`${t} se detiene y lleva la vista al paso que cambió`, await seVe(p.locator('.lote-paso').first().getByText(/Cambió desde que lo viste/)))
+  if (shots) await p.screenshot({ path: `${shots}/v2-${tema}-9-detenido.png` })
+  await p.getByRole('button', { name: 'Confirmar los 4 listos' }).click(); await p.waitForTimeout(700)
+  rec(`${t} el segundo toque no guarda lo que cambió`, (await filas('appointment')).length === citasAntes && (await p.locator('.lote-paso.hecho').count()) === 4)
+
+  // 14. Confirmar mientras contesta y llega otra tarjeta: lo guardado sigue a la vista y se puede deshacer.
+  tarda = 900
+  await manda('y 55 de lijas', [gasto({ concepto: 'Lijas', monto: 55 })], 'Listo.'); await p.waitForTimeout(200)
+  await p.getByRole('button', { name: /^Confirmar este/ }).click()
+  await caja.fill('algo que escribí')
+  await p.getByText('Listo.', { exact: true }).last().waitFor(); await p.locator('.bubble.typing').waitFor({ state: 'detached' }); tarda = 0; await p.waitForTimeout(300)
+  rec(`${t} lo guardado a media respuesta no desaparece`, (await p.locator('.lote-paso.hecho').count()) === 5 && (await p.locator('.lote-paso.pendiente').count()) === 1)
+  for (const [w, h] of [[360, 640], [390, 844], [1280, 800]]) {
+    await p.setViewportSize({ width: w, height: h })
+    await p.getByRole('button', { name: 'Deshacer lo guardado' }).click(); await p.waitForTimeout(400)
+    rec(`${t} ${w}x${h}: se ve «Sí, deshacer»`, await seVe(boton('Sí, deshacer')))
+    if (shots) await p.screenshot({ path: `${shots}/v2-${tema}-10-deshacer-${w}.png` })
+    await boton('No').click()
+  }
+  await p.setViewportSize({ width: 360, height: 780 })
+  await p.getByRole('button', { name: /^Quitar \d+: .*Lijas/ }).click(); await p.waitForTimeout(300)
+
+  // 15. Dos citas: cada botón dice de cuál es.
+  await ask('dos citas', [medir({ fecha: '2027-03-01' }), medir({ fecha: '2027-03-02', cliente: 'Lupita Ruiz' })], 'Van dos.')
+  await boton('Confirmar todo').click(); await p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor(); await p.waitForTimeout(400)
+  const alarmas = await p.getByRole('button', { name: /^Agregar con alarma/ }).allTextContents(), dichas = await p.locator('.lote-hecho .lote-texto').allTextContents()
+  rec(`${t} dos citas se distinguen`, alarmas.length === 2 && new Set(alarmas).size === 2 && dichas.length === 2 && new Set(dichas).size === 2, [...alarmas, ...dichas].join(' | '))
+  await shot('11-dos-citas')
+
+  // 16. Lo escrito mientras contestaba no se pierde al detener.
+  tarda = 3000
+  await manda('¿y la meta?', 'Tarde.'); await p.waitForTimeout(300); await caja.fill('mejor otra cosa')
+  await boton('Detener la respuesta').click(); await p.waitForTimeout(300); tarda = 0
+  rec(`${t} detener no borra lo que se escribió`, (await caja.inputValue()) === '¿y la meta?\nmejor otra cosa')
+  const alto = await boton('Nueva conversación').evaluate((e) => e.offsetHeight)
+  rec(`${t} «Nueva conversación» mide 44`, alto >= 44, String(alto))
+
+  await boton('Nueva conversación').click(); await p.waitForTimeout(300)
+  await ask('hola', 'Hola.')
+  rec(`${t} «Nueva conversación» empieza otro hilo`, reqs.at(-1).hilo.length === 1)
+  rec(`${t} nunca usó el ciclo viejo y el hilo siempre fue válido`, !v1.length && !fallas.length, fallas.join(', '))
+  rec(`${t}: sin errores en la consola`, !errs.length, errs.slice(0, 2).join(' | '))
+  await context.close()
+}
+/** El servidor nuevo se apaga a media plática (contesta el de antes): ninguna tarjeta se pierde, revive ni se guarda dos veces. */
+async function cambioDeServidor(tema, width, height) {
+  const t = `cambio ${tema} ${width}x${height}`
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', timezoneId: 'America/Mexico_City' })
+  const p = await context.newPage()
+  p.setDefaultTimeout(8000)
+  const errs = [], v1 = []
+  let viejo = false, tarda = 0, guion = [], ans = { text: 'Va.' }, ids = 0
+  p.on('pageerror', (e) => errs.push(e.message))
+  p.on('console', (m) => m.type() === 'error' && !/status of 503/.test(m.text()) && errs.push(m.text()))
+  await context.addInitScript((x) => { if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark') }, tema)
+  await context.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, body: (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"') })
+  })
+  await context.route(/open-meteo/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
+  const usa = (name, input = {}) => ({ type: 'tool_use', id: `tc_${++ids}`, name, input })
+  await context.route(/\/api\/assistant$/, async (r) => {
+    const b = r.request().postDataJSON()
+    if (b.v !== 2) { v1.push(b); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ans) }) }
+    if (tarda) await new Promise((s) => setTimeout(s, tarda))
+    if (viejo) return r.fulfill(VIEJO)
+    const paso = guion.shift() ?? 'Listo.', content = typeof paso === 'string' ? [{ type: 'text', text: paso }] : paso
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ v: 2, pv: 'a', estado: typeof paso === 'string' ? 'listo' : 'sigue', text: typeof paso === 'string' ? paso : '', turno: { role: 'assistant', content }, uso: { modelo: 'prueba', entrada: 1, cache_leida: 1, cache_escrita: 1, salida: 1 } }) }).catch(() => undefined)
+  })
+  const go = async (u, q = p) => { await q.evaluate((x) => { history.pushState({}, '', x); dispatchEvent(new PopStateEvent('popstate')) }, u); await q.waitForTimeout(700) }
+  const boton = (name, q = p) => q.getByRole('button', { name, exact: true })
+  const manda = async (q, pag = p) => { await pag.getByLabel('Tu pregunta').fill(q); await boton('Enviar', pag).click() }
+  const ask = async (q, pasos = [], pag = p) => { guion = pasos; await manda(q, pag); await pag.waitForTimeout(400); await pag.locator('.bubble.typing').waitFor({ state: 'detached' }); await pag.waitForTimeout(250) }
+  const filas = () => p.evaluate(async () => (await (await import('/src/data/db.ts')).db.txn.toArray()).filter((x) => !x.deletedAt).map((x) => x.amountCents / 100).sort((a, b) => a - b).join())
+  const vacia = async () => { await boton('Nueva conversación').click(); await p.evaluate(async () => { const { db } = await import('/src/data/db.ts'); await db.txn.clear() }); viejo = false; await p.reload(); await p.getByLabel('Tu pregunta').waitFor(); await p.waitForTimeout(400) }
+  const vieja = async (a) => { await p.evaluate(async (x) => { const { db } = await import('/src/data/db.ts'), b = (await db.business.toArray())[0]; localStorage.setItem(`houselite-asistente-tarjeta-${b.id}`, JSON.stringify({ at: Date.now(), a: x })) }, a); await p.reload(); await p.getByLabel('Tu pregunta').waitFor(); await p.waitForTimeout(500) }
+  const VENTA = { type: 'venta', cliente: '', cliente_id: '', telefono: '', productos: [{ nombre: 'Banco', producto_id: '', cantidad: 1, precio: 500, medidas: '' }], pago: 'contado', metodo: 'efectivo', anticipo: 0, encargo: false }
+  const GASTO = { type: 'gasto', concepto: 'Gasolina', monto: 500, categoria: '', proveedor: '', proveedor_id: '', pago: 'contado', metodo: 'efectivo' }
+  const gasto = (x) => usa('proponer_gasto', { concepto: 'Gasolina', monto: 500, ...x })
+  const closet = () => usa('cotizar_mueble', { accion: 'nuevo', muebles: [{ clave: 'cot_closet', ancho: '2.40', alto: '2.60' }] })
+  const abrir = () => p.getByRole('link', { name: 'Abrir en el Cotizador' })
+  const shot = async (n) => {
+    const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
+    rec(`${t} ${n}: nada se sale de lado`, w[0] <= w[1], w.join('/'))
+    if (shots) await p.screenshot({ path: `${shots}/cambio-${tema}-${width}-${n}.png` })
+  }
+
+  await p.goto(BASE)
+  await p.getByLabel('Nombre del negocio *').fill('Carpintería López')
+  await p.getByRole('button', { name: 'Empezar' }).click()
+  await p.getByText('Tu negocio hoy').waitFor()
+  await go('/asistente')
+
+  // 1. La venta de la versión anterior se confirma, o se cancela, mientras contesta: no revive.
+  for (const que of ['Confirmar venta', 'Cancelar']) {
+    await vieja(VENTA); viejo = true; tarda = 1500
+    await manda('¿qué tengo hoy?'); await p.waitForTimeout(500)
+    await boton(que).click(); await p.waitForTimeout(2200); tarda = 0
+    await go('/asistente')
+    rec(`${t} «${que}» mientras contesta: no vuelve a salir`, !(await boton('Confirmar venta').count()) && (await filas()) === (que === 'Cancelar' ? '' : '500'), await filas())
+    await p.reload(); await p.waitForTimeout(700)
+    rec(`${t} «${que}»: al recargar tampoco`, !(await boton('Confirmar venta').count()))
+    await vacia()
+  }
+
+  // 2. Un gasto de la versión anterior no se pierde.
+  await vieja(GASTO); viejo = true
+  await ask('¿qué tengo hoy?')
+  rec(`${t} el gasto de antes sigue por confirmar`, await p.locator('.lote').getByText(/\$500/).isVisible() && (await boton('Confirmar').count()) === 1)
+  await p.reload(); await p.waitForTimeout(700)
+  rec(`${t} y también al recargar`, await p.locator('.lote').getByText(/\$500/).isVisible())
+  await vacia()
+
+  // 3. Por confirmar en el lote y el ciclo viejo lo corrige: queda una sola.
+  for (const [pide, act, corrige, b, total] of [[gasto(), GASTO, { monto: 600 }, 'Confirmar', '600'], [usa('proponer_venta', { productos: [{ nombre: 'Banco', cantidad: 1, precio: 500 }], pago: 'contado' }), VENTA, { productos: [{ ...VENTA.productos[0], precio: 700 }] }, 'Confirmar venta', '700']]) {
+    await ask('apunta 500', [[pide], 'Listo.']); viejo = true; ans = { text: 'Revisa y confirma:', action: { ...act, ...corrige } }
+    await ask('mejor fue otro precio')
+    rec(`${t} ${act.type}: el ciclo viejo sabe qué hay por confirmar`, /por confirmar[\s\S]*\$500/.test(v1.at(-1).messages.at(-1).content) && !(await p.getByText(/Aviso de la app/).count()))
+    rec(`${t} ${act.type}: la corrección cambia la tarjeta`, (await boton(b).count()) === 1 && await p.getByText(/Cambié la tarjeta/).isVisible())
+    await shot(`1-corrige-${act.type}`)
+    await boton(b).click(); await p.waitForTimeout(700); await go('/asistente')
+    rec(`${t} ${act.type}: se guarda una vez`, (await filas()) === total, await filas())
+    await vacia()
+  }
+
+  // 4. El mueble sin abrir se queda aunque el ciclo viejo proponga otra cosa, y al recargar.
+  for (const [n, act] of [['gasto', { ...GASTO, concepto: 'Clavos', monto: 20 }], ['venta', VENTA]]) {
+    await ask('cotiza un clóset y 70 de pijas', [[closet(), gasto({ concepto: 'Pijas', monto: 70 })], 'Listo.'])
+    await boton('Quitar').click(); await p.waitForTimeout(300)
+    viejo = true; ans = { text: 'Revisa y confirma:', action: act }
+    await ask('apunta otra cosa')
+    const las2 = async () => await abrir().isVisible() && (await p.getByRole('button', { name: /^Confirmar/ }).count()) === 1
+    rec(`${t} mueble y ${n}: se ven los dos`, await las2())
+    await shot(`2-mueble-${n}`)
+    await p.reload(); await p.waitForTimeout(900)
+    rec(`${t} mueble y ${n}: al recargar siguen los dos`, await las2())
+    await abrir().click(); await p.waitForTimeout(700); await go('/asistente')
+    rec(`${t} mueble y ${n}: al abrirlo se quita solo el mueble`, !(await abrir().count()) && (await p.getByRole('button', { name: /^Confirmar/ }).count()) === 1)
+    await p.reload(); await p.waitForTimeout(700)
+    rec(`${t} mueble y ${n}: ya abierto no vuelve`, !(await abrir().count()))
+    await vacia()
+  }
+
+  // 5. Deshacer, confirmar otra y volver a deshacer.
+  await ask('tres', [['A', 'B', 'C'].map((x, i) => gasto({ concepto: x, monto: i + 1 })), 'Van.'])
+  const deshaz = async (x) => { await p.getByRole('button', { name: /Deshacer lo guardado/ }).click(); await boton('Sí, deshacer').click(); await p.getByText('Se quitó:').waitFor(); return p.locator('.lote-fin').getByText(new RegExp(`${x}: `)).isVisible() }
+  await p.getByRole('button', { name: /^Confirmar este 1/ }).click(); await p.waitForTimeout(400)
+  rec(`${t} deshacer la primera`, await deshaz('A'))
+  await p.getByRole('button', { name: /^Confirmar este 2/ }).click(); await p.waitForTimeout(400)
+  rec(`${t} lo que se confirma después también se puede deshacer`, await deshaz('B') && (await filas()) === '')
+  await boton('Confirmar').click(); await p.waitForTimeout(400)
+  await ask('deshaz C', [[usa('deshacer_ultimo')], 'Toca «Sí, deshacer».'])
+  rec(`${t} y pedido por la plática sale la pregunta`, await boton('Sí, deshacer').isVisible())
+  await shot('3-deshacer')
+  await vacia()
+
+  // 6. Dos pestañas de verdad con el mismo lote: cada una propone lo suyo.
+  await ask('200 de clavos', [[gasto({ concepto: 'Clavos', monto: 200 })], 'Listo.'])
+  const q = await context.newPage(); q.setDefaultTimeout(8000)
+  await q.goto(`${BASE}/asistente`); await q.locator('.lote').waitFor()
+  await ask('50 de lija', [[gasto({ concepto: 'Lija', monto: 50 })], 'Listo.'])
+  await ask('sueldo de Beto 3000', [[gasto({ concepto: 'Sueldo Beto', monto: 3000 })], 'Listo.'], q)
+  await boton('Confirmar todo').click(); await p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor()
+  rec(`${t} dos pestañas: la otra sigue enseñando lo suyo`, await q.locator('.lote').getByText(/Sueldo Beto/).isVisible())
+  await boton('Confirmar todo', q).click(); await q.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor()
+  rec(`${t} dos pestañas: se guardan las tres, una vez`, (await filas()) === '50,200,3000', await filas())
+  await q.close()
+  rec(`${t}: sin errores en la consola`, !errs.length, errs.slice(0, 2).join(' | '))
+  await context.close()
+}
+const solo = process.env.SOLO
+if (solo !== 'v2') for (const [tema, w, h] of [['claro', 390, 844], ['oscuro', 360, 640]]) await cambioDeServidor(tema, w, h).catch((e) => rec(`cambio ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
+if (solo === 'cambio') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
+for (const tema of ['claro', 'oscuro']) await platicas(tema).catch((e) => rec(`v2 ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
+if (solo === 'v2') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
 for (const [w, h] of [[360, 640], [390, 844]]) await avisos(w, h).catch((e) => rec(`${w}x${h}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 for (const tema of ['claro', 'oscuro']) await recorrido(tema).catch((e) => rec(tema, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 await browser.close()

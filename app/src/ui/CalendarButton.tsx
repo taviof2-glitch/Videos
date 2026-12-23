@@ -28,7 +28,7 @@ async function sendToCalendar(event: CalEvent, business: Business, how: 'auto' |
 }
 
 /** Botón que manda la cita al calendario y dice qué sigue en el teléfono. Sin `label`, solo promete alarma si alguna alcanza a sonar. */
-export default function CalendarButton({ event, business, label, primary, onSent }: { event: CalEvent; business: Business; label?: string; primary?: boolean; onSent?: () => void }) {
+export default function CalendarButton({ event, business, label, cual, primary, onSent }: { event: CalEvent; business: Business; label?: string; /** De qué cita es, cuando hay varios botones juntos. */ cual?: string; primary?: boolean; onSent?: () => void }) {
   const [sent, setSent] = useState<Sending>()
   const [error, setError] = useState('')
   const send = (how?: 'bajar') => {
@@ -44,7 +44,7 @@ export default function CalendarButton({ event, business, label, primary, onSent
   const last = event.cancelled ? 'Si no se quita sola, bórrala en tu calendario.' : 'Si te sale repetida, borra la anterior.'
   return (
     <div style={{ gridColumn: '1 / -1', display: 'grid', gap: 'var(--sp-2)' }}>
-      <button type="button" className={`btn small ${primary ? 'primary' : 'ghost'}`} style={{ width: '100%' }} onClick={() => send()}><CalendarPlus aria-hidden /> {label ?? (suenan.length ? 'Agregar con alarma' : 'Agregar al calendario')}</button>
+      <button type="button" className={`btn small${cual ? ' wrap' : ''} ${primary ? 'primary' : 'ghost'}`} style={{ width: '100%' }} onClick={() => send()}><CalendarPlus aria-hidden /> {label ?? (suenan.length ? 'Agregar con alarma' : 'Agregar al calendario')}{cual && `: ${cual}`}</button>
       {tarde.length > 0 && <p className="hint" style={{ margin: 0 }}>{suenan.length ? `Ya no alcanza a sonar: ${avisosTexto(tarde, event.time)}.` : `No va a sonar ningún aviso: ya pasó su hora. Edítala en la Agenda ${event.time ? 'y escoge un aviso más cercano' : 'y ponle una hora'}.`}</p>}
       {sent && sent !== 'cancelado' && (
         <p className="hint" role="status" style={{ margin: 0 }}>

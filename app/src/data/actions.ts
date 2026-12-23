@@ -4,11 +4,12 @@ import { addChange } from './changes'
 import { comoSeLiquida, settleJob } from './settle'
 import { ensureCategory, listCategories } from './categories'
 import { checkPhone, createContact, listContacts, updateContact } from './contacts'
-import { addDays, dayKey, dayRange, formatDay, formatDayLong, isValidDayKey } from './dates'
+import { addDays, cuando, dayKey, formatDay, formatDayLong, isValidDayKey } from './dates'
 import { addPayment, contactBalance } from './debts'
 import { listFixed, payFixed } from './fixed'
 import { listJobs, mutateJob, setJobPaid, setJobStage, STAGE_LABEL, type JobItem } from './jobs'
 import { formatMoney } from './money'
+import { roundQty } from './quantity'
 import { createProduct, listProducts, updateProduct } from './products'
 import { createQuote, listQuotes, setQuoteStatus } from './quotes'
 import { createExpense } from './transactions'
@@ -143,15 +144,6 @@ function pregunta(dicho: string, campo: string, todas: { id: string; label: stri
   }
 }
 
-/** El día dicho para un movimiento de dinero, a mediodía del negocio. Hoy o vacío: en este momento. */
-function cuando(fecha: string | undefined, today: string, timeZone: string): string | undefined {
-  const f = fecha?.trim()
-  if (!f || f === today) return undefined
-  if (!isValidDayKey(f)) throw new Error('No entendí la fecha.')
-  if (f > today) throw new Error('La fecha no puede ser futura.')
-  return new Date(Date.parse(dayRange(f, timeZone).from) + 12 * 3_600_000).toISOString()
-}
-
 async function obraDe(business: Business, ref: string) {
   const [jobs, clientes] = await Promise.all([listJobs(business.id), contactos(business, 'customer')])
   const names = new Map(clientes.map((c) => [c.id, c.name]))
@@ -243,7 +235,7 @@ async function armar(business: Business, a: AppAction, actor: Actor | null): Pro
       if (!contact && !a.cliente.trim()) throw new Error('La cotización necesita cliente.')
       if (!contact) checkPhone(phone(a.telefono))
       const products = await listProducts(business.id)
-      const lines = a.lineas.filter((l) => l.cantidad > 0).map((l) => ({ ...l, product: ((p) => (p.ok === 'uno' ? p.item : undefined))(porId(l.producto_id, products)) }))
+      const lines = a.lineas.map((l) => ({ ...l, cantidad: roundQty(l.cantidad) })).filter((l) => l.cantidad > 0).map((l) => ({ ...l, product: ((p) => (p.ok === 'uno' ? p.item : undefined))(porId(l.producto_id, products)) }))
       if (!lines.length) throw new Error('La cotización no trae artículos.')
       const subtotal = lines.reduce((s, l) => s + Math.round(l.cantidad * cents(l.precio)), 0)
       const total = a.iva ? Math.round(subtotal * 1.16) : subtotal

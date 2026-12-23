@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { CHAT_MAX, loadAct, loadChat, saveAct, saveChat } from './chatKeep'
+import { CHAT_MAX, loadAct, loadChat, loadPlatica, saveAct, saveChat, savePlatica, type Platica } from './chatKeep'
 
 describe('plática del asistente guardada', () => {
   beforeEach(() => {
@@ -34,5 +34,32 @@ describe('plática del asistente guardada', () => {
     expect(loadAct('b1', 1000 + 3 * 3_600_000)).toBeUndefined()
     saveAct('b1', undefined)
     expect(loadAct('b1', 1000)).toBeUndefined()
+  })
+  const platica = (): Platica => ({
+    hilo: { hilo: [{ role: 'user', content: [{ type: 'text', text: 'hola' }] }], pv: 'a91c', dia: '2026-12-23', claves: 'c', resumen: 'r' },
+    lote: { v: 1, id: 'l1', businessId: 'b1', at: '', desde: 1, pasos: [{ id: 'a1' } as never] }, hechos: ['a1 guardado'], quitados: [],
+  })
+  it('el hilo, las tarjetas y lo que falta avisar vuelven juntos, y se olvidan al día siguiente', () => {
+    expect(savePlatica('b1', platica(), 1_000)).toBe(true)
+    expect(loadPlatica('b1', 2_000)).toEqual(platica())
+    expect(loadPlatica('b1-beto', 2_000)).toEqual({ hechos: [], quitados: [] })
+    expect(loadPlatica('b1', 1_000 + 25 * 3_600_000).hilo).toBeUndefined()
+    savePlatica('b1', { hechos: [], quitados: [] })
+    expect(localStorage.getItem('houselite-asistente-v2-b1')).toBeNull()
+  })
+  it('sin espacio para el hilo guarda las tarjetas; si ni eso cabe, lo dice', () => {
+    const real = localStorage.setItem
+    let tope = 300
+    localStorage.setItem = (k, v) => { if (v.length > tope) throw new Error('lleno'); real(k, v) }
+    const p = platica(); p.hilo!.resumen = 'x'.repeat(500)
+    expect(savePlatica('b1', p)).toBe(true)
+    expect(loadPlatica('b1')).toMatchObject({ lote: { id: 'l1' }, hechos: ['a1 guardado'] })
+    expect(loadPlatica('b1').hilo).toBeUndefined()
+    tope = 10
+    expect(savePlatica('b1', p)).toBe(false)
+  })
+  it('una plática dañada no tira la pantalla', () => {
+    localStorage.setItem('houselite-asistente-v2-b1', JSON.stringify({ at: Date.now(), hilo: { hilo: 'x' }, lote: { v: 9 }, hechos: [1, 'ok'] }))
+    expect(loadPlatica('b1')).toEqual({ hechos: ['ok'], quitados: [] })
   })
 })

@@ -772,6 +772,7 @@ textarea { resize: vertical; line-height: 1.45; }
 
 /* Asistente */
 .chat { display: flex; flex-direction: column; gap: var(--sp-3); }
+.chat > .row-between > .link { min-height: var(--tap); display: inline-flex; align-items: center; }
 .chat-intro { display: flex; flex-direction: column; gap: var(--sp-3); }
 .chat-intro > svg { color: var(--gold); }
 .chat-intro p { margin: 0; }
@@ -1315,7 +1316,8 @@ body { background: var(--bg); }
 .bubble { animation: bubble-in var(--t-slow) var(--ease-out) backwards; }
 .bubble.user { transform-origin: bottom right; } .bubble.assistant { transform-origin: bottom left; }
 @keyframes bubble-in { from { opacity: 0; transform: translateY(10px) scale(.92); } }
-.bubble.typing { display: inline-flex; gap: var(--sp-1); padding: .85rem 1rem; }
+.bubble.typing { display: inline-flex; align-items: center; gap: var(--sp-1); padding: .85rem 1rem; }
+.bubble.typing span { margin-right: var(--sp-1); }
 .bubble.typing i { width: 8px; height: 8px; border-radius: 50%; background: var(--gold-lo); animation: typing 1.1s ease-in-out infinite; }
 .bubble.typing i:nth-child(2) { animation-delay: .15s; } .bubble.typing i:nth-child(3) { animation-delay: .3s; }
 @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: .45; } 30% { transform: translateY(-6px); opacity: 1; } }

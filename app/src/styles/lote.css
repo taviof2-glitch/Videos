@@ -1,0 +1,28 @@
+/* Lote del asistente: varios pasos por confirmar en una sola tarjeta. */
+.lote { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.lote h2, .lote h3, .lote p { margin: 0; }
+.lote h3 { font-size: var(--fs-base); overflow-wrap: anywhere; }
+.lote-pasos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.lote-paso { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--inset); }
+.lote-paso.hecho { background: var(--sale-soft); color: var(--ok-ink); }
+.lote-paso.peligro { background: var(--expense-soft); color: var(--bad-ink); }
+.lote-paso .badge svg { width: 12px; height: 12px; vertical-align: middle; }
+.lote-texto { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lote-hecho { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); font-weight: 600; }
+.lote-hecho > svg { width: 20px; height: 20px; }
+.lote-aviso { display: flex; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: 600; }
+.lote-aviso > svg { flex: none; width: 18px; height: 18px; }
+.lote-paso:not(.peligro) > .lote-aviso { color: var(--warn-ink); }
+.lote-botones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
+.lote-escoger { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.lote-escoger > .btn.small { justify-self: end; }
+.lote-todo { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.lote-deshacer, .lote-fin { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-md); }
+.lote-deshacer { padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.lote-deshacer ul, .lote-fin ul { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-1); overflow-wrap: anywhere; }
+.lote-deshacer .quick { margin: 0; }
+.lote-atras { justify-self: start; }
+.lote-paso:focus, .lote-deshacer:focus { outline: none; }
+.lote-parado { color: var(--warn-ink); }
+/* Lo que se sube a la vista queda arriba de la caja de texto, que está fija abajo. */
+.lote-deshacer .quick { scroll-margin-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 7rem); }

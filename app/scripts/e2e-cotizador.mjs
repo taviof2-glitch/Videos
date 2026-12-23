@@ -34,17 +34,19 @@ async function session() {
   p.setDefaultTimeout(8000)
   const S = { ans: undefined, furn: undefined, reqs: [], wait: 0, errs: [] }
   p.on('pageerror', (e) => S.errs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && S.errs.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && !/status of 503/.test(m.text()) && S.errs.push(m.text()))
   await p.addInitScript(() => {
     class Dictado { start() { window.__dictado = this; setTimeout(() => this.onstart?.(), 0) } stop() { setTimeout(() => this.onend?.(), 0) } abort() { this.stop() } }
     window.SpeechRecognition = window.webkitSpeechRecognition = Dictado
   })
-  await p.route(/\/src\/sync\/assistant\.ts/, async (r) => {
+  await p.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
     const res = await r.fetch()
     const body = (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"')
     await r.fulfill({ response: res, body })
   })
   await p.route(/\/api\/(assistant|furniture)$/, async (r) => {
+    // Este recorrido va por el ciclo de antes (el nuevo se recorre en e2e-asistente): el servidor contesta como si estuviera apagado.
+    if (r.request().postDataJSON()?.v === 2) return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"usa_v1"}' })
     S.reqs.push(r.request().postDataJSON())
     if (S.wait) await new Promise((x) => setTimeout(x, S.wait))
     await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(/furniture/.test(r.request().url()) ? S.furn : S.ans) })
@@ -207,13 +209,15 @@ for (const [caso, sigue] of [['el mismo de 60', async (h) => h.ask('el mismo per
 })
 await run('10-otro-cliente', async (h) => {
   await h.ask('cómoda para Ana', ANA); await h.save()
-  const [q] = await quotes(h), antes = JSON.stringify(q)
+  // El acomodo de sus hojas puede acabar de mejorar solo, un momento después de guardarla: eso no es un cambio de la cotización.
+  const sinHojas = (x) => JSON.stringify({ ...x, updatedAt: 0, quoter: { ...x.quoter, sheetPlan: 0 } })
+  const [q] = await quotes(h), antes = sinHojas(q)
   await h.go(`/cotizador?q=${q.id}`)
   await h.ask('el mismo pero de 80 para Beto', { ...cambia('ancho', 80), action: { ...cambia('ancho', 80).action, cliente: { nombre: 'Beto' } } })
   rec('10 «el mismo de 80 para Beto» es una cotización nueva', (await h.client()) === 'Beto' && /nueva/.test(await h.tira()), await h.tira())
   await h.save()
   const l = await quotes(h)
-  rec('10 la de Ana no cambió y hay dos', l.length === 2 && JSON.stringify(l.find((x) => x.id === q.id)) === antes, `${l.length}`)
+  rec('10 la de Ana no cambió y hay dos', l.length === 2 && sinHojas(l.find((x) => x.id === q.id)) === antes, `${l.length}`)
   rec('10 al guardar, la tira ya no habla del mueble', !/Entend|nueva/.test(await h.tira()), await h.tira())
 })
 await run('11-abrir-guardada', async (h) => {

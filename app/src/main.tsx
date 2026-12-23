@@ -17,6 +17,7 @@ import './styles/diseno3d.css'
 import './styles/varios.css'
 import './styles/cortes.css'
 import './styles/servidor.css'
+import './styles/lote.css'
 import { initTheme } from './ui/theme'
 
 initTheme()

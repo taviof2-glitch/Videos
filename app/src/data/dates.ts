@@ -159,3 +159,12 @@ export function isHoliday(key: string): boolean {
   const md = key.slice(5, 10)
   return ['01-01', '05-01', '09-16', '12-25'].includes(md) || [nthMonday(y, 2, 1), nthMonday(y, 3, 3), nthMonday(y, 11, 3)].includes(key.slice(0, 10))
 }
+
+/** El día dicho para un movimiento de dinero, a mediodía del negocio. Hoy o vacío: en este momento. */
+export function cuando(fecha: string | undefined, today: string, timeZone: string): string | undefined {
+  const f = fecha?.trim()
+  if (!f || f === today) return undefined
+  if (!isValidDayKey(f)) throw new Error('No entendí la fecha.')
+  if (f > today) throw new Error('La fecha no puede ser futura.')
+  return new Date(Date.parse(dayRange(f, timeZone).from) + 12 * 3_600_000).toISOString()
+}

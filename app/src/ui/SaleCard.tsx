@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { SalePlan } from '../data/assistant'
+import { saleDays, salePay, type SalePlan } from '../data/assistant'
 import { formatMoney } from '../data/money'
 import { conDicho } from '../data/resolve'
 
@@ -31,7 +31,8 @@ export default function SaleCard({ plan, currency, onConfirm, onCancel, onEscoge
         ))}
       </ul>
       <p className="total-line">Total <strong>{money(plan.totalCents)}</strong></p>
-      <p className="muted">{plan.credit ? `Fiado${plan.advanceCents ? `, con anticipo de ${money(plan.advanceCents)}` : ''}` : 'De contado'}{plan.asJob ? ' · se sigue en Obras' : ''}</p>
+      <p className="muted">{salePay(plan, currency)}</p>
+      {saleDays(plan).map((t) => <p key={t}>{t}</p>)}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="quick">
         <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>Cancelar</button>
