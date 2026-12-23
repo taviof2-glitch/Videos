@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cardText, enPartes, micOpen, readCard, speak, speakable, stopSpeaking } from './speech'
+import { cardText, enPartes, leerCompleto, micOpen, readCard, speak, speakable, stopSpeaking } from './speech'
 
 describe('voz del asistente', () => {
+  it('las medidas se leen con «por» y nunca se juntan los números', () => {
+    expect(speakable('60*40')).toBe('60 por 40')
+    expect(speakable('Tapa 60*40*90 cm')).toBe('Tapa 60 por 40 por 90 cm')
+    expect(speakable('60 x 40, 60x40, 60 * 40, 60cm*40cm y 2×3')).toBe('60 por 40, 60 por 40, 60 por 40, 60cm por 40cm y 2 por 3')
+    expect(speakable('60_40')).toBe('60 40')
+    expect(speakable('Son **5** y van *10*')).toBe('Son 5 y van 10')
+    expect(cardText('Venta', ['Medidas de Repisa: 60*40'], '¿Lo guardo?')).toBe('Venta. Medidas de Repisa: 60 por 40. ¿Lo guardo?')
+  })
   it('limpia el texto para leerlo', () => {
     expect(speakable('**Listo**: vendiste $4,500 hoy.\n[Venta propuesta: x] Ver https://x.com/a')).toBe('Listo: vendiste 4,500 pesos hoy. Ver el enlace')
   })
@@ -50,5 +58,54 @@ describe('hablar y callar', () => {
     expect(cola).toEqual([])
     speak('dos'); readCard('x', []); expect(cola).toEqual([])
     micOpen(false); speak('tres'); expect(cola).toEqual(['tres'])
+  })
+})
+
+describe('leer todo antes de guardar con un «sí»', () => {
+  interface U { text: string; onstart?: () => void; onend?: () => void; onerror?: () => void }
+  let cola: U[], fin: boolean[]
+  const lee = (t = 'Gasto. Gasolina: 500 pesos. ¿Lo guardo?') => leerCompleto(t, (x) => fin.push(x))
+  const termina = (u: U, ms = 3000) => { u.onstart?.(); vi.advanceTimersByTime(ms); u.onend?.() }
+  beforeEach(() => {
+    vi.useFakeTimers(); cola = []; fin = []
+    vi.stubGlobal('window', { speechSynthesis: { cancel: () => undefined, getVoices: () => [], speak: (u: U) => cola.push(u) } })
+    vi.stubGlobal('SpeechSynthesisUtterance', class { text: string; constructor(t: string) { this.text = t } })
+  })
+  afterEach(() => { stopSpeaking(); micOpen(false); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  it('avisa que terminó hasta la última parte, una sola vez', () => {
+    lee(`${'Vendiste 4,500 pesos hoy. '.repeat(12)}¿Lo guardo?`)
+    expect(cola.length).toBeGreaterThan(1)
+    cola.slice(0, -1).forEach((u) => termina(u, 8000))
+    expect(fin).toEqual([])
+    termina(cola.at(-1)!); cola.at(-1)!.onend?.()
+    expect(fin).toEqual([true])
+  })
+  it('callada, interrumpida por otra o por el micrófono no cuenta, aunque el navegador diga que terminó', () => {
+    for (const corta of [stopSpeaking, () => speak('otra cosa'), () => micOpen(true)]) {
+      fin = []; cola = []; micOpen(false); lee(); const u = cola[0]; u.onstart?.(); vi.advanceTimersByTime(3000)
+      corta(); u.onend?.()
+      expect(fin).toEqual([false])
+    }
+  })
+  it('si falla, nunca empieza o nunca termina, no cuenta', () => {
+    lee(); cola[0].onerror?.(); expect(fin).toEqual([false])
+    fin = []; lee(); vi.advanceTimersByTime(6100); expect(fin).toEqual([false])
+    fin = []; cola = []; lee(); cola[0].onstart?.(); vi.advanceTimersByTime(60_000); expect(fin).toEqual([false])
+  })
+  it('un teléfono que «termina» al instante no leyó nada', () => {
+    lee(); termina(cola[0], 20)
+    expect(fin).toEqual([false])
+  })
+  it('un solo pedazo que no se pronunció basta para no darla por leída', () => {
+    lee(`${'Vendiste 4,500 pesos hoy. '.repeat(20)}¿Lo guardo?`)
+    expect(cola.length).toBeGreaterThan(2)
+    cola.forEach((u, i) => termina(u, i === 1 ? 0 : u.text.length * 70))
+    expect(fin).toEqual([false])
+  })
+  it('sin voz o con el micrófono abierto avisa de una vez', () => {
+    micOpen(true); lee(); expect(fin).toEqual([false]); expect(cola).toEqual([])
+    micOpen(false); vi.stubGlobal('window', {}); lee(); expect(fin).toEqual([false, false])
+    vi.stubGlobal('window', { speechSynthesis: { cancel: () => undefined } })
   })
 })

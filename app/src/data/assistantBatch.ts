@@ -2,15 +2,17 @@
 // Aquí no se escribe nada hasta `confirmar`, y cada paso se vuelve a armar en ese momento: si ya no es lo que la persona vio, no corre.
 import { prepareAction, type AppAction, type Deshacer, type Prepared, type Resultado, type Tipo } from './actions'
 import { removeAppointment, updateAppointment } from './agenda'
+import { listWorkers } from './attendance'
 import { executeSale, planSale, saleLines, type SaleAction, type SalePlan } from './assistant'
 import { deleteContact } from './contacts'
 import { db } from './db'
 import { voidPayment } from './debts'
 import { STAGES } from './jobs'
 import { formatMoney } from './money'
-import { deleteQuote } from './quotes'
+import { deleteQuote, listQuotes } from './quotes'
 import { mismoNombre, NUEVO, parecido } from './resolve'
-import { can, currentActor, type Actor, type Permission } from './team'
+import { roundQty } from './quantity'
+import { can, currentActor, listEmployees, type Actor, type Permission } from './team'
 import { voidTransaction } from './transactions'
 import { restoreTrash } from './trash'
 import type { Business } from './types'
@@ -432,6 +434,98 @@ export function quitar(l: Lote, ids: string[]): Lote {
 
 /** Los que entran en «Confirmar todo»: ya vistos, sin nada que escoger y que no son abrir WhatsApp o una pantalla. Lo que cambió se confirma aparte. */
 export const confirmables = (l: Lote): PasoId[] => l.pasos.filter((p) => p.estado === 'pendiente' && p.lineas.length > 0 && !p.open && !p.escoger && p.error !== CAMBIO).map((p) => p.id)
+
+/** Hasta aquí se guarda diciendo «sí», sumando todas las tarjetas. */
+export const TOPE_VOZ = MONTO_GRANDE
+/** Para comparar palabras completas: sin acentos ni signos, y con un espacio a cada lado. */
+const plano = (x: string) => ` ${x.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+/** Sueldos dictados como gasto (sobre `plano`). Ante la duda, el dedo. */
+const NOMINA = / (nominas?|sueldos?|salarios?|rayas?|quincenas?|quincenal(es)?|semanal(es)?|semanas? (de|del|a|al|para)|(pago|pagos|paga) (de )?(la|una|esta|su) semana|jornal(es)?|jornadas?|jornaler[oa]s?|mano de obra|horas? extras?|dias? trabajados?|aguinaldos?|vacaciones|destajos?|finiquitos?|liquidacion(es)?|prestaciones|ayudantes?|chalan(es)?|trabajador(es|as?)?|emplead[oa]s?|peon(es)?|personal) /
+/** Dinero que se le da a alguien: «Pago a Chuy», «Adelanto para el maestro». Si no es un proveedor que ya se conoce, puede ser del equipo. */
+const A_ALGUIEN = / (pago|pagos|abono|adelanto|anticipo|prestamo|vale) (a|al|para) /
+const esNomina = (textos: string[]) => NOMINA.test(plano(textos.join(' ')))
+const pesosACents = (n: number) => Math.round(Math.max(0, n) * 100)
+
+/** El dinero que mueve un paso (0 si no mueve), o nada si ese tipo siempre se confirma con el dedo. Una acción nueva entra aquí solo a propósito. */
+function montoPorVoz(p: Paso, prep: PreparadoLote | undefined): number | undefined {
+  const a = p.action
+  switch (a.type) {
+    // En $0 algo faltó: mejor verla.
+    case 'venta': return prep?.venta?.totalCents || undefined
+    case 'gasto': return esNomina([a.categoria, ...p.lineas]) || (A_ALGUIEN.test(plano(a.concepto)) && !p.lineas.some((x) => x.startsWith('Proveedor: '))) ? undefined : pesosACents(a.monto)
+    case 'abono': return a.de === 'proveedor' && esNomina(p.lineas) ? undefined : pesosACents(a.monto)
+    case 'cotizacion': {
+      const total = Math.round(a.lineas.reduce((s, l) => s + Math.round(roundQty(l.cantidad) * pesosACents(l.precio)), 0) * (a.iva ? 1.16 : 1))
+      // Un anticipo mayor que el total se guarda recortado: no sería lo que se leyó.
+      return pesosACents(a.anticipo) > total ? undefined : total
+    }
+    case 'producto': return Math.max(pesosACents(a.precio), pesosACents(a.costo))
+    // Cambiar de etapa además guarda sobrantes y descuenta retazos: la tarjeta no lo dice, así que tampoco se leería.
+    case 'obra': return a.etapa || a.liquidado ? undefined : 0
+    case 'estado_cita': return a.hecha ? 0 : undefined
+    case 'cita': case 'contacto': case 'material': case 'retazo': return 0
+    default: return undefined
+  }
+}
+
+/** Lo que se guarda y la tarjeta no dice en sus renglones. */
+function loQueNoDice(p: Paso, prep: PreparadoLote | undefined): string[] {
+  const a = p.action, alta = p.lineas.some((x) => /^Cliente nuevo: /.test(x))
+  return [
+    ...(prep?.venta?.lines ?? []).filter((l) => l.newProduct?.description).map((l) => `Medidas de ${l.newProduct!.name}: ${l.newProduct!.description}`),
+    ...((a.type === 'venta' || a.type === 'cotizacion') && alta && a.telefono.trim() ? [`Teléfono: ${a.telefono.trim()}`] : []),
+  ]
+}
+
+const PARTICULAS = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'don', 'dona', 'y'])
+/**
+ * Cada nombre y apellido de quien cobra en el taller: con PIN, en Horas del equipo, con tarifa en la raya o con horas en el
+ * cronómetro de una obra. Se comparan todos: a «José Luis Ruiz» le dicen «Luis».
+ */
+async function nombresDelEquipo(b: Business): Promise<string[]> {
+  const [conPin, enHoras, obras] = await Promise.all([listEmployees(b.id), listWorkers(b.id), listQuotes(b.id)])
+  const duenos = new Set(conPin.filter((e) => e.role === 'owner').map((e) => plano(e.name)))
+  const cronometro = obras.flatMap((q) => (q.job?.timer?.log ?? []).map((l) => l.who)).filter((x) => !duenos.has(plano(x)))
+  const todos = [...conPin.filter((e) => e.role !== 'owner').map((e) => e.name), ...enHoras.map((w) => w.name), ...Object.keys(b.payRates ?? {}), ...cronometro]
+  return [...new Set(todos.flatMap((n) => plano(n).trim().split(' ')).filter((x) => x.length > 1 && !PARTICULAS.has(x)))]
+}
+/** ¿Alguna palabra es uno de esos nombres, o suena igual («Chui» y «Chuy»)? */
+const nombra = (textos: string[], nombres: string[]) => plano(textos.join(' ')).trim().split(' ').some((p) => nombres.some((n) => parecido(p, n) >= 0.9))
+
+/** Lo que se lee para guardar con un «sí». `huella`: si ya no es la misma, lo leído no es lo que se guardaría. */
+export interface LecturaLote { titulo: string; lineas: string[]; ids: PasoId[]; huella: string }
+const faltan = (l: Lote) => l.pasos.filter((p) => p.estado !== 'hecho' && p.estado !== 'quitado')
+export const huellaDeLote = (l: Lote | undefined): string => (l ? JSON.stringify([l.id, faltan(l).map((p) => [p.id, p.uid, p.estado, p.titulo, p.lineas, p.action])]) : '')
+
+/**
+ * Todo lo que falta por confirmar, completo, para leerlo y guardarlo con un «sí». Nada si alguna tarjeta pide el dedo: borrar,
+ * abrir, escoger, liquidar, nómina, algo que falló, o si entre todas pasan de `TOPE_VOZ`. `preps`: las de `repasar`.
+ */
+export async function paraLeer(l: Lote, preps: Record<string, PreparadoLote>, b: Business): Promise<LecturaLote | undefined> {
+  const pasos = faltan(l)
+  if (!pasos.length || l.businessId !== b.id || enMarcha(l)) return undefined
+  const paga = (a: Accion) => a.type === 'gasto' || (a.type === 'abono' && a.de === 'proveedor')
+  const equipo = pasos.some((p) => paga(p.action)) ? await nombresDelEquipo(b) : []
+  let total = 0
+  for (const p of pasos) {
+    // Lo que cambió desde que se vio sí entra: aquí se vuelve a decir completo.
+    if (p.estado !== 'pendiente' || !p.titulo || !p.lineas.length || !preps[p.id] || p.open || p.escoger || p.peligro || p.soloDedo || (p.error && p.error !== CAMBIO)) return undefined
+    const cents = montoPorVoz(p, preps[p.id])
+    if (cents === undefined || !Number.isFinite(cents)) return undefined
+    // Dinero para alguien del equipo es nómina aunque no lo diga.
+    if (paga(p.action) && nombra(p.lineas, equipo)) return undefined
+    // Un enlace no se lee letra por letra.
+    if (p.lineas.some((x) => /https?:\/\//i.test(x))) return undefined
+    total += cents
+  }
+  if (total > TOPE_VOZ) return undefined
+  const varios = pasos.length > 1
+  return {
+    titulo: varios ? `Son ${pasos.length} cosas por confirmar` : pasos[0].titulo,
+    lineas: pasos.flatMap((p, i) => [...(varios ? [`${i + 1}: ${p.titulo.replace(/ por confirmar$/, '')}`] : []), ...p.lineas, ...loQueNoDice(p, preps[p.id])]),
+    ids: pasos.map((p) => p.id), huella: huellaDeLote(l),
+  }
+}
 
 /**
  * Guarda esos pasos en orden y para en el primero que no se pueda: lo hecho queda. `guarda` apunta el lote en el teléfono antes

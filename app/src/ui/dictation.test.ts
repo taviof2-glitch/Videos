@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { crearDictado, esSi, joinResults, type Recognition } from './dictation'
+import { crearDictado, escucharSi, ESPERA_SI_MS, esSi, joinResults, queContesto, type Recognition } from './dictation'
 
 describe('dictado', () => {
   it('junta frases finales y lo que se está diciendo', () => {
@@ -233,5 +233,81 @@ describe('sesión de dictado', () => {
   it('tocar dos veces para empezar no abre dos micrófonos', () => {
     const d = nuevo(); d.start(''); d.start('')
     expect(Falso.todas).toHaveLength(1)
+  })
+})
+
+describe('contestar «sí» para guardar', () => {
+  const LEIDO = 'Te lo dejé listo. Gasto por confirmar. Gasolina: 500 pesos. De contado (efectivo). ¿Lo guardo?'
+  it.each(['sí', 'Sí.', 'confirmo', 'sí, guárdalo', '¿Lo guardo? sí', 'guardo sí'])('«%s» guarda', (t) => expect(queContesto(t, LEIDO)).toBe('si'))
+  it.each(['no', 'No.', 'cancela', 'todavía no', 'lo guardo no'])('«%s» no guarda', (t) => expect(queContesto(t, LEIDO)).toBe('no'))
+  it.each(['sí pero', 'sí, bueno no', 'así', 'si llega Juan', 'no, eran 600', 'sí sí claro que sí mi amor', '¿sí?', 'y ahora el clima en Guadalajara'])('«%s» no es un sí: va como corrección', (t) => expect(queContesto(t, LEIDO)).toEqual({ dijo: t }))
+  it.each(['', '...', '¿lo guardo?', 'guardo', 'contado efectivo lo guardo', 'gasolina 500 pesos de contado'])('«%s» es ruido o su propia voz', (t) => expect(queContesto(t, LEIDO)).toBe('nada'))
+  it('si lo leído acaba en «sí», oír «sí» no basta', () => {
+    expect(queContesto('sí', 'Nota: el cliente dijo que sí. ¿Lo guardo?')).toBe('nada')
+  })
+
+  let fin: unknown[], abiertos: number
+  const oye = () => escucharSi(LEIDO, { onOye: () => { abiertos++ }, onFin: (r) => fin.push(r) }, Falso)
+  /** Pasa el silencio y el navegador cierra. */
+  const calla = () => { vi.advanceTimersByTime(1600); ultimo().onend?.() }
+  beforeEach(() => { vi.useFakeTimers(); Falso.todas = []; Falso.truena = Falso.mudo = false; fin = []; abiertos = 0 })
+  afterEach(() => vi.useRealTimers())
+
+  it('un «sí» firme guarda una vez, después del silencio', () => {
+    oye(); ultimo().oye(0, 'sí', true, 0.9)
+    expect(fin).toEqual([])
+    calla()
+    expect([fin, abiertos, Falso.todas.length]).toEqual([['si'], 1, 1])
+  })
+  it('«sí… bueno, no» no guarda, aunque el «sí» ya fuera firme', () => {
+    oye(); ultimo().oye(0, 'sí', true, 0.9); vi.advanceTimersByTime(1200); ultimo().oye(1, 'bueno no'); ultimo().oye(1, 'bueno no', true, 0.9); calla()
+    expect(fin).toEqual([{ dijo: 'sí bueno no' }])
+  })
+  it('«sí… bueno no» que el navegador retira o cierra vacío no guarda', () => {
+    for (const quita of [() => ultimo().oye(1, '', true), () => ultimo().oye(0, 'sí', true, 0.9)]) {
+      fin = []; oye(); ultimo().oye(0, 'sí', true, 0.9); vi.advanceTimersByTime(400); ultimo().oye(1, 'bueno no'); vi.advanceTimersByTime(400); quita(); ultimo().oye(1, '', true); vi.advanceTimersByTime(1600); calla()
+      expect(fin).toEqual(['dudoso'])
+    }
+  })
+  it('lo que va creciendo hasta el «sí» completo sí guarda', () => {
+    oye(); ultimo().oye(0, 'sí'); ultimo().oye(0, 'sí guarda'); ultimo().oye(0, 'sí guárdalo', true, 0.9); calla()
+    expect(fin).toEqual(['si'])
+  })
+  it('lo que llega mientras cierra también cuenta', () => {
+    oye(); ultimo().oye(0, 'sí', true, 0.9); vi.advanceTimersByTime(1600); ultimo().oye(1, 'pero mañana', true, 0.9); ultimo().onend?.()
+    expect(fin).toEqual([{ dijo: 'sí pero mañana' }])
+  })
+  it('un «sí» sin confirmar por el navegador, o que se oyó mal, no guarda', () => {
+    oye(); ultimo().oye(0, 'sí'); vi.advanceTimersByTime(1600); vi.advanceTimersByTime(2100)
+    oye(); ultimo().oye(0, 'sí', true, 0.2); calla()
+    expect(fin).toEqual(['dudoso', 'dudoso'])
+  })
+  it('silencio: deja de oír y no vuelve a abrir', () => {
+    oye(); vi.advanceTimersByTime(ESPERA_SI_MS + 10); ultimo().onend?.(); vi.advanceTimersByTime(60_000)
+    expect([fin, Falso.todas.length]).toEqual([['nada'], 1])
+    oye(); ultimo().onerror?.({ error: 'no-speech' }); ultimo().onend?.(); vi.advanceTimersByTime(60_000)
+    expect([fin, Falso.todas.length]).toEqual([['nada', 'nada'], 2])
+  })
+  it('oírse a sí mismo no contesta: sigue esperando el «sí» de la persona', () => {
+    oye(); ultimo().oye(0, 'lo guardo', true, 0.9); vi.advanceTimersByTime(3000)
+    expect(fin).toEqual([])
+    ultimo().oye(1, 'sí', true, 0.9); calla()
+    expect(fin).toEqual(['si'])
+  })
+  it('la tele que no se calla no guarda ni manda nada', () => {
+    oye(); for (let i = 0; i < 40; i++) { ultimo().oye(0, 'sí y en otras noticias '.repeat(i + 1)); vi.advanceTimersByTime(1000) }
+    expect(fin).toEqual(['nada'])
+  })
+  it('iPhone: si no abre sin un toque, lo dice', () => {
+    Falso.truena = true; oye()
+    Falso.truena = false; Falso.mudo = true; oye(); vi.advanceTimersByTime(4100)
+    oye(); ultimo().onerror?.({ error: 'not-allowed' }); oye(); ultimo().onend?.()
+    expect(fin).toEqual(['sin_microfono', 'sin_microfono', 'sin_microfono', 'sin_microfono'])
+  })
+  it('si falla a media respuesta no guarda, y cancelar no avisa nada', () => {
+    oye(); ultimo().oye(0, 'sí', true, 0.9); ultimo().onerror?.({ error: 'network' })
+    expect(fin).toEqual(['cortado'])
+    const d = oye(); ultimo().oye(0, 'sí', true, 0.9); d.cancel(); vi.advanceTimersByTime(60_000)
+    expect(fin).toEqual(['cortado'])
   })
 })
