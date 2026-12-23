@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Mic, Plus, Square, X } from 'lucide-react'
 import { edgeText, type Edges, type Tabla } from '../../data/bases'
 import { edgesOf, fmtLen, MAX_QTY, toMm, UNIT_LABEL, type CutPiece, type Unit } from '../../data/cutProject'
@@ -8,6 +8,9 @@ import PiezaDibujo, { SIN_CANTO, type Cantos } from './PiezaDibujo'
 
 /** Una pieza por agregar, en mm. */
 export type Nueva = { n: string; l: number; a: number; q: number; cantos: Cantos; /** Su tablero y cómo va en la hoja, si viene de un mueble o de una obra. */ mat?: Tabla; giro?: CutPiece['giro']; lock?: boolean; material?: string; /** Es un fondo: sin grueso, va en el delgado. */ fondo?: boolean; mdf?: boolean; ranura?: boolean; fiel?: boolean; duda?: string }
+
+/** Lo que se lleva escrito en la caja y todavía no entra a la lista. */
+export type Pendiente = { texto: string; una: { l: string; a: string; q: string; n: string }; cantos: Cantos; repite: boolean }
 
 const UNIDAD: Record<Unit, 'mm' | 'cm' | 'pulgada'> = { mm: 'mm', cm: 'cm', in: 'pulgada' }
 const num = (s: string) => parseFloat(s.replace(',', '.')) || 0
@@ -45,11 +48,13 @@ export function VistaPrevia({ titulo, filas, malas = [], unidad, onAgregar, onCa
 }
 
 /** Meter piezas: pegar, dictar o escribir la lista (con vista previa), o una por una sin que se cierre el teclado. */
-export default function Captura({ unidad, veta, materiales, actual, onAgregar }: { unidad: Unit; /** El material va con veta. */ veta?: boolean; /** Los materiales de la lista (uno por renglón) y el escogido. */ materiales?: string; actual?: string; onAgregar: (f: Nueva[]) => void }) {
-  const [texto, setTexto] = useState('')
-  const [una, setUna] = useState({ l: '', a: '', q: '', n: '' })
-  const [cantos, setCantos] = useState<Cantos>(SIN_CANTO)
-  const [repite, setRepite] = useState(false)
+export default function Captura({ unidad, veta, materiales, actual, pendiente, onAgregar }: { /** Lo escrito y sin agregar, para que siga ahí si la caja se quita un momento (al ver «Mis despieces»). */ pendiente?: { current: Pendiente | undefined }; unidad: Unit; /** El material va con veta. */ veta?: boolean; /** Los materiales de la lista (uno por renglón) y el escogido. */ materiales?: string; actual?: string; onAgregar: (f: Nueva[]) => void }) {
+  const [habia] = useState(() => pendiente?.current)
+  const [texto, setTexto] = useState(habia?.texto ?? '')
+  const [una, setUna] = useState(habia?.una ?? { l: '', a: '', q: '', n: '' })
+  const [cantos, setCantos] = useState<Cantos>(habia?.cantos ?? SIN_CANTO)
+  const [repite, setRepite] = useState(habia?.repite ?? false)
+  useEffect(() => { if (pendiente) pendiente.current = { texto, una, cantos, repite } }, [pendiente, texto, una, cantos, repite])
   const [error, setError] = useState('')
   const [campo, setCampo] = useState<'l' | 'a' | 'q' | 'n'>('l')
   const refs = { l: useRef<HTMLInputElement>(null), a: useRef<HTMLInputElement>(null), q: useRef<HTMLInputElement>(null), n: useRef<HTMLInputElement>(null) }

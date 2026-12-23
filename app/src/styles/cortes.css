@@ -5,6 +5,24 @@
 .cortes-suma { display: grid; min-width: 0; }
 .cortes-suma strong { font-size: var(--fs-base); line-height: 1.25; }
 .cortes-fijo .btn { flex: none; min-height: var(--tap); }
+.despiece-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.despiece-top h1 { margin: 0; }
+.despiece-top .btn, .despiece-renombra .btn { min-height: var(--tap); }
+.despiece-nombre { display: grid; gap: var(--sp-1); }
+.despiece-nombre input { width: 100%; font-weight: 600; }
+.despiece-nombre a { display: inline-block; font-weight: 600; }
+.despiece-error { color: var(--bad-ink); }
+.despiece-corta { display: grid; gap: var(--sp-2); }
+.despiece-obra { margin: 0; }
+.mis-despieces { list-style: none; margin: 0; padding: 0; }
+.mis-despieces li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1); padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
+.mis-despieces li:first-child { border-top: 0; }
+.despiece-abre { display: grid; min-height: var(--tap); padding: var(--sp-1) 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.despiece-abre strong { overflow-wrap: anywhere; }
+.despiece-va { display: flex; align-items: center; gap: var(--sp-1); color: var(--sale); font-weight: 600; }
+.despiece-hace { display: flex; }
+.despiece-renombra { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); }
+@media (max-width: 480px) { .mis-despieces li { grid-template-columns: minmax(0, 1fr); } .despiece-hace { justify-content: flex-end; } }
 .corte-vuelta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 
 .cortes, .cortes-lista, .cortes-hojas { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-content: start; }

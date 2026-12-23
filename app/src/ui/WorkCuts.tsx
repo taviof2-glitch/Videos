@@ -59,22 +59,33 @@ function sigue(id: string, sheet: CutSheet, isCut: (no: number) => boolean): num
 }
 
 /** Qué se hace en este corte, sin palabras de más. */
-function dice(c: Corte): string {
+function dice(c: Corte, fmt: (mm: number) => string, unidad: string): string {
   if (c.tipo === 'refila') return c.guia > 0 ? 'Quítale esto a cada una de las 4 orillas de la hoja, para que quede derecha.' : c.texto
   const t = c.trozo, v = c.sentido === 'ancho', corta = c.tipo === 'ajuste' ? 'rebaja la orilla' : v ? 'corta atravesado' : 'corta a lo largo'
-  return `${c.circular ? 'Con la sierra circular' : 'En la sierra de mesa'}: toma el pedazo de ${mm(t.w)} × ${mm(t.h)} mm y ${corta}, por la línea roja.`
+  return `${c.circular ? 'Con la sierra circular' : 'En la sierra de mesa'}: toma el pedazo de ${fmt(mm(t.w))} × ${fmt(mm(t.h))} ${unidad} y ${corta}, por la línea roja.`
 }
 
 /**
  * Cortes guiados a pantalla completa: uno por uno, desde el refilado, con la medida de la guía en grande. «Listo» marca las
  * piezas que salen con ese corte. Todo cabe en un teléfono sin deslizar.
  */
-export function CortesGuiados({ item, data, sheets, start, onClose }: { item: JobItem; data: ShopData; sheets: CutSheet[]; /** Hoja con la que se abre. */ start?: number; onClose: () => void }) {
-  const { job } = item
-  const isCut = (no: number) => stateOf(job, no) >= 1
+export function CortesGuiados({ item, data, ...o }: { item: JobItem; data: ShopData; sheets: CutSheet[]; /** Hoja con la que se abre. */ start?: number; onClose: () => void }) {
+  return <PasoAPaso {...o} id={item.id} isCut={(no) => stateOf(item.job, no) >= 1} marca={(nos, ya) => setPieceStates(item.id, nos, ya ? 1 : 0, data)} fin="Ya puedes pasar la obra a armado." />
+}
+type Guiado = {
+  /** De qué obra o despiece son, para acordarse del corte en que se quedó. */ id: string
+  sheets: CutSheet[]; start?: number; onClose: () => void
+  isCut: (no: number) => boolean
+  /** Marca (o desmarca) esas piezas; dice qué pasó con los retazos. */ marca: (nos: number[], ya: boolean) => Promise<SobraAviso | undefined>
+  /** Qué sigue cuando ya se cortó todo. */ fin: string
+  /** En un despiece suelto las piezas no llevan número de etiqueta: se conocen por su letra. */ suelto?: boolean
+  fmt?: (mm: number) => string; unidad?: string
+}
+/** Lo mismo para una obra que para un despiece suelto: cada quien dice cómo se marcan sus piezas. */
+export function PasoAPaso({ id, sheets, start, onClose, isCut, marca, fin: alFinal, suelto, fmt = String, unidad = 'mm' }: Guiado) {
   const [at, setAt] = useState(() => {
     const s = start ?? Math.max(0, sheets.findIndex((x) => x.steps.some((p) => !isCut(p.no))))
-    return { s, n: sheets[s] ? sigue(item.id, sheets[s], isCut) : 0 }
+    return { s, n: sheets[s] ? sigue(id, sheets[s], isCut) : 0 }
   })
   const [undo, setUndo] = useState<{ nos: number[]; at: typeof at; /** Lo que pasó con los retazos al marcarlas. */ sobra?: SobraAviso }>()
   const [fin, setFin] = useState(false)
@@ -85,7 +96,7 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
   useOverlay(true, onClose, box)
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(undefined), 6000); return () => clearTimeout(t) }, [undo])
   const sheet = sheets[Math.min(at.s, sheets.length - 1)], saw = sheet?.saw ?? [], n = Math.min(at.n, Math.max(0, saw.length - 1)), c = saw[n]
-  const go = (s: number, k: number) => { setFin(false); setAt({ s, n: k }); if (sheets[s]) guardaLugar(item.id, sheets[s], k) }
+  const go = (s: number, k: number) => { setFin(false); setAt({ s, n: k }); if (sheets[s]) guardaLugar(id, sheets[s], k) }
   const back = () => { if (n > 0) go(at.s, n - 1); else if (at.s > 0) go(at.s - 1, Math.max(0, (sheets[at.s - 1].saw?.length ?? 1) - 1)) }
   const next = (hechas: number[] = []) => {
     if (n < saw.length - 1) return go(at.s, n + 1)
@@ -93,21 +104,21 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
     const libre = (s: CutSheet) => s.steps.some((p) => !ya(p.no))
     const after = sheets.findIndex((s, i) => i > at.s && libre(s)), otra = after >= 0 ? after : sheets.findIndex(libre)
     if (otra < 0) return setFin(true)
-    go(otra, sigue(item.id, sheets[otra], ya))
+    go(otra, sigue(id, sheets[otra], ya))
   }
   const listo = async () => {
     if (!c || busy) return
     const nos = c.salen.filter((no) => !isCut(no))
     setBusy(true); setErr('')
     try {
-      const sobra = await setPieceStates(item.id, nos, 1, data)
+      const sobra = await marca(nos, true)
       setUndo(nos.length ? { nos, at, sobra } : undefined)
       next(nos)
     } catch (e) { setErr(explicar(e, 'guardar el corte')) } finally { setBusy(false) }
   }
   const deshacer = async () => {
     if (!undo) return
-    try { await setPieceStates(item.id, undo.nos, 0, data); go(undo.at.s, undo.at.n); setUndo(undefined) } catch (e) { setErr(explicar(e, 'deshacer')) }
+    try { await marca(undo.nos, false); go(undo.at.s, undo.at.n); setUndo(undefined) } catch (e) { setErr(explicar(e, 'deshacer')) }
   }
   const cmds = useRef({ listo, back })
   useEffect(() => { cmds.current = { listo, back } })
@@ -137,19 +148,19 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
       </header>
       <div className="wm-bar" aria-hidden><i style={{ width: `${total ? (made / total) * 100 : 0}%` }} /></div>
       {fin ? (
-        <div className="guiado-fin"><Check aria-hidden /><strong>Todo cortado</strong><p>Ya puedes pasar la obra a armado.</p></div>
+        <div className="guiado-fin"><Check aria-hidden /><strong>Todo cortado</strong><p>{alFinal}</p></div>
       ) : (
         <>
           <div className="guiado-map"><SheetMap sheet={sheet} corte={c} done={isCut} /></div>
           <div className="guiado-guia" aria-live="polite">
             <small>{c.guia <= 0 ? 'Esta hoja' : c.tipo === 'refila' ? 'Refila las 4 orillas' : c.misma ? 'La guía se queda en' : c.circular ? 'Mide desde la orilla azul' : 'Pon la guía a'}</small>
-            <div className="cut-size">{c.guia > 0 ? <>{c.guia} <small>mm</small></> : 'Completa'}</div>
-            <p>{dice(c)}</p>
+            <div className="cut-size">{c.guia > 0 ? <>{fmt(c.guia)} <small>{unidad}</small></> : 'Completa'}</div>
+            <p>{dice(c, fmt, unidad)}</p>
           </div>
           <div className="guiado-sale">
             {salen.length ? <>
               <small>{ya ? 'Ya cortadas' : salen.length === 1 ? 'Con este corte sale' : `Con este corte salen ${salen.length}`}</small>
-              <ul>{salen.map((s) => <li key={s.no}><strong className="piece-code">{s.code}</strong><span>{s.name}<small>#{s.no} · {s.edges === 'Sin canto' || s.edges === 'Fondo 3 mm' ? s.edges : `Canto: ${s.edges}`}</small></span><b>{s.l} × {s.a}</b></li>)}</ul>
+              <ul>{salen.map((s) => <li key={s.no}><strong className="piece-code">{s.code}</strong><span>{s.name}<small>{!suelto && `#${s.no} · `}{s.edges === 'Sin canto' || s.edges === 'Fondo 3 mm' ? s.edges : `Canto: ${s.edges}`}</small></span><b>{fmt(s.l)} × {fmt(s.a)}</b></li>)}</ul>
             </> : <small>Todavía no sale ninguna pieza: el pedazo se sigue cortando.</small>}
           </div>
         </>
@@ -157,7 +168,7 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
       {err && <p className="error" role="alert">{err}</p>}
       {/* Un solo aviso con un solo «Deshacer»: al quitar la marca también salen los retazos que dejó esa hoja. */}
       {fin ? <SobrantesAviso dentro /> : !undo && <SobrantesAviso dentro sinGuardar />}
-      {undo && !fin && <p className="notice ok cut-undo" role="status"><span>Marcada{undo.nos.length > 1 ? 's' : ''} {undo.nos.map((x) => `#${x}`).join(', ')}{undo.sobra && `. ${sobrasText(undo.sobra)}`}</span><button type="button" className="btn ghost small" onClick={() => void deshacer()}>Deshacer</button></p>}
+      {undo && !fin && <p className="notice ok cut-undo" role="status"><span>Marcada{undo.nos.length > 1 ? 's' : ''} {suelto ? [...new Set(undo.nos.map((x) => sheets.flatMap((s) => s.steps).find((s) => s.no === x)?.code))].join(', ') : undo.nos.map((x) => `#${x}`).join(', ')}{undo.sobra && `. ${sobrasText(undo.sobra)}`}</span><button type="button" className="btn ghost small" onClick={() => void deshacer()}>Deshacer</button></p>}
       <footer>
         {fin ? <button type="button" className="btn primary big-btn" onClick={onClose}>Terminar</button> : <>
           <button type="button" className="btn ghost" aria-label="Corte anterior" disabled={at.s === 0 && n === 0} onClick={back}><ChevronLeft aria-hidden /></button>

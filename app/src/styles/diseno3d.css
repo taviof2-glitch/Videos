@@ -6,7 +6,7 @@
 /* El de los retazos que se guardan solos; en los cortes guiados va dentro de la pantalla para no tapar «Listo». */
 .sobras-aviso .link { flex: none; min-height: var(--tap); min-width: var(--tap); justify-content: center; display: inline-flex; align-items: center; color: var(--gold-hi); }
 /* Si hay otro aviso abajo, este espera a que se quite: dura más. */
-body:has(.guiado) .sobras-aviso, body:has(.toast:not(.sobras-aviso)) .sobras-aviso { display: none; }
+body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast:not(.sobras-aviso)) .sobras-aviso { display: none; }
 #retazos { scroll-margin-top: calc(var(--topbar-h, 64px) + var(--sp-3)); }
 /* Aviso de tope debajo de un campo de número (ui/NumField). */
 .num-note { color: var(--warn-ink); font-weight: 600; }

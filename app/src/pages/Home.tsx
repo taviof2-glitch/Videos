@@ -35,7 +35,7 @@ import { InstallBanner } from '../ui/install'
 import { type LucideIcon, Banknote, MessageCircle, CalendarDays, ArrowDown, ArrowUp, CalendarClock, ChartLine, Hammer, ChevronRight, FileText, HardDriveDownload, Inbox, Minus, PartyPopper, Plus, ShoppingCart, TriangleAlert, Wrench, Zap } from 'lucide-react'
 
 // Lo que sale en «Lo que más usas» mientras no haya uso guardado. Cotizador y Obras no: ya tienen su botón arriba.
-const FIRST_USED = ['/material-necesario', '/cotizaciones', '/plan', '/agenda', '/clientes', '/modo-taller', '/herramientas', '/inventario']
+const FIRST_USED = ['/material-necesario', '/cotizaciones', '/cortes', '/plan', '/agenda', '/clientes', '/modo-taller', '/herramientas', '/inventario']
 const HAS_BUTTON = ['/cotizador', '/obras']
 
 /** De aquí se abre el formulario: su flecha regresa a Inicio. */

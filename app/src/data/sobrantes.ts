@@ -2,6 +2,7 @@
 // pasó de «En corte»), y salen si se le quita la marca. Si la hoja era un retazo, ese retazo sale. Todo va en la misma
 // transacción que la marca, y cada obra anota lo que dejó cada hoja (`QuoteJob.sobras`): nada se guarda dos veces.
 import { avisaSobrantes, type SobraAviso } from './avisoSobrantes'
+import type { CutProject } from './cutProject'
 import { baseTitle, baseTitleMm, tablaBase, tablaKey, tablerosDe, type Tabla } from './bases'
 import { projectTitle } from './cutlist'
 import { db } from './db'
@@ -59,7 +60,7 @@ export function colorDeHoja(b: Business, q: Quote | undefined, job: QuoteJob | u
   return c || (tipo === 'mdf' ? 'MDF' : nombre.charAt(0).toUpperCase() + nombre.slice(1))
 }
 
-type Obra = { id: string; businessId: string; q?: Quote; job: QuoteJob; title: string; hint: string }
+type Obra = { id: string; businessId: string; q?: Quote; job: QuoteJob; title: string; hint: string; /** De un despiece suelto: el color y el grueso de cada hoja. */ hojas?: Map<string, HojaSuelta> }
 /** La obra como está guardada, con lo mismo que ven las pantallas para sacar su despiece. */
 async function obraDe(id: string): Promise<Obra | undefined> {
   const conPista = async (q: Quote) => [q.title, ...(q.quoter ? [] : (await db.quoteItem.where('quoteId').equals(q.id).toArray()).map((i) => i.name))].join(' · ')
@@ -72,7 +73,7 @@ async function obraDe(id: string): Promise<Obra | undefined> {
   return t.job && { id: t.id, businessId: t.businessId, q: src, job: t.job, title: t.concept || src?.title || 'Venta', hint: src ? await conPista(src) : (t.concept ?? '') }
 }
 
-type Hojas = { todas: Map<string, CutSheet>; cortadas: Set<string>; plan?: ReturnType<typeof cutPlan> }
+type Hojas = { todas: Map<string, CutSheet>; cortadas: Set<string>; plan?: Pick<ReturnType<typeof cutPlan>, 'sheets' | 'tablaDe' | 'gruesos'> }
 /** Las hojas de la obra y cuáles ya están cortadas. Un despiece propuesto que nadie ha usado no cuenta: no se sabe qué se cortó. */
 function hojasDe(o: Obra, b: Business): Hojas {
   const marcas = Object.values(o.job.pieceState ?? {}).some((x) => x >= 1), fin = pasada(o.job)
@@ -329,8 +330,8 @@ function cuadra(b: Business, luego: Obra, { B, nuevas, perdidas }: Cambio, otras
     if (sale) { list = list.filter((o) => o !== sale); aviso.usados++ }
     const rs = clavesDe(restosDe(s, !!(suyo?.veta ?? de?.veta) && s.l === suyo?.l))
     ya = conTapa(recuerda({ list, sobras, suyas: otras.suyas, todas: B.todas }, k, ya, rs), rs)
-    const color = !rs.length ? '' : de?.color || suyo?.color || colorDeHoja(b, luego.q, luego.job, s, plan.sheets.flatMap((x) => x.mat ?? []))
-    const esp = de?.esp ?? (fondo ? 3 : (s.mat?.esp ?? plan.gruesos[0]))
+    const color = !rs.length ? '' : de?.color || suyo?.color || luego.hojas?.get(k)?.color || colorDeHoja(b, luego.q, luego.job, s, plan.sheets.flatMap((x) => x.mat ?? []))
+    const esp = de?.esp ?? luego.hojas?.get(k)?.esp ?? (fondo ? 3 : (s.mat?.esp ?? plan.gruesos[0]))
     // Los que la tarjeta guardó de más (cambiaron las piezas antes de cortar) salen.
     const sobran = (ya?.ids ?? []).filter((i) => !rs.some((r) => r.k === i.k)), fuera = new Set(viejos ? [] : sobran.filter((i) => !i.mio && !ocupados.has(i.id)).map((i) => i.id))
     list = list.filter((o) => !fuera.has(o.id)); for (const i of fuera) sueltos.add(i)
@@ -370,11 +371,12 @@ async function guarda(b: Business, list: Offcut[], at: string, sueltos: string[]
  * quedaron cortadas y quita los de las que dejaron de estarlo. Solo cuenta lo que cambia: una obra que ya iba adelantada no
  * vacía sus sobrantes de antes. `retazos`: los que la lista de cortes ya había guardado a mano.
  */
-export async function conSobrantes(id: string, cambio: () => Promise<void>, retazos?: string[]): Promise<SobraAviso | undefined> {
-  const aviso = await db.transaction('rw', [db.business, db.quote, db.txn, db.quoteItem, db.outbox], async () => {
+export async function conSobrantes(id: string, cambio: () => Promise<void>, retazos?: string[], suelto?: DeLista): Promise<SobraAviso | undefined> {
+  const aviso = await db.transaction('rw', [db.business, db.quote, db.txn, db.quoteItem, db.outbox, ...(suelto ? [db.doc] : [])], async () => {
     const antes = await obraDe(id)
     await cambio()
-    if (antes && retazos?.length) await apunta(id, antes.businessId, retazos)
+    const deSuelto = antes && suelto ? await pasaDeLista(id, suelto) : []
+    if (antes && (retazos?.length || deSuelto.length)) await apunta(id, antes.businessId, [...(retazos ?? []), ...deSuelto])
     const luego = antes && (await obraDe(id)), b = luego && (await db.business.get(luego.businessId))
     if (!antes || !luego || !b) return undefined
     const at = new Date().toISOString()
@@ -401,7 +403,7 @@ async function apunta(id: string, businessId: string, retazos: string[], fuera: 
   // La lista estaba ligada a otra obra: esa ya no los espera.
   for (const otra of new Set(son.flatMap((o) => (o.job && o.job !== id ? [o.job] : [])))) await olvida(otra, son.map((o) => o.id))
   if (son.some((o) => o.job !== id)) await guarda(b, list.map((o) => (son.includes(o) ? { ...o, job: id } : o)), new Date().toISOString())
-  await mutateJob(id, (j) => ({ ...j, yaRetazos: [...(j.yaRetazos ?? []).filter((x) => !retazos.includes(x.id) && !fuera.includes(x.id)), ...son.map(({ id: i, l, a, kind }) => ({ id: i, l, a, kind }))] }))
+  await mutateJob(id, (j) => ({ ...j, yaRetazos: [...(j.yaRetazos ?? []).filter((x) => !son.some((o) => o.id === x.id) && !fuera.includes(x.id)), ...son.map(({ id: i, l, a, kind }) => ({ id: i, l, a, kind }))] }))
 }
 async function olvida(id: string, retazos: string[]) {
   if ((await obraDe(id))?.job.yaRetazos?.some((o) => retazos.includes(o.id))) await mutateJob(id, (j) => ({ ...j, yaRetazos: j.yaRetazos?.filter((o) => !retazos.includes(o.id)) }))
@@ -413,10 +415,13 @@ export const apuntaRetazos = (jobId: string, businessId: string, ids: string[]):
  * «Guardar retazos» de la lista de cortes: cambia los que esa lista ya había guardado (`antes`) por los de ahora, sin repetir ni
  * quitar los que una obra ya hizo suyos al cortarse. `jobId`: la obra a la que está ligada. `ids`: los que quedan de la lista.
  */
-export async function guardaDeLista(businessId: string, jobId: string | undefined, drafts: OffcutDraft[], antes: string[] = []): Promise<{ nuevos: Offcut[]; ids: string[] }> {
-  return db.transaction('rw', [db.business, db.quote, db.txn, db.quoteItem, db.outbox], async () => {
-    const o = jobId ? await obraDe(jobId) : undefined, suyas = o ? (await vecinas(businessId, o.id)).suyas : new Set<string>(), list = listOffcuts((await db.business.get(businessId)) ?? {})
+export async function guardaDeLista(businessId: string, jobId: string | undefined, drafts: OffcutDraft[], antes: string[] = [], /** El despiece suelto, si no es de una obra: lo que ya guardaron sus hojas no se repite. */ lista?: Pick<Suelto, 'id' | 'sobras' | 'usados'>): Promise<{ nuevos: Offcut[]; ids: string[] }> {
+  return db.transaction('rw', [db.business, db.quote, db.txn, db.quoteItem, db.outbox, db.doc], async () => {
+    const o = (jobId ? await obraDe(jobId) : undefined) ?? (lista && { id: lista.id, job: comoObra(lista) }), suyas = o ? (await vecinas(businessId, o.id)).suyas : new Set<string>(), list = listOffcuts((await db.business.get(businessId)) ?? {})
     const anotados = new Set(Object.values(o?.job.sobras ?? {}).flatMap((s) => (s.ids ?? []).map((i) => i.id))), quedan = list.filter((x) => x.hoja && antes.includes(x.id)).map((x) => x.id)
+    const suelto = lista && !(o && 'businessId' in o) ? await filaDe(lista.id) : undefined
+    // Los que este despiece ya había guardado y se usaron o se borraron.
+    const idos = (suelto?.data.yaRetazos ?? []).filter((x) => !list.some((y) => y.id === x.id)), usados = [...idos]
     // Los que ya están: los de una hoja cortada que la obra no recuerda y los que otra lista de esta obra ya guardó.
     const hay = list.filter((x) => !anotados.has(x.id) && (x.hoja ? antes.includes(x.id) || suyas.has(x.job ?? '') : !antes.includes(x.id) && suyas.has(x.job ?? '')))
     const faltan = sinGuardados(drafts, o?.job, (d) => d.kind).filter((d) => {
@@ -424,12 +429,18 @@ export async function guardaDeLista(businessId: string, jobId: string | undefine
       if (i < 0) return true
       quedan.push(...hay.splice(i, 1).map((x) => x.id))
       return false
-    })
+    }).filter((d) => { const i = usados.findIndex((x) => x.kind === d.kind && mide(x, Math.floor(d.l), Math.floor(d.a))); if (i >= 0) usados.splice(i, 1); return i < 0 })
     const salen = list.filter((x) => antes.includes(x.id) && !x.hoja)
     const nuevos = await saveOffcuts(businessId, faltan, antes)
     for (const otra of new Set(salen.flatMap((x) => (x.job && x.job !== o?.id ? [x.job] : [])))) await olvida(otra, antes)
-    if (o) await apunta(o.id, businessId, nuevos.map((x) => x.id), antes)
-    return { nuevos, ids: [...new Set([...quedan, ...nuevos.map((x) => x.id)])] }
+    const ids = [...new Set([...quedan, ...nuevos.map((x) => x.id)])]
+    if (suelto) {
+      // El despiece anota sus medidas, como la obra: el que después se use o se borre no regresa al cortar su hoja.
+      const son = listOffcuts((await db.business.get(businessId)) ?? {}).filter((x) => ids.includes(x.id) && !x.hoja).map(({ id, l, a, kind }) => ({ id, l, a, kind }))
+      await db.doc.update(suelto.id, { data: { ...suelto.data, yaRetazos: [...idos, ...son] }, updatedAt: new Date().toISOString() })
+    }
+    if (o && 'businessId' in o) await apunta(o.id, businessId, nuevos.map((x) => x.id), antes)
+    return { nuevos, ids }
   })
 }
 
@@ -441,8 +452,8 @@ export function sinGuardados<T extends { l: number; a: number }>(drafts: T[], jo
 
 /** «Deshacer» del aviso: esos sobrantes (`solo`, los que dijo el aviso) salen de la retacera y ya no regresan solos. Los guardados a mano se quedan. Las piezas siguen marcadas. */
 export async function deshacerSobrantes(id: string, hojas: string[], solo?: string[]): Promise<number> {
-  return db.transaction('rw', [db.business, db.quote, db.txn, db.quoteItem, db.outbox], async () => {
-    const o = await obraDe(id), b = o && (await db.business.get(o.businessId))
+  return db.transaction('rw', [db.business, db.quote, db.txn, db.quoteItem, db.outbox, db.doc], async () => {
+    const deObra = await obraDe(id), fila = deObra ? undefined : await filaDe(id), o = deObra ?? (fila && { id, businessId: fila.businessId, job: comoObra(fila.data) }), b = o && (await db.business.get(o.businessId))
     if (!o || !b) return 0
     const { ocupados } = await vecinas(b.id, o.id), suyos = escogidos(o.job), sobras = { ...o.job.sobras }, fuera = new Set<string>()
     for (const h of hojas) {
@@ -453,9 +464,119 @@ export async function deshacerSobrantes(id: string, hojas: string[], solo?: stri
     }
     const list = listOffcuts(b), quedan = list.filter((x) => !fuera.has(x.id))
     if (quedan.length !== list.length) await guarda(b, quedan, new Date().toISOString())
-    await mutateJob(id, (j) => ({ ...j, sobras }))
+    if (fila) await db.doc.update(fila.id, { data: { ...fila.data, sobras }, updatedAt: new Date().toISOString() })
+    else await mutateJob(id, (j) => ({ ...j, sobras }))
     return list.length - quedan.length
   })
+}
+
+// ── Despieces sueltos (sin obra) ────────────────────────────────────────────────────────────────────────────────────
+/** Lo que un despiece anota de sus sobrantes, igual que una obra. `usados`: los de la retacera que lleva en sus hojas. `retazos`: los que guardó a mano. */
+export type Suelto = Pick<CutProject, 'id'> & { sobras?: QuoteJob['sobras']; usados?: JobOffcut[]; retazos?: string[]; /** De esos, los que todavía no son de una hoja cortada, con su medida: así se sabe cuál falta porque ya se usó. */ yaRetazos?: QuoteJob['yaRetazos']; obra?: string }
+/** En un despiece cada material es su propio tablero, aunque se llamen igual. */
+export const matSuelto = (materialId: string): Tabla => ({ t: materialId, esp: 0 })
+export const tablaSuelta = (materialId: string) => tablaKey(matSuelto(materialId))
+/** Una hoja a la que ya se le cortó algo. `completa`: ya no le falta ninguna pieza. */
+export type HojaSuelta = { k: string; completa: boolean; hoja: CutSheet; color: string; esp: number }
+/** El despiece suelto que se guarda en una obra. `hojas`: las que ya se cortaron, con su clave allá y su dibujo. */
+export type DeLista = { id: string; hojas: { k: string; hoja: Pick<CutSheet, 'l' | 'a' | 'steps'>; /** La clave de su tablero en la obra. */ mat?: string }[] }
+const comoObra = (l: Pick<Suelto, 'sobras' | 'usados'>): QuoteJob => ({ stage: 'corte', sobras: l.sobras, ...(l.usados?.length && { useOffcuts: l.usados }) }) as QuoteJob
+/** La fila del despiece guardado; si se borró y se recuperó, la de su copia. */
+export async function filaDe(id: string) {
+  let d = await db.doc.get(id)
+  if (d?.deletedAt) {
+    const todas = await db.doc.where({ businessId: d.businessId, kind: 'cutProject' }).toArray()
+    for (let n = 0; d?.deletedAt && n < 50; n++) { const de: string = d.id; d = todas.find((x) => x.restoredFrom === de && !x.deletedAt) ?? todas.find((x) => x.restoredFrom === de) }
+  }
+  return d && !d.deletedAt && d.kind === 'cutProject' ? { ...d, data: d.data as Suelto & { updatedAt?: string } & Record<string, unknown> } : undefined
+}
+
+/** Lo que el despiece guardado tiene anotado. */
+export const despieceDe = async <T extends Suelto = Suelto>(id: string): Promise<T | undefined> => { const f = await filaDe(id); return f && ({ ...f.data, id: f.id } as unknown as T) }
+
+/**
+ * Los sobrantes de un despiece suelto, con las mismas reglas que una obra. Compara lo que ya tenía anotado con sus hojas de
+ * ahora: la que se completó guarda los suyos y la que dejó de estarlo los saca. Va dentro de la transacción de quien guarda el
+ * despiece. Nada si no cambió ninguna hoja.
+ */
+export async function cuadraLista(businessId: string, l: Suelto & { title: string }, hojas: HojaSuelta[]): Promise<(Pick<Suelto, 'sobras' | 'usados' | 'yaRetazos'> & { aviso: SobraAviso }) | undefined> {
+  const sobras = l.sobras ?? {}, van = hojas.filter((h) => h.completa), listas = new Set(van.map((h) => h.k))
+  const nuevas = van.filter((h) => !sobras[h.k]?.on && !sobras[h.k]?.antes).map((h) => h.k), perdidas = Object.keys(sobras).filter((k) => sobras[k].on && !listas.has(k))
+  const b = nuevas.length || perdidas.length ? await db.business.get(businessId) : undefined
+  if (!b) return undefined
+  const ya = l.yaRetazos ?? [], a_mano = [...ya, ...listOffcuts(b).filter((o) => l.retazos?.includes(o.id) && !o.hoja && !ya.some((x) => x.id === o.id)).map(({ id, l: x, a, kind }) => ({ id, l: x, a, kind }))]
+  const luego: Obra = { id: l.id, businessId, title: l.title, hint: '', hojas: new Map(hojas.map((h) => [h.k, h])), job: { ...comoObra(l), ...(a_mano.length && { yaRetazos: a_mano }) } }
+  // Las hojas que ya no están cortadas siguen siendo suyas: ninguna otra toma lo que dejaron.
+  const nada: CutSheet = { kind: 'Tablero', index: 0, l: 0, a: 0, usedPct: 0, steps: [], cuts: [], sections: [] }
+  const B: Hojas = { todas: new Map([...Object.keys(sobras).map((k) => [k, nada] as const), ...hojas.map((h) => [h.k, h.hoja] as const)]), cortadas: listas, plan: { sheets: hojas.map((h) => h.hoja), tablaDe: (o) => o.mat, gruesos: [hojas[0]?.esp ?? 15] } }
+  const at = new Date().toISOString(), r = cuadra(b, luego, { A: B, B, nuevas, perdidas }, await vecinas(businessId, l.id, l.title), at), habia = b.offcuts ?? []
+  if (r.list.length !== habia.length || r.list.some((o) => !habia.includes(o))) await guarda(b, r.list, at, r.sueltos)
+  return { sobras: r.job.sobras, usados: r.job.useOffcuts, yaRetazos: r.job.yaRetazos ?? [], aviso: r.aviso }
+}
+
+const dibujo = (s: Pick<CutSheet, 'l' | 'a' | 'steps'>) => `${s.l}x${s.a}:${s.steps.map((p) => [p.x, p.y, p.w, p.h].map((n) => Math.round(n)).join()).sort().join(';')}`
+/**
+ * El despiece se guardó en la obra: lo que dejaron sus hojas pasa a la obra tal cual, así al quedar cortadas allá no se guarda
+ * otra vez ni regresa lo que ya se usó. Regresa los retazos de las hojas que la obra acomodó de otro modo, para que los
+ * reconozca por su medida.
+ */
+async function pasaDeLista(jobId: string, d: DeLista): Promise<string[]> {
+  const fila = await filaDe(d.id), o = await obraDe(jobId), b = o && (await db.business.get(o.businessId))
+  if (!fila || !o || !b) return []
+  const suyas = fila.data.sobras ?? {}, { todas, cortadas } = hojasDe(o, b), libres = [...todas], sobras = { ...o.job.sobras }, sueltos: string[] = []
+  const habia = listOffcuts(b), apartados = new Set([...(await vecinas(b.id, jobId)).ocupados, ...escogidos(o.job)]), ya = (s: SobrasHoja) => !!(s.on || s.antes)
+  let list = habia, usa = o.job.useOffcuts
+  // Primero las cortadas: con hojas iguales, cada una se queda con una que allá también lo esté.
+  for (const [k, s] of Object.entries(suyas).sort(([, x], [, y]) => Number(ya(y)) - Number(ya(x)))) {
+    const h = d.hojas.find((x) => x.k === k), ids = (s.ids ?? []).map((i) => i.id)
+    let at = -1, mejor = -1
+    if (h) for (const [i, [c, x]] of libres.entries()) {
+      if (c[0] !== k[0] || !!x.offcut !== /\|r\d+[a-z]?$/.test(k) || dibujo(x) !== dibujo(h.hoja)) continue
+      const va = (cortadas.has(c) === ya(s) ? 2 : 0) + (h.mat && x.mat && tablaKey(x.mat) === h.mat ? 1 : 0)
+      if (va > mejor) { at = i; mejor = va }
+    }
+    if (at < 0) {
+      list = list.map((x) => { if (!ids.includes(x.id)) return x; const { hoja: _h, ...r } = x; sueltos.push(x.id); return r })
+      continue
+    }
+    const [[suya]] = libres.splice(at, 1), alla = sobras[suya]
+    if (alla?.antes || (alla && s.antes)) continue
+    if (alla) { const r = unaSola(alla, s, list, apartados); list = r.list; sobras[suya] = r.nota }
+    else { const { on: _o, cortada: _c, tarjeta: _t, ...queda } = s; sobras[suya] = queda }
+    const suyos = new Set(sobras[suya].ids?.map((i) => i.id))
+    list = list.map((x) => (ids.includes(x.id) && suyos.has(x.id) ? { ...x, job: jobId, hoja: suya } : x))
+    // El retazo que se cortó ya salió: la obra lo sabe, para regresarlo si se quita la marca.
+    if (s.de && suya.includes('|r')) { let ya = false; usa = usa?.map((x) => { if (ya || x.taken || x.hoja || !mide(x, s.de!.l, s.de!.a)) return x; ya = true; return { ...x, id: s.de!.id, taken: true, hoja: suya } }) }
+  }
+  if (list.length !== habia.length || list.some((x, i) => x !== habia[i])) await guarda(b, list, new Date().toISOString())
+  // Los que se guardaron a mano y ya se usaron: la obra tampoco los vuelve a guardar.
+  const idos = (fila.data.yaRetazos ?? []).filter((x) => !list.some((y) => y.id === x.id))
+  await mutateJob(jobId, (j) => ({ ...j, sobras, ...(usa && { useOffcuts: usa }), ...(idos.length && { yaRetazos: [...(j.yaRetazos ?? []).filter((x) => !idos.some((y) => y.id === x.id)), ...idos] }) }))
+  // Desde aquí la obra lleva la cuenta.
+  await db.doc.update(fila.id, { data: { ...fila.data, obra: jobId, sobras: Object.fromEntries(Object.keys(suyas).map((k) => [k, { antes: true as const }])) }, updatedAt: new Date().toISOString() })
+  return sueltos
+}
+/** La misma hoja se marcó en la obra y en el despiece: cada sobrante es uno solo. Queda el de la obra, salvo que el otro sea guardado a mano o ya esté escogido; el que en alguno de los dos ya se usó, sale. */
+function unaSola(alla: SobrasHoja, s: SobrasHoja, list: Offcut[], apartados: Set<string>): { nota: SobrasHoja; list: Offcut[] } {
+  const ids = [...(alla.ids ?? [])], no = new Set(alla.no), fuera = new Set<string>()
+  const esta = (id: string) => list.some((o) => o.id === id), libre = (i: { id: string; mio?: true }) => !i.mio && !apartados.has(i.id)
+  const usado = (k: string) => {
+    const at = ids.findIndex((i) => i.k === k)
+    if (at >= 0 && esta(ids[at].id)) { if (!libre(ids[at])) return; fuera.add(ids[at].id) }
+    if (at >= 0) ids.splice(at, 1)
+    no.add(k)
+  }
+  for (const k of s.no ?? []) usado(k)
+  for (const i of s.ids ?? []) {
+    const at = ids.findIndex((x) => x.k === i.k)
+    if (at >= 0 && ids[at].id === i.id) continue
+    if (!esta(i.id)) usado(i.k)
+    else if (at < 0 && !no.has(i.k)) ids.push(i)
+    else if (libre(i)) fuera.add(i.id)
+    else if (at >= 0 && esta(ids[at].id) && libre(ids[at])) { fuera.add(ids[at].id); ids[at] = i }
+  }
+  const { no: _n, ...resto } = alla
+  return { nota: { ...resto, ids, ...(no.size && { no: [...no] }), ...(!alla.de && s.de && { de: s.de }) }, list: list.filter((o) => !fuera.has(o.id)) }
 }
 
 /** «Ya los corté»: esos retazos salen de la retacera y la obra lo anota, todo o nada. */
@@ -520,7 +641,7 @@ export function retazosQueSirven(b: Business, o: { quote?: Quote; job: QuoteJob;
 /** Los que son de esta misma obra (o parecen serlo): a ella no se le ofrecen, son lo que sobra de sus propias hojas. */
 export async function retazosPropios(businessId: string, id: string): Promise<Set<string>> {
   const o = await obraDe(id)
-  if (!o) return new Set()
+  if (!o) return new Set(Object.values((await despieceDe(id))?.sobras ?? {}).flatMap((s) => (s.ids ?? []).map((i) => i.id)))
   const v = await vecinas(businessId, o.id, o.title), suyos = new Set([...(o.job.yaRetazos ?? []).map((x) => x.id), ...(o.job.materialUse?.offcutIds ?? [])])
   return new Set(listOffcuts((await db.business.get(businessId)) ?? {}).filter((x) => (x.job ? v.suyas.has(x.job) : suyos.has(x.id) || porNombre(x, o.title, v))).map((x) => x.id))
 }

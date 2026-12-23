@@ -22,7 +22,7 @@ export const MENU: { title: string; color: string; items: MenuItem[] }[] = [
     { to: '/plano', label: 'Plano del cuarto', icon: LayoutDashboard, keywords: 'medidas croquis' },
     { to: '/disenar', label: 'Diseñar mueble 3D', icon: Box, keywords: 'dibujar' },
     { to: '/cocina-3d', label: 'Cocina en 3D', icon: CookingPot, keywords: 'gabinetes' },
-    { to: '/cortes', label: 'Lista de cortes', hint: 'para el proveedor', icon: Scissors, keywords: 'despiece optimizar hojas tableros' },
+    { to: '/cortes', label: 'Despiece', hint: 'desde cero o de una obra', icon: Scissors, keywords: 'lista de cortes despieces piezas optimizar hojas tableros proveedor' },
   ] },
   { title: 'Obras y taller', color: 'c-indigo', items: [
     { to: '/obras', label: 'Obras', icon: Hammer, keywords: 'trabajos proyectos entregas' },
