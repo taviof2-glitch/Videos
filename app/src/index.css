@@ -460,6 +460,8 @@ a.alert:active { transform: scale(.985); }
 .picker button { all: unset; display: flex; justify-content: space-between; gap: var(--sp-2); width: 100%; cursor: pointer; }
 .cart { list-style: none; margin: 0; padding: 0; }
 .cart > li { display: grid; gap: var(--sp-2); }
+.cart > li > .row-between { flex-wrap: nowrap; align-items: flex-start; }
+.cart > li > .row-between > strong { min-width: 0; overflow-wrap: anywhere; }
 /* Renglones con varios datos o campos dentro de una tarjeta: los separa una línea fina, no una caja gris. */
 .cart > li, .variant-list > li, .quoter-saved > li, .payroll-rows > li, .att-today > li { padding: 1rem 0; border-bottom: 1px solid var(--line); }
 :is(.cart, .variant-list, .quoter-saved, .payroll-rows, .att-today) > li:first-child { padding-top: .25rem; }
