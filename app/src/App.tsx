@@ -1,3 +1,4 @@
+import SobrantesAviso from './ui/SobrantesAviso'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
@@ -195,6 +196,7 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes></Suspense></ErrorBoundary>
+    <SobrantesAviso />
     </ActorContext.Provider>
   )
 }

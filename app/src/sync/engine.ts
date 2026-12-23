@@ -6,10 +6,11 @@ import Dexie from 'dexie'
 import { db as appDb, type AppDB } from '../data/db'
 import { editUnseen, mergeEdits, mergeStaleQuote, paidTwice, staleQuote, staleSale } from '../data/edits'
 import { keepJob, keepSale } from '../data/jobs'
+import { juntaRetacera } from '../data/offcuts'
 import { roundQty } from '../data/quantity'
 import { settlePairs, stockWatchKey } from '../data/salePair'
 import { invoiceLocked, lineKey } from '../data/transactions'
-import type { ProductVariant, Quote, StockMovement, Transaction, TransactionItem } from '../data/types'
+import type { Business, ProductVariant, Quote, StockMovement, Transaction, TransactionItem } from '../data/types'
 import { diag } from './diag'
 import { markRemote } from './outbox'
 import { type PhotoStore, syncPhotos } from './photos'
@@ -319,6 +320,13 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         const local = (await table.get(r.id)) as Data | undefined
         const remoteAt = r.data?.updatedAt as string | undefined
         const two = r.tbl === 'quote' || r.tbl === 'txn' ? r.tbl : undefined
+        if (local && r.data && r.tbl === 'business') {
+          // Los retazos que cada teléfono guardó solo al cortar se juntan. Si aquí no falta subir nada más, lo demás es lo de allá.
+          const mine = local as unknown as Business, theirs = r.data as unknown as Business, solo = !!mine.retazosAt && mine.retazosAt === mine.updatedAt
+          const { cambia: _c, ...junta } = solo ? juntaRetacera(theirs, mine) : juntaRetacera(mine, theirs)
+          await table.put(solo ? { ...theirs, ...junta, updatedAt: mine.updatedAt, retazosAt: mine.retazosAt } : { ...mine, ...junta })
+          if (solo) continue // no se perdió nada de allá
+        }
         const merged = local && r.data && two && (retry && two === 'quote' ? mergeStaleQuote(local, r.data) : mergeEdits(two, local, r.data, two === 'quote' || !(await db.payment.where({ transactionId: r.id }).filter((p) => !p.deletedAt).count()))) || {}
         if (local && r.data && two === 'txn' && ((merged.took === 'paid' && (paidTwice(local, r.data) || lostEdit(local as unknown as Transaction, r.data))) || (merged.lines && await otherLines(db, local as unknown as Transaction, merged.row as unknown as Transaction, merged.lines)))) noteClash('txn', r.id, r.data, true)
         else if (local && r.data && retry && (two === 'quote' ? 'clash' in merged && merged.clash : paidTwice(local, r.data) || lostEdit(r.data as unknown as Transaction, local))) noteClash(r.tbl, r.id, local)
@@ -351,6 +359,13 @@ async function applyPage(db: AppDB, businessId: string, rows: PullRow[]) {
         const existing = (await table.get(r.id)) as Data | undefined
         data = { ...data }
         for (const f of local) data[f] = existing?.[f] ?? (r.tbl === 'product' && f === 'photos' ? [] : undefined)
+      }
+      const antes = r.tbl === 'business' && data ? ((await table.get(r.id)) as unknown as Business | undefined) : undefined
+      if (antes) {
+        // El otro teléfono subió su copia sin los retazos que se guardaron aquí: se juntan y se vuelve a subir.
+        const { cambia, ...junta } = juntaRetacera(data as unknown as Business, antes)
+        data = { ...data, ...junta, ...(cambia && { retazosAt: data.updatedAt }) }
+        if (cambia) await db.outbox.add({ tbl: 'business', rowId: r.id })
       }
       await table.put(data)
       if (r.tbl === 'product') touched.add(r.id)

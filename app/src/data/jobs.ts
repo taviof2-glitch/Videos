@@ -7,6 +7,7 @@ import { jobKey, unsettled } from './jobState'
 import { listQuotes } from './quotes'
 import { softTitle } from './reminder'
 import { stableKey } from './stableKey'
+import type { SobraAviso } from './avisoSobrantes'
 import { quoteOfSale } from './transactions'
 import { docNumber, everSynced } from './folio'
 import type { Business, JobStage, Quote, QuoteJob, Transaction } from './types'
@@ -204,14 +205,21 @@ export async function mutateJob(id: string, fn: (job: QuoteJob) => QuoteJob): Pr
   await patchJob(id, (h) => fn(need(h)))
 }
 
-/** Cambia de etapa. Al llegar a «instalado» se anota el día de entrega (de ahí corre la garantía). */
-export async function setJobStage(quoteId: string, stage: JobStage, today?: string): Promise<void> {
-  await patchJob(quoteId, (q) => {
+/**
+ * Cambia de etapa. Al llegar a «instalado» se anota el día de entrega (de ahí corre la garantía). Al pasar de «En corte» sus
+ * hojas cuentan como cortadas y sus sobrantes se guardan solos en la retacera: regresa cuántos.
+ */
+export async function setJobStage(quoteId: string, stage: JobStage, today?: string): Promise<SobraAviso | undefined> {
+  // El acomodo de las hojas trae todo el cotizador: se carga antes de abrir la transacción.
+  const guarda = (await import('./sobrantes').catch(() => undefined))?.conSobrantes
+  const cambio = () => patchJob(quoteId, (q) => {
     const job = need(q)
     const { deliveredAt: _d, ...rest } = job
     const delivered = DELIVERED.includes(stage)
     return { ...rest, stage, ...(stage !== job.stage && { stageAt: today ?? new Date().toISOString().slice(0, 10) }), ...(delivered && { deliveredAt: job.deliveredAt ?? today ?? new Date().toISOString().slice(0, 10) }) }
   })
+  // Sin internet y sin esa parte de la app guardada en el teléfono, la etapa se cambia igual.
+  return guarda ? guarda(quoteId, cambio) : cambio().then(() => undefined)
 }
 
 /** Horas escritas a mano: «2,5», «2.5» o «2.5 h» → 2.5. undefined si está vacío, no es un número o es negativo. */
@@ -220,7 +228,7 @@ export const parseHours = (text: string): number | undefined => {
   return Number.isFinite(n) && n >= 0 ? n : undefined
 }
 
-export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'planHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'qc' | 'signature' | 'signedAt' | 'survey' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'assemblyDone' | 'changes' | 'finish' | 'log' | 'est' | 'timer' | 'costs'>>
+export type JobPatch = Partial<Pick<QuoteJob, 'deliveryDate' | 'payDate' | 'note' | 'realMaterialCents' | 'realHours' | 'planHours' | 'warrantyMonths' | 'trackToken' | 'materialUse' | 'gallery' | 'reviewAsked' | 'adjustOffered' | 'qc' | 'signature' | 'signedAt' | 'survey' | 'before' | 'planDays' | 'extraMaterial' | 'materialList' | 'pieces' | 'useOffcuts' | 'cutDir' | 'rotate' | 'pieceState' | 'sobras' | 'yaRetazos' | 'assemblyDone' | 'changes' | 'finish' | 'log' | 'est' | 'timer' | 'costs'>>
 
 /** Código nuevo para el enlace de seguimiento (difícil de adivinar). */
 export function newTrackToken(): string {

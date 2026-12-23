@@ -20,6 +20,7 @@ import { addOffcut } from './offcuts'
 import { saveMonthGoal } from './cashcut'
 import { LEAD_TYPES, leadPricesOf, saveLeadPrices } from './leads'
 import { whatsappLink } from './reminder'
+import { sobrasText } from './avisoSobrantes'
 import { autoUseOnCut, cutNote } from './materialUse'
 
 type Metodo = 'efectivo' | 'transferencia' | 'tarjeta' | 'otro'
@@ -152,13 +153,13 @@ export async function prepareAction(business: Business, a: AppAction): Promise<P
         lines: [`${names.get(job.contactId ?? '') ?? 'Cliente'} · ${job.title} · ${job.folio}`, ...changes],
         run: async () => {
           if ((a.etapa === 'liquidado' || a.liquidado === 'si') && job.balanceCents > 0) await settleJob(business.id, job.id)
-          if (a.etapa) await setJobStage(job.id, a.etapa, today)
+          const sobras = a.etapa ? await setJobStage(job.id, a.etapa, today) : undefined
           const cut = a.etapa === 'corte' ? cutNote(await autoUseOnCut(business.id, job.id).catch(() => 'error' as const)) : undefined
           const patch = { ...(a.fecha_entrega && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha_entrega) && { deliveryDate: a.fecha_entrega }), ...(a.nota && { note: a.nota }), ...((a.horas_reales ?? -1) >= 0 && { realHours: a.horas_reales }), ...((a.material_real ?? -1) >= 0 && { realMaterialCents: cents(a.material_real!) }) }
           if (Object.keys(patch).length) await updateJob(job.id, patch)
           if (a.liquidado === 'no') await setJobPaid(job.id, false)
           if (a.cambio?.trim()) await addChange((await listJobs(business.id)).find((j) => j.id === job.id) ?? job, a.cambio, cents(a.cambio_monto ?? 0))
-          return { message: ['Obra actualizada.', cut?.text].filter(Boolean).join(' '), link: '/obras', ...(a.etapa && { job: { customer: names.get(job.contactId ?? '') ?? '', title: job.title, stageLabel: STAGE_LABEL[a.etapa] } }) }
+          return { message: ['Obra actualizada.', cut?.text, sobras && sobrasText(sobras)].filter(Boolean).join(' '), link: '/obras', ...(a.etapa && { job: { customer: names.get(job.contactId ?? '') ?? '', title: job.title, stageLabel: STAGE_LABEL[a.etapa] } }) }
         },
       }
     }

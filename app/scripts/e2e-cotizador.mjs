@@ -447,6 +447,8 @@ await run('20-borrador-viejo', async (h) => {
     // Como lo dejaba la app de antes: en una pestaña que ya no existe, sin candado y sin lo que se agregó después.
     await h.p.evaluate((t) => { const k = Object.keys(localStorage).find((x) => x.startsWith('houselite-cotizador-') && !/buzon|apartado/.test(x)), d = JSON.parse(localStorage.getItem(k)); for (const x of ['tv', 'plan', 'tira', 'puestas', 'en3D']) delete d[x]; localStorage.setItem(k, JSON.stringify({ ...d, tab: t })) }, tab)
     await h.p.reload(); await h.p.waitForTimeout(1200); await h.go('/cotizador')
+    // Con la máquina ocupada la pantalla tarda en cargar: se espera a que esté, no un tiempo fijo.
+    for (const x of [h.p.getByLabel('Escribe, dicta o manda foto'), h.p.locator('.quoter-big')]) await x.filter({ visible: true }).first().waitFor({ timeout: 15000 })
     const d = await h.form()
     rec(`20 borrador de antes en «${tab}»: abre Cotizar con su mueble, su cliente y precio`, /Cotizar/.test(await h.tab()) && d?.base?.key === 'buro' && d.base.values.ancho === f.base.values.ancho && (await h.client()) === 'Lupita' && /[1-9]/.test(await h.price()), `${await h.tab()} · ${await h.price()}`)
   }

@@ -11,7 +11,9 @@ import { readPieces } from '../data/piecesReader'
 import { sawSteps, slotsDe, soloSlot, type PlanSlot, type SavedPlan, type SheetPlan } from '../data/sheetPlan'
 import { cortecloudJson, cutSize, edgesOf, fmtLen, ladosDe, MAX_QTY, newMaterial, newPiece, newProject, orderText, planDxf, planLightburn, planSct, pricesOf, projectCsv, quoteProject, removeProject, saveCutPrices, saveProject, toMm, UNIT_LABEL, type CutMaterial, type CutPiece, type CutPrices, type CutQuote, type StockSheet, type Unit } from '../data/cutProject'
 import { droppedNote } from '../data/docs'
-import { conSuVeta, listOffcuts, sabeVeta, saveOffcuts, setOffcutVeta } from '../data/offcuts'
+import { colorLimpio, conSuVeta, listOffcuts, sabeVeta, setOffcutVeta } from '../data/offcuts'
+import { guardaDeLista } from '../data/sobrantes'
+import { useRetazosPropios } from '../ui/useRetazosPropios'
 import { listJobs } from '../data/jobs'
 import { bestPrice, listMaterials } from '../data/materials'
 import { formatMoney } from '../data/money'
@@ -164,7 +166,7 @@ export default function CutPlanner({ business }: { business: Business }) {
   const quotes = useLiveQuery(() => listQuotes(business.id), [business.id])
   const saved = useDocs<Lista>(business.id, 'cutProject')
   const shopMats = listMaterials(business).filter((m) => /hoja/i.test(m.unit))
-  const yard = listOffcuts(business)
+  const propio = useRetazosPropios(business, guardada || p.obra), yard = listOffcuts(business).filter((o) => !propio(o))
 
   // ── Medidas ──
   const u: Unit = p.unit ?? 'mm'
@@ -395,17 +397,20 @@ export default function CutPlanner({ business }: { business: Business }) {
     })
     const hojas = grupos.map((g): HojasLista => ({ de: g.ids.map((id) => at.get(id)!), plan: planes[g.id], hoja: g.spec, cortadas: [...lasCortadas(planes[g.id], g.cortadas)].flatMap(([si, c]) => (g.cortadas![c].parte ? [] : [si])) }))
     try {
-      const { acomodo, igual } = await guardarLista(obra.id, piezas, { grupos: hojas, dir: p.dir, ...(!varios && { rotate: !tableros.some((g) => g.mat.veta) }) }, shopData(obra.quote, business, obra.job, obra.title), obra.quote, business)
+      const { acomodo, igual } = await guardarLista(obra.id, piezas, { grupos: hojas, dir: p.dir, ...(!varios && { rotate: !tableros.some((g) => g.mat.veta) }), retazos: p.retazos }, shopData(obra.quote, business, obra.job, obra.title), obra.quote, business)
       setGuardada(obra.id)
       say(acomodo ? `Las piezas y las hojas quedaron en «${obra.title}».` : igual ? `«${obra.title}» ya tenía hojas empezadas y aquí se movieron, así que se quedó con las suyas.` : `Las piezas quedaron en «${obra.title}». Esa obra ya tenía piezas cortadas: sus hojas empezadas se quedan como estaban y lo demás se acomoda allá.`)
     } catch { say('No se pudo guardar en la obra. Vuelve a intentar.') }
   }
   const offKey = quote.plans.map((pl) => pl.offcuts.map((o) => `${o.w}x${o.h}`).join(',')).join('|')
   const keepOffcuts = async () => {
-    const got = await saveOffcuts(business.id, quote.plans.flatMap((pl) => pl.offcuts.map((o) => ({ l: o.w, a: o.h, ...(pl.material.veta && { veta: true as const }), esp: pl.material.esp, color: pl.material.name, kind: (esFondo(pl.material) ? 'fondo' : 'tablero') as 'fondo' | 'tablero', from: p.name || 'Lista de cortes' }))), p.retazos)
-    say(`Se guardaron ${got.length} retazos en tu retacera.`)
+    // Los de una obra se guardan solos al cortarla: aquí no se repiten, y la obra anota los que se guardan desde aquí.
+    const suya = vivas.find((j) => j.id === (guardada || p.obra))
+    const son = quote.plans.flatMap((pl) => pl.offcuts.map((o) => ({ l: o.w, a: o.h, ...(pl.material.veta && { veta: true as const }), esp: pl.material.esp, color: colorLimpio(pl.material.name) || 'Sin color', kind: (esFondo(pl.material) ? 'fondo' : 'tablero') as 'fondo' | 'tablero', from: p.name || 'Lista de cortes' })))
+    const { nuevos, ids } = await guardaDeLista(business.id, suya?.id, son, p.retazos)
+    say(nuevos.length || !son.length ? `${nuevos.length === 1 ? 'Se guardó 1 retazo' : `Se guardaron ${nuevos.length} retazos`} en Mis retazos.` : 'Esos retazos ya se habían guardado en Mis retazos.')
     setKept(offKey)
-    setPRaw((x) => ({ ...x, retazos: got.map((o) => o.id) }))
+    setPRaw((x) => ({ ...x, retazos: ids }))
   }
   const file = async (text: string, name: string, type: string) => {
     const x = new File([text], name, { type })

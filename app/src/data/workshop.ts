@@ -3,6 +3,8 @@
 import { apartaVeta, calcBase, conTabla as de, defaultOpts, defaultValues, hingesFor, MDF_SHEET, mezclaVeta, sheetOf, tablaBase, tablaKey, tablaNombre, TEMPLATES, tablerosDe, writeSct, type BaseState, type BPiece, type Layout, type PlacedPiece, type Hardware, type Sheet, type SheetSpec, type Tabla } from './bases'
 import { fixNotes, sellar, sellarBase, sellarSpec } from './carpentry'
 import { mutateJob } from './jobs'
+import type { SobraAviso } from './avisoSobrantes'
+import { conSobrantes } from './sobrantes'
 import { expandLabels, fromCutPieces, type Label } from './labels'
 import { cutList, deFabrica, projectPieces, hojaDe, lectorPlan, type LectorPlan } from './cutlist'
 import { optimize, usefulOffcuts, type Cut, type OptLayout } from './cutOptimizer'
@@ -380,9 +382,9 @@ function conPiezas(job: QuoteJob, nuevas: BPiece[], data: ShopData | undefined, 
  * Guarda el despiece corregido de la obra (o lo quita, para volver al calculado). Con `data` (lo que se está viendo) las
  * piezas que no cambiaron conservan su avance; sin él, empieza de cero.
  */
-export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined, data?: ShopData): Promise<void> {
+export async function saveJobPieces(jobId: string, pieces: BPiece[] | undefined, data?: ShopData): Promise<SobraAviso | undefined> {
   const clean = (pieces ?? []).map((p) => (data?.pieces.some((o) => mismaPieza(p, o)) ? { ...p, n: p.n.trim(), q: Math.round(p.q) } : limpia(p))).filter((p) => p.n && p.l > 0 && p.a > 0 && p.q > 0)
-  await mutateJob(jobId, (job) => (clean.length || !hasMarks(job) || !data ? conPiezas(job, clean, data, false) : conPiezas(job, data.calculado?.().pieces ?? [], data, true)))
+  return conSobrantes(jobId, () => mutateJob(jobId, (job) => (clean.length || !hasMarks(job) || !data ? conPiezas(job, clean, data, false) : conPiezas(job, data.calculado?.().pieces ?? [], data, true))))
 }
 
 /** Una hoja de la obra a la que ya se le cortó algo. Sus piezas (`i`) son el lugar entre las que llevan cantidad. `parte`: todavía le faltan piezas. */
@@ -404,7 +406,7 @@ export type HojasLista = { de: number[]; plan: SheetPlan; hoja: SheetSpec; corta
  * cortaron. Si la obra ya llevaba piezas cortadas y la lista trae esas mismas hojas sin mover, también se guarda como se ve.
  * Si no las trae, esas hojas mandan y `acomodo` sale en falso; con las mismas piezas (`igual`) la obra se queda con todas las suyas.
  */
-export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos: HojasLista[]; dir?: QuoteJob['cutDir']; rotate?: boolean }, data: ShopData, q: Quote | undefined, business: Business): Promise<{ acomodo: boolean; igual?: boolean }> {
+export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos: HojasLista[]; dir?: QuoteJob['cutDir']; rotate?: boolean; /** Los retazos que esa lista ya guardó en la retacera. */ retazos?: string[] }, data: ShopData, q: Quote | undefined, business: Business): Promise<{ acomodo: boolean; igual?: boolean }> {
   const clean = pieces.map(limpia), { rows, copies } = rowsOf(clean), { cfg } = quoterSettings(business)
   const fila = new Map(copies.flatMap((c, i) => c.map((u) => [u, i] as const)))
   let u0 = 0
@@ -419,7 +421,7 @@ export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos:
     juntos.set(k, { hoja: y?.hoja ?? g.hoja, cortadas: [...(y?.cortadas ?? []), ...g.cortadas.map((i) => i + n)], plan: { ...g.plan, sheets, cuts: [...(y?.plan.cuts ?? []), ...g.plan.cuts], tooBig: [...new Set([...(y?.plan.tooBig ?? []), ...g.plan.tooBig.map((i) => renglon[g.de[i]])])] } })
   }
   let acomodo = false, igualita = false
-  await mutateJob(jobId, (job) => {
+  await conSobrantes(jobId, () => mutateJob(jobId, (job) => {
     igualita = false
     const { rotate: _r, cutDir: _c, ...base } = conPiezas(job, clean, data, false)
     const next: QuoteJob = { ...base, ...(x.dir && { cutDir: x.dir }), ...(x.rotate !== undefined && { rotate: x.rotate }) }
@@ -449,7 +451,7 @@ export async function guardarLista(jobId: string, pieces: BPiece[], x: { grupos:
       return { ...job, ...conMarcas, sheetPlan: data.acomodo?.() ?? job.sheetPlan }
     }
     return acomodo ? conHojas(next, juntos, conMarcas) : { ...next, ...conMarcas }
-  })
+  }), x.retazos)
   /** La obra con las hojas de la lista, y la huella que va a pedir para estas mismas piezas. */
   function conHojas(next: QuoteJob, juntos: Juntos, conMarcas: Partial<QuoteJob>): QuoteJob {
     const { pieceState: _p, sheetPlan: _s, useOffcuts: habia = [], ...sinPlan } = next, normal = sheetOf(cfg), igual = (a: SheetSpec, b: SheetSpec) => a.l === b.l && a.a === b.a && a.sierra === b.sierra && a.refile === b.refile
@@ -507,8 +509,8 @@ export async function fijaPiezas(q: Quote, business: Business): Promise<void> {
 }
 
 /** Pasa la obra a otras piezas de la app (las de la cotización de hoy o las corregidas), sin perder las marcas de las que no cambian. */
-export async function usarPiezas(jobId: string, pieces: BPiece[], data: ShopData): Promise<void> {
-  await mutateJob(jobId, (job) => conPiezas(job, pieces, data, true))
+export async function usarPiezas(jobId: string, pieces: BPiece[], data: ShopData): Promise<SobraAviso | undefined> {
+  return conSobrantes(jobId, () => mutateJob(jobId, (job) => conPiezas(job, pieces, data, true)))
 }
 /** «Dejarla como está»: ya no se avisa por ese cambio de la cotización. */
 export async function dejarPiezas(jobId: string, data: ShopData): Promise<void> {
@@ -592,19 +594,20 @@ function keepPlan(job: QuoteJob, data?: ShopData): QuoteJob {
 
 /**
  * Marca el avance de una o varias piezas sobre lo guardado en ese momento: dos toques seguidos en piezas distintas no se
- * pisan. `data` es el despiece que se está viendo (`shopData`): se queda guardado con la primera marca.
+ * pisan. `data` es el despiece que se está viendo (`shopData`): se queda guardado con la primera marca. Si con eso se completa
+ * una hoja, sus sobrantes entran solos a la retacera (y salen si se le quita la marca): regresa cuántos.
  */
-export async function setPieceStates(jobId: string, nos: number[], state: number, data?: ShopData): Promise<void> {
-  if (!nos.length) return
-  await mutateJob(jobId, (job0) => {
+export async function setPieceStates(jobId: string, nos: number[], state: number, data?: ShopData): Promise<SobraAviso | undefined> {
+  if (!nos.length) return undefined
+  return conSobrantes(jobId, () => mutateJob(jobId, (job0) => {
     // Primero el acomodo: con las piezas ya guardadas serían «de antes».
     const { pieceState, ...rest } = keepPieces(keepPlan(job0, data), hasMarks(job0) && data?.source === 'propuesto' ? undefined : data)
     const next = { ...(pieceState ?? {}) }
     for (const no of nos) if (state <= 0) delete next[String(no)]; else next[String(no)] = Math.min(3, state)
     return { ...rest, ...(Object.keys(next).length && { pieceState: next }) }
-  })
+  }))
 }
-export const setPieceState = (jobId: string, no: number, state: number, data?: ShopData): Promise<void> => setPieceStates(jobId, [no], state, data)
+export const setPieceState = (jobId: string, no: number, state: number, data?: ShopData): Promise<SobraAviso | undefined> => setPieceStates(jobId, [no], state, data)
 
 /** Palomea o despalomea un paso del armado sobre lo guardado en ese momento, para que no se pierda al cambiar de pestaña. */
 export async function toggleAssemblyStep(jobId: string, step: number, data?: ShopData): Promise<void> {

@@ -41,7 +41,7 @@ export function PiecesSource({ item, business, data, onEdit }: { item: JobItem; 
   const avisos = useMemo(() => obraAvisos(data, item.quote, business, item.job, item.hint ?? item.title), [data, item.quote, business, item.job, item.hint, item.title])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const run = (p: Promise<void>) => { setBusy(true); setErr(''); void p.catch((e) => setErr(explicar(e, 'cambiar las piezas'))).finally(() => setBusy(false)) }
+  const run = (p: Promise<unknown>) => { setBusy(true); setErr(''); void p.catch((e) => setErr(explicar(e, 'cambiar las piezas'))).finally(() => setBusy(false)) }
   const text = data.source === 'guardado' ? 'Despiece guardado por ti.'
     : data.source === 'propuesto' ? `Despiece propuesto con medidas normales (${data.from}). Revísalo: si algo no es así, corrígelo y guárdalo.`
     : data.source === 'medidas' ? 'Despiece sacado de las medidas de la cotización.'

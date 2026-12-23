@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Recycle, Trash2 } from 'lucide-react'
 import { updateJob, type JobItem } from '../data/jobs'
-import { conSuVeta, listOffcuts, removeOffcuts, setOffcutVeta } from '../data/offcuts'
+import { conSuVeta, listOffcuts, setOffcutVeta } from '../data/offcuts'
 import { tablaKey, tablaNombre } from '../data/bases'
+import { retazosApartados, retazosQueSirven, sacaRetazos, usarRetazos, type Sirven } from '../data/sobrantes'
 import type { Business } from '../data/types'
 import type { cutPlan, JobOffcut } from '../data/workshop'
+import { useRetazosPropios } from './useRetazosPropios'
 import VetaRetazo from './VetaRetazo'
 
 const cm = (mm: number) => Math.round(mm) / 10
@@ -18,7 +20,8 @@ export default function JobOffcuts({ item, business, plan, onError }: { item: Jo
   const chosen = item.job.useOffcuts ?? []
   const { sheets, dudaVeta, dudaTabla, tablaDe, gruesos } = plan
   const has = (id: string) => chosen.some((c) => c.id === id)
-  const stock = listOffcuts(business).filter((o) => has(o.id) || (o.kind === 'fondo' ? o.esp <= 6 : gruesos.includes(o.esp)))
+  const propio = useRetazosPropios(business, item.id)
+  const stock = listOffcuts(business).filter((o) => has(o.id) || (!propio(o) && (o.kind === 'fondo' ? o.esp <= 6 : gruesos.includes(o.esp))))
   const [l, setL] = useState('')
   const [a, setA] = useState('')
   const [kind, setKind] = useState<JobOffcut['kind']>('tablero')
@@ -43,10 +46,32 @@ export default function JobOffcuts({ item, business, plan, onError }: { item: Jo
   const toTake = chosen.filter((c) => c.id && !c.taken && !dudas.includes(c) && !sinTabla.includes(c) && stock.some((o) => o.id === c.id))
   const take = () => {
     setBusy(true)
-    void removeOffcuts(business.id, toTake.map((c) => c.id!)).then(() => updateJob(item.id, { useOffcuts: chosen.map((c) => (toTake.includes(c) ? { ...c, ...(tablaDe(c) && { mat: tablaDe(c) }), taken: true } : c)) }))
+    void sacaRetazos(item.id, business.id, toTake.map((c) => ({ id: c.id!, mat: tablaDe(c) })))
       .catch((e) => onError(e instanceof Error ? e.message : 'No se pudo guardar')).finally(() => setBusy(false))
   }
+  // Los guardados que de veras ahorran material aquí. Se busca después de pintar: cada prueba acomoda toda la obra.
+  const [sirven, setSirven] = useState<{ job: JobItem['job']; business: Business } & Sirven>()
+  useEffect(() => {
+    if (!business.offcuts?.length) return
+    let vivo = true
+    const t = setTimeout(() => void retazosApartados(business.id, item.id).then((ocupados) => {
+      if (vivo) setSirven({ job: item.job, business, ...retazosQueSirven(business, item, ocupados) })
+    }).catch(() => {}), 1200)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [business, item])
+  const van = sirven?.job === item.job && sirven.business === business ? sirven.picks : []
+  const usar = () => {
+    setBusy(true); onError('')
+    void usarRetazos(item.id, business.id, van).then((x) => { if (!x) onError('Esos retazos ya no están libres.') }, (e) => onError(e instanceof Error ? e.message : 'No se pudo guardar')).finally(() => setBusy(false))
+  }
   return (
+    <>
+    {van.length > 0 && (
+      <div className="note-box ok cut-undo wrap">
+        <span>{van.length === 1 ? 'Tienes 1 retazo que sirve' : `Tienes ${van.length} retazos que sirven`} para {sirven!.piezas} {sirven!.piezas === 1 ? 'pieza' : 'piezas'}.</span>
+        <button type="button" className="btn ghost small" disabled={busy} onClick={usar}>Usar los que sirven ({van.length})</button>
+      </div>
+    )}
     <details className="mini-fold wm-off" open={chosen.length > 0}>
       <summary><Recycle className="i-inline" aria-hidden /> Usar retazos{chosen.length ? ` (${chosen.length})` : ''}</summary>
       <small className="muted">Sin retazos, todo sale de hojas enteras. Marca los pedazos que quieras aprovechar y el corte se acomoda a su medida.</small>
@@ -88,5 +113,6 @@ export default function JobOffcuts({ item, business, plan, onError }: { item: Jo
       </div>
       {toTake.length > 0 && inOff > 0 && <button type="button" className="btn ghost small wm-offtake" disabled={busy} onClick={take}>Ya los corté: quitar {toTake.length === 1 ? 'ese retazo' : `esos ${toTake.length} retazos`} de la retacera</button>}
     </details>
+    </>
   )
 }

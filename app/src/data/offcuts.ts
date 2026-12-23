@@ -1,14 +1,15 @@
 // Retacera (pedacera): los sobrantes de cada hoja que deja un mueble, con su color y grosor, y la revisión de si un
 // proyecto nuevo sale con lo que hay guardado. Medidas en mm.
 import { db } from './db'
-import type { Offcut } from './types'
+import type { Business, Offcut } from './types'
 
 /** Un sobrante cuenta como retazo si mide al menos esto (mm): sirve para costados chicos, repisas o frentes de cajón. */
 export const MIN_SHORT = 150
 export const MIN_LONG = 300
 
 export type Rect = { w: number; h: number }
-export type OffcutDraft = Omit<Offcut, 'id' | 'at'>
+/** `de`: de qué hoja de la obra es y cuál de sus sobrantes (ver sobrantes.ts). */
+export type OffcutDraft = Omit<Offcut, 'id' | 'at'> & { de?: { hoja: string; k: string } }
 export type NeedPiece = { n: string; l: number; a: number; q: number; /** El largo va como se escribió (con la veta), aunque el ancho sea mayor. */ fiel?: true }
 
 /** Los huecos libres de una hoja que valen la pena como retazo, de mayor a menor. El largo es el lado mayor; si la hoja lleva veta (`conVeta`), el que corre con ella. */
@@ -28,6 +29,11 @@ export const conSuVeta = <T extends { l: number; a: number }>(o: T, porLargo: bo
 
 /** Color sin acentos, mayúsculas ni género: «Blanco» y «blanca» son el mismo. */
 export const colorStem = (s: string) => s.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[oa]\b/g, '')
+/** El color de un retazo sin el tipo de tablero ni su grueso: «Melamina Blanco 15 mm» → «Blanco». Vacío si no dice color. */
+export function colorLimpio(s: string): string {
+  const c = s.replace(/\d+([.,]\d+)?\s*mm\b/gi, ' ').replace(/^\s*((hoja|tablero)\s+(de\s+)?)?(melamina|fondo)(\s+de)?(?=\s|$)/i, ' ').replace(/\s+/g, ' ').trim()
+  return /^sin color$/i.test(c) ? '' : c.charAt(0).toUpperCase() + c.slice(1)
+}
 /** Nombre del grupo: tipo, grosor y color («Tablero 15 mm · Blanco»). Sin color escrito es «Sin color». */
 export const offcutGroup = (o: Pick<Offcut, 'kind' | 'esp' | 'color'>) => `${o.kind === 'fondo' ? 'Fondo' : 'Tablero'} ${o.esp} mm · ${o.color.trim() || 'Sin color'}`
 
@@ -44,20 +50,53 @@ export function groupOffcuts(list: Offcut[]): { key: string; items: Offcut[]; ar
   return [...map.values()].map(({ key, items }) => ({ key, items: items.sort((a, b) => b.l * b.a - a.l * a.a), areaM2: Math.round(items.reduce((s, o) => s + o.l * o.a, 0) / 10_000) / 100 })).sort((a, b) => a.key.localeCompare(b.key, 'es'))
 }
 
+type Retacera = Pick<Business, 'offcuts' | 'offcutsGone' | 'offcutsSueltos'>
+const MAX_GONE = 400
+/** Lo guardó alguien a mano (los que se guardan solos llevan un id calculado, ver `hashId`). */
+export const deMano = (id: string) => id[14] !== '8'
+/** Con esto se anota, junto a los que salieron, el guardado a mano que una obra ya tenía por suyo: `hoja` es la suya, o solo `t`/`f` si aún no se cortaba. */
+export const marcaUsado = (job: string, hoja: string, o: { l: number; a: number }) => `usado|${job}|${hoja}|${Math.max(o.l, o.a)}x${Math.min(o.l, o.a)}|`
+/** La retacera con la lista nueva, anotando los que salieron para que un teléfono atrasado no los regrese. `sueltos`: los que salieron sin usarse (se quitó la marca o la lista los cambió por otros). */
+export function conSalidas(b: Retacera, next: Offcut[], sueltos: string[] = []): Retacera {
+  const quedan = new Set(next.map((o) => o.id)), salen = (b.offcuts ?? []).filter((o) => !quedan.has(o.id)), van = new Set(salen.map((o) => o.id))
+  const libres = [...new Set([...(b.offcutsSueltos ?? []), ...sueltos.filter((i) => van.has(i))])].slice(-MAX_GONE), libre = new Set(libres)
+  // El id de los guardados a mano no se puede calcular otra vez: se anota de qué obra, hoja y medida era, por si la obra se vuelve a empezar.
+  const usados = salen.flatMap((o) => (o.job && deMano(o.id) && !libre.has(o.id) ? [marcaUsado(o.job, o.hoja ?? (o.kind === 'fondo' ? 'f' : 't'), o) + o.id] : []))
+  const gone = [...new Set([...(b.offcutsGone ?? []), ...van, ...usados])].slice(-MAX_GONE)
+  return { offcuts: next, ...(gone.length && { offcutsGone: gone }), ...(libres.length && { offcutsSueltos: libres }) }
+}
+
+/**
+ * Junta la retacera de dos teléfonos: manda `base`, más los que `otra` guardó y aquí faltan, menos los que ya
+ * salieron en cualquiera de los dos. `cambia`: queda distinta de la de `base`.
+ */
+export function juntaRetacera(base: Retacera, otra: Retacera): Retacera & { cambia: boolean } {
+  const gone = [...new Set([...(base.offcutsGone ?? []), ...(otra.offcutsGone ?? [])])].slice(-MAX_GONE), fuera = new Set(gone)
+  const libres = [...new Set([...(base.offcutsSueltos ?? []), ...(otra.offcutsSueltos ?? [])])].slice(-MAX_GONE)
+  const suyos = base.offcuts ?? [], ids = new Set(suyos.map((o) => o.id)), otros = new Map((otra.offcuts ?? []).map((o) => [o.id, o]))
+  // Si en uno ya se dijo por dónde corre la veta o de qué obra es, el otro también lo sabe.
+  const quedan = suyos.filter((o) => !fuera.has(o.id)).map((o) => {
+    const x = otros.get(o.id), veta = x?.veta && !o.veta, deObra = x?.job && (!o.job || (x.hoja && !o.hoja))
+    return x && (veta || deObra) ? { ...o, ...(veta && { l: x.l, a: x.a, veta: x.veta }), ...(deObra && { job: x.job, ...(x.hoja && { hoja: x.hoja }) }) } : o
+  })
+  const nuevos = (otra.offcuts ?? []).filter((o) => (o.job || o.junta) && !ids.has(o.id) && !fuera.has(o.id))
+  return { ...((base.offcuts || nuevos.length) && { offcuts: [...quedan, ...nuevos] }), ...(gone.length && { offcutsGone: gone }), ...(libres.length && { offcutsSueltos: libres }), cambia: nuevos.length > 0 || quedan.length !== suyos.length || quedan.some((o) => !suyos.includes(o)) }
+}
+
 /** Lee y escribe la retacera en una sola transacción: dos cambios al mismo tiempo ya no se pisan. */
-async function write(businessId: string, fn: (list: Offcut[]) => Offcut[]) {
+async function write(businessId: string, fn: (list: Offcut[]) => Offcut[], sueltos?: string[]) {
   await db.transaction('rw', db.business, async () => {
     const b = await db.business.get(businessId)
     if (!b) throw new Error('Negocio no encontrado')
-    await db.business.update(businessId, { offcuts: fn(listOffcuts(b)), updatedAt: new Date().toISOString() })
+    await db.business.update(businessId, { ...conSalidas(b, fn(listOffcuts(b)), sueltos), updatedAt: new Date().toISOString() })
   })
 }
 
-/** `antes`: los que esta misma lista ya había guardado. Se cambian por los de ahora, sin tocar los que ya se usaron o se quitaron. */
+/** `antes`: los que esta misma lista ya había guardado. Se cambian por los de ahora, sin tocar los que ya se usaron o se quitaron ni los que una obra ya hizo suyos al cortar su hoja. */
 export async function saveOffcuts(businessId: string, drafts: OffcutDraft[], antes: string[] = []): Promise<Offcut[]> {
   const at = new Date().toISOString()
-  const add = drafts.filter((d) => d.l > 0 && d.a > 0).map((d) => ({ ...d, ...(!d.veta && { l: Math.max(d.l, d.a), a: Math.min(d.l, d.a) }), color: d.color.trim(), id: crypto.randomUUID(), at }))
-  await write(businessId, (list) => [...list.filter((o) => !antes.includes(o.id)), ...add])
+  const add = drafts.filter((d) => d.l > 0 && d.a > 0).map((d) => ({ ...d, ...(!d.veta && { l: Math.max(d.l, d.a), a: Math.min(d.l, d.a) }), color: d.color.trim(), id: crypto.randomUUID(), junta: true as const, at }))
+  await write(businessId, (list) => [...list.filter((o) => o.hoja || !antes.includes(o.id)), ...add], antes)
   return add
 }
 
@@ -65,7 +104,6 @@ export async function saveOffcuts(businessId: string, drafts: OffcutDraft[], ant
 export const setOffcutVeta = (businessId: string, id: string, porLargo: boolean) => write(businessId, (list) => list.map((o) => (o.id === id ? conSuVeta(o, porLargo) : o)))
 
 export const removeOffcut = (businessId: string, id: string) => write(businessId, (list) => list.filter((o) => o.id !== id))
-export const removeOffcuts = (businessId: string, ids: string[]) => write(businessId, (list) => list.filter((o) => !ids.includes(o.id)))
 
 export async function addOffcut(businessId: string, input: { l: number; a: number; esp: number; color: string; kind: Offcut['kind'] }): Promise<void> {
   if (!(input.l >= 10 && input.a >= 10)) throw new Error('Escribe las medidas del retazo')
@@ -143,7 +181,7 @@ export function planWithOffcuts(pieces: NeedPiece[], stock: Offcut[], filter: { 
 export async function applyOffcutPlan(businessId: string, plan: Pick<OffcutPlan, 'used' | 'leftovers'>, from: string): Promise<void> {
   const ids = plan.used.map((u) => u.offcut.id)
   const at = new Date().toISOString()
-  const back: Offcut[] = plan.leftovers.map((r) => ({ id: crypto.randomUUID(), l: r.l, a: r.a, ...(r.veta && { veta: r.veta }), esp: r.from.esp, color: r.from.color, kind: r.from.kind, from, at }))
+  const back: Offcut[] = plan.leftovers.map((r) => ({ id: crypto.randomUUID(), l: r.l, a: r.a, ...(r.veta && { veta: r.veta }), esp: r.from.esp, color: r.from.color, kind: r.from.kind, from, junta: true, at }))
   await write(businessId, (list) => [...list.filter((o) => !ids.includes(o.id)), ...back])
 }
 

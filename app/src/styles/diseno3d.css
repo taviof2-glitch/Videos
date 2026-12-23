@@ -3,6 +3,11 @@
 /* Aviso que sale abajo y se quita solo (ui/Toast): mismo look que el globo de ayuda. */
 .toast { position: fixed; left: var(--sp-4); right: var(--sp-4); bottom: calc(var(--tabbar-h) + var(--sp-3) + env(safe-area-inset-bottom, 0px)); z-index: var(--z-toast); width: fit-content; max-width: min(calc(100vw - 2 * var(--sp-4)), 480px); margin-inline: auto; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--tip-bg); color: var(--on-solid); box-shadow: var(--sh-3); font-size: var(--fs-md); font-weight: 600; line-height: 1.35; animation: pop-in var(--t-base) var(--ease-out); }
 .toast button.link { flex: none; min-height: var(--tap); display: inline-flex; align-items: center; padding-inline: var(--sp-2); color: var(--gold-hi); }
+/* El de los retazos que se guardan solos; en los cortes guiados va dentro de la pantalla para no tapar «Listo». */
+.sobras-aviso .link { flex: none; min-height: var(--tap); min-width: var(--tap); justify-content: center; display: inline-flex; align-items: center; color: var(--gold-hi); }
+/* Si hay otro aviso abajo, este espera a que se quite: dura más. */
+body:has(.guiado) .sobras-aviso, body:has(.toast:not(.sobras-aviso)) .sobras-aviso { display: none; }
+#retazos { scroll-margin-top: calc(var(--topbar-h, 64px) + var(--sp-3)); }
 /* Aviso de tope debajo de un campo de número (ui/NumField). */
 .num-note { color: var(--warn-ink); font-weight: 600; }
 /* Guardados (ui/SavedDocs): el nombre abre y «Quitar» queda aparte, los dos con área de toque completa. */

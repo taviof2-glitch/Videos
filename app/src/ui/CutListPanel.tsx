@@ -9,7 +9,7 @@ import { usableRests } from '../data/offcuts'
 import { cutListText, DEFAULT_SPECS, edgeMeters, furnitureLabels, hojaDe, KIND_LABEL, pack, planCm, projectTitle, projectPieces, type CutSpec, type FurnitureKind, type Material, type Piece, type SheetLayout } from '../data/cutlist'
 import { whatsappLink } from '../data/reminder'
 import { downloadBlob } from './share'
-import type { Business } from '../data/types'
+import type { Business, Quote } from '../data/types'
 import MedFields, { medForm, medSpec, type MedForm } from './MedFields'
 import Sketch from './Sketch'
 
@@ -27,12 +27,14 @@ const MATERIALS: [Material, (grosor: number) => string][] = [
  * Despiece de un proyecto: uno o varios muebles, con las piezas por cortar y cómo acomodarlas
  * todas juntas en las hojas del taller.
  */
-export default function CutListPanel({ business, initial, initialMore, initialGirar, onSave, onSpecs }: {
+export default function CutListPanel({ business, initial, initialMore, initialGirar, quote, onSave, onSpecs }: {
   business: Business
   initial?: Partial<CutSpec>
   /** Los demás muebles del proyecto (de una cotización guardada). */
   initialMore?: CutSpec[]
   initialGirar?: boolean
+  /** La cotización guardada de la que es, si ya hay. */
+  quote?: Quote
   /** Si hay una cotización abierta: guarda este despiece en ella. */
   onSave?: (specs: CutSpec[], girar: boolean) => Promise<void>
   /** Avisa cada vez que cambia el proyecto (para que el cotizador sume los demás muebles). */
@@ -83,7 +85,7 @@ export default function CutListPanel({ business, initial, initialMore, initialGi
         <label className="check"><input type="checkbox" checked={!girar} onChange={(e) => { setGirar(!e.target.checked); setMsg('') }} /><span>Respetar la veta (no girar piezas)</span></label>
       </section>
 
-      <CutListResults business={business} specs={specs} girar={girar} />
+      <CutListResults business={business} specs={specs} girar={girar} quote={quote} />
       {onSave && hasPieces && (
         <button type="button" className="btn primary" onClick={() => void onSave(specs, girar).then(() => setMsg(`Despiece guardado en la cotización${specs.length > 1 ? ` (${specs.length} muebles)` : ''}.`), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo guardar'))}>Guardar despiece en la cotización</button>
       )}
@@ -120,7 +122,7 @@ function Sheet({ layout, index, total, hoja }: { layout: SheetLayout; index: num
 }
 
 /** La lista de piezas y el acomodo en hojas (también se usa para ver el despiece guardado en una cotización). */
-export function CutListResults({ business, specs, girar, pieces: saved, sheetPlan }: { business: Business; specs: CutSpec[]; girar: boolean; /** Piezas guardadas; si no, se calculan de las medidas. */ pieces?: Piece[]; /** El acomodo guardado con la cotización. */ sheetPlan?: SavedPlan }) {
+export function CutListResults({ business, specs, girar, pieces: saved, sheetPlan, quote }: { business: Business; specs: CutSpec[]; girar: boolean; /** Piezas guardadas; si no, se calculan de las medidas. */ pieces?: Piece[]; /** El acomodo guardado con la cotización. */ sheetPlan?: SavedPlan; quote?: Quote }) {
   const [msg, setMsg] = useState('')
   const [busca, setBusca] = useState(false)
   const { cfg } = quoterSettings(business)
@@ -201,7 +203,7 @@ export function CutListResults({ business, specs, girar, pieces: saved, sheetPla
       )}
 
       {pieces.length > 0 && (
-        <OffcutTools business={business} kerf={cfg.sierra} esp={grosor} fixed={!girar} title={projectTitle(specs)} sheetPrice={cfg.hoja} sheetArea={hoja.l * hoja.a}
+        <OffcutTools business={business} kerf={cfg.sierra} esp={grosor} fixed={!girar} quote={quote} title={projectTitle(specs)} sheetPrice={cfg.hoja} sheetArea={hoja.l * hoja.a}
           board={pieces.filter((p) => p.material === 'melamina').map((p) => ({ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty, ...(p.fiel && { fiel: p.fiel }) }))}
           fondo={pieces.filter((p) => p.material === 'fondo').map((p) => ({ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty }))}
           rests={(['melamina', 'fondo'] as const).flatMap((m) => pack(pieces, m, girar, o).sheets.flatMap((s, i) =>

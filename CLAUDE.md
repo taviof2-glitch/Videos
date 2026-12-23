@@ -79,56 +79,50 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- a3c2f44 Etapa 5 del Cotizador: revisión completa, veta de los retazos y renglones del enlace que suman el total
 - 521427d Etapa 4 del Cotizador: todo en una sola pantalla y piezas que se mueven a mano en la hoja
 - 82634bb Etapa 3 del Cotizador y ventas de las obras juntas; ponerle nombre al cliente ya viaja bien entre teléfonos
 - ec84d05 Merge branch 'arreglo-venta-obra' into ccr-7a4e6d58-c3itnk
 - e7c1077 Merge de los detalles de diseño con la etapa 3 del Cotizador
-- 4b9dae5 Venta y obra entre teléfonos: ningún cobro, precio, factura ni opción se pierde, y avisos claros de pagos de más
 
-**In-progress files (71):**
+**In-progress files (32):**
 - CLAUDE.md
-- app/api/cotizacion.ts
-- app/package.json
-- app/scripts/e2e-cotizador.mjs
-- app/scripts/e2e-offline.mjs
-- app/src/data/assistant.test.ts
-- app/src/data/assistant.ts
-- app/src/data/bases.ts
-- app/src/data/cutOptimizer.ts
-- app/src/data/cutProject.ts
-- app/src/data/ficha.ts
-- app/src/data/house.ts
-- app/src/data/kitchen.ts
+- app/src/App.tsx
+- app/src/data/actions.ts
+- app/src/data/jobs.ts
 - app/src/data/materialUse.ts
-- app/src/data/medida.test.ts
-- app/src/data/medida.ts
 - app/src/data/offcuts.ts
-- app/src/data/ola6.test.ts
-- app/src/data/quote-document.ts
-- app/src/data/quoter.ts
-- app/src/data/resumenMueble.ts
-- app/src/data/services.ts
-- app/src/data/standards.test.ts
-- app/src/data/tableros.test.ts
 - app/src/data/types.ts
 - app/src/data/workshop.ts
-- app/src/index.css
-- app/src/pages/Assistant.tsx
 - app/src/pages/CutPlanner.tsx
-- app/src/pages/House.tsx
 - app/src/pages/Materials.tsx
-- app/src/pages/Quoter.tsx
-- app/src/pages/Shop.tsx
-- app/src/styles/cotizador.css
-- app/src/sync/engine.pg.test.ts
-- app/src/sync/pgTestServer.ts
-- app/src/sync/quotePage.test.ts
-- [truncated — 34 more files]
+- app/src/pages/QuoteDetail.tsx
+- app/src/styles/diseno3d.css
+- app/src/styles/taller.css
+- app/src/sync/engine.test.ts
+- app/src/sync/engine.ts
+- app/src/ui/CutListPanel.tsx
+- app/src/ui/JobOffcuts.tsx
+- app/src/ui/MaterialUseCard.tsx
+- app/src/ui/OffcutTools.tsx
+- app/src/ui/PiecesEditor.tsx
+- app/src/ui/WorkCuts.tsx
+- app/src/ui/cotizador/MuebleTaller.tsx
+- replica/MAPA.md
+- app/scripts/acomodos/casos.ts
+- app/scripts/acomodos/correr.mjs
+- app/scripts/acomodos/mide.ts
+- app/scripts/acomodos/revisa.ts
+- app/src/data/avisoSobrantes.ts
+- app/src/data/sobrantes.test.ts
+- app/src/data/sobrantes.ts
+- app/src/ui/SobrantesAviso.tsx
+- app/src/ui/useRetazosPropios.ts
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-23 12:01:00 UTC
+**Hook generated:** 2026-12-23 18:28:18 UTC
 <!-- post-compact-recovery-end -->

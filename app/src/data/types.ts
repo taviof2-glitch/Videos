@@ -27,6 +27,12 @@ export interface Business {
   invoicing?: InvoicingSettings
   /** Retazos de hoja en el taller (ver materialUse.ts). */
   offcuts?: Offcut[]
+  /** Ids de los retazos que ya salieron de la retacera (los últimos): otro teléfono atrasado no los regresa. También las marcas de `marcaUsado`. */
+  offcutsGone?: string[]
+  /** De esos, los que salieron sin usarse (se quitó la marca de cortado): al volver a cortar pueden entrar otra vez. */
+  offcutsSueltos?: string[]
+  /** Igual a `updatedAt` cuando lo único que falta por subir de este negocio son retazos guardados solos: así no se pisa un precio que cambió otro teléfono. */
+  retazosAt?: string
   /** Muestrario de colores de melamina con foto. */
   swatches?: Swatch[]
   /** Maquinaria del taller y su mantenimiento. */
@@ -544,7 +550,11 @@ export interface QuoteJob {
   /** Huella de la cotización con que se fijaron sus piezas, para avisar si cambia. */
   piezasDe?: string
   /** Retazos que se van a usar para cortar esta obra (mm): las piezas se acomodan primero ahí y lo demás en hojas enteras. `id` = el de la retacera, si salió de ahí; `taken` = ya se quitó de la retacera. */
-  useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean; /** La veta corre a lo largo de `l` (ver `Offcut.veta`). */ veta?: true; /** De qué tablero es, si la obra lleva más de uno. */ mat?: string }[]
+  useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean; /** La veta corre a lo largo de `l` (ver `Offcut.veta`). */ veta?: true; /** De qué tablero es, si la obra lleva más de uno. */ mat?: string; /** La hoja del acomodo en que ya se cortó (ver sobrantes.ts). */ hoja?: string }[]
+  /** Los sobrantes de cada hoja ya cortada que se guardaron solos en la retacera (clave = la hoja, ver sobrantes.ts). */
+  sobras?: Record<string, SobrasHoja>
+  /** Retazos de esta obra que ya se habían guardado a mano desde la lista de cortes, para no guardarlos otra vez al cortar. */
+  yaRetazos?: { id: string; l: number; a: number; kind: 'tablero' | 'fondo' }[]
   /** Sentido de los cortes de la obra: tiras a lo largo de la hoja, a lo ancho, o mixto (lo que más convenga). */
   cutDir?: 'auto' | 'largo' | 'ancho'
   /** Si las piezas se pueden girar en la hoja y en los retazos (si no se dice: sí, salvo color con veta). */
@@ -598,11 +608,33 @@ export interface JobChangeOrder {
   applied?: boolean
 }
 
+/** Lo que dejó una hoja de la obra. `k` = la medida del sobrante («600x400.0»). */
+export interface SobrasHoja {
+  /** Cuántas veces se le quitó la marca de cortada: cada vuelta guarda retazos con otro id. */
+  v?: number
+  /** Sus sobrantes ya están guardados. */
+  on?: true
+  /** `mio`: ya se había guardado a mano y la hoja solo lo reconoce; ni quitar la marca ni «Deshacer» lo sacan. */
+  ids?: { id: string; k: string; mio?: true }[]
+  /** Ya se cortó. Sin `on`: sus sobrantes esperan a guardarse (se deshizo la tarjeta de material). */
+  cortada?: true
+  /** La guardó la tarjeta de material: los que ahí se desmarcaron (regresan al deshacerla). */
+  tarjeta?: string[]
+  /** Los que ya se usaron, se borraron o no se quisieron: no regresan. */
+  no?: string[]
+  /** La hoja se cortó antes de que se guardaran solos: no se toca. */
+  antes?: true
+  /** La hoja era este retazo y salió de la retacera al cortarse. */
+  de?: Offcut
+}
+
 export interface MaterialUse {
   at: string
   lines: { materialId: string; name: string; qty: number; unit: string; costCents: number }[]
   /** Retazos que dejó la obra (ids en `Business.offcuts`). */
   offcutIds: string[]
+  /** Sus retazos quedaron anotados por hoja en `QuoteJob.sobras` (los de antes no). */
+  porHoja?: true
   /** Lo que la obra lleva y no se pudo descontar: no está en el taller, se cuenta en otra unidad o no alcanzó. */
   skipped?: { name: string; qty: number; unit: string; why: 'falta' | 'unidad' | 'poco' }[]
 }
@@ -623,6 +655,12 @@ export interface Offcut {
   /** De qué mueble u obra salió, y de qué hoja. */
   from?: string
   sheet?: number
+  /** La obra de la que es: lo guardó sola al cortarse, lo reconoció como suyo o salió de su lista de cortes. */
+  job?: string
+  /** La hoja de esa obra que lo dejó (`claveHoja`). Sin esto y con `job`: se guardó desde su lista de cortes y la hoja no se ha cortado. */
+  hoja?: string
+  /** Se anotó a mano desde que se lleva la cuenta de los que salen: si otro teléfono no lo trae, se junta. */
+  junta?: true
   at: string
 }
 

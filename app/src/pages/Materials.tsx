@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Boxes, ListChecks, PackageSearch, Plus, Receipt, ShoppingCart, TrendingUp } from 'lucide-react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { priceRises, adjustMaterial, bestPrice, deleteMaterial, isLow, listMaterials, saveMaterial, stockValueCents, SUGGESTED_MATERIALS, UNITS } from '../data/materials'
 import { formatMoney, parseMoney } from '../data/money'
 import { cantidad } from '../data/quantity'
@@ -134,10 +134,18 @@ function Offcuts({ business }: { business: Business }) {
   const [a, setA] = useState('')
   const [err, setErr] = useState('')
   const cm = (mm: number) => Math.round(mm) / 10
+  // «Ver» del aviso de retazos guardados llega aquí directo, aunque haya mucho material arriba.
+  const caja = useRef<HTMLElement>(null), { hash, key } = useLocation()
+  useEffect(() => {
+    if (hash !== '#retazos') return
+    // Después de que la app sube la pantalla nueva hasta arriba.
+    const f = requestAnimationFrame(() => caja.current?.scrollIntoView({ block: 'start' }))
+    return () => cancelAnimationFrame(f)
+  }, [hash, key])
   return (
-    <section className="card">
-      <h2>Retacera <small className="muted">({total} {total === 1 ? 'retazo' : 'retazos'})</small></h2>
-      <p className="muted">Lo que sobra de cada hoja al hacer un mueble. En el despiece del mueble, «¿Sale con retacera?» revisa si un proyecto nuevo se puede hacer con esto.</p>
+    <section className="card" id="retazos" ref={caja}>
+      <h2>Mis retazos <small className="muted">({total} {total === 1 ? 'retazo' : 'retazos'})</small></h2>
+      <p className="muted">Es tu retacera: lo que sobra de cada hoja entra solo cuando la marcas cortada en la obra. En el despiece del mueble, «¿Sale con retacera?» revisa si un proyecto nuevo se puede hacer con esto.</p>
       {groups.map((g) => (
         <details key={g.key} className="offcut-group" open={groups.length <= 2}>
           <summary><strong>{g.key}</strong> <small className="muted">· {g.items.length} {g.items.length === 1 ? 'pieza' : 'piezas'} · {g.areaM2} m²</small></summary>

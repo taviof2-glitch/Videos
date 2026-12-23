@@ -7,7 +7,8 @@ import { quoteOfSale } from './transactions'
 import { quoteItems, type NeedItem } from './materialNeeds'
 import { pedido, sameUnit } from './quantity'
 import { cutPlan } from './workshop'
-import { usableRests, type OffcutDraft } from './offcuts'
+import { conSalidas, listOffcuts, type OffcutDraft } from './offcuts'
+import { anotaSobras, claveHoja, clavesDe, colorDeHoja, recuerda, restosDe, sueltaSobras, vecinas } from './sobrantes'
 import type { Business, MaterialUse, Offcut, Quote, QuoteJob, WorkMaterial } from './types'
 
 export type { OffcutDraft }
@@ -170,20 +171,33 @@ export function planMaterialUse(business: Business, quote: Quote): UsePlan | und
   const cut = quote.quoter?.cut
   const edited = quote.job?.materialList
   if (!cut && !edited?.length) return undefined
+  const lines = materialLines(business, quote)
+  // Todos los sobrantes aprovechables de cada hoja, del mismo acomodo que se ve en la obra. Los que ya se guardaron solos al
+  // cortarla (o ya se usaron) no se ofrecen otra vez.
+  const offcuts: OffcutDraft[] = []
+  if (cut) {
+    const { sheets } = cutPlan(quote, business, quote.job), varios = sheets.some((s) => s.mat), stock = listOffcuts(business), todas = new Set(sheets.map(claveHoja)), suyas = new Set([quote.id, ...(quote.transactionId ? [quote.transactionId] : [])])
+    for (const s of sheets) {
+      const fondo = s.kind !== 'Tablero', hoja = claveHoja(s), rs = clavesDe(restosDe(s)), anotado = quote.job?.sobras?.[hoja]
+      if (anotado?.on || anotado?.antes) continue
+      const { ya, tapa } = recuerda({ list: stock, sobras: quote.job?.sobras, suyas, todas }, hoja, anotado, rs)
+      if (tapa) continue
+      const color = varios && !fondo ? colorDeHoja(business, quote, quote.job, s, sheets.flatMap((x) => x.mat ?? [])) : ''
+      for (const { k, ...r } of rs) if (!ya?.no?.includes(k) && !ya?.ids?.some((i) => i.k === k)) offcuts.push({ ...r, esp: fondo ? 3 : (s.mat?.esp ?? cut.spec.grosor), color, kind: fondo ? 'fondo' : 'tablero', from: quote.title || 'Obra', sheet: s.index, de: { hoja, k } })
+    }
+  }
+  return { lines, offcuts }
+}
+
+/** El material que lleva la obra (su lista editada o el de su despiece), con el del taller que le corresponde a cada renglón. */
+export function materialLines(business: Business, quote: Quote): UseLine[] {
   const list = listMaterials(business)
-  const items: { name: string; qty: number; unit: string; materialId?: string }[] = edited ?? quoteItems(quote, business)
-  const lines = withColor(items, quote.color).map((i): UseLine => {
+  const items: { name: string; qty: number; unit: string; materialId?: string }[] = quote.job?.materialList ?? quoteItems(quote, business)
+  return withColor(items, quote.color).map((i): UseLine => {
     if (i.materialId && list.some((x) => x.id === i.materialId)) return { name: i.name, qty: i.qty, unit: i.unit, materialId: i.materialId }
     const f = findMaterial(i.name, list, i.color)
     return { name: withColorName(i), qty: i.qty, unit: i.unit, materialId: f.id, ...(f.among.length > 0 && { choose: true }) }
   })
-  // Todos los sobrantes aprovechables de cada hoja, del mismo acomodo que se ve en la obra.
-  const offcuts: OffcutDraft[] = []
-  if (cut) for (const s of cutPlan(quote, business, quote.job).sheets) {
-    const fondo = s.kind !== 'Tablero'
-    for (const r of usableRests((s.rest ?? []).map((x) => ({ w: x.l, h: x.a })), !!s.rest?.[0]?.veta)) offcuts.push({ ...r, esp: fondo ? 3 : (s.mat?.esp ?? cut.spec.grosor), color: '', kind: fondo ? 'fondo' : 'tablero', from: quote.title || 'Obra', sheet: s.index })
-  }
-  return { lines, offcuts }
 }
 
 /** Descuenta `lines` de `list` (la cambia) y dice qué se descontó y qué no, con el motivo. */
@@ -217,9 +231,9 @@ async function holder(jobId: string): Promise<{ job: QuoteJob; title: string } |
 /**
  * Descuenta el material de la obra (nunca baja de cero) y guarda sus retazos. Se puede deshacer.
  * El descuento y la marca en la obra van en una sola transacción: si algo falla no queda el taller con menos
- * material y la obra sin marcar (que al reintentar descontaría dos veces).
+ * material y la obra sin marcar (que al reintentar descontaría dos veces). `no`: los retazos que no se quisieron guardar.
  */
-export async function applyMaterialUse(businessId: string, jobId: string, lines: UseLine[], offcuts: OffcutDraft[]): Promise<MaterialUse> {
+export async function applyMaterialUse(businessId: string, jobId: string, lines: UseLine[], offcuts: OffcutDraft[], no: OffcutDraft[] = []): Promise<MaterialUse> {
   return db.transaction('rw', db.business, db.quote, db.txn, async () => {
     const h = await holder(jobId)
     if (!h) throw new Error('No se encontró la obra')
@@ -227,20 +241,22 @@ export async function applyMaterialUse(businessId: string, jobId: string, lines:
     const b = await db.business.get(businessId)
     if (!b) throw new Error('Negocio no encontrado')
     const now = new Date().toISOString()
-    const newOffcuts: Offcut[] = offcuts.map((o) => ({ ...o, color: o.color.trim() || 'Sin color', from: o.from || h.title, id: crypto.randomUUID(), at: now }))
+    // Los de una hoja de la obra quedan anotados en ella: al marcarla cortada no se guardan otra vez.
+    const deHoja = anotaSobras({ jobId, title: h.title, job: h.job, list: listOffcuts(b), gone: new Set(b.offcutsGone), sueltos: new Set(b.offcutsSueltos), otras: await vecinas(businessId, jobId, h.title), at: now }, offcuts, no)
+    const sueltos: Offcut[] = offcuts.filter((o) => !o.de).map((o) => ({ ...o, color: o.color.trim() || 'Sin color', from: o.from || h.title, id: crypto.randomUUID(), at: now }))
     const list = listMaterials(b).map((m) => ({ ...m }))
     const { used, skipped } = settle(list, lines)
-    await db.business.update(businessId, { materials: list, offcuts: [...(b.offcuts ?? []), ...newOffcuts], updatedAt: now })
-    const use: MaterialUse = { at: now, lines: used, offcutIds: newOffcuts.map((o) => o.id), ...(skipped.length > 0 && { skipped }) }
-    await updateJob(jobId, { materialUse: use })
+    await db.business.update(businessId, { materials: list, ...conSalidas(b, [...deHoja.list, ...sueltos]), updatedAt: now })
+    const use: MaterialUse = { at: now, lines: used, offcutIds: [...deHoja.ids, ...sueltos.map((o) => o.id)], ...(deHoja.anota.sobras && { porHoja: true as const }), ...(skipped.length > 0 && { skipped }) }
+    await updateJob(jobId, { materialUse: use, ...deHoja.anota })
     return use
   })
 }
 
-/** Regresa al taller lo que se descontó y quita los retazos que dejó la obra, todo o nada. */
+/** Regresa al taller lo que se descontó y quita los retazos que guardó esa tarjeta, todo o nada. */
 export async function undoMaterialUse(businessId: string, jobId: string): Promise<void> {
   await db.transaction('rw', db.business, db.quote, db.txn, async () => {
-    const use = (await holder(jobId))?.job.materialUse
+    const job = (await holder(jobId))?.job, use = job?.materialUse
     if (!use) return
     const b = await db.business.get(businessId)
     if (b) {
@@ -248,9 +264,9 @@ export async function undoMaterialUse(businessId: string, jobId: string): Promis
         const back = use.lines.filter((l) => l.materialId === m.id).reduce((a, l) => a + l.qty, 0)
         return back ? { ...m, stock: Math.round((m.stock + back) * 100) / 100 } : m
       })
-      await db.business.update(businessId, { materials: list, offcuts: (b.offcuts ?? []).filter((o) => !use.offcutIds.includes(o.id)), updatedAt: new Date().toISOString() })
+      await db.business.update(businessId, { materials: list, ...conSalidas(b, listOffcuts(b).filter((o) => !use.offcutIds.includes(o.id)), listOffcuts(b).flatMap((o) => (use.offcutIds.includes(o.id) ? [o.id] : []))), updatedAt: new Date().toISOString() })
     }
-    await updateJob(jobId, { materialUse: undefined })
+    await updateJob(jobId, { materialUse: undefined, ...(job?.sobras && { sobras: sueltaSobras(job.sobras, use.offcutIds, listOffcuts(b ?? {}), b?.offcutsSueltos) }) })
   })
 }
 
@@ -285,7 +301,7 @@ export type CutResult = { used: MaterialUse['lines']; skipped: Skipped[]; choose
 
 /**
  * Al pasar una obra a «Corte»: descuenta sola el material de su despiece o de su lista editada (sin retazos: esos se
- * guardan al cortar, en la tarjeta de material de la obra). Si falta elegir un color no descuenta nada ni marca la
+ * guardan solos al marcar cortada cada hoja, ver sobrantes.ts). Si falta elegir un color no descuenta nada ni marca la
  * obra, para que se elija y se descuente completo. Regresa qué se descontó y qué no; nada si no hay qué descontar,
  * ya se descontó o el taller no lleva control de material.
  */

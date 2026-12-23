@@ -2,11 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { jobsWithoutSale } from '../data/accept'
 import { createAppointment } from '../data/agenda'
-import { createBusiness } from '../data/business'
+import { createBusiness, updateBusiness } from '../data/business'
 import { createContact, updateContact } from '../data/contacts'
 import { db } from '../data/db'
 import { listDocs, relinkRooms, removeDoc, restoreDoc, saveDoc } from '../data/docs'
 import type { HousePlan } from '../data/houseplan'
+import { listOffcuts, removeOffcut, saveOffcuts } from '../data/offcuts'
 import { createQuote, setQuoteStatus } from '../data/quotes'
 import { CLASH_KEY } from './clash'
 import { type Change, type PullRow, pull, type SyncTransport, syncData, UPLOAD_ORDER, uploadAll, uploadPending } from './engine'
@@ -265,5 +266,46 @@ describe('subir por peso', () => {
     await db.outbox.clear()
     await syncData(db, s.transport, B)
     expect(await db.contact.where('businessId').equals(B).count()).toBe(3)
+  })
+})
+
+describe('la retacera entre dos teléfonos', () => {
+  const at = '2026-12-23T10:00:00.000Z', de = (id: string, job?: string) => ({ id, l: 600, a: 400, esp: 15, color: 'Nogal', kind: 'tablero' as const, at, ...(job && { job }) })
+  /** Como queda el negocio cuando aquí solo se guardaron retazos al cortar. */
+  const corto = async (id: string) => { const b = (await db.business.get(B))!; await db.business.update(B, { offcuts: [...listOffcuts(b), de(id, 'obra')], updatedAt: at, retazosAt: at }) }
+  const aqui = async () => (await db.business.get(B))!
+  const alla = (s: ReturnType<typeof fakeServer>) => s.rows.get(`business:${B}`)!.data as unknown as Awaited<ReturnType<typeof aqui>>
+
+  it('cortar en uno no pisa el precio que cambió el dueño en el otro, y se juntan los retazos', async () => {
+    const s = fakeServer()
+    await syncData(db, s.transport, B)
+    s.put('business', { ...alla(s), name: 'Taller nuevo', offcuts: [de('b', 'otra')], updatedAt: '2026-12-23T09:00:00.000Z' })
+    await corto('a')
+    await syncData(db, s.transport, B)
+    for (const b of [await aqui(), alla(s)]) { expect(b.name).toBe('Taller nuevo'); expect(listOffcuts(b).map((o) => o.id).sort()).toEqual(['a', 'b']) }
+    s.calls.length = 0
+    await syncData(db, s.transport, B)
+    expect(s.calls).toEqual(['pull']) // ya no hay nada que mandar: no se quedan avisándose
+  })
+  it('si aquí también se cambió otra cosa, gana lo de aquí pero no se pierden los retazos de allá', async () => {
+    const s = fakeServer()
+    await syncData(db, s.transport, B)
+    s.put('business', { ...alla(s), offcuts: [de('b', 'otra')], updatedAt: '2026-12-23T09:00:00.000Z' })
+    await updateBusiness(B, { name: 'Mío' })
+    await syncData(db, s.transport, B)
+    expect([(await aqui()).name, listOffcuts(await aqui()).map((o) => o.id), listOffcuts(alla(s)).map((o) => o.id)]).toEqual(['Mío', ['b'], ['b']])
+  })
+  it('la copia atrasada de otro teléfono no borra los de aquí ni regresa el que ya se usó', async () => {
+    const s = fakeServer()
+    await corto('a')
+    const [x] = await saveOffcuts(B, [{ l: 900, a: 500, esp: 15, color: 'Nogal', kind: 'tablero' }])
+    await syncData(db, s.transport, B)
+    const vieja = { ...alla(s), offcuts: [de('b', 'otra'), x], offcutsGone: undefined, updatedAt: '2026-12-23T12:00:00.000Z' }
+    await removeOffcut(B, x.id)
+    await syncData(db, s.transport, B)
+    s.put('business', vieja)
+    await syncData(db, s.transport, B)
+    for (const b of [await aqui(), alla(s)]) expect(listOffcuts(b).map((o) => o.id).sort()).toEqual(['a', 'b'])
+    expect(await db.outbox.count()).toBe(0)
   })
 })

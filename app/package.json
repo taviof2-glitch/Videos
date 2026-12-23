@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "bench:cortes": "node scripts/acomodos/correr.mjs",
     "e2e:cotizador": "node scripts/e2e-cotizador.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",

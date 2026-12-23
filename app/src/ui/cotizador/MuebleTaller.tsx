@@ -25,6 +25,7 @@ function Pliegue({ titulo, nota, children }: { titulo: string; nota?: string; ch
   const [abierto, setAbierto] = useState(false)
   return <details className="mini-fold" onToggle={(e) => { if (e.target === e.currentTarget) setAbierto(e.currentTarget.open) }}><summary>{titulo}{nota && <small className="muted"> {nota}</small>}</summary>{abierto && children()}</details>
 }
+const guardada = (c: Cot) => (c.e.quoteId ? c.allQuotes?.find((x) => x.id === c.e.quoteId) : undefined)
 const plural = (n: number, uno: string, varios = `${uno}s`) => `${n} ${n === 1 ? uno : varios}`
 
 /** Las piezas y las hojas de toda la cotización, el plano y el 3D del mueble, y todo lo que se manda a cortar. */
@@ -91,19 +92,19 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
       <Pliegue titulo={notas.length ? 'Notas' : 'Taller'}>{() => <div className="cot-mas">
       {notas.length > 0 && <ul className="cot-notas" aria-label="Notas para armarlo">{notas.map((x) => <li key={x}>{x}</li>)}</ul>}
       {r && base && <Pliegue titulo="Lo que lleva" nota="material y herrajes">{() => <Lleva c={c} r={r} showCosts={showCosts} />}</Pliegue>}
-      <Pliegue titulo="Retazos" nota="usar los que tienes y guardar los que sobren">{() => (
-        // Los fondos van una sola vez, con el primer tablero.
+      <Pliegue titulo="Retazos" nota="usar los que tienes y ver lo que sobra">{() => (
+        // Los fondos y lo que va a sobrar van una sola vez, con el primer tablero.
         <>{(tableros.length ? tableros : [undefined]).map((t, k) => {
           const suEsp = (varios && t?.mat?.esp) || esp, lista = (que: (p: BPiece, i: number) => boolean) => rows.filter(que).map((p) => ({ n: p.n, l: p.l, a: p.a, q: p.q, ...(p.fiel && { fiel: p.fiel }) }))
           return (
             <div key={t?.key ?? 'solo'}>
               {varios && <h3>{t!.nombre.replace(/^./, (x) => x.toUpperCase())}</h3>}
-              <OffcutTools business={business} kerf={cfg.sierra} esp={suEsp} fixed={t?.veta ?? veta} title={titulo} sheetPrice={cfg.hoja} sheetArea={cfg.hojaL * cfg.hojaA}
+              <OffcutTools business={business} kerf={cfg.sierra} esp={suEsp} fixed={t?.veta ?? veta} quote={guardada(c)} title={titulo} sheetPrice={cfg.hoja} sheetArea={cfg.hojaL * cfg.hojaA}
                 board={lista((_, i) => !!t?.idx.includes(i))}
                 fondo={k ? [] : lista((p) => !!p.mdf)}
-                rests={[
-                  ...(t?.plan.sheets ?? []).flatMap((s, i) => usableRests(s.free, t?.veta ?? veta).map((x) => ({ ...x, esp: suEsp, kind: 'tablero' as const, sheet: i + 1 }))),
-                  ...(k ? [] : mdf.sheets).flatMap((s, i) => usableRests(s.free).map((x) => ({ ...x, esp: 3, kind: 'fondo' as const, sheet: i + 1 }))),
+                rests={k ? undefined : [
+                  ...tableros.flatMap((x) => x.plan.sheets.flatMap((s, i) => usableRests(s.free, x.veta ?? veta).map((y) => ({ ...y, esp: (varios && x.mat?.esp) || esp, kind: 'tablero' as const, sheet: i + 1 })))),
+                  ...mdf.sheets.flatMap((s, i) => usableRests(s.free).map((x) => ({ ...x, esp: 3, kind: 'fondo' as const, sheet: i + 1 }))),
                 ]} />
             </div>
           )
@@ -141,6 +142,7 @@ function Despiece({ c }: { c: Cot }) {
         initial={cutSpec ? { ...cutSpec, ...(cutPrefs && { grosor: cutPrefs.grosor }) } : undefined}
         initialMore={cutPrefs?.more}
         initialGirar={cutPrefs?.girar}
+        quote={guardada(c)}
         onSpecs={(specs, girar) => { const next = { grosor: specs[0].grosor, girar, more: regresarCobrado(specs.slice(1), cutPrefs?.more, form) }; if (stableKey(next) !== stableKey(cutPrefs ?? { grosor: 15, girar: true, more: [] })) set({ cutPrefs: next }) }}
         onSave={quoteId ? async (specs0, girar) => { const specs = [specs0[0], ...regresarCobrado(specs0.slice(1), cutPrefs?.more, form)]; await saveQuoteCut(quoteId, e.tv ? specs.map((s) => sellarSpec(s, e.tv!)) : specs, girar); set({ cutPrefs: { grosor: specs[0].grosor, girar, more: specs.slice(1) } }) } : undefined}
       />

@@ -250,7 +250,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
           </summary>
           <label className="check"><input type="checkbox" checked={!!quote.quoter.sketch} onChange={(e) => void run(() => setQuoteSketch(quote.id, e.target.checked))} /><span>Incluir el boceto en la cotización que recibe el cliente (imagen y PDF)</span></label>
           {[quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])].map((sp, i) => <Sketch key={i} spec={sp} />)}
-          <CutListResults business={business} specs={[quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])]} girar={quote.quoter.cut.girar} pieces={quote.quoter.cut.pieces} sheetPlan={quote.quoter.sheetPlan} />
+          <CutListResults business={business} specs={[quote.quoter.cut.spec, ...(quote.quoter.cut.more ?? [])]} girar={quote.quoter.cut.girar} pieces={quote.quoter.cut.pieces} sheetPlan={quote.quoter.sheetPlan} quote={quote} />
         </details>
       )}
 

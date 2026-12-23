@@ -26,6 +26,9 @@ export default function MaterialUseCard({ business, item }: { business: Business
   const [colorFondo, setColorFondo] = useState('Blanco')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
+  // Los que entraron solos al marcar cortada cada hoja: aquí ya no se ofrecen.
+  const solos = Object.values(item.job.sobras ?? {}).flatMap((s) => s.ids ?? []).filter((i) => !i.mio && !use?.offcutIds.includes(i.id)).length
+  const yaSolos = solos > 0 && <p className="muted">{solos === 1 ? '1 retazo de esta obra ya se guardó solo' : `${solos} retazos de esta obra ya se guardaron solos`} al cortar.</p>
   const money = (c: number) => formatMoney(c, business.currency)
 
   if (use) {
@@ -36,6 +39,7 @@ export default function MaterialUseCard({ business, item }: { business: Business
         {!!use.skipped?.length && <p>No se descontó: {skippedText(use.skipped)}. Si ya lo tienes en Material del taller, toca «Deshacer» y vuelve a descontar.</p>}
         {materialUseCost(use) > 0 && <p className="muted">Vale aprox. {money(materialUseCost(use))} (al mejor precio de tus proveedores).</p>}
         {use.offcutIds.length > 0 && <p className="muted">Dejó {use.offcutIds.length === 1 ? '1 retazo' : `${use.offcutIds.length} retazos`} en Material del taller.</p>}
+        {yaSolos}
         <button type="button" className="link" disabled={busy} onClick={() => { setBusy(true); void undoMaterialUse(business.id, item.id).then(() => setMsg('Listo: el material regresó al taller.'), (e) => setError(explicar(e, 'regresar el material'))).finally(() => setBusy(false)) }}>Deshacer (regresar al taller)</button>
         {msg && <p className="success" role="status">{msg}</p>}
         {error && <p className="error" role="alert">{error}</p>}
@@ -62,7 +66,8 @@ export default function MaterialUseCard({ business, item }: { business: Business
     try {
       // Lo que no está en el taller también va: queda anotado en la obra que no se descontó.
       const chosen = lines.map((l) => ({ ...l, qty: parseFloat(l.qtyText.replace(',', '.')) || 0 })).filter((l, i) => l.qty > 0 && l.materialId !== NO && (l.materialId || !plan?.lines[i]?.materialId))
-      await applyMaterialUse(business.id, item.id, chosen, offcuts.filter((o) => o.keep).map(({ keep: _k, ...o }) => ({ ...o, color: (o.kind === 'fondo' ? colorFondo : color).trim() || 'Sin color' })))
+      const van = (keep: boolean) => offcuts.filter((o) => o.keep === keep).map(({ keep: _k, ...o }) => ({ ...o, color: (o.kind === 'fondo' ? colorFondo : o.color || color).trim() || 'Sin color' }))
+      await applyMaterialUse(business.id, item.id, chosen, van(true), van(false))
       setOpen(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo descontar')
@@ -96,6 +101,7 @@ export default function MaterialUseCard({ business, item }: { business: Business
           )
         })}
       </ul>
+      {yaSolos}
       {offcuts.length > 0 && (
         <>
           <h3>Retazos que sobran</h3>
@@ -106,7 +112,7 @@ export default function MaterialUseCard({ business, item }: { business: Business
           </div>
           <ul className="plain-list">
             {offcuts.map((o, i) => (
-              <li key={i}><label className="check"><input type="checkbox" checked={o.keep} onChange={(e) => setOffcuts(offcuts.map((x, j) => (j === i ? { ...x, keep: e.target.checked } : x)))} /><span>Hoja {o.sheet} · {o.kind === 'fondo' ? 'Fondo' : 'Tablero'} {o.esp} mm: <strong>{o.l / 10} × {o.a / 10} cm</strong></span></label></li>
+              <li key={i}><label className="check"><input type="checkbox" checked={o.keep} onChange={(e) => setOffcuts(offcuts.map((x, j) => (j === i ? { ...x, keep: e.target.checked } : x)))} /><span>Hoja {o.sheet} · {o.kind === 'fondo' ? 'Fondo' : 'Tablero'} {o.esp} mm: <strong>{o.l / 10} × {o.a / 10} cm</strong>{o.color ? ` · ${o.color}` : ''}</span></label></li>
             ))}
           </ul>
         </>

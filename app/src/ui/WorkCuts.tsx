@@ -8,6 +8,8 @@ import { cutPlan, cutText, drillPlans, jobSketchCut, measurePlan, type Corte, ty
 import SheetMap from './SheetMap'
 import { downloadBlob } from './share'
 import JobOffcuts from './JobOffcuts'
+import SobrantesAviso from './SobrantesAviso'
+import { sobrasText, type SobraAviso } from '../data/avisoSobrantes'
 import { explicar } from './forms'
 import { useOverlay } from './useOverlay'
 
@@ -73,7 +75,7 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
     const s = start ?? Math.max(0, sheets.findIndex((x) => x.steps.some((p) => !isCut(p.no))))
     return { s, n: sheets[s] ? sigue(item.id, sheets[s], isCut) : 0 }
   })
-  const [undo, setUndo] = useState<{ nos: number[]; at: typeof at }>()
+  const [undo, setUndo] = useState<{ nos: number[]; at: typeof at; /** Lo que pasó con los retazos al marcarlas. */ sobra?: SobraAviso }>()
   const [fin, setFin] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -97,8 +99,8 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
     const nos = c.salen.filter((no) => !isCut(no))
     setBusy(true); setErr('')
     try {
-      await setPieceStates(item.id, nos, 1, data)
-      setUndo(nos.length ? { nos, at } : undefined)
+      const sobra = await setPieceStates(item.id, nos, 1, data)
+      setUndo(nos.length ? { nos, at, sobra } : undefined)
       next(nos)
     } catch (e) { setErr(explicar(e, 'guardar el corte')) } finally { setBusy(false) }
   }
@@ -151,7 +153,9 @@ export function CortesGuiados({ item, data, sheets, start, onClose }: { item: Jo
         </>
       )}
       {err && <p className="error" role="alert">{err}</p>}
-      {undo && !fin && <p className="notice ok cut-undo" role="status"><span>Marcada{undo.nos.length > 1 ? 's' : ''} {undo.nos.map((x) => `#${x}`).join(', ')}</span><button type="button" className="btn ghost small" onClick={() => void deshacer()}>Deshacer</button></p>}
+      {/* Un solo aviso con un solo «Deshacer»: al quitar la marca también salen los retazos que dejó esa hoja. */}
+      {fin ? <SobrantesAviso dentro /> : !undo && <SobrantesAviso dentro sinGuardar />}
+      {undo && !fin && <p className="notice ok cut-undo" role="status"><span>Marcada{undo.nos.length > 1 ? 's' : ''} {undo.nos.map((x) => `#${x}`).join(', ')}{undo.sobra && `. ${sobrasText(undo.sobra)}`}</span><button type="button" className="btn ghost small" onClick={() => void deshacer()}>Deshacer</button></p>}
       <footer>
         {fin ? <button type="button" className="btn primary big-btn" onClick={onClose}>Terminar</button> : <>
           <button type="button" className="btn ghost" aria-label="Corte anterior" disabled={at.s === 0 && n === 0} onClick={back}><ChevronLeft aria-hidden /></button>
