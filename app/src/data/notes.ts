@@ -159,9 +159,9 @@ export type Applied = { note: Note; /** La pieza donde quedó lo último. */ pie
 /** Dichos que el lector de medidas entiende como otra cosa. Se anotan igual, pero se avisa. */
 function seConfunde(words: string): string[] {
   const t = words.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), out: string[] = []
-  const cm = '(?:cms?|centimetros?)\\b'
-  if (new RegExp(`desplome[^,;.\\n]{0,25}${cm}|${cm}\\s+de\\s+desplome`).test(t)) out.push('el desplome se anota en milímetros por metro y lo dijiste en centímetros: revísalo')
-  if (/\ba\s+[^,;\n]{1,25}?\s(?:del?|desde)\s+(?:la\s+|el\s+)?(?:muro|pared|esquina)\b|\bseparad[ao]s?\b/.test(t)) out.push('dijiste a qué distancia está del muro: revisa que no haya quedado como grueso')
+  const num = '(?:\\d+(?:[.,]\\d+)?|un|medio|dos|tres|cuatro|cinco|\\p{L}+(?:\\s+y\\s+\\p{L}+)?)', cm = '(?:cms?|centimetros?)\\b'
+  if (new RegExp(`desplome\\s+(?:de\\s+)?${num}\\s+${cm}|\\b${num}\\s*${cm}\\s+de\\s+desplome`, 'u').test(t)) out.push('el desplome se anota en milímetros por metro y lo dijiste en centímetros: revísalo')
+  if (/\b(?:a|separad[ao]s?(?:\s+a)?)\s+(?:\d|un\b|medio\b|uno\b|dos\b|tres\b|cuatro\b|cinco\b|seis\b|siete\b|ocho\b|nueve\b|diez\b|once\b|doce\b|trece\b|catorce\b|quince\b|dieci|veint|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien)[^,;\n]{0,20}?\s(?:del?|desde)\s+(?:la\s+|el\s+)?(?:muro|pared|esquina)\b/.test(t)) out.push('dijiste a qué distancia está del muro: revisa que no haya quedado como grueso')
   const cien = t.match(/\bcien\s+(?:diez|once|doce|trece|catorce|quince|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|\d+)\b/)
   if (cien) out.push(`«${cien[0]}»: ¿es una sola medida o son dos?`)
   return out

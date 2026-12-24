@@ -70,7 +70,7 @@ export async function planNote(businessId: string, text: string, extra: NoteExtr
   }
   const read = applyPhrase(newNote('medidas'), words, undefined, true), measured = extra.kind !== 'libre' && read.note.pieces.length > 0
   const note = { ...(measured ? read.note : { ...newNote('libre'), text: words }), ...who(extra) }
-  const warnings = measured ? read.warnings : []
+  const warnings = measured || (extra.kind !== 'libre' && traeMedidas(words)) ? read.warnings : []
   return { note, measures: newMeasures(undefined, note), corrects: false, warnings, voz: !measured && !traeMedidas(words) }
 }
 const who = (x: NoteExtra) => ({ ...(x.customer?.trim() && { customer: x.customer.trim(), contactId: x.contactId }), ...(x.address?.trim() && { address: x.address.trim() }) })
