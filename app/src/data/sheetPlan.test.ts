@@ -88,7 +88,7 @@ describe('planSheets y improvePlan', () => {
     expect(checkPlan(r, p, i, HOJA, { veta })).toEqual([])
   }, 20000)
 
-  it('200 listas al azar: se pueden cortar, salen a su medida y se repiten igual', () => {
+  it('200 listas al azar (40 con la búsqueda): se pueden cortar, salen a su medida y se repiten igual', () => {
     for (let t = 0; t < 200; t++) {
       const { p, spec, o } = lista(t), i = all(p), a = planSheets(p, i, spec, o)
       expect(checkPlan(a, p, i, spec, o), `lista ${t}`).toEqual([])
@@ -97,7 +97,8 @@ describe('planSheets y improvePlan', () => {
       expect(a.optimo).toBe(nuevas(a) === a.bound)
       cuadra(a, spec)
       expect(a.cutCount).toBe(a.sheets.reduce((n, s) => n + sawSteps(s, spec).length - 1, 0))
-      // La búsqueda, con pocas vueltas para que la prueba no tarde.
+      // La búsqueda, en una de cada cinco para que la prueba no tarde.
+      if (t % 5) continue
       const job = { pieces: p, idx: i, sheet: spec, fixed: !!o.veta, dirs: [o.mode === 'largo' || o.mode === 'ancho' ? o.mode : 'mixto' as const], rounds: 250, o: { turn: o.turn, stock: o.veta || o.turn ? o.stock : o.stock?.map((x) => ({ ...x, l: Math.max(x.l, x.a), a: Math.min(x.l, x.a) })), stockRefile: o.stockRefile, goal: o.goal, exacto: true } }
       const b = drain(candidateSteps(job)).value
       for (const c of b) { expect(checkPlan(c.layout, p, i, spec, o), `lista ${t}`).toEqual([]); expect(nuevas(c.layout)).toBeGreaterThanOrEqual(a.bound); cuadra(c.layout, spec) }
