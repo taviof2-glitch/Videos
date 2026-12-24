@@ -1,8 +1,9 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
-import { apartaVeta, calcBase, conTabla as de, defaultOpts, defaultValues, hingesFor, MDF_SHEET, mezclaVeta, sheetOf, tablaBase, tablaKey, tablaNombre, TEMPLATES, tablerosDe, writeSct, type BaseState, type BPiece, type Layout, type PlacedPiece, type Hardware, type Sheet, type SheetSpec, type Tabla } from './bases'
+import { PATA_NORMAL, apartaVeta, calcBase, conTabla as de, defaultOpts, defaultValues, hingesFor, MDF_SHEET, mezclaVeta, sheetOf, tablaBase, tablaKey, tablaNombre, TEMPLATES, tablerosDe, writeSct, type BaseResult, type BaseState, type BPiece, type Layout, type PlacedPiece, type Hardware, type Sheet, type SheetSpec, type Tabla } from './bases'
 import { fixNotes, sellar, sellarBase, sellarSpec } from './carpentry'
-import { mutateJob } from './jobs'
+import { mutateJob, STAGES } from './jobs'
+import { cmTexto } from './medida'
 import type { SobraAviso } from './avisoSobrantes'
 import { conSobrantes, type DeLista } from './sobrantes'
 import { expandLabels, fromCutPieces, type Label } from './labels'
@@ -30,6 +31,22 @@ export function quoteBases(q: Quote, cfg: QuoterConfig): BaseState[] {
     for (const p of l.form.parts ?? []) if (p.base) out.push(p.base)
   }
   return out
+}
+
+/** Sobre qué va lo de la obra cuando algún mueble no va como siempre: sus patas de madera y ruedas, y cuántas niveladoras quedan en los demás. */
+export type ApoyoObra = { niveladoras: number; otros: BaseResult['apoyo'][] }
+/** «Patas de madera de 35 cm» o «Ruedas». Sin su alto dicho, las patas son las de siempre. */
+export const apoyoNombre = (a: BaseResult['apoyo']) => (a.tipo === 'ruedas' ? 'Ruedas' : `Patas de madera de ${cmTexto(a.alto ?? PATA_NORMAL)} cm`)
+/** Junta el apoyo de cada mueble; las iguales se suman. Nada si todos van con lo normal. */
+function sumaApoyo(rs: BaseResult[]): ApoyoObra | undefined {
+  const otros: ApoyoObra['otros'] = []
+  let niveladoras = 0
+  for (const { apoyo, built } of rs) {
+    if (!apoyo.n) { niveladoras += built.hw.pata; continue }
+    const ya = otros.find((o) => o.tipo === apoyo.tipo && o.alto === apoyo.alto)
+    if (ya) ya.n += apoyo.n; else otros.push({ ...apoyo })
+  }
+  return otros.length ? { niveladoras, otros } : undefined
 }
 
 const sets = (ps: BPiece[], n: number) => ps.map((p) => ({ ...p, q: p.q * Math.max(1, Math.round(n || 1)) }))
@@ -110,7 +127,7 @@ export function newSheets(q: Quote, business: Business): { name: string; qty: nu
  * `propuesto` es uno estándar (por el tipo de mueble o por su nombre) para revisar y guardar; `vacio` no hay de dónde.
  */
 export type ShopSource = 'guardado' | 'medidas' | 'propuesto' | 'vacio'
-export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; source: ShopSource; /** Qué mueble se tomó para proponerlo. */ from?: string; /** El acomodo que se está viendo, para guardarlo con la primera marca. */ acomodo?: () => QuoteJob['sheetPlan']; /** Las hojas que se están viendo, con las piezas por su lugar en las etiquetas. */ hojas?: () => { hoja: SheetSpec; grupos: { kind: CutSheet['kind']; sheets: Hoja[]; /** Su hoja y su disco, si no son los de «Mis costos». */ hoja?: SheetSpec }[] }; /** El despiece que da hoy la cotización, sin lo que la obra tiene guardado. */ calculado?: () => ShopData; /** De qué cotización salieron las piezas (ver `piezasDe`). */ de?: string; /** Cuándo se guardó el acomodo que se está viendo. */ acomodoDe?: string }
+export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; source: ShopSource; /** Las patas de madera o ruedas, si algún mueble las lleva (ver `sumaApoyo`). */ apoyo?: ApoyoObra; /** Qué mueble se tomó para proponerlo. */ from?: string; /** El acomodo que se está viendo, para guardarlo con la primera marca. */ acomodo?: () => QuoteJob['sheetPlan']; /** Las hojas que se están viendo, con las piezas por su lugar en las etiquetas. */ hojas?: () => { hoja: SheetSpec; grupos: { kind: CutSheet['kind']; sheets: Hoja[]; /** Su hoja y su disco, si no son los de «Mis costos». */ hoja?: SheetSpec }[] }; /** El despiece que da hoy la cotización, sin lo que la obra tiene guardado. */ calculado?: () => ShopData; /** De qué cotización salieron las piezas (ver `piezasDe`). */ de?: string; /** Cuándo se guardó el acomodo que se está viendo. */ acomodoDe?: string }
 
 /** Una pieza en su hoja; `u` fija qué etiqueta es (su lugar, desde 0) en las hojas que ya se empezaron a cortar. */
 type Puesta = PlacedPiece & { u?: number }
@@ -148,15 +165,17 @@ const tplState = (key: string, cfg: QuoterConfig, v: Record<string, number> = {}
  * si no, del nombre («closet», «buró»…) con las medidas normales de ese mueble. Es para revisarlo y guardarlo.
  * `nuevas`: con las piezas corregidas. Una obra que ya tiene marcas pide las de siempre, para que cada marca siga en su pieza.
  */
-export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterConfig, nuevas = true): { pieces: BPiece[]; from: string; hw: Hardware; puertas: number; cajones: number; notes: string[] } | undefined {
+export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterConfig, nuevas = true): { pieces: BPiece[]; from: string; hw: Hardware; puertas: number; cajones: number; notes: string[]; apoyo?: ApoyoObra } | undefined {
   const pieces: BPiece[] = []
   const from: string[] = []
+  const hechos: BaseResult[] = []
   // Los herrajes, puertas, cajones y notas del mueble propuesto también cuentan (para la lista de material y el armado).
   const more = { hw: { bis: 0, corr: {} as Record<number, number>, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 }, puertas: 0, cajones: 0, notes: [] as string[] }
   const base = (st: BaseState | undefined, name: string) => {
     if (!st) return
     try {
-      const b = calcBase(nuevas ? sellarBase(st) : st, cfg).built
+      const r = calcBase(nuevas ? sellarBase(st) : st, cfg), b = r.built
+      hechos.push(r)
       pieces.push(...b.pieces); from.push(name)
       more.puertas += b.puertas; more.cajones += b.cajones; more.notes.push(...b.notes)
       for (const k of ['bis', 'jal', 'pata', 'sop', 'tubo', 'riel', 'piston'] as const) more.hw[k] += b.hw[k]
@@ -184,7 +203,8 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
       base(tplState(hit[1], cfg), TEMPLATES.find((t) => t.key === hit[1])?.name ?? hit[1])
     }
   }
-  return pieces.length ? { pieces, from: from.join(' + '), ...more } : undefined
+  const apoyo = sumaApoyo(hechos)
+  return pieces.length ? { pieces, from: from.join(' + '), ...more, ...(apoyo && { apoyo }) } : undefined
 }
 
 /** Si la obra ya tiene avance guardado por número de pieza o por paso del armado. */
@@ -245,15 +265,17 @@ function shopPieces(q: Quote | undefined, business: Business, job: QuoteJob | un
   // Una obra de antes con piezas ya marcadas sigue con las de siempre: las marcas van por número de pieza.
   const guess = proposePieces(q, title, quoterSettings(business).cfg, !!job?.piecesAuto || !hasMarks(job))
   if (!guess && job?.pieces?.length) return { ...out, pieces: job.pieces, source: 'guardado' }
-  return guess ? { ...out, pieces: job?.pieces?.length ? job.pieces : guess.pieces, hw: guess.hw, puertas: guess.puertas, cajones: guess.cajones, notes: guess.notes, source: 'propuesto', from: guess.from } : out
+  return guess ? { ...out, pieces: job?.pieces?.length ? job.pieces : guess.pieces, hw: guess.hw, puertas: guess.puertas, cajones: guess.cajones, notes: guess.notes, ...(guess.apoyo && { apoyo: guess.apoyo }), source: 'propuesto', from: guess.from } : out
 }
 
 function computedShop(q: Quote | undefined, business: Business): ShopData {
   const out: ShopData = { pieces: [], hw: { bis: 0, corr: {}, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 }, puertas: 0, cajones: 0, notes: [], source: 'vacio' }
   if (!q?.quoter) return out
   const { cfg } = quoterSettings(business)
+  const hechos: BaseResult[] = []
   for (const b of quoteBases(q, cfg)) {
-    const built = calcBase(b, cfg).built
+    const r = calcBase(b, cfg), { built } = r
+    hechos.push(r)
     out.pieces.push(...de(built.pieces, b.opts.tablero ?? 'melamina', b.opts.esp, b.opts.veta))
     out.puertas += built.puertas
     out.cajones += built.cajones
@@ -261,6 +283,8 @@ function computedShop(q: Quote | undefined, business: Business): ShopData {
     for (const k of ['bis', 'jal', 'pata', 'sop', 'tubo', 'riel', 'piston'] as const) out.hw[k] += built.hw[k]
     for (const [l, n] of Object.entries(built.hw.corr)) out.hw.corr[+l] = (out.hw.corr[+l] ?? 0) + n
   }
+  const apoyo = sumaApoyo(hechos)
+  if (apoyo) out.apoyo = apoyo
   out.pieces.push(...extraPieces(q, cfg))
   const cut = q.quoter.cut
   if (cut) {
@@ -508,16 +532,23 @@ function conEmpezadas(juntos: Juntos, job: QuoteJob, rows: BPiece[]): Juntos | u
   return out
 }
 
+/** La obra ya está «En corte» o más adelante: puede llevar piezas cortadas aunque nadie las haya marcado. */
+const yaEnCorte = (job?: QuoteJob) => !!job && STAGES.indexOf(job.stage) >= STAGES.indexOf('corte')
+
 /**
- * Antes de cambiar la cotización de una obra que ya lleva marcas sin sus piezas guardadas (las de antes): se le quedan las
- * piezas que se están viendo, para que cada marca siga en la suya. Si la cotización cambió, la obra avisa y ofrece las nuevas.
+ * Antes de cambiar la cotización de una obra que ya se empezó sin sus piezas guardadas (con marcas de antes, o desde «En
+ * corte» aunque no tenga ninguna): se le quedan las piezas que se están viendo, para que cada marca siga en la suya y no se
+ * corte otra cosa sin saberlo. Si la cotización cambió, la obra avisa y ofrece las nuevas.
  */
 export async function fijaPiezas(q: Quote, business: Business): Promise<void> {
-  if (!hasMarks(q.job) || q.job!.pieces?.length) return
+  const marcas = hasMarks(q.job)
+  if (!(marcas || yaEnCorte(q.job)) || q.job!.pieces?.length) return
   const data = shopData(q, business)
   if (data.source !== 'medidas') return
-  const veta = !!q.quoter?.base?.opts.veta
-  await mutateJob(q.id, (job) => (job.pieces?.length ? job : { ...keepPieces(job, data), ...(!job.sheetPlan && job.rotate == null && { rotate: !veta }) }))
+  // Sin marcas también se guarda el acomodo que se ve, como con la primera marca. Con un solo tablero la veta sale de la
+  // cotización, así que se apunta; con varios, cada pieza ya dice la suya.
+  const veta = marcas ? !!q.quoter?.base?.opts.veta : tablerosDe(data.pieces).length > 1 ? undefined : cutPlan(q, business).veta
+  await mutateJob(q.id, (job) => (job.pieces?.length ? job : { ...keepPieces(hasMarks(job) ? job : keepPlan(job, data), data), ...((!marcas || !job.sheetPlan) && job.rotate == null && veta !== undefined && { rotate: !veta }) }))
 }
 
 /** Pasa la obra a otras piezas de la app (las de la cotización de hoy o las corregidas), sin perder las marcas de las que no cambian. */
@@ -1196,10 +1227,14 @@ export function assemblySteps(d: ShopData): AssemblyStep[] {
   const add = (title: string, text: string, pieces: string[] = [], hardware: string[] = [], always = false) => { if (always || pieces.length || hardware.length) steps.push({ title, text, pieces, hardware }) }
   const pares = Object.entries(d.hw.corr)
   const box = [...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero)/i)]
+  const zoclo = group(/^(Zoclo|Pata)/i), otros = d.apoyo?.otros ?? [], niveladoras = d.apoyo ? d.apoyo.niveladoras : d.hw.pata
+  const apoyos = otros.map((a) => `${a.n} ${apoyoNombre(a).toLowerCase()}`)
+  // Las palomitas van por número de paso: un mueble de antes (sin el alto de sus patas) no gana un paso, su apoyo va con la caja.
+  const suyo = zoclo.length > 0 || d.hw.pata > 0 || otros.some((a) => a.alto)
   add('Revisa y separa', 'Junta las piezas por etiqueta y revisa que no falte ninguna. Marca cuál es el frente de cada lateral.', [], [], true)
   add('Perfora antes de armar', 'Haz cazoletas, bases de bisagra, línea de correderas y barrenos de repisas con las piezas todavía sueltas (ve el plano de perforaciones).', [], d.hw.bis ? [`${d.hw.bis} bisagras`] : [], d.hw.bis > 0 || pares.length > 0)
-  add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.', box, ['Tornillos 4 × 50'])
-  add('Zoclo y apoyos', 'Fija el zoclo o las patas con el mueble acostado.', group(/^(Zoclo|Pata)/i), d.hw.pata ? [`${d.hw.pata} patas niveladoras`] : [])
+  add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.', box, ['Tornillos 4 × 50', ...(suyo ? [] : apoyos)])
+  add('Zoclo y apoyos', suyo && otros.length ? `Fija ${zoclo.length ? 'el zoclo y ' : ''}${otros.map((a) => (a.tipo === 'ruedas' ? 'las ruedas' : `las ${apoyoNombre(a).toLowerCase()}`)).join(' y ')} con el mueble acostado, bien firmes. Páralo entre dos: no lo arrastres sobre ${otros.some((a) => a.tipo !== 'ruedas') ? 'las patas' : 'las ruedas'}.` : 'Fija el zoclo o las patas con el mueble acostado.', zoclo, suyo ? [...(niveladoras ? [`${niveladoras} patas niveladoras`] : []), ...apoyos] : [])
   add('Divisiones y repisas fijas', 'Mide desde abajo en los dos lados para que queden a nivel.', group(/^(Divisi[oó]n|Vertical|Repisa|Entrepa[ñn]o|Maletero)/i), d.hw.sop ? [`${d.hw.sop} soportes`] : [])
   add('Fondo', 'Antes de clavar, mide las dos diagonales: si miden igual, el mueble está a escuadra. Clavo o grapa cada 12 cm.', group(/^(Fondo(?! de caj)|Respaldo|Panel trasero)/i), ['Clavos o grapas'])
   add('Cajones', 'Arma cada cajón (laterales, frente y contrafrente, fondo en su ranura) y revisa escuadra. Atornilla las correderas al mueble y al cajón, y al final la tapa con 2 mm de luz.', group(/caj[oó]n/i), pares.map(([l, n]) => `${n} pares de correderas de ${l} mm`))

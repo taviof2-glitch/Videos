@@ -7,7 +7,7 @@ import { addDays } from './dates'
 import { listJobs, type JobItem } from './jobs'
 import { hardwareItems, type ShoppingItem } from './jobProfit'
 import { cutList } from './cutlist'
-import { newSheets, quoteBases } from './workshop'
+import { apoyoNombre, newSheets, quoteBases } from './workshop'
 import { bestPrice, listMaterials } from './materials'
 import { findMaterial, withColor, withColorName } from './materialUse'
 import { sameUnit } from './quantity'
@@ -41,7 +41,9 @@ export function baseItems(s: BaseState, cfg: QuoterConfig): ShoppingItem[] {
   add('Riel para puertas corredizas', r.built.hw.riel, 'metros')
   add('Pistones', r.built.hw.piston, 'piezas')
   for (const x of r.built.extras ?? []) add(x.name, x.qty, x.unit === 'm²' ? 'metros' : x.unit)
-  add('Patas niveladoras', s.opts.apoyo && s.opts.apoyo !== 'normal' ? 0 : r.built.hw.pata, 'piezas')
+  // Las patas de madera (con su alto) y las ruedas van en lugar de las niveladoras.
+  if (r.apoyo.n) add(apoyoNombre(r.apoyo), r.apoyo.n, 'piezas')
+  else add('Patas niveladoras', r.built.hw.pata, 'piezas')
   return out
 }
 

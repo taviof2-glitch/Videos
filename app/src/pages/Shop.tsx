@@ -241,7 +241,7 @@ const cmText = (r: { l: number; a: number }) => `${Math.round(r.l / 10)} × ${Ma
 /** Conteo exacto de la obra: hojas que se abren, lo que sobra y se guarda, canto y herrajes. Se puede imprimir como hoja de taller. */
 function Material({ item, business, sheets, title }: { item: JobItem; business: Business; sheets: CutSheet[]; title: string }) {
   const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
-  const m = useMemo(() => materialCount(sheets, data.pieces, data.hw, !!item.quote?.quoter?.base?.opts.suave), [sheets, data, item.quote])
+  const m = useMemo(() => materialCount(sheets, data.pieces, data.hw, !!item.quote?.quoter?.base?.opts.suave, data.apoyo), [sheets, data, item.quote])
   const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
   const boardLine = (b: (typeof m.boards)[number]) => `${b.hojas} hoja${b.hojas === 1 ? '' : 's'} entera${b.hojas === 1 ? '' : 's'}${b.retazos ? ` y ${b.retazos} retazo${b.retazos === 1 ? '' : 's'} del taller` : ''}`
   const print = () => void openPrint(`Hoja de taller · ${title}`, [

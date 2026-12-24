@@ -1,5 +1,5 @@
 // El renglón que la app escribe sola en la descripción de una cocina o un diseño 3D: medidas, cubierta y qué lleva.
-import { baseTitle, baseTitleMm, CUBIERTA_LABEL, type BaseState } from './bases'
+import { altosDe, baseTitle, baseTitleMm, CUBIERTA_LABEL, type BaseState } from './bases'
 import { DEFAULT_DESIGN, DESIGN_KEY, designSummary } from './design'
 import { cmTexto } from './medida'
 import { stableKey } from './stableKey'
@@ -11,7 +11,7 @@ export const CON_MODULOS = ['cocina', DESIGN_KEY]
 export function resumenMueble(s: BaseState, mm = false): string {
   const nombre = mm ? baseTitleMm(s) : baseTitle(s), m = (x: number) => (mm ? x : cmTexto(x))
   if (s.key === 'cocina') return `${nombre}${s.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[s.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}`
-  if (s.key === DESIGN_KEY) return `Diseño ${m(s.values.ancho)}×${m(s.values.alto)}×${m(s.values.fondo)} ${mm ? 'mm' : 'cm'}: ${designSummary(s.design ?? DEFAULT_DESIGN)}`
+  if (s.key === DESIGN_KEY) return `Diseño ${m(s.values.ancho)}×${m(altosDe(s).total)}×${m(s.values.fondo)} ${mm ? 'mm' : 'cm'}: ${designSummary(s.design ?? DEFAULT_DESIGN)}`
   return nombre
 }
 

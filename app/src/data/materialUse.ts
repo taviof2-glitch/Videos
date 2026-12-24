@@ -26,6 +26,8 @@ function keys(name: string): string[][] {
   const mm = n.match(/(\d+)\s*mm/)?.[1]
   if (n.includes('fondo')) return [['fondo'], ['3 mm', '3mm', 'triplay']]
   if (n.includes('mdf')) return [['mdf'], ...(mm ? [[`${mm} mm`, `${mm}mm`, ` ${mm}`]] : [])]
+  // Las patas de madera no son tablero ni niveladoras, y una de 20 cm no sirve por una de 35.
+  if (/\bpatas?\b/.test(n) && n.includes('madera')) { const cm = n.match(/(\d+(?:\.\d+)?)\s*cm/)?.[1]; return [['pata'], ['madera'], ...(cm ? [[` ${cm} cm`, ` ${cm}cm`]] : [])] }
   if (n.includes('madera')) return [['madera', 'pino', 'tablero de'], ...(mm ? [[`${mm} mm`, `${mm}mm`, ` ${mm}`]] : [])]
   if (n.includes('led') && n.includes('fuente')) return [['fuente', 'transformador', 'driver']]
   if (n.includes('led')) return [['led']]
@@ -33,6 +35,7 @@ function keys(name: string): string[][] {
   if (n.includes('push')) return [['push']]
   if (n.includes('piston')) return [['piston']]
   if (n.includes('pata')) return [['pata', 'nivelador']]
+  if (/^ruedas?\b/.test(n)) return [['rueda']]
   if (n.includes('melamina')) return [['melamina', 'mdf', 'aglomerado', 'hoja'], ...(mm ? [[`${mm} mm`, `${mm}mm`, ` ${mm}`]] : [])]
   if (n.includes('cubrecanto') || n.includes('canto')) return [['canto', 'cubrecanto', 'tapacanto']]
   if (n.includes('bisagra')) return [['bisagra']]
@@ -103,8 +106,10 @@ export function findMaterial(name: string, list: WorkMaterial[], color?: string)
   let found = list.flatMap((m) => {
     const n = ` ${norm(m.name)} `
     if (!groups.every((g) => g.some((k) => n.includes(k)))) return []
-    return [{ id: m.id, own: extras(m.name, groups), melamina: n.includes('melamina'), score: groups.reduce((a, g) => a + g.filter((k) => n.includes(k)).length, 0) }]
+    return [{ id: m.id, own: extras(m.name, groups), melamina: n.includes('melamina'), pataMadera: n.includes('pata') && n.includes('madera'), score: groups.reduce((a, g) => a + g.filter((k) => n.includes(k)).length, 0) }]
   })
+  // Las niveladoras tampoco se surten con patas de madera.
+  if (norm(name).includes('nivelador')) found = found.filter((c) => !c.pataMadera)
   // Un MDF crudo no se toma por melamina si en el taller sí hay melamina.
   if (isMelamina(groups) && found.some((c) => c.melamina)) found = found.filter((c) => c.melamina)
   type Found = (typeof found)[number]

@@ -4,7 +4,7 @@ import { shelfWarning, usableSheet, type ShelfUse } from './carpentry'
 import { edgeLength, fasteners, hardwareList, MDF_SHEET, type BPiece, type Hardware } from './bases'
 import { BOTTOM_RE } from './pieceNames'
 import type { QuoterConfig } from './quoter'
-import { tipoDeHoja, type CutSheet } from './workshop'
+import { apoyoNombre, tipoDeHoja, type ApoyoObra, type CutSheet } from './workshop'
 
 // ── Dónde va cada pieza ─────────────────────────────────────────────────────────────────────────────────────────────
 export type Role = { where: string; how: string }
@@ -153,7 +153,7 @@ export type MaterialCount = { boards: BoardCount[]; canto: { d: number; g: numbe
 const r2 = (x: number) => Math.round(x * 100) / 100
 
 /** Cuánto se ocupa y cuánto sobra: hojas, m², retazos para guardar, metros de canto (con 10 % de merma) y herrajes. */
-export function materialCount(sheets: CutSheet[], pieces: BPiece[], hw: Hardware, suave = false): MaterialCount {
+export function materialCount(sheets: CutSheet[], pieces: BPiece[], hw: Hardware, suave = false, apoyo?: ApoyoObra): MaterialCount {
   const boards: BoardCount[] = [...new Set((['Tablero', 'Fondo 3 mm'] as const).flatMap((k) => sheets.filter((s) => s.kind === k).map(tipoDeHoja)))].flatMap((kind) => {
     const list = sheets.filter((s) => tipoDeHoja(s) === kind)
     if (!list.length) return []
@@ -165,7 +165,8 @@ export function materialCount(sheets: CutSheet[], pieces: BPiece[], hw: Hardware
   const e = edgeLength(pieces)
   const f = fasteners(pieces, hw)
   const tramos = Math.ceil(hw.tubo / 3 - 1e-9)
-  const herrajes = hardwareList(hw, f.tornillos, suave, { screws: f.screws, angulos: f.angulos, tramos, apoyo: { tipo: 'normal', n: 0 } })
+  // Las patas de madera y ruedas de la obra van en lugar de las niveladoras de ese mueble.
+  const herrajes = [...hardwareList(apoyo ? { ...hw, pata: apoyo.niveladoras } : hw, f.tornillos, suave, { screws: f.screws, angulos: f.angulos, tramos, apoyo: { tipo: 'normal', n: 0 } }), ...(apoyo?.otros ?? []).map((a) => `${a.n} ${apoyoNombre(a).toLowerCase()}`)]
   const menudos = [...(f.tapas ? [`${f.tapas} tapa tornillos`] : []), ...(f.clavos ? [`${f.clavos} clavos o grapas para los fondos`] : [])]
   return { boards, canto: { d: Math.ceil(e.d * 1.1 * 10) / 10, g: Math.ceil(e.g * 1.1 * 10) / 10 }, herrajes, menudos }
 }
