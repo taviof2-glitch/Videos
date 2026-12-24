@@ -15,8 +15,8 @@ import { noteSign } from './noteMerge'
 import { getNote, listNotes, noteDetail, removeNote } from './notes'
 import { deleteProduct, listProducts } from './products'
 import { deleteQuote, getQuoteItems, listQuotes, quoteLock, updateQuote, type QuoteInput } from './quotes'
-import { OCULTO } from './privado'
-import { conDicho, mismoNombre, NUEVO, porId, resolverCon, resolverTodos, type Hallado } from './resolve'
+import { OCULTO, sinPrivado } from './privado'
+import { conDicho, mismoNombre, NUEVO, parecido, porId, resolverCon, resolverTodos, type Hallado } from './resolve'
 import { can, type Actor, type Permission } from './team'
 import { autoConcept, getItems, guardPaid, INVOICE_LOCKED, invoiceLocked, listTransactions, ORDER_LOCKED, payrollHome, PURCHASE_LOCKED, quoteOfSale, updateExpense, updateSale, voidTransaction, type ExpenseInput, type SaleInput } from './transactions'
 import { listTrash, restoreTrash, trashKindName, type TrashKind } from './trash'
@@ -68,8 +68,11 @@ function otroTexto(dicho: string, agregar: string | undefined, antes: string, ca
   return { texto: mas ? [base.trimEnd(), mas].filter(Boolean).join('\n') : base, quita: !!era && !base.includes(era) }
 }
 
-/** `mas`: lo que la distingue de otra con el mismo `label`. */
-type Fila = { id: string; name: string; label: string; cents?: number; mas?: string }
+/** Se va a quitar un texto que traía algo privado. El asistente no lo leyó, así que no pudo avisar: se confirma viéndolo. */
+const quitaPrivado = (antes: string | undefined, hoy: string | undefined) => !!antes?.trim() && !(hoy ?? '').includes(antes.trim()) && sinPrivado(antes).includes(OCULTO)
+
+/** `mas`: lo que la distingue de otra con el mismo `label`. `persona`: de quién es, si su nombre va en `name`; `resto`, lo demás de `name`. */
+type Fila = { id: string; name: string; label: string; cents?: number; mas?: string; persona?: string; resto?: string }
 const PAPELERA = 'en la Papelera'
 /** Cuál es: por su id, por sus palabras o por su monto. `filas`, en el orden en que conviene verlas. Si hay más de una, la tarjeta para escoger. */
 function halla(que: string, campo: string, id: string, dicho: string, todas: Fila[], sonPreferidas?: (f: Fila) => boolean): Fila | Armada {
@@ -83,6 +86,11 @@ function halla(que: string, campo: string, id: string, dicho: string, todas: Fil
   const n = Math.round(Number(t2.replace(/[$,\s]|pesos/g, '')) * 100), porMonto = (f: Fila) => n > 0 && f.cents === n
   let h: Hallado<Fila> = porId(id, filas).ok === 'ninguno' ? resolverTodos(t2, preferidas, porMonto) : resolverCon(id, t2, filas)
   if (h.ok === 'ninguno') h = resolverTodos(t2, filas, porMonto)
+  else if (sonPreferidas && porId(id, filas).ok === 'ninguno') {
+    // Se prefiere la de esa persona que viene, no la de otra que también se llama así: «Juan» y «Juan Pérez».
+    const ya: Fila[] = h.ok === 'uno' ? [h.item] : h.items, otras = filas.filter((f) => !!f.persona && !ya.some((x) => x.id === f.id || x.persona === f.persona) && parecido(t2, f.name) >= 0.9 && parecido(t2, f.resto ?? '') < 0.9)
+    if (otras.length) h = { ok: 'varios', items: [...ya, ...otras] }
+  }
   if (h.ok === 'uno') return h.item
   if (h.ok === 'ninguno') throw new Error(t ? `No encontré ${que} «${t}».` : que === PAPELERA ? 'Eso ya no está en la Papelera.' : `No encontré ${que}: quizá ya se borró.`)
   const van = new Set(h.items.map((x) => x.id))
@@ -182,7 +190,7 @@ export async function armarRegistro(business: Business, a: RegistroAction, actor
       if (!lines.length && !alarms) throw new Error(NADA)
       const cuandoCambia = next.date !== c.date || next.time !== c.time || next.kind !== c.kind || !!alarms
       return {
-        title: 'Cambiar cita', huella: c.id, visto: marca(c), monto: 0, ...(((cuandoCambia && avisos.sinSonar) || !!quien.linea || nota.quita) && { soloDedo: true }),
+        title: 'Cambiar cita', huella: c.id, visto: marca(c), monto: 0, ...(((cuandoCambia && avisos.sinSonar) || !!quien.linea || nota.quita || quitaPrivado(c.title, next.title) || quitaPrivado(c.address, next.address)) && { soloDedo: true }),
         lines: [c.resumen, ...lines, ...(cuandoCambia ? [avisos.paso, avisos.linea] : []), c.done ? 'Ojo: esta cita ya está marcada como hecha.' : '', calendarState(c) !== 'no' ? 'Ya está en tu calendario: después de guardar, vuelve a agregarla para que también cambie ahí.' : ''].filter(Boolean),
         run: async () => {
           const r = await junto(async () => updateAppointment(c.id, { ...next, contactId: await quienQueda(business, 'customer', quien) }))
@@ -228,7 +236,7 @@ export async function armarRegistro(business: Business, a: RegistroAction, actor
       ].filter(Boolean) as string[]
       if (!cambios.length) throw new Error(NADA)
       return {
-        title, lines: [f.label, ...cambios], huella: t.id, visto: `${marca(t)}|${await abonosDe(t.id)}`, ...tope(Math.max(total, t.amountCents)), ...((quien.linea || credit !== (t.status === 'credit')) && { soloDedo: true }),
+        title, lines: [f.label, ...cambios], huella: t.id, visto: `${marca(t)}|${await abonosDe(t.id)}`, ...tope(Math.max(total, t.amountCents)), ...((quien.linea || credit !== (t.status === 'credit') || quitaPrivado(t.concept, concept ?? t.concept)) && { soloDedo: true }),
         run: async () => {
           await junto(async () => updateSale(t.id, { ...next, contactId: await quienQueda(business, 'customer', quien) }))
           return { message: 'Venta corregida.', link: `/venta/${t.id}`, creado: { tipo: 'venta', id: t.id }, // Con su cotización, para que al deshacer se vuelva a igualar sola con ella, si así estaba.
@@ -262,7 +270,7 @@ export async function armarRegistro(business: Business, a: RegistroAction, actor
       ].filter(Boolean) as string[]
       if (!cambios.length) throw new Error(NADA)
       return {
-        title, lines: [`${f.label}${era ? ` · ${era}` : ''}`, ...cambios], huella: t.id, visto: `${marca(t)}|${await abonosDe(t.id)}`, ...tope(Math.max(total, t.amountCents)), ...((quien.linea || credit !== (t.status === 'credit')) && { soloDedo: true }),
+        title, lines: [`${f.label}${era ? ` · ${era}` : ''}`, ...cambios], huella: t.id, visto: `${marca(t)}|${await abonosDe(t.id)}`, ...tope(Math.max(total, t.amountCents)), ...((quien.linea || credit !== (t.status === 'credit') || quitaPrivado(t.concept, concept)) && { soloDedo: true }),
         run: async () => {
           await junto(async () => {
             const contactId = await quienQueda(business, 'supplier', quien), categoryId = nuevaCat ? (await ensureCategory(business.id, 'expense', dicha)).id : dicha ? cat?.id : t.categoryId
@@ -311,7 +319,7 @@ export async function armarRegistro(business: Business, a: RegistroAction, actor
       if (!cambios.length) throw new Error(NADA)
       return {
         title, lines: [label, ...cambios, validUntil !== q.validUntil && validUntil < today ? 'Ojo: ese día ya pasó, quedaría vencida.' : '', q.status === 'converted' ? 'Su venta por cobrar cambia igual.' : ''].filter(Boolean),
-        huella: q.id, visto: marca(q), ...tope(q.totalCents), ...((quien.linea || q.status !== 'pending' || notas.quita) && { soloDedo: true }),
+        huella: q.id, visto: marca(q), ...tope(q.totalCents), ...((quien.linea || q.status !== 'pending' || notas.quita || quitaPrivado(q.title, next.title)) && { soloDedo: true }),
         run: async () => {
           await junto(async () => updateQuote(q.id, { ...next, contactId: (await quienQueda(business, 'customer', quien))! }))
           return { message: 'Cotización cambiada.', link: `/cotizaciones/${q.id}`, creado: { tipo: 'cotizacion', id: q.id }, deshacer: { como: 'cotizacion', id: q.id, antes } }
@@ -358,7 +366,7 @@ async function hallaCita(business: Business, names: Map<string, string>, campo: 
   const viene = (c: Appointment) => !c.done && c.date >= today, orden = (x: Appointment, y: Appointment) => x.date.localeCompare(y.date) || (x.time ?? '').localeCompare(y.time ?? '')
   const vivas = (await db.appointment.where('businessId').equals(business.id).filter((x) => !x.deletedAt).toArray()).sort(orden), todas = [...vivas.filter(viene), ...vivas.filter((c) => !viene(c)).reverse()], vienen = new Set(vivas.filter(viene).map((c) => c.id))
   const f = halla('la cita', campo, id, dicho, todas.map((c) => ({
-    id: c.id, name: [names.get(c.contactId ?? ''), c.title, kindLabel(c.kind)].filter(Boolean).join(' '), label: resumenDeCita(c, names),
+    id: c.id, name: [names.get(c.contactId ?? ''), c.title, kindLabel(c.kind)].filter(Boolean).join(' '), persona: c.contactId, resto: [c.title, kindLabel(c.kind)].filter(Boolean).join(' '), label: resumenDeCita(c, names),
     mas: [c.address, comillas(c.note.slice(0, 60)), anotado(c, business)].filter(Boolean).join(' · '),
   })), (x) => vienen.has(x.id))
   return esTarjeta(f) ? f : { ...todas.find((c) => c.id === f.id)!, resumen: f.label }

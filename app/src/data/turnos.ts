@@ -3,6 +3,7 @@
 import { enPantalla, METHOD, pregunta, type Armada, type Metodo } from './actionKit'
 import { clockIn, clockOut, hoursLabel, listShifts, listWorkers, LONG_SHIFT_MIN, nowTime, payOf, payWorkerWeek, removeShift, saveShift, shiftMinutes, timeLabel, weekPayments, weekRows, type Shift, type Worker } from './attendance'
 import { addDays, formatDay, formatDayLong, isValidDayKey, weekdayLong, weekStart } from './dates'
+import { db } from './db'
 import { formatMoney } from './money'
 import { paidTo, weekPayroll } from './payroll'
 import { conDicho, NUEVO, porId, resolverCon } from './resolve'
@@ -56,6 +57,7 @@ export async function armarTurno(business: Business, a: TurnoAction, today: stri
     const monday = weekStart(dicho)
     if (monday > today) throw new Error('Esa semana todavía no empieza.')
     const row = weekRows([w], turnos, monday)[0], semana = `semana del ${formatDay(monday)} al ${formatDay(addDays(monday, 6))}`
+    if (row && row.dueMinutes > 0 && row.dueCents <= 0) throw new Error(`A ${w.name} le falta cuánto gana por hora: pon su tarifa en Horas del equipo y vuelve a pedirlo.`)
     if (!row || row.dueCents <= 0) throw new Error(row?.minutes ? `A ${w.name} ya se le pagó la ${semana}.` : row?.open ? `${w.name} tiene un turno sin salida en la ${semana}: anota primero a qué hora salió.` : `${w.name} no tiene horas anotadas en la ${semana}.`)
     const porPagar = row.shifts.filter((s) => !s.paidAt && s.out)
     const otro = paidTo(await weekPayroll(business, monday), w.name, weekPayments(row.shifts))
@@ -99,9 +101,13 @@ export async function armarTurno(business: Business, a: TurnoAction, today: stri
 
   if (a.que === 'entrada') {
     const h = hora(a.hora, 'la entrada')
+    if (a.comida_min > 0) throw new Error('La comida se descuenta al anotar la salida o el turno completo, no en la entrada.')
+    if (a.hora_salida.trim()) throw new Error('Con la entrada y la salida es el turno completo: propónlo como turno.')
     if (abierto) throw new Error(abierto.day === today ? `${w.name} ya tiene su entrada de hoy, a las ${timeLabel(abierto.in)}.` : `${w.name} tiene una entrada sin salida del ${formatDayLong(abierto.day)}: dime primero a qué hora salió ese día.`)
     if (day !== today) throw new Error('De otro día hacen falta las dos horas: a qué hora entró y a qué hora salió.')
     if (h) yaPaso(h, day)
+    const llega = minutos(h || ahora), dentro = deHoy.find((s) => { const de = minutos(s.in), al = minutos(s.out!); return llega >= de && llega < (al > de ? al : al + 1440) })
+    if (dentro) throw new Error(`A esa hora ya tiene anotado ${horas(dentro)}: esas horas se pagarían dos veces. Si está mal, corrige primero ese turno.`)
     return {
       title: 'Entrada por confirmar', lines: [`${nombre}: ${formatDayLong(day)}`, h ? `Entrada: ${timeLabel(h)}` : 'Entrada: a la hora en que confirmes', ...deHoy.map((s) => `Hoy ya tiene: ${horas(s)}`)],
       huella: `${w.id}|${day}`, visto: marca(deHoy), ...(h && { soloDedo: true }),
@@ -121,11 +127,21 @@ export async function armarTurno(business: Business, a: TurnoAction, today: stri
     if (a.dia.trim() && s.day !== day) throw new Error(`Su entrada sin salida es del ${formatDayLong(s.day)}, no del ${formatDayLong(day)}.`)
     if (!h && s.day !== today) throw new Error(`Su entrada del ${formatDayLong(s.day)} se quedó abierta: dime a qué hora salió.`)
     if (h) yaPaso(h, s.day)
+    const breakMin = a.comida_min >= 0 ? Math.round(a.comida_min) : s.breakMin, come = (breakMin ?? 0) !== (s.breakMin ?? 0), sale = h || ahora
+    const cabe = (out: string) => { if (come && breakMin && shiftMinutes({ in: s.in, out, breakMin }) <= 0) throw new Error('La comida dura más que el turno.') }
+    cabe(sale)
+    const encima = suyos.filter((x) => x.day === s.day && x.id !== s.id && seTocan(x, { in: s.in, out: sale }))
     return {
-      title: 'Salida por confirmar', lines: [`${nombre}: ${formatDayLong(s.day)}`, `Entrada: ${timeLabel(s.in)}`, ...(h ? [`Salida: ${timeLabel(h)}`, ...cuenta({ ...s, out: h })] : ['Salida: a la hora en que confirmes'])],
-      huella: `${s.id}|${today}`, visto: marca([s]), ...(h && { soloDedo: true }),
+      title: 'Salida por confirmar', lines: [`${nombre}: ${formatDayLong(s.day)}`, `Entrada: ${timeLabel(s.in)}`, h ? `Salida: ${timeLabel(h)}` : 'Salida: a la hora en que confirmes', ...(come || breakMin ? [breakMin ? `Se descuentan ${breakMin} min de comida` : 'Sin descontar comida'] : []), ...(h ? cuenta({ ...s, out: h, breakMin }) : []),
+        ...encima.map((x) => `Ojo: se encima con ${horas(x)}, y esas horas se pagarían dos veces.`)],
+      huella: `${s.id}|${today}`, visto: marca([s, ...encima]), ...((h || come || encima.length) && { soloDedo: true }),
       run: async () => {
-        const r = h ? await saveShift(business.id, { ...sinPago(s), out: h }) : await clockOut(business.id, s.id, ahora, today)
+        const r = h ? await saveShift(business.id, { ...sinPago(s), out: h, breakMin }) : await db.transaction('rw', db.tables, async () => {
+          const x = await clockOut(business.id, s.id, ahora, today)
+          if (!come) return x
+          cabe(x.out!)
+          return saveShift(business.id, { ...sinPago(x), breakMin })
+        })
         return { message: `Salida de ${w.name}: ${timeLabel(r.out!)}. Trabajó ${hoursLabel(shiftMinutes(r))}.`, link: '/horas', deshacer: { como: 'turno', id: r.id, antes: sinPago(s) } }
       },
     }
@@ -144,6 +160,8 @@ export async function armarTurno(business: Business, a: TurnoAction, today: stri
   if (!entra || !sale) throw new Error(!entra ? 'Dime a qué hora entró.' : 'Dime a qué hora salió.')
   if (entra === sale) throw new Error('La salida no puede ser a la misma hora que la entrada.')
   yaPaso(sale, day)
+  const choca = deHoy.find((x) => x.id !== s?.id && seTocan(x, { in: entra, out: sale }))
+  if (choca) throw new Error(`Esas horas se enciman con su otro turno de ese día, ${horas(choca)}, y se pagarían dos veces. Si ese está mal, corrígelo primero.`)
   const breakMin = a.comida_min >= 0 ? Math.round(a.comida_min) : s?.breakMin, next = { workerId: w.id, day, in: entra, out: sale, breakMin }
   if (breakMin && shiftMinutes(next) <= 0) throw new Error('La comida dura más que el turno.')
   if (s && s.in === entra && s.out === sale && (s.breakMin ?? 0) === (breakMin ?? 0)) throw new Error('Ya está anotado así.')

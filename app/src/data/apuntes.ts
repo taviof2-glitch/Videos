@@ -53,7 +53,11 @@ export async function planNote(businessId: string, text: string, extra: NoteExtr
   if (!words) throw new Error('La nota está vacía')
   if (extra.citaId) {
     const n = await noteOfAppointment(businessId, extra.citaId), saved = await getNote(businessId, n.id)
-    if (saved && saved !== 'borrada') return planAppend(saved, words, extra.kind === 'libre' || saved.type === 'libre')
+    if (saved && saved !== 'borrada') {
+      // La dirección dicha es la buena; el cliente, solo si la nota no lo tenía.
+      const p = planAppend(saved, words, extra.kind === 'libre' || saved.type === 'libre')
+      return { ...p, note: { ...p.note, ...who({ address: extra.address, ...(!saved.customer?.trim() && { customer: extra.customer, contactId: extra.contactId }) }) } }
+    }
     const { base: _b, ...plan } = planAppend(n, words, extra.kind === 'libre')
     return { ...plan, note: { ...plan.note, ...who(extra) }, measures: newMeasures(undefined, plan.note) }
   }

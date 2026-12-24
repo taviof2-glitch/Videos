@@ -96,11 +96,12 @@ const seguro = (id: string, dicho: string, x: { id: string; name: string }) => p
 const enUno = (s: string) => s.trim().replace(/\s*\n\s*/g, ' / ')
 /** Lo que se va a anotar en una nota que ya existe: cómo está, qué cambia y qué se agrega. */
 function tarjetaDeNota(business: Business, p: NotePlan & { base: Note }, texto: string, mas: string[] = []): Armada {
+  const era = p.base.address?.trim() ?? '', va = p.note.address?.trim() ?? '', quien = p.note.customer !== p.base.customer && p.note.customer
   const hoy = noteDetail(p.base) || p.base.text.trim().split('\n').at(-1)!
   return {
-    title: 'Agregar a una nota', lines: [`Nota: ${noteTitle(p.base)}`, ...mas, hoy ? `Ahora dice: ${enUno(hoy)}` : 'Ahora está vacía', ...p.measures.map((x) => `Queda: ${x}`), `Se escribe al final: «${enUno(texto)}»`, ...p.warnings.map((x) => `Revisa: ${x}`)],
+    title: 'Agregar a una nota', lines: [`Nota: ${noteTitle(p.base)}`, ...mas.filter(Boolean), ...(quien ? [`Cliente: ${quien}${p.note.contactId ? '' : ' (sin darlo de alta)'}`] : []), ...(va !== era ? [era ? `Dirección: de ${era} a ${va}` : `Dirección: ${va}`] : []), hoy ? `Ahora dice: ${enUno(hoy)}` : 'Ahora está vacía', ...p.measures.map((x) => `Queda: ${x}`), `Se escribe al final: «${enUno(texto)}»`, ...p.warnings.map((x) => `Revisa: ${x}`)],
     // Corregir una medida ya anotada también se ve antes: con ella se corta.
-    huella: p.base.id, visto: noteSign(p.base), ...((p.warnings.length > 0 || p.corrects) && { soloDedo: true }),
+    huella: p.base.id, visto: noteSign(p.base), ...((p.warnings.length > 0 || p.corrects || (!!era && va !== era)) && { soloDedo: true }),
     run: async () => {
       const n = await savePlan(business.id, p), { createdAt: _c, updatedAt: _u, ...antes } = p.base as NoteRow
       return { message: `Se agregó a la nota «${noteTitle(n)}».`, link: `/notas/${n.id}`, creado: { tipo: 'nota', id: n.id }, deshacer: { como: 'nota', id: n.id, antes } }

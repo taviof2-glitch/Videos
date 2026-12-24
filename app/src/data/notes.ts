@@ -163,6 +163,11 @@ function saidPiece(phrase: string, what: string): { other: boolean; nth?: number
     ...(nth && { nth: ['primer', 'segund', 'tercer'].indexOf(nth) + 1 }),
   }
 }
+// Lo que se pega al nombre al hablar («la puerta del baño ponle 75», «del cuarto de baño») y no es parte de él.
+const NOT_NAME = /^(ponle|ponla|ponlo|pon|ahora|quedo|queda|quede|mejor|mide|cuarto|del?|la|el|los|las|un|una|y)$/
+const wordsOf = (s: string): string[] => plain(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w))
+const nameWords = (s: string): string[] => { const all = wordsOf(s), own = all.filter((w) => !NOT_NAME.test(w)); return own.length ? own : all }
+const sameName = (a: string, b: string) => nameWords(a).join(' ') === nameWords(b).join(' ')
 /**
  * Pasa una frase a los campos. La frase se queda tal cual en la nota. Una medida que ya decía otra cosa se cambia y se avisa.
  * `activeId`: la pieza abierta, para lo que no diga de qué es. `corrige`: sin pantalla abierta, «la puerta es de 90» es la puerta
@@ -184,11 +189,12 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string, corrige 
       return undefined
     }
     const same = n.pieces.filter((p) => p.kind === r.kind)
-    if (!same.length || r.veces > 1) return undefined
-    const what = visitTemplate(r.kind).corto.toLowerCase(), said = saidPiece(words, plain(what))
+    if (!same.length) return undefined
+    const what = visitTemplate(r.kind).corto.toLowerCase(), some = same.some((p) => !pieceEmpty(p)), said = saidPiece(words, plain(what))
     if (said.nth && !r.numero) return same[said.nth - 1]
-    if (r.numero) return undefined
-    const open = same.filter((p) => !used.has(p.id)), named = r.nombre ? open.filter((p) => plain(p.name ?? '') === plain(r.nombre!)) : []
+    if (r.numero || (said.other && read.length === 1)) return undefined
+    if (r.veces > 1) { if (some) warnings.push(`ya hay ${what} en la nota: se anotan como otras`); return undefined }
+    const open = same.filter((p) => !used.has(p.id)), named = r.nombre ? open.filter((p) => !!p.name?.trim() && sameName(p.name, r.nombre!)) : []
     if (named.length === 1) return named[0]
     if (said.other) {
       // «La puerta es de 90 y otra de 70»: no se sabe cuál medida es la de la que ya está.
@@ -196,7 +202,8 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string, corrige 
       return undefined
     }
     if (open.length === 1 && !r.nombre) return open[0]
-    if (open.length && (r.nombre ? open.some((p) => !p.name) : true)) warnings.push(open.length > 1 ? `hay ${open.length} de ${what} y no dijiste cuál: se anota como otra` : `ya hay ${what} en la nota: se anota como otra`)
+    // Con otro nombre puede ser otra, o la misma dicha de otro modo («la del wc»): no se decide sola.
+    if (some) warnings.push(open.length > 1 && !r.nombre ? `hay ${open.length} de ${what} y no dijiste cuál: se anota como otra` : `ya hay ${what} en la nota: se anota como otra`)
     return undefined
   }
   const find = (r: PiezaLeida): NotePiece | undefined => {
@@ -233,6 +240,15 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string, corrige 
     }
     // Las mismas dudas que impiden que lo dictado se anote solo: aquí ya se anotó, así que hay que decirlas.
     warnings.push(...readDoubts(r, active?.kind ?? ''), ...r.medidas.filter((m) => m.otra && !m.aviso?.startsWith('Dijiste')).map((m) => `${m.nombre}: ¿${cmTexto(m.mm)} cm o ${cmTexto(m.otra!)} cm?`), ...r.medidas.flatMap((m) => (m.otra && m.aviso?.startsWith('Dijiste') ? [m.aviso] : [])))
+  }
+  if (corrige) {
+    // Nombraron una pieza que ya está y lo dicho quedó en otro lado. En «clóset recámara», la puerta de la recámara no cuenta.
+    const said = new Set(wordsOf(words)), got = pieces.filter((p) => used.has(p.id))
+    for (const p of n.pieces) if (p.name?.trim() && !used.has(p.id) && nameWords(p.name).every((w) => said.has(w)) && !got.some((x) => x.kind !== 'muro' && x.name && sameName(x.name, p.name!))) warnings.push(`«${pieceName(n, p)}» ya está en la nota y así no se cambia`)
+    // «La de la recámara», «la otra», «cámbiale» hablan de algo que ya está, no de una pieza nueva; «la recámara es de 85», también.
+    const t = plain(words), made = got.filter((p) => !n.pieces.some((x) => x.id === p.id)), before = n.pieces.filter((p) => !pieceEmpty(p))
+    if (made.length && before.length && (/\b((la|el|las|los)\s+(del?|otr[ao]s?)|ponle|ponla|cambi\p{L}*|corrig\p{L}*)\b/u.test(t)
+      || (/\b(es|son|era|eran|mide|miden|quedo|queda|quede)\b/.test(t) && made.some((p) => ['muro', 'bano', 'cocina'].includes(p.kind) || before.some((x) => x.kind === p.kind))))) warnings.push('puede ser una pieza que ya está y se anota como otra')
   }
   return { note: { ...n, pieces, quick: undefined, text: [n.text.trimEnd(), words].filter(Boolean).join('\n') }, pieceId, changed, warnings: [...new Set(warnings)] }
 }

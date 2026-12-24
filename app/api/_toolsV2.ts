@@ -85,7 +85,7 @@ const PROPUESTAS: Anthropic.Tool[] = [
     cita_id: str('Id de la cita de esa visita, si la nota es de una; búscala antes. Vacío si no.'),
     libre: { type: 'boolean', description: 'true si pidieron dejarla como puro texto, sin separar las medidas; casi siempre false.' },
   }),
-  tool('proponer_agregar_nota', 'Prepara agregar o corregir algo en una nota que ya está guardada: «agrégale a la nota de Lupita que el muro es de 15». La tarjeta enseña qué decía y cómo queda. No sirve para una nota que sigue por confirmar: esa se corrige con cambiar_pendiente.', {
+  tool('proponer_agregar_nota', 'Prepara agregar o corregir algo en una nota que ya está guardada: «agrégale a la nota de Lupita que el muro es de 15». La tarjeta enseña qué decía y cómo queda. Si la nota tiene varias piezas, nombra cada una como está en la nota y con su medida: «puerta baño 75 de ancho, puerta recámara 75 de ancho», no «la del baño». No sirve para una nota que sigue por confirmar: esa se corrige con cambiar_pendiente.', {
     nota: str('Cuál nota: el cliente o de qué es, como lo dijeron.'),
     nota_id: str('Su id, si lo tienes; vacío si no.'),
     texto: str('Solo lo nuevo, tal como lo dijeron: «muro 15», «quiere dos cajones».'),
@@ -129,7 +129,7 @@ const PROPUESTAS: Anthropic.Tool[] = [
   tool('proponer_asistencia', 'Prepara anotar en «Horas del equipo» a qué hora entró o salió alguien, corregir su turno, o decir que faltó. «Ya llegó Beto» es entrada sin hora; «Beto trabajó ayer de 8 a 6» es turno. Lo que cambie lo que se le paga se confirma con el dedo.', {
     trabajador: str('A quién.'), trabajador_id: str('Su id, de listar trabajadores.'), que: lista(['entrada', 'salida', 'falta', 'turno'], 'entrada o salida de hoy; turno: el día completo, nuevo o corregido; falta: no vino.'),
     dia: str('AAAA-MM-DD. Vacío: hoy.'), hora: str('Hora de entrada, HH:MM en 24 horas; con que «salida», a qué hora salió. Vacía si es en este momento, o si en un turno no cambia.'), hora_salida: str('En turno: a qué hora salió, HH:MM. Vacía si no cambia.'),
-    comida_min: num('Minutos de comida que se descuentan, solo en turno; -1 si no lo dijeron.'), turno_id: str('Vacío; se llena al escoger en la tarjeta.'),
+    comida_min: num('Minutos de comida que se descuentan, en turno o en salida; -1 si no lo dijeron.'), turno_id: str('Vacío; se llena al escoger en la tarjeta.'),
   }),
   tool('proponer_pago_semana', 'Prepara el pago de la semana (la raya) de un trabajador por las horas anotadas en «Horas del equipo». El monto lo saca la app: no lo calcules. Si le pagan una cantidad acordada, sin horas, es proponer_gasto o proponer_pago_taller.', {
     trabajador: str('A quién.'), trabajador_id: str('Su id, de listar trabajadores.'), semana: str('Un día de esa semana, AAAA-MM-DD. Vacío: esta semana.'), metodo: lista(['efectivo', 'transferencia', 'tarjeta', 'otro'], 'Cómo se le paga; efectivo si no dicen.'),
