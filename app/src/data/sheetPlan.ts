@@ -231,8 +231,11 @@ export function vueltasPara(n: number): number {
   return n <= 40 ? 20000 : n <= 100 ? 8000 : n <= 160 ? 5000 : 3000
 }
 
-/** Seguro: si un teléfono muy lento pasa de aquí, se queda con lo que lleve (`terminado: false`). */
-const SAFE_MS = 8000
+/**
+ * Seguro: si un teléfono muy lento pasa de aquí, se queda con lo que lleve (`terminado: false`). La lista más pesada pide unos
+ * 2.5 s en una computadora; así alcanza a terminar en un teléfono 8 veces más lento. No traba la pantalla y se puede cancelar.
+ */
+export const SAFE_MS = 24000
 /** Lo más que se ocupa la pantalla de corrido cuando no hay trabajo de fondo. */
 const SLICE_MS = 12
 type Found = { value: Candidate[]; corto: boolean }
@@ -256,7 +259,7 @@ async function inWorker(job: SearchJob, signal?: AbortSignal): Promise<Found | n
       w.onmessage = (e: MessageEvent<Found | 'listo'>) => {
         if (e.data !== 'listo') { close(e.data); return }
         clearTimeout(timer)
-        timer = setTimeout(stop, SAFE_MS * 3)
+        timer = setTimeout(stop, SAFE_MS * 1.5)
       }
       w.postMessage({ job, maxMs: SAFE_MS })
     })
@@ -297,7 +300,10 @@ export async function improvePlan(pieces: BPiece[], idx: number[], sheet: SheetS
   const job: SearchJob = { pieces: t.pieces, idx: t.idx, sheet, fixed, dirs: t.dirs, rounds: vueltasPara(n), o: t.o }
   const found = n ? (await inWorker(job, signal)) ?? (signal?.aborted ? null : await inSlices(job, signal)) : { value: [], corto: false }
   if (!found || signal?.aborted) return start
-  const bound = fresh({ sheets: t.fijas, tooBig: [] }) + sheetBound(t.pieces, t.idx.filter((i) => !found.value.some((c) => c.layout.tooBig.includes(i))), sheet, fixed, t.o)
+  const fuera = new Set(found.value.flatMap((c) => c.layout.tooBig))
+  // La búsqueda puede probar una cota más fina; solo cuenta si dejó fuera las mismas piezas.
+  const fina = found.value.reduce((a, c) => (c.layout.tooBig.length === fuera.size ? Math.max(a, c.bound ?? 0) : a), 0)
+  const bound = fresh({ sheets: t.fijas, tooBig: [] }) + Math.max(fina, sheetBound(t.pieces, t.idx.filter((i) => !fuera.has(i)), sheet, fixed, t.o))
   const done = !found.corto
   const good = (p: SheetPlan) => !checkPlan(p, pieces, idx, sheet, o).length
   const list = found.value.map((c) => finish(c.layout, c.mode, sheet, t.fijas, bound, done, o.mode)).filter(good)

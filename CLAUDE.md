@@ -79,19 +79,31 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
-- c496360 Asistente: guardar diciendo «sí», con límites, y el anticipo que se ve es el que se guarda
-- 759bf52 Asistente, etapa 2: varias cosas en un dictado, busca en todos los datos, corrige hablando y deshace
-- 58a4cd6 Asistente, etapa 1: pregunta cuál en vez de adivinar, mejor dictado, lee la tarjeta y citas con alarma
-- edebba5 Los sobrantes de cada hoja se guardan solos en Mis retazos al cortarla, y banco de pruebas de acomodos
-- a3c2f44 Etapa 5 del Cotizador: revisión completa, veta de los retazos y renglones del enlace que suman el total
+- 2036977 Merge branch 'arreglo-local' into ccr-7a4e6d58-c3itnk
+- 50ad6ba Bloque de recuperación de sesión
+- 178135d Notas: ningún cambio se deshace al actualizar la app, y toda medida con duda se pregunta antes de guardar
+- 96aa122 El asistente nuevo conoce Despiece, Notas, Por comprar y Mi calendario
+- 306f07b Junta el «sí» del asistente
 
-**In-progress files (1):**
+**In-progress files (13):**
 - CLAUDE.md
+- app/src/data/cutSearch.ts
+- app/src/data/sheetPlan.test.ts
+- app/src/data/sheetPlan.ts
+- replica/MAPA.md
+- app/scripts/acomodos/mideCpu.ts
+- app/src/data/cutBeam.ts
+- app/src/data/cutBlocks.ts
+- app/src/data/cutBound.test.ts
+- app/src/data/cutBound.ts
+- app/src/data/cutRuin.ts
+- app/src/data/cutSteps.test.ts
+- app/src/data/cutTree.ts
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-23 23:54:45 UTC
+**Hook generated:** 2026-12-24 02:40:05 UTC
 <!-- post-compact-recovery-end -->
