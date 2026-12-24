@@ -242,7 +242,7 @@ describe('si cambió después de leerla, se vuelve a leer (11)', () => {
     expect((await conSi())!.huella).not.toBe(uno!.huella)
   })
   it('una nota y un renglón por comprar', async () => {
-    const { id } = await addNote(biz.id, 'puerta 80 por 2.10'); await pon('agregar_nota', { nota: '', nota_id: id, texto: 'muro 15' })
+    const { id } = await addNote(biz.id, 'puerta 80 por 2.10'); await pon('agregar_nota', { nota: '', nota_id: id, texto: 'jaladera negra' })
     const uno = await conSi(), n = await nota(id); await saveNote(biz.id, { ...n, address: 'Hidalgo 12' }, n)
     expect((await conSi())!.huella).not.toBe(uno!.huella)
     nuevo(); const [l] = await addShoppingLines(biz.id, ['Pijas']); await pon('marcar_compras', { que: 'comprado', cuales: [l], gasto_aparte: false })

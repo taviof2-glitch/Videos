@@ -1,6 +1,8 @@
 // Lo que cuida todo texto guardado antes de salir del teléfono hacia el asistente. Lo usan el resumen, las consultas y las tarjetas.
 
 export const OCULTO = '[oculto]'
+/** ¿El texto trae lo tapado, escrito como sea («[ Oculto ]»)? Guardarlo borraría el dato de verdad: la única revisión, para todos los campos. */
+export const traeOculto = (s: unknown): boolean => String(s ?? '').replace(/[\s\p{Cf}]+/gu, '').toLowerCase().includes(OCULTO)
 
 // En el taller se escriben muchas medidas seguidas («2400 1800 1200 600»), y «pin» y «clave» también son herrajes y colores.
 // Una tarjeta o una CLABE se reconoce por cómo se agrupan sus números; lo que además parece medida se deja.

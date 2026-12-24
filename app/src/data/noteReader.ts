@@ -656,14 +656,43 @@ function sinNombre(x: Abierta, base: string): string[] {
   })
 }
 
+/** Los renglones cuentan como coma; los teléfonos y los folios largos no son medidas. Cada letra conserva su lugar. */
+function prepara(texto: string): ReturnType<typeof limpia> {
+  const medidas = (m: string) => /^\d{2,3}( \d{2,3}){2,}$/.test(m) || (/^\d{2,4} \d{2,4}$/.test(m) && m.length <= 8)
+  return limpia(partir(texto.replace(/\r?\n/g, (m) => RENGLON.padStart(m.length)).replace(/\d(?:[\s-]?\d){6,}/g, (m) => (medidas(m) ? m : ' '.repeat(m.length)))), texto)
+}
+/**
+ * ¿El texto trae alguna medida, aunque no se sepa de qué? Todo número lo es, menos el que cuenta cosas («dos cajones») y lo que
+ * `limpia` ya quitó (fechas, horas, dinero). Ante la duda, sí: con esto se decide si una nota se puede guardar sin verla.
+ */
+export function traeMedidas(texto: string): boolean {
+  const { ts, avisos } = prepara(texto)
+  if (avisos.length) return true
+  for (let i = 0; i < ts.length; i++) {
+    if (esM(ts[i].t) || esCm(ts[i].t) || esMm(ts[i].t) || /^pulg/.test(ts[i].t)) return true
+    const c = numero(ts, i), w = c && ts[c.fin]?.t
+    if (!c || /^una?o?$/.test(ts[i].t)) continue
+    if (c.decimales || !seCuentan(c.n, w) || c.n > (CUENTA.test(w!) ? 20 : 6) || Object.hasOwn(CAMPO, ts[i - 1]?.t ?? '')) return true
+    i = c.fin
+  }
+  return false
+}
+/** Qué pieza nombra esa palabra (sin acentos): «ropero» → closet. */
+export const tipoDe = (w: string): string | undefined => (Object.hasOwn(QUE, w) ? QUE[w] : undefined)
+/** «ancho», «muro», «fondo», «abre»: ahí se acaba el nombre de la pieza. Un lado («arriba») solo es medida en un clóset. */
+export const acabaNombre = (w: string, kind: string): boolean => w === 'abre' || (Object.hasOwn(CAMPO, w) && (kind === 'closet' || !LADOS.includes(CAMPO[w])))
+/** Lo que vale un número dicho sin su unidad («12», «doce»); nada si la trae. */
+export function sinUnidad(dicho: string): number | undefined {
+  const m = medida(partir(dicho), 0, dicho, false)
+  return m && m.mm === undefined ? m.n : undefined
+}
+
 /**
  * Lee una frase. `base` es la pieza que está abierta («puerta»): lo que no diga qué es va ahí. Regresa solo las piezas de las que
  * se entendió algo; vacío si no hay ninguna medida.
  */
 export function leerNota(texto: string, base = ''): PiezaLeida[] {
-  // Los renglones cuentan como coma; los teléfonos y los folios largos no son medidas. Cada letra conserva su lugar.
-  const medidas = (m: string) => /^\d{2,3}( \d{2,3}){2,}$/.test(m) || (/^\d{2,4} \d{2,4}$/.test(m) && m.length <= 8)
-  const limpio = limpia(partir(texto.replace(/\r?\n/g, (m) => RENGLON.padStart(m.length)).replace(/\d(?:[\s-]?\d){6,}/g, (m) => (medidas(m) ? m : ' '.repeat(m.length)))), texto)
+  const limpio = prepara(texto)
   const ts = limpio.ts.filter((t) => t.t !== ':')
   const xs: Abierta[] = []
   const nueva = (kind: string, veces = 1): Abierta => { const x: Abierta = { p: { kind, veces, medidas: [], textos: {}, avisos: [] }, sueltas: [], cuarto: false, abre: new Set(), dicha: !!kind, nombre: [] }; xs.push(x); return x }

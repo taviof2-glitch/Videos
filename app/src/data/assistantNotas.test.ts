@@ -39,7 +39,7 @@ describe('hacer una nota', () => {
     expect(p.titulo).toBe('Nota por confirmar')
     expect(p.lineas).toEqual([expect.stringMatching(/^Puerta: ancho.* 80 cm, .*210 cm, .*15 cm/), 'Escrito: «puerta 80 por 2.10, muro 15»', 'Cliente: Lupita Gómez (dijiste «Lupita»)', 'Dirección: Hidalgo 12'])
     expect(await listNotes(biz.id)).toHaveLength(0)
-    expect((await conSi())?.ids).toEqual(['a1'])
+    expect(p.soloDedo).toBe(true); expect(await conSi()).toBeUndefined()
     await confirma()
     const [n] = await listNotes(biz.id)
     expect(n).toMatchObject({ type: 'medidas', contactId: c.id, customer: 'Lupita Gómez', address: 'Hidalgo 12' })
@@ -48,14 +48,14 @@ describe('hacer una nota', () => {
     expect((await deshaz()).hechos).toHaveLength(1)
     expect(await listNotes(biz.id)).toHaveLength(0)
   })
-  it('con dudas las enseña y siempre pide el dedo; al corregirla ya no', async () => {
+  it('con dudas las enseña; al corregirla se quitan, y sigue pidiendo el dedo', async () => {
     const p = await pon('nota', { texto: 'puerta 80 por dos ocho' })
     expect(p.lineas).toContain('Revisa: Alto: ¿208 cm o 280 cm?')
     expect(p.soloDedo).toBe(true)
     expect(await conSi()).toBeUndefined()
     lote = (await corregir(lote, 'a1', [{ campo: 'texto', valor: 'puerta 80 por 2.08' }], biz, SOLO_OWNER)).lote
-    expect(lote.pasos[0].soloDedo).toBeUndefined()
-    expect((await conSi())?.lineas.join()).toContain('208 cm')
+    expect(lote.pasos[0].lineas.join()).toContain('208 cm'); expect(lote.pasos[0].lineas.join()).not.toContain('Revisa')
+    expect(lote.pasos[0].soloDedo).toBe(true)
   })
   it('libre, sin cliente dado de alta y sin darlo de alta', async () => {
     const p = await pon('nota', { texto: 'Puerta 80 por 2.10 en nogal', libre: true, cliente: 'Don Beto' })
@@ -100,7 +100,7 @@ describe('agregar a una nota', () => {
     const { id } = await addNote(biz.id, 'puerta 80 por 2.10', { customer: 'Lupita' }), antes = await nota(id)
     const p = await pon('agregar_nota', { nota: 'Lupita', texto: 'muro 15' })
     expect(p.lineas).toEqual(['Nota: Lupita · Puerta', 'Ahora dice: 80 × 210 cm', expect.stringMatching(/^Queda: Puerta: .*15 cm$/), 'Se escribe al final: «muro 15»'])
-    expect(await conSi()).toBeDefined()
+    expect(p.soloDedo).toBe(true); expect(await conSi()).toBeUndefined()
     await espera(); await confirma()
     expect((await nota(id))).toMatchObject({ text: 'puerta 80 por 2.10\nmuro 15', customer: 'Lupita' })
     expect((await nota(id)).pieces[0].mm).toEqual({ ancho: 800, alto: 2100, grueso: 150 })

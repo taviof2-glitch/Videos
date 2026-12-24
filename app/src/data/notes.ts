@@ -4,7 +4,8 @@ import { db } from './db'
 import { liveDoc, removeDoc, restoreDoc, saveDoc } from './docs'
 import { cmTexto, leerCm } from './medida'
 import { mergeNote, noteSign, rememberBase } from './noteMerge'
-import { leerNota, queEs, type PiezaLeida } from './noteReader'
+import { leerNota, queEs, sinUnidad, type PiezaLeida } from './noteReader'
+import { nameWords, pieceRefs, plain, sameName, wordsOf } from './noteRefs'
 import { esOtroCliente, type QuoteInbox } from './quoteInbox'
 import type { Business, VisitSheet } from './types'
 import { addMeasurePhoto, MAX_MEASURE_PHOTOS } from './measurePhotos'
@@ -155,19 +156,17 @@ export function noteText(n: Note): string {
 // ---------- Escribir o dictar de corrido ----------
 
 export type Applied = { note: Note; /** La pieza donde quedó lo último. */ pieceId?: string; /** Lo que ya decía otra cosa y cambió: se le dice a la persona. */ changed: string[]; warnings: string[] }
-/** ¿Dijeron que es otra pieza («otra puerta», «puerta nueva», «una puerta»), o la segunda? `what`: el nombre de la pieza, sin acentos. */
-function saidPiece(phrase: string, what: string): { other: boolean; nth?: number } {
-  const t = plain(phrase), w = `${what.slice(0, 5)}\\p{L}*`, nth = t.match(new RegExp(`\\b(primer|segund|tercer)[ao]?\\s+${w}`, 'u'))?.[1]
-  return {
-    other: new RegExp(`\\b(otr[ao]s?|nuev[ao]s?)\\s+(${w}|de\\b)|\\b${w}\\s+nuev[ao]s?\\b|(?<!\\b(es|son|era)\\s)\\bun[ao]?s?\\s+${w}`, 'u').test(t),
-    ...(nth && { nth: ['primer', 'segund', 'tercer'].indexOf(nth) + 1 }),
-  }
+/** Dichos que el lector de medidas entiende como otra cosa. Se anotan igual, pero se avisa. */
+function seConfunde(words: string): string[] {
+  const t = words.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), out: string[] = []
+  const cm = '(?:cms?|centimetros?)\\b'
+  if (new RegExp(`desplome[^,;.\\n]{0,25}${cm}|${cm}\\s+de\\s+desplome`).test(t)) out.push('el desplome se anota en milímetros por metro y lo dijiste en centímetros: revísalo')
+  if (/\ba\s+[^,;\n]{1,25}?\s(?:del?|desde)\s+(?:la\s+|el\s+)?(?:muro|pared|esquina)\b|\bseparad[ao]s?\b/.test(t)) out.push('dijiste a qué distancia está del muro: revisa que no haya quedado como grueso')
+  const cien = t.match(/\bcien\s+(?:diez|once|doce|trece|catorce|quince|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|\d+)\b/)
+  if (cien) out.push(`«${cien[0]}»: ¿es una sola medida o son dos?`)
+  return out
 }
-// Lo que se pega al nombre al hablar («la puerta del baño ponle 75», «del cuarto de baño») y no es parte de él.
-const NOT_NAME = /^(ponle|ponla|ponlo|pon|ahora|quedo|queda|quede|mejor|mide|cuarto|del?|la|el|los|las|un|una|y)$/
-const wordsOf = (s: string): string[] => plain(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w))
-const nameWords = (s: string): string[] => { const all = wordsOf(s), own = all.filter((w) => !NOT_NAME.test(w)); return own.length ? own : all }
-const sameName = (a: string, b: string) => nameWords(a).join(' ') === nameWords(b).join(' ')
+
 /**
  * Pasa una frase a los campos. La frase se queda tal cual en la nota. Una medida que ya decía otra cosa se cambia y se avisa.
  * `activeId`: la pieza abierta, para lo que no diga de qué es. `corrige`: sin pantalla abierta, «la puerta es de 90» es la puerta
@@ -177,22 +176,37 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string, corrige 
   const words = phrase.trim()
   if (!words) return { note: n, changed: [], warnings: [] }
   const active = n.pieces.find((p) => p.id === activeId) ?? n.pieces[n.pieces.length - 1]
-  const read = leerNota(words, active?.kind ?? '')
+  let read = leerNota(words, active?.kind ?? '')
   let pieces = [...n.pieces], pieceId = active?.id
-  const changed: string[] = [], warnings: string[] = []
+  const changed: string[] = [], warnings: string[] = seConfunde(words)
+  if (corrige) {
+    // «La recámara muro 12» es el grueso de un muro, no uno de 12 metros: un número de 7 o más pasa a metros solo si los dijeron.
+    const enMetros = (m: PiezaLeida['medidas'][number]) => { const v = sinUnidad(m.dicho); return v !== undefined && v >= 7 && Math.abs(m.mm - v * 1000) < 1 }
+    read = read.flatMap((r) => {
+      const medidas = r.medidas.filter((m) => !enMetros(m))
+      if (medidas.length === r.medidas.length) return [r]
+      for (const m of r.medidas.filter(enMetros)) warnings.push(`${[visitTemplate(r.kind || active?.kind || 'general').corto, r.nombre].filter(Boolean).join(' · ')}: «${m.dicho}» no se anotó en sus medidas. ¿Son ${m.dicho} cm o ${m.dicho} metros, y de qué?`)
+      return medidas.length || Object.keys(r.textos).length ? [{ ...r, medidas }] : []
+    })
+  }
+  const refs = corrige ? pieceRefs(words, read) : []
   /** Las piezas que ya recibieron algo de esta frase: «puerta…, puerta…» son dos. */
   const used = new Set<string>()
   /** La pieza ya anotada de la que hablan. Sin una segura, `undefined` y su aviso. */
   const which = (r: PiezaLeida): NotePiece | undefined => {
+    const said = refs[read.indexOf(r)], odd = said.odd && `dijiste «${said.odd}» y no sé cuál es`
     if (!r.kind) {
+      if (odd && !n.pieces.every(pieceEmpty)) warnings.push(`${odd}: revisa dónde quedó`)
       if (n.pieces.length > 1 && !used.size && active) warnings.push(`no dijiste de cuál es: se anota en ${pieceName(n, active)}`)
       return undefined
     }
     const same = n.pieces.filter((p) => p.kind === r.kind)
-    if (!same.length) return undefined
-    const what = visitTemplate(r.kind).corto.toLowerCase(), some = same.some((p) => !pieceEmpty(p)), said = saidPiece(words, plain(what))
-    if (said.nth && !r.numero) return same[said.nth - 1]
-    if (r.numero || (said.other && read.length === 1)) return undefined
+    const what = visitTemplate(r.kind).corto.toLowerCase(), some = same.some((p) => !pieceEmpty(p)), hay = pieces.filter((p) => p.kind === r.kind).length, nth = r.numero ?? said.nth
+    if (odd && some) { warnings.push(`${odd}: ${what} se anota como otra`); return undefined }
+    if (nth && same[nth - 1]) return same[nth - 1]
+    // «La tercera puerta» y solo hay dos: puede ser otra o que se equivocaron de número.
+    if (nth && (nth > hay + 1 || (some && !r.numero))) warnings.push(`no hay ${what} ${nth} en la nota: se anota como otra`)
+    if (!same.length || nth || (said.other && read.length === 1)) return undefined
     if (r.veces > 1) { if (some) warnings.push(`ya hay ${what} en la nota: se anotan como otras`); return undefined }
     const open = same.filter((p) => !used.has(p.id)), named = r.nombre ? open.filter((p) => !!p.name?.trim() && sameName(p.name, r.nombre!)) : []
     if (named.length === 1) return named[0]
@@ -212,6 +226,8 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string, corrige 
     if (r.numero) return same[r.numero - 1]
     // La que está abierta y vacía se llena; si ya tiene medidas, es otra pieza.
     // «puerta muro 15» con la puerta abierta: si nada de eso está anotado todavía, es de la misma.
+    // Con `corrige` la que ya está la escogió `which`: aquí solo se llenan las vacías, nunca otra que ya tiene algo.
+    if (corrige) return same.find((p) => !used.has(p.id) && pieceEmpty(p))
     const cur = same.find((p) => p.id === active?.id && !used.has(p.id))
     if (cur && (!r.nombre || !cur.name || cur.name === r.nombre) && r.medidas.every((m) => m.k && !(cur.mm[m.k] > 0)) && Object.keys(r.textos).every((k) => !cur.texts[k])) return cur
     return same.find((p) => !used.has(p.id) && !pieceLines(p).length && (!r.nombre || !p.name || p.name === r.nombre)) ?? pieces.find((p) => !used.has(p.id) && p.id === activeId && pieceEmpty(p))
@@ -219,6 +235,18 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string, corrige 
   for (const r of read) {
     for (let v = 0; v < r.veces; v++) {
       let p = (corrige ? which(r) : undefined) ?? find(r)
+      p = pieces.find((x) => x.id === p?.id) // `which` escoge entre las de antes: esta trae lo que ya puso la frase.
+      if (corrige && p && !pieceEmpty(p)) {
+        const own = wordsOf(p.name ?? ''), said = refs[read.indexOf(r)], far = said.odd ? undefined : said.tail.find((w) => !own.includes(wordsOf(w)[0]))
+        if (far) warnings.push(`dijiste «${far}»: revisa que sea «${pieceName({ pieces }, p)}»`)
+      }
+      if (corrige && r.nombre) {
+        // «Puerta 1 baño» y la 1 es la recámara, o «una puerta para el baño» y ya hay una.
+        const era = p, otra = p ? undefined : n.pieces.find((x) => x.kind === r.kind && !!x.name?.trim() && sameName(x.name, r.nombre!))
+        if (era?.name?.trim() && !sameName(era.name, r.nombre)) warnings.push(`«${pieceName({ pieces }, era)}» no se llama «${r.nombre}»`)
+        if (otra) warnings.push(`ya hay «${pieceName(n, otra)}» y se anota otra`)
+      }
+      if (corrige && p && used.has(p.id) && r.medidas.some((m) => m.k && p!.mm[m.k] > 0)) warnings.push(`de «${pieceName({ pieces }, p)}» dijiste dos veces la misma medida`)
       if (!p) { p = newPiece(r.kind || 'general'); pieces.push(p) }
       const next: NotePiece = { ...(r.kind && p.kind !== r.kind ? changeKind(p, r.kind) : p), mm: { ...p.mm }, texts: { ...p.texts }, own: [...p.own], ...(r.nombre && !p.name && { name: r.nombre }) }
       const label = () => pieceName({ pieces: pieces.map((x) => (x.id === next.id ? next : x)) }, next)
@@ -336,7 +364,6 @@ export async function visitsToMeasure(businessId: string, day: string): Promise<
   return Promise.all(list.map(async (a) => ({ id: a.id, who: (a.contactId && (await db.contact.get(a.contactId))?.name) || a.title || 'Cliente', time: a.time ?? '' })))
 }
 
-const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 /** ¿Tiene todas las palabras? Busca en el texto, el cliente, la dirección y las medidas. */
 export function noteMatches(n: Note, query: string): boolean {
   const words = plain(query).split(/\s+/).filter(Boolean), all = plain(`${n.name} ${noteText(n)} ${n.quick ?? ''}`)

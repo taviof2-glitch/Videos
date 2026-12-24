@@ -85,7 +85,7 @@ const PROPUESTAS: Anthropic.Tool[] = [
     cita_id: str('Id de la cita de esa visita, si la nota es de una; búscala antes. Vacío si no.'),
     libre: { type: 'boolean', description: 'true si pidieron dejarla como puro texto, sin separar las medidas; casi siempre false.' },
   }),
-  tool('proponer_agregar_nota', 'Prepara agregar o corregir algo en una nota que ya está guardada: «agrégale a la nota de Lupita que el muro es de 15». La tarjeta enseña qué decía y cómo queda. Si la nota tiene varias piezas, nombra cada una como está en la nota y con su medida: «puerta baño 75 de ancho, puerta recámara 75 de ancho», no «la del baño». No sirve para una nota que sigue por confirmar: esa se corrige con cambiar_pendiente.', {
+  tool('proponer_agregar_nota', 'Prepara agregar o corregir algo en una nota que ya está guardada: «agrégale a la nota de Lupita que el muro es de 15». La tarjeta enseña qué decía y cómo queda. Si la nota tiene varias piezas, nombra cada una como está en la nota y con su medida: «puerta baño 75 de ancho, puerta recámara 75 de ancho», no «la del baño» ni «la segunda»; si es otra pieza, dilo con «otra». El grueso del muro va junto a su puerta: «puerta baño muro 15». Una medida para una nota que ya tiene piezas se confirma tocando el botón, no con «sí». No sirve para una nota que sigue por confirmar: esa se corrige con cambiar_pendiente.', {
     nota: str('Cuál nota: el cliente o de qué es, como lo dijeron.'),
     nota_id: str('Su id, si lo tienes; vacío si no.'),
     texto: str('Solo lo nuevo, tal como lo dijeron: «muro 15», «quiere dos cajones».'),

@@ -1,6 +1,7 @@
 // Las notas y la lista de compras en tres funciones, para quien las use sin pantalla (el asistente, un atajo). Son las mismas filas
 // que ven Notas y «Qué comprar»: lo que se agregue aquí aparece ahí solo. Nada de aquí manda mensajes ni toca dinero.
 import { applyPhrase, getNote, listNotes, newNote, noteDetail, noteMatches, noteOfAppointment, noteText, noteTitle, pieceEmpty, pieceLines, pieceName, refreshSheet, saveNote, type Note, type NoteRow } from './notes'
+import { traeMedidas } from './noteReader'
 import { addShop, splitLines, splitSpoken } from './shoppingNotes'
 
 export type AddedNote = {
@@ -22,6 +23,8 @@ export type NotePlan = {
   /** Cambia una medida que ya estaba anotada. */
   corrects: boolean
   warnings: string[]
+  /** Se puede guardar con un «sí»: una nota nueva sin dudas, o un texto sin medidas. Lo demás se confirma viéndolo. */
+  voz: boolean
 }
 
 /** Lo que `after` dice y `before` no, en renglones. */
@@ -44,7 +47,11 @@ export function planAppend(base: Note, text: string, onlyText = base.type === 'l
   const r = onlyText ? { note: { ...base, text: [base.text.trimEnd(), words].filter(Boolean).join('\n') }, changed: [], warnings: [] } : applyPhrase(base, words, undefined, true)
   // Lo que se estaba escribiendo en la pantalla y no se ha anotado se queda como está.
   const note = { ...r.note, ...(base.quick && { quick: base.quick }) }
-  return { base, note, measures: newMeasures(base, note), corrects: r.changed.length > 0, warnings: r.warnings }
+  const corrects = r.changed.length > 0
+  // Una medida mal entendida echa a perder una hoja: se ve antes, aunque no haya dudas y aunque la nota sea nueva.
+  const mide = (n: Note) => JSON.stringify(n.pieces.map((p) => [p.id, p.mm, p.own]))
+  const voz = !r.warnings.length && !corrects && !traeMedidas(words) && mide(note) === mide(base)
+  return { base, note, measures: newMeasures(base, note), corrects, warnings: r.warnings, voz }
 }
 
 /** Cómo quedaría una nota nueva: con medidas («puerta 80 por 2.10, muro 15») van en sus campos; si no trae, es libre. */
@@ -61,9 +68,10 @@ export async function planNote(businessId: string, text: string, extra: NoteExtr
     const { base: _b, ...plan } = planAppend(n, words, extra.kind === 'libre')
     return { ...plan, note: { ...plan.note, ...who(extra) }, measures: newMeasures(undefined, plan.note) }
   }
-  const read = applyPhrase(newNote('medidas'), words), measured = extra.kind !== 'libre' && read.note.pieces.length > 0
+  const read = applyPhrase(newNote('medidas'), words, undefined, true), measured = extra.kind !== 'libre' && read.note.pieces.length > 0
   const note = { ...(measured ? read.note : { ...newNote('libre'), text: words }), ...who(extra) }
-  return { note, measures: newMeasures(undefined, note), corrects: false, warnings: measured ? read.warnings : [] }
+  const warnings = measured ? read.warnings : []
+  return { note, measures: newMeasures(undefined, note), corrects: false, warnings, voz: !measured && !traeMedidas(words) }
 }
 const who = (x: NoteExtra) => ({ ...(x.customer?.trim() && { customer: x.customer.trim(), contactId: x.contactId }), ...(x.address?.trim() && { address: x.address.trim() }) })
 
