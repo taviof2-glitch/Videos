@@ -158,7 +158,8 @@ function sizesOf(total: number, sizes: (number | null)[], esp: number): number[]
   return out.map((x) => Math.round(x * 10) / 10)
 }
 
-export function layoutDesign(d: Design, W: number, H: number, D: number, esp: number, holg = 20): DesignLayout {
+/** `H` es el alto del cuerpo. Con `patas` (mm) el zoclo se quita, todo sube y abajo van las 4 patas de madera; las piezas no cambian por ellas. */
+export function layoutDesign(d: Design, W: number, H: number, D: number, esp: number, holg = 20, patas = 0): DesignLayout {
   const boxes: Box[] = []
   const regions: Region[] = []
   const splits: Record<string, number[]> = {}
@@ -166,7 +167,7 @@ export function layoutDesign(d: Design, W: number, H: number, D: number, esp: nu
   const hw = noHw()
   const notes: string[] = []
   let puertas = 0, cajones = 0, ok = true
-  const z0 = d.zoclo > 0 ? d.zoclo : 0
+  const z0 = d.zoclo > 0 && !(patas > 0) ? d.zoclo : 0
   const iw = W - 2 * esp
   const piece = (n: string, l: number, a: number, e: string, q = 1, mdf = false) => { if (l > 0 && a > 0) pieces.push({ n, l: Math.round(l), a: Math.round(a), q, e, ...(mdf && { mdf: true }) }) }
   // Casco.
@@ -256,12 +257,18 @@ export function layoutDesign(d: Design, W: number, H: number, D: number, esp: nu
   }
   place(d.root, inner.x, inner.y, inner.w, inner.h)
   if (W > 2440 || H > 2440) notes.push('El mueble mide más que una hoja (2.44 m): los laterales o la base van en dos partes.')
+  if (patas > 0) {
+    for (const b of boxes) b.y += patas
+    for (const r of regions) r.y += patas
+    const g = Math.min(45, W / 4, D / 4), m = Math.min(40, W / 8, D / 8)
+    for (const z of [m, D - m - g]) for (const x of [m, W - m - g]) boxes.push({ name: 'Pata de madera', role: 'madera', x, y: 0, z, w: g, h: patas, d: g })
+  }
   return { splits, boxes, regions, pieces, hw, puertas, cajones, notes: [...new Set(notes)], ok }
 }
 
 /** Para Bases: el mueble diseñado como cualquier otro (piezas, herrajes y conteos). */
 export function designBuild(d: Design, v: Record<string, number>, o: BaseOpts): Built {
-  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20)
+  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas)
   return { pieces: L.pieces, hw: L.hw, puertas: L.puertas, cajones: L.cajones, notes: L.notes }
 }
 

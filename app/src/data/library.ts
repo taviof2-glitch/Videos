@@ -1,7 +1,7 @@
 // Biblioteca de módulos: los muebles de Bases agrupados en colecciones, listos para ajustar, sumar a un proyecto y
 // sacar el despiece de todo junto. Los nombres, textos y dibujos son nuestros.
 import { sellarBase } from './carpentry'
-import { apartaVeta, baseTitle, calcBaseOnce, combineBuilt, conTabla, hojasTexto, sheetOf, tablerosDe, defaultOpts, defaultValues, conAcomodo, edgeLength, golaFits, planesDe, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type BPiece, type Template } from './bases'
+import { apartaVeta, baseTitle, calcBaseOnce, combineBuilt, conTabla, hojasTexto, sheetOf, tablerosDe, defaultOpts, defaultValues, conAcomodo, edgeLength, golaFits, medidas, planesDe, TEMPLATES, templateOf, GROUPS, type BaseOpts, type BaseState, type Built, type Layout, type BPiece, type Template } from './bases'
 import { lectorPlan } from './cutlist'
 import { DESIGN_KEY } from './design'
 import { lineOf, type JobOverrides, type JobType, type Mat, type QLine, type QuoterConfig } from './quoter'
@@ -66,8 +66,8 @@ export const styleText = (o: BaseOpts) => [o.gola ? 'gola' : o.pushOpen ? 'push-
 
 /** Medidas del módulo en cm para la tarjeta. */
 export function dimsText(s: BaseState): string {
-  const t = templateOf(s.key)
-  return t.dims({ ...defaultValues(t), ...s.values }).filter((x) => x > 0).map((x) => Math.round(x) / 10).join(' × ') + ' cm'
+  const { W, total, D } = medidas(s)
+  return [W, total, D].filter((x) => x > 0).map((x) => Math.round(x) / 10).join(' × ') + ' cm'
 }
 
 /**
