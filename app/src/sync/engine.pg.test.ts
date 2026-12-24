@@ -4,7 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createBusiness } from '../data/business'
 import { docNumber } from '../data/folio'
 import { createContact, deleteContact, updateContact } from '../data/contacts'
+import { arreglaClaves, claveNube } from '../data/claves'
+import { newPiece, newProject } from '../data/cutProject'
 import { AppDB, db } from '../data/db'
+import { guardaDespiece } from '../data/despieces'
+import { DEFAULT_CONFIG } from '../data/quoter'
 import { createOrder } from '../data/orders'
 import { createProduct, updateProduct } from '../data/products'
 import { createQuote } from '../data/quotes'
@@ -40,6 +44,22 @@ describe.skipIf(!PG_URL)('sincronización entre dos dispositivos', () => {
     await Promise.all([...db.tables, ...b.tables].map((t) => t.clear()))
     B = (await createBusiness({ name: 'Taller' })).id
     await s.rpc(user, 'sync_claim_business', [B])
+  })
+
+  it('un despiece desde cero sube, y los que se guardaron con clave corta también en cuanto se arreglan', async () => {
+    const nuevo = (name: string) => { const p = newProject(DEFAULT_CONFIG); return { ...p, name, pieces: [newPiece(p.materials[0].id, { name: 'Costado', l: 800, a: 500, qty: 2 })] } }
+    await guardaDespiece(B, nuevo('Clóset'), { ver: new Date().toISOString() })
+    await syncA()
+    const at = new Date().toISOString()
+    await db.doc.put({ id: '1ob8y9va', businessId: B, kind: 'cutProject', data: { ...nuevo('Repisas'), id: '1ob8y9va' }, createdAt: at, updatedAt: at })
+    await expect(syncA()).rejects.toThrow('uuid') // lo que decía el teléfono: «Error al sincronizar»
+    await arreglaClaves(db)
+    await syncA()
+    await syncB()
+    expect(await db.outbox.count()).toBe(0)
+    expect((await b.doc.toArray()).map((d) => (d.data as { name: string }).name).sort()).toEqual(['Clóset', 'Repisas'])
+    expect(await b.doc.get(claveNube('1ob8y9va'))).toBeTruthy()
+    expect(await db.doc.count()).toBe(2)
   })
 
   it('subida inicial: lo que ya había en A llega completo a B y se puede cortar y seguir', async () => {

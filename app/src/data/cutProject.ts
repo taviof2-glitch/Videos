@@ -66,10 +66,11 @@ export function cutSize(p: Pick<CutProject, 'descCanto' | 'cantoDmm' | 'cantoGmm
 export const DEFAULT_PRICES: CutPrices = { corteHoja: 120, canteadoD: 8, canteadoG: 14, perforacion: 6, ranuraM: 12, cantoD: 6, cantoG: 18 }
 export const pricesOf = (b: { cutPrices?: CutPrices }, cfg?: Pick<QuoterConfig, 'tcD' | 'tcG'>): CutPrices => ({ ...DEFAULT_PRICES, ...(cfg && { cantoD: cfg.tcD, cantoG: cfg.tcG }), ...b.cutPrices })
 
+/** Para materiales y piezas, que van dentro del despiece. El despiece es una fila de la nube y lleva UUID (ver claves.ts). */
 const uid = () => Math.random().toString(36).slice(2, 10)
 export const newMaterial = (cfg: Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' | 'hoja'>, name = 'Melamina blanca'): CutMaterial => ({ id: uid(), name, esp: cfg.esp, l: cfg.hojaL, a: cfg.hojaA, price: cfg.hoja, veta: false })
 export const newPiece = (materialId: string, p: Partial<CutPiece> = {}): CutPiece => ({ id: uid(), name: '', materialId, l: 0, a: 0, qty: 1, c1: '', c2: '', l1: '', l2: '', drills35: 0, drills5: 0, groove: false, note: '', ...p })
-export const newProject = (cfg: Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' | 'hoja'>): CutProject => { const m = newMaterial(cfg); return { id: uid(), name: '', customer: '', materials: [m], pieces: [newPiece(m.id)], updatedAt: new Date().toISOString() } }
+export const newProject = (cfg: Pick<QuoterConfig, 'esp' | 'hojaL' | 'hojaA' | 'hoja'>): CutProject => { const m = newMaterial(cfg); return { id: crypto.randomUUID(), name: '', customer: '', materials: [m], pieces: [newPiece(m.id)], updatedAt: new Date().toISOString() } }
 
 /** Cantos de Bases ('D---' = largo 1, largo 2, ancho 1, ancho 2) a los cuatro lados. */
 export const edgesOf = (e: string): Pick<CutPiece, 'c1' | 'c2' | 'l1' | 'l2'> => {

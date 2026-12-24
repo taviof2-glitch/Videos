@@ -1,5 +1,6 @@
 // Planos de cuartos, diseños 3D, casas completas y despieces: cada uno es su propia fila (tabla `doc`) para que dos
 // teléfonos que guardan cosas distintas al mismo tiempo no se borren lo del otro. Antes vivían dentro del negocio.
+import { claveNube } from './claves'
 import { db } from './db'
 import type { HousePlan } from './houseplan'
 import type { Business } from './types'
@@ -143,9 +144,9 @@ export async function migrateDocs(businessId: string): Promise<number> {
       if (!list) continue
       for (const item of list) {
         if (!item?.id) continue
-        const old = await db.doc.get(item.id)
+        const id = kind === 'cutProject' ? claveNube(item.id) : item.id, old = await db.doc.get(id)
         if (old) continue
-        await db.doc.put({ id: item.id, businessId, kind, data: item, createdAt: item.updatedAt ?? now, updatedAt: item.updatedAt ?? now })
+        await db.doc.put({ id, businessId, kind, data: { ...item, id }, createdAt: item.updatedAt ?? now, updatedAt: item.updatedAt ?? now })
         moved++
       }
       ;(strip as Record<string, undefined>)[field] = undefined

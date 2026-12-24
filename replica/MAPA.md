@@ -442,3 +442,7 @@ Los de dinero viven en `app/src/ui/words.ts`; úsalos de ahí en vez de escribir
 - Medido con `scripts/acomodos` (1,266 casos inventados, semilla 0): 4,913 → 4,754 hojas; en los parecidos a trabajos reales, 4,319 → 4,272; 10 % menos cortes. `mideCpu.ts` mide el tiempo (`LENTO=8` imita un teléfono lento).
 - La huella `m2-` de `planSig` NO se cambia: lo guardado o empezado a cortar se queda como estaba; lo nuevo entra al hacer o cambiar un despiece.
 - Trabaja por conteo, con pausas; seguro de 24 s (`SAFE_MS`). **Falta** probarlo en un teléfono real con 80 a 150 piezas.
+
+## Claves de la nube (`app/src/data/claves.ts`)
+
+Toda fila que se sincroniza lleva UUID: con otra clave la nube la rechaza y sale «Error al sincronizar». Pasó con los despieces nuevos y los cortes de caja; `arreglaClaves` corrige los guardados al abrir la app y al restaurar una copia. Para una clave que debe salir igual en los dos teléfonos: `claveNube(texto)`. Los fallos de los teléfonos se ven en la tabla `app_diag`.

@@ -2,6 +2,7 @@ import Dexie, { type EntityTable } from 'dexie'
 import { markRemote, outboxMiddleware } from '../sync/outbox'
 import type { OutboxEntry, SyncStateRow } from '../sync/tables'
 import { citaDeLaNube } from './citaNube'
+import { arreglaClaves } from './claves'
 import type { Doc } from './docs'
 import type { Appointment, Business, Category, Contact, Employee, Meta, Order, OrderItem, Payment, Product, ProductVariant, Purchase, PurchaseItem, Quote, QuoteItem, StockMovement, Transaction, TransactionItem } from './types'
 
@@ -107,6 +108,8 @@ export class AppDB extends Dexie {
         await this.appointment.bulkPut(viejas.map((a) => citaDeLaNube(a as Appointment & Record<string, unknown>)))
       })
     }, true)
+    // Antes que cualquier pantalla: los guardados con clave corta no subían a la nube. Si algo falla, la app abre igual.
+    this.on('ready', async () => { await arreglaClaves(this).catch(() => 0) }, true)
   }
 }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SobraAviso } from '../../data/avisoSobrantes'
+import { claveNube } from '../../data/claves'
 import { alAbrir, guardaDespiece, type Avance } from '../../data/despieces'
 import { droppedNote } from '../../data/docs'
 import type { Business } from '../../data/types'
@@ -15,7 +16,7 @@ export function leeBorrador(b: Business): { p: Lista; base?: string; sucio?: boo
     const d = JSON.parse(localStorage.getItem(DRAFT(b)) ?? 'null') as Borrador | null
     if (!d?.materials?.length) return undefined
     const { base, sucio, mias, ...p } = d
-    return { p: conSobras({ ...p, pieces: p.pieces.filter((x) => enLista(x) || x.name) }), base, sucio, mias }
+    return { p: conSobras({ ...p, id: claveNube(p.id), pieces: p.pieces.filter((x) => enLista(x) || x.name) }), base, sucio, mias }
   } catch { return undefined }
 }
 const conPiezas = (x: Lista) => x.pieces.some(enLista)

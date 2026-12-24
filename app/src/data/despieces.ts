@@ -1,6 +1,7 @@
 // «Mis despieces»: los despieces sueltos (con o sin obra) se guardan solos, uno por fila, y sus sobrantes entran solos a Mis
 // retazos. Todo va en la misma transacción: ni se guardan dos veces ni se quedan a medias.
 import { avisaSobrantes, type SobraAviso } from './avisoSobrantes'
+import { claveNube } from './claves'
 import type { CutProject } from './cutProject'
 import { dayKey } from './dates'
 import { db } from './db'
@@ -29,7 +30,8 @@ export type Guardado = { id: string; /** La versión que quedó guardada; vacía
  * Guarda el despiece y cuadra sus sobrantes. `base`: la versión que se estaba viendo; si en la base de datos ya hay otra (la
  * cambió otro teléfono), esta se guarda aparte y no la encima. `mias`: las que esta pantalla mandó guardar y no supo si quedaron. «antes»: no se sabe cuál se veía, así que se comparan. `ver`: la versión que queda. `hojas`: las que ya se empezaron.
  */
-export async function guardaDespiece(businessId: string, p: Despiece, o: { base?: string; mias?: string[]; ver: string; hojas?: HojaSuelta[]; timezone?: string }): Promise<Guardado> {
+export async function guardaDespiece(businessId: string, p0: Despiece, o: { base?: string; mias?: string[]; ver: string; hojas?: HojaSuelta[]; timezone?: string }): Promise<Guardado> {
+  const p = { ...p0, id: claveNube(p0.id) }
   const r = await db.transaction('rw', [db.business, db.quote, db.txn, db.quoteItem, db.outbox, db.doc], async (): Promise<Guardado> => {
     const mia = (at?: string) => !!at && (at === o.base || !!o.mias?.includes(at))
     let fila = await filaDe(p.id), otra = !!fila && !!o.base && (o.base === 'antes' ? huellaDe(fila.data as unknown as Despiece) !== huellaDe(p) : !mia(fila.data.updatedAt))

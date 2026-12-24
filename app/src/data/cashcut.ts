@@ -1,6 +1,7 @@
 // Corte de caja y meta del mes: cuánto entró y salió por cada forma de pago (lo que de verdad se movió: ventas de
 // contado, abonos, gastos pagados y pagos a proveedores) y cómo va la venta del mes contra la meta.
 import { addDays, dayRange, daysBetween, monthStart, periodRange, weekStart } from './dates'
+import { claveNube } from './claves'
 import { db } from './db'
 import { listPayments } from './debts'
 import { listDocs, saveDoc } from './docs'
@@ -61,7 +62,8 @@ export async function saveMonthGoal(businessId: string, goalCents: number | unde
 /** Un corte cerrado: uno por día (el id es el día, así dos teléfonos que cierran el mismo día no lo duplican). */
 export type CashClose = { id: string; day: string; openCents: number; expectedCents: number; countedCents: number; diffCents: number; closedAt: string }
 
-const closeId = (businessId: string, day: string) => `corte:${businessId}:${day}`
+/** La nube solo acepta UUID: del mismo negocio y día sale siempre el mismo. */
+const closeId = (businessId: string, day: string) => claveNube(`corte:${businessId}:${day}`)
 
 /** Cortes cerrados, el día más reciente primero. */
 export async function listCloses(businessId: string): Promise<CashClose[]> {

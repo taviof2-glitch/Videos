@@ -1,4 +1,5 @@
 import { citaDeLaNube } from './citaNube'
+import { arreglaClaves } from './claves'
 import { db } from './db'
 
 /**
@@ -131,6 +132,7 @@ export async function importBackup(text: string): Promise<ImportSummary> {
       await db.meta.put({ key: CURRENT_BUSINESS, value: oldest.id as string })
     }
   })
+  await arreglaClaves(db) // una copia hecha antes del arreglo puede traer claves cortas
   return { products: data.product.length, contacts: data.contact.length, movements: data.txn.length }
 }
 
