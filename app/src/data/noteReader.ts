@@ -666,9 +666,11 @@ function prepara(texto: string): ReturnType<typeof limpia> {
  * con esto se decide si algo se guarda sin verlo, así que aquí no se adivina. «Un» y «una» no cuentan.
  */
 export function traeMedidas(texto: string): boolean {
-  return /\p{N}/u.test(texto) || partir(texto).some(({ t, n }) => n !== undefined || esUnidad(t) || NUMERAL.test(t))
+  const ts = partir(texto)
+  return /\p{N}/u.test(texto) || ts.some(({ t, n }, i) => n !== undefined || esUnidad(t) || NUMERAL.test(t) || (/^(un|una)$/.test(ts[i - 1]?.t ?? '') && /^(cuarto|cuarta|pie|dedo|palmo|jeme)$/.test(t)))
 }
-const NUMERAL = /^(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\p{L}+|veint\p{L}+|(treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)\p{L}*|cien|cientos?|\p{L}+cient[oa]s|quinient[oa]s|mil|medi[oa]s?|cuartos|tercios?|octavos?|metr\p{L}*|centim\p{L}*|milim\p{L}*|pulgad\p{L}*|pies?)$/u
+/** Por cómo empieza, para que también entren los pegados («dosdiez», «cientoveinte») y los mal escritos («quinze», «nobenta»). */
+const NUMERAL = /^(uno|(dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\p{L}*|die[zs]\p{L}*|dieci\p{L}*|on[cs]e|do[cs]e|tre[cs]e|cator[cs]e|quin[czs]e|[bv]e(i)?nt[ei]\p{L}*|(tr[ei]+nta|cuarenta|[cs]incuenta|[sc]e[sc]enta|setenta|ochenta|no[bv]enta)\p{L}*|[cs]ien|[cs]iento\p{L}*|\p{L}+[cs]ient[oa]s\p{L}*|quinient[oa]s\p{L}*|mil|medi[oa]s?|medi[oa]metro\p{L}*|cuart[oa]s|tercios?|octavos?|dedos|palmos|\p{L}*metros?|pulgad\p{L}*|pies|[ivxl]{2,})$/u
 /** Qué pieza nombra esa palabra (sin acentos): «ropero» → closet. */
 export const tipoDe = (w: string): string | undefined => (Object.hasOwn(QUE, w) ? QUE[w] : undefined)
 /** «ancho», «muro», «fondo», «abre»: ahí se acaba el nombre de la pieza. Un lado («arriba») solo es medida en un clóset. */

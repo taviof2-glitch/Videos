@@ -506,15 +506,15 @@ function montoPorVoz(p: Paso, prep: PreparadoLote | undefined): number | undefin
     // Cambiar de etapa además guarda sobrantes y descuenta retazos: la tarjeta no lo dice, así que tampoco se leería.
     case 'obra': return a.etapa || a.liquidado ? undefined : 0
     case 'estado_cita': return a.hecha ? 0 : undefined
-    // Una medida se confirma viéndola, también si va en la nota de una cita o de una cotización.
-    case 'cita': return traeMedidas(a.nota ?? '') ? undefined : 0
+    // Una medida se confirma viéndola, también si va en el título o la nota de una cita o de una cotización.
+    case 'cita': return traeMedidas(`${a.titulo ?? ''} ${a.nota ?? ''}`) ? undefined : 0
     case 'contacto': case 'material': case 'retazo': case 'compras': return 0
     // La tarjeta dice si se puede (`NotePlan.voz`): una medida para una nota que ya tiene piezas se confirma viéndola.
     case 'nota': case 'agregar_nota': return prep?.monto
     case 'marcar_compras': return a.que === 'quitar' ? undefined : 0
     // Correcciones: lo que sea mayor entre antes y después. Lo delicado (de quién es, fiada o pagada, cuánto fue un abono) ya trae `soloDedo`.
-    case 'cambiar_cita': return traeMedidas(`${a.nota ?? ''} ${a.nota_agregar ?? ''}`) ? undefined : prep?.monto
-    case 'cambiar_cotizacion': return traeMedidas(`${a.notas ?? ''} ${a.notas_agregar ?? ''}`) ? undefined : prep?.monto
+    case 'cambiar_cita': return traeMedidas(`${a.titulo ?? ''} ${a.nota ?? ''} ${a.nota_agregar ?? ''}`) ? undefined : prep?.monto
+    case 'cambiar_cotizacion': return traeMedidas(`${a.titulo ?? ''} ${a.notas ?? ''} ${a.notas_agregar ?? ''}`) ? undefined : prep?.monto
     case 'corregir_venta': return prep?.monto
     case 'corregir_gasto': case 'corregir_abono': return esNomina(p.lineas) || p.lineas.some((x) => A_ALGUIEN.test(plano(x))) ? undefined : prep?.monto
     // La entrada y la salida de este momento, como el botón de Horas del equipo; con otra hora cambia lo que se le paga.

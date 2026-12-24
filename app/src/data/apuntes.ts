@@ -55,6 +55,8 @@ export function planAppend(base: Note, text: string, onlyText = base.type === 'l
 }
 
 /** Cómo quedaría una nota nueva: con medidas («puerta 80 por 2.10, muro 15») van en sus campos; si no trae, es libre. */
+/** Dos cifras o más, o una unidad: si nada llegó a un campo, se dice. */
+const SUENA_A_MEDIDA = /\d{2}|\b(cms?|mm|mts?|metros?|cent[ií]metros?|mil[ií]metros?|pulgadas?|cuartos?)\b/i
 export async function planNote(businessId: string, text: string, extra: NoteExtra = {}): Promise<NotePlan> {
   const words = text.trim()
   if (!words) throw new Error('La nota está vacía')
@@ -70,7 +72,7 @@ export async function planNote(businessId: string, text: string, extra: NoteExtr
   }
   const read = applyPhrase(newNote('medidas'), words, undefined, true), measured = extra.kind !== 'libre' && read.note.pieces.length > 0
   const note = { ...(measured ? read.note : { ...newNote('libre'), text: words }), ...who(extra) }
-  const warnings = measured || (extra.kind !== 'libre' && traeMedidas(words)) ? read.warnings : []
+  const warnings = measured || (extra.kind !== 'libre' && traeMedidas(words)) ? [...read.warnings, ...(!measured && !read.warnings.length && SUENA_A_MEDIDA.test(words) ? ['no puse ninguna medida en sus campos: queda solo escrita'] : [])] : []
   return { note, measures: newMeasures(undefined, note), corrects: false, warnings, voz: !measured && !traeMedidas(words) }
 }
 const who = (x: NoteExtra) => ({ ...(x.customer?.trim() && { customer: x.customer.trim(), contactId: x.contactId }), ...(x.address?.trim() && { address: x.address.trim() }) })

@@ -49,16 +49,17 @@ describe('una medida siempre pide el dedo', () => {
   it('aunque parezca domicilio, dinero, teléfono o fecha; y en la nota de una cita o cotización', async () => {
     const { id } = await addNote(biz.id, 'Quiere nogal'), dia = addDays(dayKey(Date.now(), biz.timezone), 3), a = await createAppointment(biz.id, { kind: 'medir', date: dia, time: '10:00', title: 'Visita', address: '', note: '' })
     for (const texto of ['la puerta de la calle 90 por 210', 'largo total 240', 'clóset 1800 2400', 'melamina del 15', 'triplay de tres cuartos', 'ancho uno']) for (const [t, x] of [['nota', { texto }], ['nota', { texto, libre: true }], ['nota', { texto, cita_id: a.id }], ['agregar_nota', { nota: '', nota_id: id, texto }], ['cita', { tipo: 'medir', fecha: dia, hora: '12:00', titulo: 'Medir', nota: texto }], ['cambiar_cita', { cita: '', cita_id: a.id, nota_agregar: texto }]] as [string, object][]) { await pon(t, x); expect(await conSi(), `${t} ${texto}`).toBeUndefined(); nuevo() }
+    await pon('cita', { tipo: 'medir', fecha: dia, hora: '12:00', titulo: 'Puerta 80 por 210', nota: '' }); expect(await conSi()).toBeUndefined(); nuevo()
     await pon('cambiar_cita', { cita: '', cita_id: a.id, nota_agregar: 'quiere nogal' }); expect(await conSi()).toBeDefined()
   })
   it('una medida que no se pudo poner se dice', async () => {
-    for (const texto of ['muro 9', 'sala 8 por 7', 'recámara 10 por 8']) { expect((await pon('nota', { texto })).lineas.join(), texto).toContain('Revisa'); nuevo() }
+    for (const texto of ['muro 9', 'sala 8 por 7', 'recámara 10 por 8', 'la puerta de la calle 90 por 210', 'clóset interior 60', 'largo total 240', 'clóset 2400 1800 600', 'triplay de tres cuartos']) { expect((await pon('nota', { texto })).lineas.join(), texto).toContain('Revisa'); nuevo() }
   })
   it('lo que el lector entiende como otra cosa sale con «Revisa»', async () => {
-    for (const [texto, dice] of [['puerta 80 por 210 desplome 1 cm', 'desplome'], ['puerta 80 por 210 con 2 centímetros de desplome', 'desplome'], ['puerta 80 por 210 a 20 del muro', 'distancia'], ['puerta 80 por 210 a 30 de la esquina', 'distancia'], ['puerta 90 por 210 separada 10 del muro', 'distancia'], ['ventana de la recámara 120 por cien noventa de antepecho', 'cien noventa']]) {
+    for (const [texto, dice] of [['puerta 80 por 210 desplome 1 cm', 'desplome'], ['puerta 80 por 210 con 2 centímetros de desplome', 'desplome'], ['puerta 80 por 210 desplome 2cm', 'desplome'], ['puerta 80 por 210 desplome: 2 cm', 'desplome'], ['puerta 80 por 210 desplome es de 2 cm', 'desplome'], ['puerta 80 por 210 a unos 20 del muro', 'distancia'], ['puerta 80 por 210 despegada 10 del muro', 'distancia'], ['puerta 80 por 210 a 20 del muro', 'distancia'], ['puerta 80 por 210 a 30 de la esquina', 'distancia'], ['puerta 90 por 210 separada 10 del muro', 'distancia'], ['ventana de la recámara 120 por cien noventa de antepecho', 'cien noventa']]) {
       expect((await pon('nota', { texto })).lineas.filter((l) => l.startsWith('Revisa')).join(), texto).toContain(dice); nuevo()
     }
-    for (const texto of ['puerta 80 por 210, muro 15', 'puerta 80 por 210 grueso del muro 15', 'ventana 120 por cien, noventa de antepecho', 'puerta 80 por 210 desplome 3', 'puerta 80 por 210 desplome 3 muro 15 cm', 'puerta 80 por 210 sin desplome muro 15 cm', 'puerta 80 por 210 abre a la derecha del muro', 'mueble 120 a lo largo de la pared', 'mueble 120 a paño del muro', 'dos repisas separadas de 60']) { expect((await pon('nota', { texto })).lineas.join(), texto).not.toMatch(/desplome se anota|distancia|son dos/); nuevo() }
+    for (const texto of ['puerta 80 por 210, muro 15', 'puerta 80 por 210 grueso del muro 15', 'ventana 120 por cien, noventa de antepecho', 'puerta 80 por 210 desplome 3', 'puerta 80 por 210 desplome 3 muro 15 cm', 'puerta 80 por 210 sin desplome muro 15 cm', 'puerta 80 por 210 abre a la derecha del muro', 'mueble 120 a lo largo de la pared', 'mueble 120 a paño del muro', 'dos repisas separadas de 60', 'puerta ancho de 80 a 85 grueso del muro 15']) { expect((await pon('nota', { texto })).lineas.join(), texto).not.toMatch(/desplome se anota|distancia|son dos/); nuevo() }
   })
   it('un texto sin medidas y Por comprar siguen con «sí»', async () => {
     const { id } = await addNote(biz.id, 'puerta 80 por 210'), libre = await addNote(biz.id, 'Quiere nogal')
@@ -69,8 +70,8 @@ describe('una medida siempre pide el dedo', () => {
     await pon('compras', { renglones: ['10 pijas de 2 pulgadas'] }); expect(await conSi()).toBeDefined()
   })
   it('qué cuenta como medida', () => {
-    for (const t of ['muro 15', 'quince', 'dos metros', 'medio metro', '3/4', 'puerta 2 negra', 'muro 15 puertas', 'alto 90 centrados', 'menos 2 cm', '80,5', 'dos cajones', 'tres repisas y un espejo', 'puerta de la calle 90 por 210', 'ventana del departamento 120 por 100', 'largo total 240', 'clóset 2400 1800 600', 'puerta 80-210-15', 'melamina del 15', 'jaladera a las 12 del piso', 'triplay de tres cuartos', 'ancho uno', 'muro ½', 'un metro']) expect(traeMedidas(t), t).toBe(true)
-    for (const t of ['quiere nogal', 'una puerta blanca', 'el cuarto del fondo', 'el vecino tiene la llave']) expect(traeMedidas(t), t).toBe(false)
+    for (const t of ['muro 15', 'quince', 'dos metros', 'medio metro', '3/4', 'puerta 2 negra', 'muro 15 puertas', 'alto 90 centrados', 'menos 2 cm', '80,5', 'dos cajones', 'tres repisas y un espejo', 'puerta de la calle 90 por 210', 'ventana del departamento 120 por 100', 'largo total 240', 'clóset 2400 1800 600', 'puerta 80-210-15', 'melamina del 15', 'jaladera a las 12 del piso', 'triplay de tres cuartos', 'ancho uno', 'muro ½', 'un metro', 'triplay de un cuarto', 'una cuarta de fondo', 'un decímetro', 'un dedo', 'cientoveinte', 'dosdiez', 'dosmil', 'dosmetros', 'mediometro', 'ventiuno', 'quinze', 'nobenta', 'sincuenta', 'seisientos', 'XV']) expect(traeMedidas(t), t).toBe(true)
+    for (const t of ['quiere nogal', 'una puerta blanca', 'el cuarto del fondo', 'a pie de escalera', 'la quiere de encino, sin jaladera', 'el vecino tiene la llave']) expect(traeMedidas(t), t).toBe(false)
   })
 })
 
