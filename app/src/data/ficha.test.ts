@@ -216,7 +216,7 @@ describe('lo que lee el asistente', () => {
     const t = clavesCortas(b)
     expect(t.length).toBeLessThan(16_000)
     for (const l of t.split('\n')) expect(resolverFicha(ficha(l.split('=')[0]), b, []).items, l).toHaveLength(1)
-    expect(t).toMatch(/^buro=Buró \/ mesa de noche: ancho,alto,fondo,cajones$/m)
+    expect(t).toMatch(/^buro=Buró \/ mesa de noche: ancho,alto,fondo,cajones,patas,altoSinPatas$/m)
   })
   it('dice lo que hay en pantalla con sus unidades', () => {
     expect(fichaDeForm(forma(ficha('cot_closet', [d('largo', 2.6), d('cajones', 6)])), b)).toMatch(/^cot_closet \(Closet\): cantidad=1, largo=260cm, alto=240cm, .*cajones=6/)

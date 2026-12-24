@@ -1,9 +1,9 @@
 // Cotizar desde una foto, de todo: muebles de Bases, tablas de picar, trabajos de Cotizar (closets, cocinas, escritorio…),
 // servicios de obra y productos del inventario. Arma la lista que ve el asistente y convierte su respuesta en qué abrir.
 import { nuevo, sellarBase } from './carpentry'
-import { defaultOpts, defaultValues, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
+import { CON_PATAS, defaultOpts, defaultValues, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
 import { DEFAULT_SPECS, type CutSpec } from './cutlist'
-import { formDeBase, formDeServicio, repartir } from './ficha'
+import { formDeBase, formDeServicio, ponerPatas, repartir } from './ficha'
 import type { EntradaItem } from './quoteInbox'
 import { DEFAULT_FORM, RECEPTION_KEY, type QuoterForm, TABLAS_KEY, type TablasSpec, BOARD_KEY, BUILTIN_MEASURED, DEFAULT_DESK, DEFAULT_SIMPLE, DESK_KEY, MEASURED_KIND, SIMPLE_KEY, quoterSettings, type BoardSpec, type DeskSpec, type SimpleCloset } from './quoter'
 import { isOn, serviceDefaults, SERVICES, type ServState } from './services'
@@ -71,10 +71,13 @@ const MED_FIELDS = (s: CutSpec): Field[] => [
   { k: 'puertas', label: 'Puertas en total (abatibles o corredizas, cuéntalas todas)', def: s.puertas }, { k: 'cajones', label: 'Cajones en total (cuéntalos todos)', def: s.cajones }, { k: 'entrepanos', label: 'Entrepaños o repisas', def: s.entrepanos },
 ]
 
+/** Patas de madera: no son campo de la plantilla, van en sus opciones (`ponerPatas`). La flotante no se ofrece con patas: esa es la de piso. */
+const PATAS_FIELDS: Field[] = [{ k: 'patas', label: 'Alto de las patas de madera (mm); 0 si no lleva', def: 0 }, { k: 'altoSinPatas', label: 'Alto del mueble sin contar las patas (mm), solo si lo dicen así', def: 0 }]
+
 /** Todo lo que el negocio cotiza, como lista para el asistente. */
 export function photoCatalog(business: Business, products: Product[] = []): PhotoItem[] {
   const { types, serv } = quoterSettings(business)
-  const bases: PhotoItem[] = TEMPLATES.filter((t) => t.key !== 'cocina' && t.key !== 'disenador').map((t) => ({ key: t.key, name: `${t.name} (despiece exacto, medidas en mm)`, group: t.group, fields: t.fields.map((f) => ({ k: f.k, label: f.label, def: f.def, ...(f.choices && { choices: f.choices }) })) }))
+  const bases: PhotoItem[] = TEMPLATES.filter((t) => t.key !== 'cocina' && t.key !== 'disenador').map((t) => ({ key: t.key, name: `${t.name} (despiece exacto, medidas en mm)`, group: t.group, fields: [...t.fields.map((f) => ({ k: f.k, label: f.label, def: f.def, ...(f.choices && { choices: f.choices }) })), ...(CON_PATAS.includes(t.key) && t.key !== 'tv' ? PATAS_FIELDS : [])] }))
   const cot: PhotoItem[] = []
   for (const [k, t] of Object.entries(types)) {
     if (k === 'otro' || safe(k) !== k) continue
@@ -136,8 +139,9 @@ export function photoIntent(g: PhotoGuess, business: Business, products: Product
   }
   const t = TEMPLATES.find((x) => x.key === g.key)
   if (!t) return undefined
-  const tt = templateOf(t.key)
-  return { kind: 'base', state: { key: tt.key, values: { ...defaultValues(tt), ...v }, opts: { ...defaultOpts(quoterSettings(business).cfg, tt), cubierta: false } }, label: tt.name }
+  const tt = templateOf(t.key), { patas, altoSinPatas, ...suyos } = v, nuevo: BaseState = { key: tt.key, values: { ...defaultValues(tt), ...suyos }, opts: { ...defaultOpts(quoterSettings(business).cfg, tt), cubierta: false } }
+  // Un 0 aquí es «no se dijo»: el alto de la foto va del piso hasta arriba y las patas se le quitan al mueble.
+  return { kind: 'base', state: ponerPatas(nuevo, { ...(suyos.alto > 0 && { alto: suyos.alto }), ...(patas > 0 && { patas }), ...(altoSinPatas > 0 && { cuerpo: altoSinPatas }) }).base, label: tt.name }
 }
 
 /** Lo que reconoció la foto, como trabajo listo para el Cotizador (siempre ahí, nunca en otra pestaña). */

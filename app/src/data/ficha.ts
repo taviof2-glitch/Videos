@@ -1,7 +1,7 @@
 // La ficha: lo que el asistente entendió de una frase («clóset de 2.40 con 6 cajones»). El modelo solo dice qué mueble es y
 // qué se dijo; aquí se convierten las unidades, se reparten cajones y puertas, se revisan los rangos y sale el precio.
 import { nuevo, sellar } from './carpentry'
-import { calcBase, clampCounts, defaultOpts, defaultValues, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, TEMPLATES, templateOf, type BaseState } from './bases'
+import { altosDe, calcBase, clampCounts, CON_PATAS, conApoyo, conPatas, CUERPO_MIN, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, PATA_NORMAL, patasDe, TEMPLATES, templateOf, type BaseState } from './bases'
 import { closetLayout, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
 import { DEFAULT_KITCHEN, MAX_WALL, MIN_WALL, walls, type Forma, type KitchenState } from './kitchen'
 import { DEFAULT_BASE } from './nido'
@@ -161,13 +161,15 @@ const COCINA: Campo[] = [
   mide('paredA', 'Primera pared', MIN_WALL, MAX_WALL, 'mm'), mide('paredB', 'Segunda pared', MIN_WALL, MAX_WALL, 'mm'), mide('paredC', 'Tercera pared', MIN_WALL, MAX_WALL, 'mm'),
   siNo('alacenas', 'Alacenas'), siNo('torre', 'Torre o despensa'), siNo('sobreRefri', 'Mueble arriba del refri'),
 ]
+/** Las patas de madera no son un campo de la plantilla: van en las opciones y el alto que se dice es el total, del piso hasta arriba. */
+const camposPatas = (key: string): Campo[] => (CON_PATAS.includes(key) ? [mide('patas', 'Patas', 30, 1000, 'mm'), mide('altoSinPatas', 'Alto sin las patas', CUERPO_MIN, templateOf(key).fields.find((f) => f.k === 'alto')?.max ?? 2400, 'mm')] : [])
 const kinds = (r: Record<string, { n: string }>): [number, string][] => Object.values(r).map((x, i) => [i + 1, x.n])
 
 /** Otras palabras para el mismo campo: se usan solo si el mueble no tiene el que se dijo. */
 const ALIAS: Record<string, string[]> = {
   ancho: ['largo', 'paredA', 'lado', 'cama'], largo: ['ancho', 'paredA', 'lado'], frente: ['ancho', 'largo'], altura: ['alto'], profundidad: ['fondo'], profundo: ['fondo'],
   repisas: ['entrepanos'], entrepanos: ['repisas'], entrepaños: ['entrepanos', 'repisas'], gavetas: ['cajones'], corrediza: ['corredizas'], corredizas: ['corrediza'], tubo: ['tubos'], tubos: ['tubo'],
-  hojas: ['puertas'], puertas: ['hojas'], torres: ['columnas'], piezas: ['cantidad'], pared: ['paredA'], a: ['paredA'], b: ['paredB'], c: ['paredC'], distancia: ['km'],
+  pata: ['patas'], cuerpo: ['altoSinPatas'], altoTotal: ['alto'], total: ['alto'], hojas: ['puertas'], puertas: ['hojas'], torres: ['columnas'], piezas: ['cantidad'], pared: ['paredA'], a: ['paredA'], b: ['paredB'], c: ['paredC'], distancia: ['km'],
 }
 const NOMBRE: Record<string, string> = { largo: 'largo', ancho: 'ancho', alto: 'alto', fondo: 'fondo', entrepanos: 'entrepaños' }
 const buscaCampo = (campos: Campo[], k: string) => campos.find((c) => c.k === k) ?? ALIAS[k.toLowerCase()]?.map((a) => campos.find((c) => c.k === a)).find(Boolean) ?? campos.find((c) => c.k.toLowerCase() === k.toLowerCase())
@@ -266,8 +268,10 @@ type Abierto = {
   valores: Record<string, number>
   /** El trabajo con esos valores. `tocados`: los que se dijeron (los demás no se reparten otra vez). */
   /** `sigue`: es un cambio a algo que ya estaba; los totales de cajones y puertas que no se tocaron se quedan. */
-  con: (v: Record<string, number>, tocados: Set<string>, sigue?: boolean) => { form: QuoterForm; aviso?: string }
+  con: (v: Record<string, number>, tocados: Set<string>, sigue?: boolean) => { form: QuoterForm; aviso?: string; /** Altos totales (mm) entre los que hay que escoger, con sus patas. */ altos?: Altos }
 }
+/** `patas`: lo que miden; `dicho`: el alto del que no se sabe si ya las incluye; `cuerpo`: lo que mediría el mueble si no las incluye. */
+type Altos = { patas: number; dicho: number; cuerpo: number }
 
 /** Un mueble de despiece exacto como trabajo del Cotizador, con su material y horas al costo de hoy (el mismo cálculo que al elegirlo en pantalla). */
 export function formDeBase(state: BaseState, business: Pick<Business, 'quoter'>, km = DEFAULT_FORM.km): QuoterForm {
@@ -322,6 +326,32 @@ function repartido(key: string, antes: Record<string, number>, v: Record<string,
   return { values: clampCounts(t, total), aviso: r.aviso }
 }
 
+/**
+ * Pone lo que se dijo del alto y de las patas de madera (mm). `alto` va del piso hasta arriba; `cuerpo`, sin las patas. `hoy`: los
+ * altos que tenía; `sigue`: es un cambio a algo que ya estaba. Si no se dijo nada de patas y no las lleva, el mueble regresa igual.
+ */
+export function ponerPatas(base: BaseState, d: { alto?: number; patas?: number; cuerpo?: number }, hoy = altosDe(base), sigue = false): { base: BaseState; aviso?: string; altos?: Altos } {
+  const lleva = patasDe(base), { alto, cuerpo } = d
+  if (!CON_PATAS.includes(base.key) || (d.patas === undefined && cuerpo === undefined && !lleva)) return { base }
+  const m = medidaTexto, pon = (total: number, patas: number) => conPatas(base, total, patas), cabe = (x: BaseState) => altosDe(x).cuerpo >= cuerpoMin(x)
+  // «Sin patas»: se queda el alto que se dijo o, si no, el del cuerpo.
+  if (d.patas === 0) { const x = { ...base, values: { ...base.values, alto: alto ?? cuerpo ?? hoy.cuerpo } }; return { base: base.opts.apoyo === 'madera' ? conApoyo({ ...x, opts: { ...x.opts, patas: undefined } }, 'normal') : x } }
+  const patas = d.patas ?? (lleva || (alto !== undefined && cuerpo !== undefined && alto > cuerpo ? alto - cuerpo : 0))
+  if (!patas) return { base: cuerpo === undefined ? base : { ...base, values: { ...base.values, alto: cuerpo } } }
+  if (cuerpo !== undefined) return { base: pon(cuerpo + patas, patas), ...(alto !== undefined && Math.abs(alto - cuerpo - patas) > 10 && { aviso: `${m(cuerpo)} de mueble y ${m(patas)} de patas no dan ${m(alto)}: puse ${m(cuerpo + patas)} en total. Revisa.` }) }
+  // Si no se dijo el alto, en un mueble nuevo las patas van aparte del alto normal.
+  if (alto === undefined && !sigue && faltaPatas({ ...base, opts: { ...base.opts, apoyo: 'madera' } })) return { base: pon(hoy.cuerpo + patas, patas), aviso: `Va con el alto normal, ${m(hoy.cuerpo)}, más las patas de ${m(patas)}: ${m(hoy.cuerpo + patas)} en total. Revisa.` }
+  const dicho = alto ?? hoy.total, suyo = alto ?? hoy.cuerpo, con = pon(dicho, patas)
+  // Lo que se dijo solo puede ser sin las patas: con ellas no quedaría mueble.
+  if (d.patas !== undefined && !cabe(con) && cabe(pon(suyo + patas, patas))) return { base: pon(suyo + patas, patas), aviso: `Las patas de ${m(patas)} no caben en ${m(dicho)}: puse ${m(suyo)} de mueble más las patas, ${m(suyo + patas)} en total. Revisa.` }
+  return { base: con, ...(d.patas !== undefined && !lleva && cabe(con) && faltaPatas({ ...base, opts: { ...base.opts, apoyo: 'madera' } }) && { altos: { patas, dicho, cuerpo: dicho } }) }
+}
+/** «¿Los 70 cm ya incluyen las patas?», con lo que queda de cada forma. */
+const preguntaPatas = (mueble: number, a: Altos): Pregunta => {
+  const pone = (texto: string, campo: string, mm: number) => ({ texto: `${texto}: ${medidaTexto(campo === 'alto' ? mm : mm + a.patas)} en total`, cambios: [[campo, mm], ['patas', a.patas]].map(([c, valor]) => ({ mueble, campo: String(c), op: 'poner' as const, valor: Number(valor), unidad: 'mm' as const })) })
+  return { texto: `¿Los ${medidaTexto(a.dicho)} de alto ya incluyen las patas?`, botones: [pone('Sí', 'alto', a.dicho), pone('No', 'altoSinPatas', a.cuerpo)] }
+}
+
 function abrir(form: QuoterForm, business: Business): Abierto | undefined {
   const { types } = quoterSettings(business)
   const q = Math.max(1, Math.round(form.q || 1))
@@ -362,17 +392,19 @@ function abrir(form: QuoterForm, business: Business): Abierto | undefined {
         },
       }
     }
-    if (b.key === 'disenador') return { clave: 'disenador', campos: [CANTIDAD], valores: { cantidad: iguales }, con: (v) => ({ form: conBase({ ...b, opts: opts(v) }) }) }
     const now = { ...defaultValues(templateOf(b.key)), ...b.values }
-    const { campos, valores } = plantilla(b.key, now)
+    const { campos, valores } = plantilla(b.key, now), hoy = altosDe({ ...b, values: now })
     // Repisas, cubos y puertas sueltas traen su propia cantidad.
     const propia = templateOf(b.key).fields.some((f) => f.k === 'cantidad')
     return {
-      clave: b.key, campos, valores: { ...valores, cantidad: propia ? now.cantidad * iguales : iguales },
+      clave: b.key, campos: [...campos, ...camposPatas(b.key)],
+      valores: { ...valores, cantidad: propia ? now.cantidad * iguales : iguales, ...(CON_PATAS.includes(b.key) && { alto: hoy.total, patas: hoy.patas, altoSinPatas: hoy.cuerpo }) },
       con: (v, tocados, sigue) => {
         const r = valoresBase(b.key, now, v, tocados, sigue)
         if (propia && tocados.has('cantidad')) r.values.cantidad = Math.max(1, Math.round(v.cantidad))
-        return { form: conBase({ ...b, values: r.values, opts: propia ? { ...b.opts, ...(tocados.has('cantidad') && { iguales: 1 }) } : opts(v) }), ...(r.aviso && { aviso: r.aviso }) }
+        const p = ponerPatas({ ...b, values: r.values, opts: propia ? { ...b.opts, ...(tocados.has('cantidad') && { iguales: 1 }) } : opts(v) }, { ...(tocados.has('alto') && { alto: v.alto }), ...(tocados.has('patas') && { patas: v.patas }), ...(tocados.has('altoSinPatas') && { cuerpo: v.altoSinPatas }) }, hoy, sigue)
+        const aviso = [r.aviso, p.aviso].filter(Boolean).join(' ')
+        return { form: conBase(p.base), ...(aviso && { aviso }), ...(p.altos && { altos: p.altos }) }
       },
     }
   }
@@ -495,8 +527,8 @@ function cocinaCon(k: KitchenState, v: Record<string, number>): KitchenState {
 // ---------------------------------------------------------------------------------------------------------------------
 // Poner lo dicho
 
-type Dicho = { campo: string; valor: number; unidad: Unidad }
-type Puesto = { form: QuoterForm; antes: Record<string, number>; valores: Record<string, number>; campos: Campo[]; clave: string; puestos: string[]; avisos: FichaAviso[]; preguntas: Pregunta[] }
+type Dicho = { campo: string; valor: number; unidad: Unidad; dicho?: string; origen?: Origen }
+type Puesto = { /** El alto del que se puede dudar si ya incluye las patas. */ altos?: Altos; form: QuoterForm; antes: Record<string, number>; valores: Record<string, number>; campos: Campo[]; clave: string; puestos: string[]; avisos: FichaAviso[]; preguntas: Pregunta[] }
 
 /** Pone cada dato en su campo: convierte la unidad, revisa el rango y avisa de lo que no cuadra. */
 function ponerDatos(form: QuoterForm, datos: Dicho[], mueble: number, business: Business, sigue = false): Puesto | undefined {
@@ -508,6 +540,8 @@ function ponerDatos(form: QuoterForm, datos: Dicho[], mueble: number, business: 
   const nombre = displayName(quoterSettings(business).types, form, quoterSettings(business).cfg)
   for (const d of datos) {
     const c = buscaCampo(a.campos, d.campo)
+    // Un mueble que no se arma con patas de madera aparte: «sin patas» ya está cumplido; con patas, se dice.
+    if (!c && /^patas?$/i.test(d.campo)) { if (d.valor > 0) avisos.push({ mueble, campo: d.campo, nivel: 'revisar', texto: `A ${nombre} no le puedo poner patas de madera con medida: va como siempre.` }); continue }
     if (!c) { avisos.push({ mueble, campo: d.campo, nivel: 'revisar', texto: `${nombre} no lleva «${NOMBRE[d.campo] ?? d.campo.replace(/_/g, ' ')}»: no lo puse.` }); continue }
     if (c.choices) {
       const x = Math.round(d.valor)
@@ -536,12 +570,24 @@ function ponerDatos(form: QuoterForm, datos: Dicho[], mueble: number, business: 
     if (rango && c.u === 'cm' && (mm > rango[1] || mm < rango[0])) avisos.push({ mueble, campo: c.k, nivel: 'revisar', texto: `Revisa: ${medidaTexto(mm)} de ${c.label.toLowerCase()} se sale de lo normal.` })
   }
   if (dudas.length) avisos.push({ mueble, nivel: 'info', texto: dudas.length === 1 ? dudas[0] : `Tomé las medidas así: ${dudas.map((x) => x.replace(/^Tomé (.*)\.$/, '$1')).join('; ')}.` })
-  const r = tocados.size ? a.con(v, tocados, sigue) : { form }
-  if ('aviso' in r && r.aviso) avisos.push({ mueble, nivel: 'revisar', texto: r.aviso })
-  if (r.form.base && r.form.base.key !== 'cocina' && r.form.base.key !== 'disenador') {
+  const r: ReturnType<Abierto['con']> = tocados.size ? a.con(v, tocados, sigue) : { form }
+  if (r.aviso) avisos.push({ mueble, nivel: 'revisar', texto: r.aviso })
+  const valores = abrir(r.form, business)?.valores ?? v, conSus = a.campos.some((c) => c.k === 'patas') && (tocados.has('patas') || tocados.has('altoSinPatas'))
+  if (conSus) {
+    const de = (k: string) => [...datos].reverse().find((d) => buscaCampo(a.campos, d.campo)?.k === k)?.origen
+    // Patas que se ven pero nadie midió: van, y se pide revisarlas.
+    if (valores.patas > 0 && (de('patas') === 'calculado' || de('patas') === 'visto')) avisos.push({ mueble, campo: 'patas', nivel: 'revisar', texto: `Lleva patas y no se dijo cuánto miden: puse ${medidaTexto(valores.patas)}. Revisa.` })
+    // Se pregunta cuando se dijo el alto y no las patas, o al ponerle patas a uno que ya estaba.
+    if (r.altos && (sigue ? !tocados.has('alto') : de('alto') === 'dicho' && de('patas') !== 'dicho')) preguntas.push(preguntaPatas(mueble, r.altos))
+    // Se dice como queda: el alto total y sus patas.
+    if (tocados.delete('altoSinPatas') || valores.patas > 0) tocados.add('alto')
+    tocados.delete('patas')
+    if (valores.patas > 0 || a.valores.patas > 0) tocados.add('patas')
+  }
+  if (r.form.base && r.form.base.key !== 'cocina') {
     for (const [campo, i] of Object.entries(fieldIssues(r.form.base))) if (tocados.has(campo)) avisos.push({ mueble, campo, nivel: i.level === 'error' ? 'error' : 'revisar', texto: `${a.campos.find((c) => c.k === campo)?.label ?? campo}: ${i.text}` })
   }
-  return { form: r.form, antes: a.valores, valores: abrir(r.form, business)?.valores ?? v, campos: a.campos, clave: a.clave, puestos: [...tocados], avisos, preguntas }
+  return { form: r.form, antes: a.valores, valores, campos: a.campos, clave: a.clave, puestos: [...tocados], avisos, preguntas, ...(r.altos && { altos: r.altos }) }
 }
 
 /** Color y material: si el negocio tiene ese material con precio, se usa; si no, queda escrito en la descripción. */
@@ -616,6 +662,11 @@ function elegirClave(clave: string, datos: FichaDato[], business: Business, usad
   // El clóset por torres no tiene ancho: con medida del frente se cotiza por medidas.
   if (clave === 'closet' && datos.some((d) => ['ancho', 'largo', 'frente'].includes(d.campo)) && formInicial('cot_closet', business)) return 'cot_closet'
   const par = PARES.find((p) => p.includes(clave))
+  // Con patas de madera va el de despiece exacto, que sabe cortarlo; la tele con patas ya no es la flotante.
+  if (datos.some((d) => (/^patas?$/i.test(d.campo) && d.valor > 0) || /^(altoSinPatas|cuerpo)$/i.test(d.campo))) {
+    if (clave === 'tv' || clave === 'cot_tv') return 'tv_piso'
+    if (par && CON_PATAS.includes(par[0])) return par[0]
+  }
   if (!par) return clave
   const [exacta, rapida] = par
   const quiere = (usados[rapida.slice(4)] ?? 0) > (usados[`base:${exacta}`] ?? 0) ? rapida : exacta
@@ -661,11 +712,33 @@ export function leerPuertas(texto: string): { puertas?: number; cajones?: number
 }
 const llanito = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 
-/** Lo que escribió el cliente («lo quiero abierto», «con 2 puertas»), como datos del mueble. */
+const MAS_PATAS = /(?<![a-z])mas\s+(?:las\s+|unas\s+|sus\s+)?patas?(?![a-z])/
+/**
+ * Las patas de madera de un texto escrito a mano: «70 con patas de 35», «35 más patas de 35», «sin patas». `alto` y `cuerpo` traen el
+ * número que va pegado antes: con «con» ya incluye las patas; con «más», no. `resto`: el texto sin esas palabras. Las niveladoras no cuentan.
+ */
+export function leerPatas(texto: string): { datos: FichaDato[]; resto: string } {
+  const datos: FichaDato[] = [], N = String.raw`(\d+(?:[.,]\d+)?)\s*(mts?|metros?|cms?|centimetros|mm|m)?(?![a-z0-9])`, OTRA = String.raw`(?!\s*(?:de\s+)?(?:nivelador|regulable|metal|fierro|panel|tubo))`
+  const de = (campo: string, n: string, u: string | undefined, dicho: string): FichaDato => ({ campo, valor: Number(n.replace(',', '.')), unidad: !u ? 'sin_unidad' : u === 'mm' ? 'mm' : u.startsWith('c') ? 'cm' : 'm', dicho, origen: 'dicho' })
+  let t = llanito(texto).replace(new RegExp(String.raw`(?<![a-z])sin\s+(?:las\s+)?patas?(?![a-z])${OTRA}`), (x) => { datos.push({ campo: 'patas', valor: 0, unidad: 'pieza', dicho: x, origen: 'dicho' }); return ' ' })
+  if (datos.length) return { datos, resto: t }
+  const patas = String.raw`(?:(?:las|unas|sus|4|cuatro)\s+)?patas?(?![a-z])(?:\s+de\s+madera)?`
+  t = t.replace(new RegExp(String.raw`(?:(?<![\d.,x])${N}\s*(de\s+(?:alto|altura)\s*)?)?(?<![a-z])(con|mas|y|\+)\s*(?:${patas}${OTRA}(?:\s*(?:de\s+)?${N})?|${N}\s*de\s+${patas}${OTRA})`), (x, a, ua, esAlto, une: string, p1, u1, p2, u2) => {
+    const p = p1 ?? p2
+    // De más de un metro y sin decir «de alto» es el ancho: ese número se queda en el texto.
+    const antes = a && de(une === 'mas' || une === '+' ? 'altoSinPatas' : 'alto', a, ua, x.trim()), suyo = antes && (esAlto || aMm(antes.valor, antes.unidad).mm <= 1000)
+    if (suyo) datos.push(antes)
+    datos.push(p ? de('patas', p, u1 ?? u2, x.trim()) : { campo: 'patas', valor: PATA_NORMAL, unidad: 'mm', dicho: x.trim(), origen: 'calculado' })
+    return a && !suyo ? ` ${a} ${ua ?? ''} ` : ' '
+  })
+  return { datos, resto: t }
+}
+
+/** Lo que escribió el cliente («lo quiero abierto», «con 2 puertas», «con patas de 20»), como datos del mueble. */
 export function datosDeNota(nota: string): FichaDato[] {
   const { puertas, cajones, abierto } = leerPuertas(nota)
   const pz = (campo: string, valor: number | undefined, dicho: string): FichaDato[] => (valor === undefined ? [] : [{ campo, valor, unidad: 'pieza', dicho, origen: 'dicho' }])
-  return [...pz('puertas', puertas, abierto ? 'abierto' : puertas === 0 ? 'sin puertas' : `${puertas} puertas`), ...pz('cajones', cajones, cajones === 0 ? 'sin cajones' : `${cajones} cajones`)]
+  return [...pz('puertas', puertas, abierto ? 'abierto' : puertas === 0 ? 'sin puertas' : `${puertas} puertas`), ...pz('cajones', cajones, cajones === 0 ? 'sin cajones' : `${cajones} cajones`), ...leerPatas(nota).datos]
 }
 
 /**
@@ -700,7 +773,8 @@ function enPalabras(p: Puesto): string {
     if (!c || k === 'cantidad') continue
     const n = p.valores[k], cosa = c.label.toLowerCase().replace(/^puertas abatibles$/, 'puertas')
     if (n === undefined) continue
-    if (c.choices === SINO || (c.choices?.length === 2 && c.choices.every(([x]) => x === 0 || x === 1))) out.push(n ? c.label.toLowerCase() : `sin ${c.label.toLowerCase()}`)
+    if (k === 'patas' && !n) out.push('sin patas de madera')
+    else if (c.choices === SINO || (c.choices?.length === 2 && c.choices.every(([x]) => x === 0 || x === 1))) out.push(n ? c.label.toLowerCase() : `sin ${c.label.toLowerCase()}`)
     else if (c.choices) out.push(`${c.label.toLowerCase()}: ${(c.choices.find(([x]) => x === n)?.[1] ?? n).toString().replace(/^\p{Lu}(?=\p{Ll})/u, (x) => x.toLowerCase())}`)
     else if (c.u === 'n') out.push(n === 0 ? `sin ${cosa}` : n === 1 ? `1 ${cosa.replace(/ones$/, 'ón').replace(/s$/, '')}` : `${quita0(n)} ${cosa}`)
     else out.push(`${c.label.toLowerCase()} ${medidaTexto(Math.round(n * FACTOR[c.u]))}`)
@@ -713,6 +787,12 @@ function preguntaDe(falta: string, p: Puesto[]): Pregunta | undefined {
   const m = /^(?:(\d+)\.)?([a-z_A-Z]+)$/.exec(falta.trim())
   if (!m) return { texto: /[¿?]/.test(falta) ? falta : `Falta: ${falta}.`, botones: [] }
   const i = Number(m[1] ?? 0), x = p[i] ?? p[0]
+  if (x && /^patas?$/i.test(m[2]) && x.campos.some((y) => y.k === 'patas')) {
+    if (x.altos) return preguntaPatas(i, x.altos)
+    if (x.valores.patas > 0) return undefined
+    const { alto } = x.valores
+    return { texto: '¿De cuánto van las patas? El alto es con todo y patas.', botones: [100, 150, 200].map((mm) => ({ texto: medidaTexto(mm), cambios: [['alto', alto], ['patas', mm]].map(([campo, valor]) => ({ mueble: i, campo: String(campo), op: 'poner' as const, valor: Number(valor), unidad: 'mm' as const })) })) }
+  }
   const c = x && buscaCampo(x.campos, m[2])
   if (!x || !c || x.puestos.includes(c.k)) return undefined
   const pone = (texto: string, ...cs: [string, number][]) => ({ texto, cambios: cs.map(([campo, valor]) => ({ mueble: i, campo, op: 'poner' as const, valor, unidad: 'sin_unidad' as const })) })
@@ -750,6 +830,8 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
       if (datos.length) datos = [...datos, { campo: 'forma', valor: n, unidad: 'sin_unidad', dicho: '', origen: 'calculado' }]
       if (n === 1) preguntas.push({ texto: '¿La cocina es recta, en L o en U?', botones: [[1, 'Recta'], [2, 'En L'], [3, 'En U']].map(([v, t]) => ({ texto: String(t), cambios: [{ mueble: i, campo: 'forma', op: 'poner' as const, valor: Number(v), unidad: 'sin_unidad' as const }] })) })
     }
+    // «35 más patas de 35»: ese alto es el del mueble sin las patas, aunque quien leyó el mensaje lo haya puesto como total.
+    if (datos.some((d) => /^patas?$/i.test(d.campo)) && !datos.some((d) => /^(altoSinPatas|cuerpo)$/i.test(d.campo)) && datos.some((d) => MAS_PATAS.test(llanito(d.dicho)))) datos = datos.map((d) => (/^(alto|altura)$/i.test(d.campo) ? { ...d, campo: 'altoSinPatas' } : d))
     const clave = elegirClave(c0, datos, business, usados)
     const base = formInicial(clave, business)!
     const conQ: Dicho[] = m.cantidad > 1 && !datos.some((d) => d.campo === 'cantidad') ? [...datos, { campo: 'cantidad', valor: m.cantidad, unidad: 'pieza' }] : datos
@@ -774,7 +856,7 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
     const nota = [...ac.nota, ...m.detalles]
     if (nota.length) desc.push(f.muebles.length > 1 ? `${nombre}: ${nota.join(', ')}` : nota.join(' · '))
     const origen: Record<string, Origen> = {}
-    for (const d of datos) { const c2 = buscaCampo(p.campos, d.campo); if (c2 && p.puestos.includes(c2.k)) origen[c2.k] = d.origen }
+    for (const d of datos) { const c2 = buscaCampo(p.campos, d.campo); const k = c2?.k === 'altoSinPatas' ? 'alto' : c2?.k; if (k && p.puestos.includes(k)) origen[k] = d.origen }
     for (const d of closet?.datos ?? []) origen[d.campo] = 'calculado'
     const line = lineOf(cfg, types, p.form, mats, over)
     precioCents += line.priceCents
@@ -812,6 +894,8 @@ export function aplicarCambios(actual: QuoterForm, cambios: FichaCambio[], busin
     if (/^color$/i.test(c.campo)) { color = c.texto ?? ''; continue }
     if (/^(material|tablero)$/i.test(c.campo)) { material = c.texto ?? ''; continue }
     if (/^(mango)$/i.test(c.campo) && c.valor === undefined) { datos.push({ campo: c.campo, valor: c.op === 'quitar' ? 0 : 1, unidad: 'sin_unidad' }); continue }
+    // «Con patas», sin decir cuánto miden: las normales.
+    if (/^patas?$/i.test(c.campo) && c.valor === undefined && c.op !== 'quitar') { datos.push({ campo: 'patas', valor: PATA_NORMAL, unidad: 'mm', origen: 'calculado' }); continue }
     const f = buscaCampo(a.campos, c.campo)
     if (c.valor === undefined || !f) { datos.push({ campo: c.campo, valor: c.valor ?? 0, unidad: c.unidad ?? 'sin_unidad' }); continue }
     if (c.op === 'poner' || f.choices) { datos.push({ campo: c.campo, valor: f.choices === SINO && c.op === 'quitar' ? 0 : c.valor, unidad: c.unidad ?? 'sin_unidad' }); continue }
@@ -836,6 +920,8 @@ export function aplicarCambios(actual: QuoterForm, cambios: FichaCambio[], busin
     const di = (n: number) => (c.choices ? (c.choices.find(([v]) => v === n)?.[1] ?? String(n)) : c.u === 'n' ? quita0(n) : c.u === 'm' ? quita0(n) : quita0((n * FACTOR[c.u]) / 10))
     antesDespues.push(`${c.label}: ${di(x)} → ${di(y)}${c.choices || c.u === 'n' ? '' : c.u === 'm' ? ' m' : ' cm'}`)
   }
+  // Llevaba patas de madera sin su alto dicho: al quitarlas no hay número que comparar.
+  if (actual.base?.opts.apoyo === 'madera' && p.form.base?.opts.apoyo !== 'madera' && !p.antes.patas) antesDespues.push('Sin patas de madera')
   if (color) antesDespues.push(`Color: ${color}`)
   if (material) antesDespues.push(`Material: ${material}`)
   return { form: actual.tv ? sellar(ac.form, actual.tv) : ac.form, antesDespues, avisos, ...(ac.nota.length && { desc: ac.nota.join(' · ') }), ...(p.preguntas.length && { preguntas: p.preguntas }) }
@@ -852,7 +938,7 @@ export function fichaDeForm(form: QuoterForm, business: Business): string {
   const a = abrir(form, business)
   if (!a) return ''
   const { cfg, types } = quoterSettings(business)
-  return `${a.clave} (${displayName(types, form, cfg)}): ${a.campos.filter((c) => a.valores[c.k] !== undefined).map((c) => `${c.k}=${quita0(a.valores[c.k])}${c.u === 'n' ? '' : c.u}`).join(', ')}`
+  return `${a.clave} (${displayName(types, form, cfg)}): ${a.campos.filter((c) => a.valores[c.k] !== undefined && (a.valores.patas > 0 || !/^(patas|altoSinPatas)$/.test(c.k))).map((c) => `${c.k}=${quita0(a.valores[c.k])}${c.u === 'n' ? '' : c.u}`).join(', ')}`
 }
 
 /** Los campos de una clave con su valor de siempre, para la lista que lee quien ve la foto. */

@@ -1,6 +1,7 @@
 // Buscador general: clientes, proveedores, cotizaciones, obras, ventas, pedidos, productos y citas por nombre,
 // teléfono, folio o concepto. Sin acentos ni mayúsculas. También los muebles que se cotizan, ya con su precio.
 import { formatTime } from './agenda'
+import { altosDe } from './bases'
 import { dayKey, formatDay, formatDayLong } from './dates'
 import { db } from './db'
 import { docNumber } from './folio'
@@ -9,7 +10,7 @@ import { listShop } from './shoppingNotes'
 import { listJobs, STAGE_LABEL } from './jobs'
 import { formatMoney } from './money'
 import { ORDER_STATUS_LABEL } from './orders'
-import { datosDeNota, leerPuertas, mueblesConNombre, resolverFicha, usadosDe, type FichaDato } from './ficha'
+import { datosDeNota, leerPatas, leerPuertas, medidaTexto, mueblesConNombre, resolverFicha, usadosDe, type FichaDato } from './ficha'
 import type { QuoteInbox } from './quoteInbox'
 import type { Business } from './types'
 
@@ -40,7 +41,7 @@ const SOBRAN = new Set(['de', 'del', 'para', 'con', 'un', 'una', 'el', 'la', 'lo
   'quiero', 'quisiera', 'necesito', 'busco', 'cotizar', 'cotiza', 'cotizame', 'cotizacion', 'precio', 'cuanto', 'cuesta', 'cuestan', 'hacer', 'me'])
 /** «clóset de 2.40 sin puertas» → closet, 2.4 m de ancho, 0 puertas. Con dos medidas no se sabe cuál es cuál: van las normales. */
 function leerMueble(query: string): { palabras: string[]; ancho?: number; datos: FichaDato[] } {
-  const datos = datosDeNota(query), t = leerPuertas(query).resto
+  const datos = datosDeNota(query), t = leerPuertas(leerPatas(query).resto).resto
   const nums = [...t.matchAll(/(\d+(?:[.,]\d+)?)\s*(mts?|metros?|m|cms?|centimetros|mm)?(?![a-z0-9])/g)]
   const palabras = t.replace(/\d+(?:[.,]\d+)?\s*(mts?|metros?|cms?|centimetros|mm|m)?(?![a-z0-9])/g, ' ').split(/[^a-z0-9]+/).filter((w) => w && !SOBRAN.has(w))
   if (nums.length !== 1 || !palabras.length) return { palabras, datos }
@@ -78,8 +79,10 @@ export async function mueblesQueCotizar(business: Business, query: string, max =
     vistos.add(k)
     const conAncho = !!ancho && Object.entries(it.origen ?? {}).some(([campo, o]) => o === 'dicho' && campo !== 'puertas' && campo !== 'cajones') && !r.avisos.some((a) => a.nivel === 'error')
     if (ancho && !conAncho && r.avisos.some((a) => a.nivel === 'error')) continue
-    const como = conAncho ? `de ${ancho} m de ancho` : 'con medidas normales'
-    ;(ancho && !conAncho ? chicos : hits).push({ kind: 'cotizar', title: it.label, detail: `${formatMoney(r.precioCents, business.currency)} ${como}`, to: '/cotizador', entrada: { accion: 'auto', origen: 'buscador', items: r.items, entendi: conAncho || !ancho ? r.entendi : `${it.label} con medidas normales`, precioVistoCents: r.precioCents, ...(r.preguntas.length && { preguntas: r.preguntas }) } })
+    // Las patas de madera se dicen con el alto total; lo que haya que revisar o preguntar de ellas llega al Cotizador.
+    const { total, patas } = it.form.base ? altosDe(it.form.base) : { total: 0, patas: 0 }, dePatas = piezas.some((d) => d.campo === 'patas') ? r.avisos.filter((a) => a.nivel !== 'info') : []
+    const como = `${conAncho ? `de ${ancho} m de ancho` : patas ? '' : 'con medidas normales'}${patas ? `${conAncho ? ', ' : ''}${medidaTexto(total)} de alto con patas de ${medidaTexto(patas)}` : ''}`
+    ;(ancho && !conAncho ? chicos : hits).push({ kind: 'cotizar', title: it.label, detail: `${formatMoney(r.precioCents, business.currency)} ${como}`, to: '/cotizador', entrada: { accion: 'auto', origen: 'buscador', items: r.items, entendi: conAncho || !ancho ? r.entendi : `${it.label} con medidas normales`, precioVistoCents: r.precioCents, ...(dePatas.length && { avisos: dePatas }), ...(r.preguntas.length && { preguntas: r.preguntas }) } })
     if (hits.length >= max) break
   }
   return hits.length ? hits : chicos.slice(0, max)
