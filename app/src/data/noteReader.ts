@@ -662,21 +662,13 @@ function prepara(texto: string): ReturnType<typeof limpia> {
   return limpia(partir(texto.replace(/\r?\n/g, (m) => RENGLON.padStart(m.length)).replace(/\d(?:[\s-]?\d){6,}/g, (m) => (medidas(m) ? m : ' '.repeat(m.length)))), texto)
 }
 /**
- * ¿El texto trae alguna medida, aunque no se sepa de qué? Todo número lo es, menos el que cuenta cosas («dos cajones») y lo que
- * `limpia` ya quitó (fechas, horas, dinero). Ante la duda, sí: con esto se decide si una nota se puede guardar sin verla.
+ * ¿El texto puede traer una medida? Con cualquier número o unidad, sí, aunque parezca domicilio, fecha, dinero o cuenta de cosas:
+ * con esto se decide si algo se guarda sin verlo, así que aquí no se adivina. «Un» y «una» no cuentan.
  */
 export function traeMedidas(texto: string): boolean {
-  const { ts, avisos } = prepara(texto)
-  if (avisos.length) return true
-  for (let i = 0; i < ts.length; i++) {
-    if (esM(ts[i].t) || esCm(ts[i].t) || esMm(ts[i].t) || /^pulg/.test(ts[i].t)) return true
-    const c = numero(ts, i), w = c && ts[c.fin]?.t
-    if (!c || /^una?o?$/.test(ts[i].t)) continue
-    if (c.decimales || !seCuentan(c.n, w) || c.n > (CUENTA.test(w!) ? 20 : 6) || Object.hasOwn(CAMPO, ts[i - 1]?.t ?? '')) return true
-    i = c.fin
-  }
-  return false
+  return /\p{N}/u.test(texto) || partir(texto).some(({ t, n }) => n !== undefined || esUnidad(t) || NUMERAL.test(t))
 }
+const NUMERAL = /^(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\p{L}+|veint\p{L}+|(treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)\p{L}*|cien|cientos?|\p{L}+cient[oa]s|quinient[oa]s|mil|medi[oa]s?|cuartos|tercios?|octavos?|metr\p{L}*|centim\p{L}*|milim\p{L}*|pulgad\p{L}*|pies?)$/u
 /** Qué pieza nombra esa palabra (sin acentos): «ropero» → closet. */
 export const tipoDe = (w: string): string | undefined => (Object.hasOwn(QUE, w) ? QUE[w] : undefined)
 /** «ancho», «muro», «fondo», «abre»: ahí se acaba el nombre de la pieza. Un lado («arriba») solo es medida en un clóset. */
