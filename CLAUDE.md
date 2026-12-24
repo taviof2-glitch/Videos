@@ -79,11 +79,11 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
-- 9ad43e3 Mejor acomodo de hojas: menos tableros, menos cortes y sobrantes más grandes, sin mover lo guardado ni lo ya cortado
-- 2036977 Merge branch 'arreglo-local' into ccr-7a4e6d58-c3itnk
-- 50ad6ba Bloque de recuperación de sesión
-- 178135d Notas: ningún cambio se deshace al actualizar la app, y toda medida con duda se pregunta antes de guardar
-- 96aa122 El asistente nuevo conoce Despiece, Notas, Por comprar y Mi calendario
+- a48da81 Merge branch 'asistente3-local' into ccr-7a4e6d58-c3itnk
+- 48a7148 Bloque de recuperación de sesión
+- 6ea3245 Asistente: deshacer varios pasos, turnos encimados, medidas con varias piezas y datos ocultos
+- 9004db7 Merge branch 'ccr-7a4e6d58-c3itnk' into asistente3-local
+- 4c139d1 Asistente: apunta en Notas y Por comprar; cambia, borra, recupera, horas y pago de la semana por voz
 
 **In-progress files (1):**
 - CLAUDE.md
@@ -93,5 +93,5 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-24 04:35:11 UTC
+**Hook generated:** 2026-12-24 04:59:49 UTC
 <!-- post-compact-recovery-end -->
