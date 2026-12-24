@@ -1,6 +1,6 @@
 import { Scissors } from 'lucide-react'
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import { baseTitle, calcBase, cutCsv, cutText, defaultValues, edgeText, hardwareList, sketchCutFile, STD_NOTE, tablaNombre, templateOf, type BaseResult, type BPiece } from '../../data/bases'
+import { baseTitle, calcBase, cutCsv, cutText, edgeText, hardwareList, medidas, sketchCutFile, STD_NOTE, tablaNombre, templateOf, type BaseResult, type BPiece } from '../../data/bases'
 import { sellarSpec } from '../../data/carpentry'
 import { labelsPdf } from '../../data/labels'
 import { usableRests } from '../../data/offcuts'
@@ -125,11 +125,11 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
 
 /** El plano de frente con sus medidas, para mandarlo y que lo aprueben antes de cortar. Un mueble de baño lleva además su boceto con el espejo. */
 function Plano({ c, r }: { c: Cot; r?: BaseResult }) {
-  const st = c.form.base, t = st && templateOf(st.key), [W, H, D] = t ? t.dims({ ...defaultValues(t), ...st.values }) : [0, 0, 0], bano = st && vanitySketch(st)
+  const st = c.form.base, t = st && templateOf(st.key), { W, cuerpo: H, patas, total, D } = st ? medidas(st) : { W: 0, cuerpo: 0, patas: 0, total: 0, D: 0 }, bano = st && vanitySketch(st)
   if (!st || !r) return <Sketch spec={c.cutSpec} />
   return (
     <>
-      {W > 0 && H > 0 && <Plan2D width={W} height={H} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={`${t!.name} ${[W, H, D].filter(Boolean).map((x) => Math.round(x) / 10).join(' × ')} cm`} business={c.business.name} customer={c.e.customer} />}
+      {W > 0 && H > 0 && <Plan2D width={W} height={H} patas={patas} depth={D || 400} doors={r.built.puertas} drawers={r.built.cajones} front={r.built.front} title={`${t!.name} ${[W, total, D].filter(Boolean).map((x) => Math.round(x) / 10).join(' × ')} cm`} business={c.business.name} customer={c.e.customer} />}
       {bano && <Sketch drawing={{ title: baseTitle(st), sketch: bano }} />}
     </>
   )

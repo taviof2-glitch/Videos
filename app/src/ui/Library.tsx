@@ -4,10 +4,12 @@ import { Copy, Layers, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { CampoCm, Contador } from './MedFields'
 import { rangoDe } from '../data/medida'
 import type { Business } from '../data/types'
-import { MAX_COUNT, MAX_IGUALES, baseTitle, calcBaseOnce, defaultValues, edgeText, fieldCount, fieldIssues, fieldShown, fieldWide, golaFits, hardwareList, piezasDe, templateOf, type BaseResult, type BaseState, type FrontPart } from '../data/bases'
+import { MAX_COUNT, MAX_IGUALES, baseTitle, calcBaseOnce, edgeText, fieldCount, fieldIssues, fieldShown, fieldWide, golaFits, hardwareList, medidas, piezasDe, templateOf, type BaseResult, type BaseState, type FrontPart } from '../data/bases'
 import { toeOf } from '../data/front'
 import { COLLECTIONS, dimsText, itemsOf, loadProject, moduleLine, projectTotals, restyle, saveProject, searchItems, styleText, type LibItem, type ProjMod, type Style } from '../data/library'
 import type { JobOverrides, JobType, Mat, QLine, QuoterConfig } from '../data/quoter'
+import AltoPatas, { PreguntaPatas } from './AltoPatas'
+import { altosLigados, conMedidas } from './patas'
 import ToCutsButton from './ToCuts'
 
 type Props = {
@@ -31,15 +33,14 @@ const uid = () => Math.random().toString(36).slice(2, 10)
 export function FrontDraw({ state, cfg, big = false }: { state: BaseState; cfg: QuoterConfig; big?: boolean }) {
   const d = useMemo(() => {
     try {
-      const t = templateOf(state.key)
-      const [W, H] = t.dims({ ...defaultValues(t), ...state.values })
+      const { W, cuerpo: H, patas, D } = medidas(state)
       const b = calcBaseOnce(sellarBase(state, 3), cfg).built
-      return { W, H, front: b.front ?? [], toe: toeOf(b.pieces) }
+      return { W, H, patas, D, front: b.front ?? [], toe: toeOf(b.pieces) }
     } catch { return undefined }
   }, [state, cfg])
   if (!d || !(d.W > 0) || !(d.H > 0)) return <div className={`lib-draw ${big ? 'big' : ''}`} aria-hidden><Layers /></div>
-  const { W, H, front, toe } = d
-  const pad = Math.max(W, H + toe) * 0.04
+  const { W, H, patas, D, front, toe } = d
+  const pad = Math.max(W, H + toe + patas) * 0.04, pata = Math.min(45, W / 4, D / 4 || 45), orilla = Math.min(40, W / 8)
   const part = (p: FrontPart, i: number) => {
     const m = Math.min(p.w, p.h)
     const horizontal = p.kind === 'drawer' || p.w > p.h * 1.6
@@ -56,8 +57,9 @@ export function FrontDraw({ state, cfg, big = false }: { state: BaseState; cfg: 
     )
   }
   return (
-    <svg className={`lib-draw ${big ? 'big' : ''}`} viewBox={`${-pad} ${-pad} ${W + 2 * pad} ${H + toe + 2 * pad}`} role="img" aria-label={`Dibujo del frente: ${baseTitle(state)}`} preserveAspectRatio="xMidYMid meet">
+    <svg className={`lib-draw ${big ? 'big' : ''}`} viewBox={`${-pad} ${-pad} ${W + 2 * pad} ${H + toe + patas + 2 * pad}`} role="img" aria-label={`Dibujo del frente: ${baseTitle(state)}`} preserveAspectRatio="xMidYMid meet">
       <rect x={0} y={0} width={W} height={H} className="body" />
+      {patas > 0 && [orilla, W - orilla - pata].map((x) => <rect key={x} x={x} y={H} width={pata} height={patas} className="body" />)}
       {toe > 0 && <rect x={W * 0.03} y={H} width={W * 0.94} height={toe} className="toe" />}
       {front.map(part)}
     </svg>
@@ -119,6 +121,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
           <FrontDraw state={s} cfg={cfg} big />
           <div className="two fields">
             {t.fields.filter((fd) => fieldShown(fd, s.values)).map((fd) => {
+              if (fd.k === 'alto' && altosLigados(s)) return <AltoPatas key={fd.k} st={s} issue={issues.alto} onChange={(x) => { setRaw({}); put(x) }} />
               const v = s.values[fd.k] ?? fd.def, x = issues[fd.k]
               const pon = (n: number) => { setRaw({}); put({ ...s, values: { ...s.values, [fd.k]: n } }) }
               if (fd.choices) return (
@@ -130,11 +133,12 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
               if (fieldCount(fd)) return <Contador key={fd.k} label={fd.label} n={v} min={fd.min ?? 0} max={fd.max ?? MAX_COUNT} onChange={pon} />
               return <CampoCm key={fd.k} label={fd.label} mm={v} rango={rangoDe(fd)} normal={fd.def} error={x?.level === 'error'} aviso={x && (x.level === 'error' ? 'Falta o es muy chica.' : 'Más de lo normal. Revisa.')} onChange={pon} />
             })}
+            <PreguntaPatas st={s} onChange={put} />
             <Contador label="¿Cuántos iguales?" n={s.opts.iguales || 1} min={1} max={MAX_IGUALES} onChange={(iguales) => put({ ...s, opts: { ...s.opts, iguales } })} />
           </div>
           {!!t.presets?.length && (
             <div className="chips wrap" role="group" aria-label="Medidas comunes">
-              {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { setRaw({}); put({ ...s, values: { ...s.values, ...ps.v } }) }}>{ps.name}</button>)}
+              {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { setRaw({}); put(conMedidas(s, ps.v)) }}>{ps.name}</button>)}
             </div>
           )}
           {hasFronts && (

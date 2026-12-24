@@ -327,14 +327,16 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     for (const b of ws) { x += b.face === '+x' ? 1 : b.face === '-x' ? -1 : 0; z += b.face === '+z' ? 1 : b.face === '-z' ? -1 : 0 }
     return Math.hypot(x, z) < 0.5 ? '' : `${x},${z}`
   }, [boxes, view])
+  // Con patas de madera se acotan también ellas y el cuerpo.
+  const patas = useMemo(() => (view === 'cocina' ? 0 : boxes.find((b) => b.name === 'Pata de madera')?.h ?? 0), [boxes, view])
   /** Acomoda la cámara para que quepa todo: de tres cuartos (lo normal), de frente o de lado. */
   const frame = useRef<(v: Shot) => void>(() => {})
   frame.current = (v) => {
     const s = st.current
     if (!s || walk) return
     const fov = (s.camera.fov * Math.PI) / 180, asp = Math.max(0.5, s.camera.aspect)
-    const w = W / 1000 + (dims && view !== 'cocina' ? 0.75 : 0), h = H / 1000, d = D / 1000
-    let dir: THREE.Vector3, need: number, ty = h / 2, tx = dims && view !== 'cocina' ? 0.3 : 0
+    const w = W / 1000 + (dims && view !== 'cocina' ? (patas ? 1.25 : 0.75) : 0), h = H / 1000, d = D / 1000
+    let dir: THREE.Vector3, need: number, ty = h / 2, tx = dims && view !== 'cocina' ? (patas ? 0.05 : 0.3) : 0
     if (view === 'cocina' && kdir) {
       const [nx, nz] = kdir.split(',').map(Number), len = Math.hypot(nx, nz)
       const ux = nx / len, uz = nz / len, k = v === 'lado' ? -0.75 : v === 'frente' ? 0 : 0.32
@@ -614,7 +616,14 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       seg([[hw + o, 0.004, -hd], [hw + o, 0.004, hd], [hw + o - t, 0.004, -hd], [hw + o + t, 0.004, -hd], [hw + o - t, 0.004, hd], [hw + o + t, 0.004, hd]])
       const put = (sp: THREE.Sprite, x: number, y: number, z: number) => { sp.position.set(x, y, z); s.group.add(sp) }
       put(label(cmTxt(W), big), 0, big * 0.6, hd + o + big * 0.4)
-      put(label(cmTxt(H), big), -hw - o - big * 0.9, hh / 2, hd)
+      if (patas) {
+        // Cerca del mueble, el cuerpo y las patas; el total, más afuera.
+        const y = m(patas), x = -hw - o - big * 2.3
+        seg([[-hw - o - t, y, hd], [-hw - o + t, y, hd], [x, 0, hd], [x, hh, hd], [x - t, 0, hd], [x + t, 0, hd], [x - t, hh, hd], [x + t, hh, hd]])
+        put(label(cmTxt(H - patas), big), -hw - o - big * 0.9, (y + hh) / 2, hd)
+        put(label(cmTxt(patas), big), -hw - o - big * 0.9, y / 2, hd)
+        put(label(cmTxt(H), big), x - big * 0.9, hh / 2, hd)
+      } else put(label(cmTxt(H), big), -hw - o - big * 0.9, hh / 2, hd)
       if (D > 60) put(label(cmTxt(D), big), hw + o + big * 0.6, big * 0.6, 0)
       const who = new THREE.Sprite(new THREE.SpriteMaterial({ map: personMap(), transparent: true, depthWrite: false }))
       who.scale.set(0.6, 1.7, 1); who.center.set(0.5, 0); who.position.set(hw + 0.62, 0, hd * 0.2); who.raycast = () => {}

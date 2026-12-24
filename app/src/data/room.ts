@@ -1,7 +1,7 @@
 // Plano del cuarto: se dibuja el cuarto (recto o en L) con puertas y ventanas, se acomodan muebles propios (con precio)
 // y de referencia (cama, sofá, refri…) en la vista de arriba, y sale el 3D, los avisos de espacio y lo que se cobra.
 // Medidas en mm. x crece a la derecha y z hacia abajo en el plano (hacia quien mira en el 3D).
-import { conVetaDeMadera, type BaseState } from './bases'
+import { conVetaDeMadera, patasDe, type BaseState } from './bases'
 import { layoutDesign, DEFAULT_DESIGN, type Box } from './design'
 import { layoutKitchen } from './kitchen3d'
 import { DEFAULT_KITCHEN } from './kitchen'
@@ -347,7 +347,11 @@ function table(w: number, d: number, h: number): Box[] {
 /** Las cajas del mueble en su lugar, viendo hacia +z antes de girar. */
 export function localBoxes(it: RoomItem, esp = 15): { boxes: Box[]; W: number; D: number } {
   const { w, d, h } = it
-  if (it.src?.design) return { boxes: layoutDesign(it.src.design, w, h, d, it.src.opts.esp ?? esp).boxes, W: w, D: d }
+  if (it.src?.design) {
+    // El alto en el plano es el total: el cuerpo va arriba de sus patas.
+    const patas = patasDe(it.src)
+    return { boxes: layoutDesign(it.src.design, w, h - patas, d, it.src.opts.esp ?? esp, undefined, patas).boxes, W: w, D: d }
+  }
   if (it.src?.kitchen) {
     const k = layoutKitchen(it.src.kitchen ?? DEFAULT_KITCHEN, esp)
     const solid = k.boxes.filter((b) => b.role !== 'pared')
@@ -453,5 +457,5 @@ export function fromDesign(name: string, state: BaseState, room: RoomState, manu
     return newItem('cocina', room, { name, w: W, d: D, h: 2100, mine: true, type: 'otro', manualCents, src: conVetaDeMadera(state) })
   }
   const v = state.values
-  return newItem('diseno', room, { name, w: v.ancho || 1000, d: v.fondo || 600, h: v.alto || 2000, mine: true, type: 'otro', manualCents, src: { ...conVetaDeMadera(state), design: state.design ?? DEFAULT_DESIGN } })
+  return newItem('diseno', room, { name, w: v.ancho || 1000, d: v.fondo || 600, h: (v.alto || 2000) + patasDe(state), mine: true, type: 'otro', manualCents, src: { ...conVetaDeMadera(state), design: state.design ?? DEFAULT_DESIGN } })
 }

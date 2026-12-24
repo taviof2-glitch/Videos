@@ -1,6 +1,6 @@
 // Borrador del Cotizador: lo que llevas se guarda en este teléfono para que no se pierda
 // al cambiar de pestaña, cerrar la app o que el teléfono la saque de memoria.
-import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, planesDe, sheetOf, tablaKey, tablerosDe, TEMPLATES, templateOf, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
+import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, patasDe, planesDe, sheetOf, tablaKey, tablerosDe, TEMPLATES, templateOf, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
 import { CON_MODULOS, descDe, huella3D } from '../data/resumenMueble'
 import { nuevo as nuevoForm, sellar, sellarBase, sinTvBase } from '../data/carpentry'
 import { DEFAULT_SPECS, lectorPlan, planGuardado, type CutSpec, type LectorPlan } from '../data/cutlist'
@@ -513,8 +513,8 @@ export function calcular(e: Estado, k: Conf) {
   const r0 = withMyPrice(rToday, form.q, heldCents), myKey = learnKey(form), my = e.mine?.key === myKey ? e.mine : undefined, r = withMyPrice(r0, form.q, my?.cents)
   const soloNow = itemKey(form), solo = lines.length > 0 && !e.soloMoved && (e.soloKey === '*' || e.soloKey === soloNow)
   // Falta un dato de lo que se está armando: el precio no vale, y no se guarda ni se manda hasta ponerlo.
-  // En los muebles con despiece, una medida vacía o mucho más chica de lo normal tampoco se cotiza (la cocina y el diseño 3D llevan las suyas).
-  const issues = form.base && !CON_MODULOS.includes(form.base.key) ? fieldIssues(form.base) : {}
+  // En los muebles con despiece, una medida vacía o mucho más chica de lo normal tampoco se cotiza (la cocina y el diseño 3D llevan las suyas, salvo que el diseño tenga patas de madera).
+  const issues = form.base && (!CON_MODULOS.includes(form.base.key) || patasDe(form.base) > 0) ? fieldIssues(form.base) : {}
   const miss = solo ? undefined : Object.values(issues).find((x) => x.level === 'error')?.text ?? r0.error
   // El formulario sigue como recién abierto: nadie pidió ese mueble (un paquete agregado así va solo).
   const pristine = !quoteId && !my && f.type === DEFAULT_FORM.type && e.byMed && !e.sinFondo && !e.mat && !cutPrefs?.more?.length && (Object.keys(F0) as (keyof typeof F0)[]).every((x) => f[x] === F0[x]) && stableKey(e.med) === stableKey(MED_0())

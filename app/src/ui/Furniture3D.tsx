@@ -18,16 +18,16 @@ const COLORS: Record<string, [string, string, string, number]> = {
 }
 const PERSON = 1700
 
-type Props = { width: number; height: number; depth: number; doors: number; drawers: number; title: string; business: string; /** Frente real del mueble (mm); sin esto, frente genérico. */ front?: FrontPart[]; /** Alto del zoclo (mm), si lleva. */ toe?: number }
+type Props = { width: number; height: number; depth: number; doors: number; drawers: number; title: string; business: string; /** Frente real del mueble (mm); sin esto, frente genérico. */ front?: FrontPart[]; /** Alto del zoclo (mm), si lleva. */ toe?: number; /** Alto de las patas de madera (mm): `height` y `front` son solo el cuerpo, que va arriba de ellas. */ patas?: number }
 type Part = { x: number; y: number; w: number; h: number; kind: 'door' | 'drawer' | 'open'; liso?: boolean; shelves?: number; marco?: boolean }
 
 /** Geometría del dibujo. Todo se calcula viendo el costado derecho; `flip` lo voltea como espejo. */
-function geometry(width: number, height: number, depth: number, doors: number, drawers: number, real: FrontPart[] | undefined, toe: number, person: boolean) {
-  const W = Math.max(100, width), H = Math.max(100, height), D = Math.max(15, depth)
-  const k = Math.min(250 / (W + D * 0.55 + (person ? 620 : 0)), 300 / (Math.max(H, person ? PERSON + 60 : 0) + D * 0.32))
-  const w = W * k, h = H * k, dx = D * k * 0.55, dy = D * k * 0.32
-  const tall = Math.max(h, person ? (PERSON + 60) * k : 0)
-  const x0 = 46, y0 = 22 + dy + (tall - h)
+function geometry(width: number, height: number, depth: number, doors: number, drawers: number, real: FrontPart[] | undefined, toe: number, person: boolean, patas: number) {
+  const W = Math.max(100, width), H = Math.max(100, height), T = H + patas, D = Math.max(15, depth)
+  const k = Math.min(250 / (W + D * 0.55 + (person ? 620 : 0)), 300 / (Math.max(T, person ? PERSON + 60 : 0) + D * 0.32))
+  const w = W * k, h = H * k, lh = patas * k, dx = D * k * 0.55, dy = D * k * 0.32
+  const tall = Math.max(h + lh, person ? (PERSON + 60) * k : 0)
+  const x0 = patas ? 64 : 46, y0 = 22 + dy + (tall - h - lh)
   const parts: Part[] = []
   if (real) for (const p of real) parts.push(p.kind === 'open' ? { x: x0 + p.x * k, y: y0 + p.y * k, w: p.w * k, h: p.h * k, kind: 'open', shelves: p.shelves } : { x: x0 + p.x * k + 1, y: y0 + p.y * k + 1, w: p.w * k - 2, h: p.h * k - 2, kind: p.kind, liso: p.liso, marco: p.marco })
   else {
@@ -37,11 +37,14 @@ function geometry(width: number, height: number, depth: number, doors: number, d
     const rest = w - drawerW
     for (let i = 0; i < doors; i++) parts.push({ x: x0 + drawerW + pad + (i * (rest - pad)) / doors, y: y0 + pad, w: (rest - pad) / doors - pad, h: hh - pad * 2, kind: 'door' })
   }
+  // Las 4 patas, un poco metidas de la orilla: primero las de atrás.
+  const lg = Math.min(45, W / 4, D / 4), mx = Math.min(40, W / 8), mz = Math.min(40, D / 8)
+  const legs = patas ? [D - mz - lg, mz].flatMap((z) => [mx, W - mx - lg].map((x) => ({ x: x0 + x * k + z * k * 0.55, y: y0 + h - z * k * 0.32 }))) : []
   const px = x0 + w + dx + 26
-  return { k, w, h, dx, dy, x0, y0, parts, toe: toe * k, px, ph: PERSON * k, vw: (person ? px + 420 * k : x0 + w + dx) + 22, vh: y0 + h + 62, in: { dx: Math.min(dx * 0.5, 16), dy: Math.min(dy * 0.5, 9) } }
+  return { k, w, h, lh, legs, leg: { w: lg * k, dx: lg * k * 0.55, dy: lg * k * 0.32 }, dx, dy, x0, y0, parts, toe: toe * k, px, ph: PERSON * k, vw: (person ? px + 420 * k : x0 + w + dx) + 22, vh: y0 + h + lh + 62, in: { dx: Math.min(dx * 0.5, 16), dy: Math.min(dy * 0.5, 9) } }
 }
 
-function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidden }: { id: string; flip: boolean; g: ReturnType<typeof geometry>; color: string; title: string; business: string; dims: [number, number, number]; person: boolean; svgRef?: React.Ref<SVGSVGElement>; hidden?: boolean }) {
+function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidden }: { id: string; flip: boolean; g: ReturnType<typeof geometry>; color: string; title: string; business: string; dims: [number, number, number, number]; person: boolean; svgRef?: React.Ref<SVGSVGElement>; hidden?: boolean }) {
   const [face, side, top, veta] = COLORS[color]
   const dark = color === 'Negro' || color === 'Grafito' || color === 'Chocolate'
   const line = dark ? 'rgba(255,255,255,.28)' : 'rgba(0,0,0,.38)'
@@ -50,7 +53,7 @@ function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidde
   const X = (x: number) => (flip ? vw - x : x)
   const pts = (a: [number, number][]) => a.map(([x, y]) => `${X(x)},${y}`).join(' ')
   const R = (x: number, wd: number) => (flip ? vw - x - wd : x)
-  const base = y0 + h
+  const abajo = y0 + h, base = abajo + g.lh // abajo del cuerpo y piso: lo mismo si no lleva patas
   const cota = '#7a756b'
   const cm = (mm: number) => `${Math.round(mm / 10)} cm`
   return (
@@ -80,12 +83,19 @@ function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidde
           <text x={X(g.px + g.ph * 0.13)} y={base + 15} textAnchor="middle" fontSize="9" fill="#5d584f" opacity="1" fontFamily="system-ui, sans-serif">1.70 m</text>
         </g>
       )}
+      {/* Patas de madera: van antes que el cuerpo, que les tapa la punta. */}
+      {g.legs.map((l, i) => (
+        <g key={i} className="pata" stroke="rgba(0,0,0,.38)" strokeWidth=".8">
+          <polygon points={pts([[l.x + g.leg.w, l.y], [l.x + g.leg.w + g.leg.dx, l.y - g.leg.dy], [l.x + g.leg.w + g.leg.dx, l.y + g.lh - g.leg.dy], [l.x + g.leg.w, l.y + g.lh]])} fill="#8f6a42" />
+          <rect x={R(l.x, g.leg.w)} y={l.y} width={g.leg.w} height={g.lh} fill="#b98d5c" />
+        </g>
+      ))}
       <polygon points={pts([[x0, y0], [x0 + dx, y0 - dy], [x0 + w + dx, y0 - dy], [x0 + w, y0]])} fill={top} stroke={line} strokeWidth="1" />
-      <polygon points={pts([[x0 + w, y0], [x0 + w + dx, y0 - dy], [x0 + w + dx, base - dy], [x0 + w, base]])} fill={side} stroke={line} strokeWidth="1" />
-      <polygon points={pts([[x0 + w, y0], [x0 + w + dx, y0 - dy], [x0 + w + dx, base - dy], [x0 + w, base]])} fill={`url(#${id}side)`} />
+      <polygon points={pts([[x0 + w, y0], [x0 + w + dx, y0 - dy], [x0 + w + dx, abajo - dy], [x0 + w, abajo]])} fill={side} stroke={line} strokeWidth="1" />
+      <polygon points={pts([[x0 + w, y0], [x0 + w + dx, y0 - dy], [x0 + w + dx, abajo - dy], [x0 + w, abajo]])} fill={`url(#${id}side)`} />
       <rect x={R(x0, w)} y={y0} width={w} height={h} fill={face} stroke={line} strokeWidth="1.2" />
       <rect x={R(x0, w)} y={y0} width={w} height={h} fill={`url(#${id}grain)`} />
-      {g.toe > 2 && <><rect x={R(x0 + 2, w - 4)} y={base - g.toe} width={w - 4} height={g.toe} fill="#000" opacity=".42" /><rect x={R(x0 + 2, w - 4)} y={base - g.toe} width={w - 4} height="2.5" fill="#000" opacity=".3" /></>}
+      {g.toe > 2 && <><rect x={R(x0 + 2, w - 4)} y={abajo - g.toe} width={w - 4} height={g.toe} fill="#000" opacity=".42" /><rect x={R(x0 + 2, w - 4)} y={abajo - g.toe} width={w - 4} height="2.5" fill="#000" opacity=".3" /></>}
       {g.parts.map((p, i) => p.kind === 'open' ? (
         <g key={i}>
           <rect x={R(p.x, p.w)} y={p.y} width={Math.max(1, p.w)} height={Math.max(1, p.h)} fill={side} stroke={line} strokeWidth="1" />
@@ -119,11 +129,13 @@ function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidde
       <g stroke={cota} strokeWidth=".8" fill="none">
         <path d={`M${X(x0)} ${base + 12}H${X(x0 + w)}M${X(x0)} ${base + 8}v8M${X(x0 + w)} ${base + 8}v8`} />
         <path d={`M${X(x0 - 12)} ${y0}V${base}M${X(x0 - 16)} ${y0}H${X(x0 - 8)}M${X(x0 - 16)} ${base}H${X(x0 - 8)}`} />
+        {g.lh > 0 && <path d={`M${X(x0 - 16)} ${abajo}H${X(x0 - 8)}M${X(x0 - 34)} ${y0}V${base}M${X(x0 - 38)} ${y0}H${X(x0 - 30)}M${X(x0 - 38)} ${base}H${X(x0 - 30)}`} />}
         <path d={`M${X(x0 + w + 7)} ${base + 5}L${X(x0 + w + dx + 7)} ${base - dy + 5}`} />
       </g>
       <g fontSize="10" fill="#4e4a43" fontFamily="system-ui, sans-serif" fontWeight="600">
         <text x={X(x0 + w / 2)} y={base + 25} textAnchor="middle">{cm(dims[0])}</text>
         <text x={X(x0 - 17)} y={y0 + h / 2} textAnchor="middle" transform={`rotate(${flip ? 90 : -90} ${X(x0 - 17)} ${y0 + h / 2})`}>{cm(dims[1])}</text>
+        {g.lh > 0 && ([[17, abajo + g.lh / 2, dims[3]], [39, (y0 + base) / 2, dims[1] + dims[3]]] as const).map(([dx, y, mm]) => <text key={dx} x={X(x0 - dx)} y={y} textAnchor="middle" transform={`rotate(${flip ? 90 : -90} ${X(x0 - dx)} ${y})`}>{cm(mm)}</text>)}
         {dims[2] > 60 && <text x={X(x0 + w + dx / 2 + 12)} y={base - dy / 2 + 16} textAnchor={flip ? 'end' : 'start'}>{cm(dims[2])}</text>}
       </g>
       <text x={vw / 2} y={vh - 20} textAnchor="middle" fontSize="10.5" fill="#4e4a43" fontFamily="system-ui, sans-serif">{title.length > 44 ? `${title.slice(0, 43)}…` : title} · {color}</text>
@@ -136,15 +148,15 @@ function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidde
  * Vista 3D sencilla del mueble (isométrica) con su color, puertas, cajones, huecos y medidas, para mandarla al cliente
  * junto con la cotización. Medidas en mm.
  */
-export default function Furniture3D({ width, height, depth, doors, drawers, title, business, front, toe = 0 }: Props) {
+export default function Furniture3D({ width, height, depth, doors, drawers, title, business, front, toe = 0, patas = 0 }: Props) {
   const [color, setColor] = useState('Blanco')
   const [flip, setFlip] = useState(false)
   const [person, setPerson] = useState(true)
   const [msg, setMsg] = useState('')
   const svg = useRef<SVGSVGElement>(null)
   const other = useRef<SVGSVGElement>(null)
-  const g = useMemo(() => geometry(width, height, depth, doors, drawers, front, toe, person), [width, height, depth, doors, drawers, front, toe, person])
-  const dims: [number, number, number] = [width, height, depth]
+  const g = useMemo(() => geometry(width, height, depth, doors, drawers, front, toe, person, patas), [width, height, depth, doors, drawers, front, toe, person, patas])
+  const dims: [number, number, number, number] = [width, height, depth, patas]
 
   async function raster(el: SVGSVGElement): Promise<HTMLImageElement> {
     const copy = el.cloneNode(true) as SVGSVGElement

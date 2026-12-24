@@ -5,7 +5,7 @@ import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
-import { baseTitle, calcBase, conTablero, conVetaDeMadera, edgeText, piezasDe, TABLERO_LABEL, type BaseState, type Tablero } from '../data/bases'
+import { APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conPatas, conTablero, CUERPO_MIN, patasDe, conVetaDeMadera, edgeText, piezasDe, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
@@ -20,6 +20,8 @@ import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import { threeViews } from '../ui/threeViews'
 import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
 import type { Api3D } from '../ui/Design3D'
+import { PreguntaPatas } from '../ui/AltoPatas'
+import { conMedidas } from '../ui/patas'
 import NumField from '../ui/NumField'
 import SavedDocs from '../ui/SavedDocs'
 import { useToast } from '../ui/Toast'
@@ -97,14 +99,15 @@ export default function Designer({ business }: { business: Business }) {
   const saved = useDocs<Saved>(business.id, 'design').filter((x) => !x.state.kitchen)
   const { toast, say } = useToast()
   const design = state.design ?? DEFAULT_DESIGN
-  const W = state.values.ancho, H = state.values.alto, D = state.values.fondo
-  const layout = useMemo(() => layoutDesign(design, W, H, D, state.opts.esp), [design, W, H, D, state.opts.esp])
+  // `H` es el cuerpo; `total` va del piso hasta arriba (lo mismo si no lleva patas de madera).
+  const W = state.values.ancho, H = state.values.alto, D = state.values.fondo, patas = patasDe(state), { total } = altosDe(state)
+  const layout = useMemo(() => layoutDesign(design, W, H, D, state.opts.esp, undefined, patas), [design, W, H, D, state.opts.esp, patas])
   const r = useMemo(() => calcBase(sellarBase(state, 3), cfg), [state, cfg])
   const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatch = swatches.find((s) => s.id === color)
   const colorHex = MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK
-  const sizeOk = (['ancho', 'alto', 'fondo'] as const).every((d) => state.values[d] >= LIMITS[d][0] && state.values[d] <= LIMITS[d][1])
+  const sizeOk = (['ancho', 'alto', 'fondo'] as const).every((d) => { const v = d === 'alto' ? total : state.values[d]; return v >= LIMITS[d][0] && v <= LIMITS[d][1] }) && !(patas && H < CUERPO_MIN)
   const selNode = sel ? findNode(design.root, sel) : undefined
   const selParent = sel ? parentOf(design.root, sel) : undefined
   const selRegion = layout.regions.find((x) => x.id === sel)
@@ -134,10 +137,10 @@ export default function Designer({ business }: { business: Business }) {
       if (phase === 'start') { dragBase.current = { state, sizes: [], saved: false }; return }
       const b = dragBase.current
       if (!b) return
-      const v = Math.max(200, Math.min(3000, Math.round((b.state.values[key] + delta) / 10) * 10))
+      const v = Math.max(200, Math.min(id === 'H' ? 3000 - patas : 3000, Math.round((b.state.values[key] + delta) / 10) * 10))
       if (v !== b.state.values[key] && !b.saved) { b.saved = true; setHistory([...history.slice(-30), b.state]) }
       setState({ ...b.state, values: { ...b.state.values, [key]: v } })
-      setHud(`${id === 'W' ? 'Ancho' : 'Alto'} ${v / 10} cm`)
+      setHud(id === 'W' ? `Ancho ${v / 10} cm` : patas ? `Alto total ${(v + patas) / 10} cm` : `Alto ${v / 10} cm`)
       if (phase === 'end') { dragBase.current = undefined; setHud(undefined) }
       return
     }
@@ -159,7 +162,7 @@ export default function Designer({ business }: { business: Business }) {
     if (phase === 'end') { dragBase.current = undefined; setHud(undefined) }
   }
   const onTap = (p: { x: number; y: number }) => setSel(layout.regions.find((g) => p.x >= g.x - 8 && p.x <= g.x + g.w + 8 && p.y >= g.y - 8 && p.y <= g.y + g.h + 8)?.id)
-  const knobs = useMemo(() => [{ id: 'W', axis: 'x' as const, sign: 1 as const, x: W + 70, y: H / 2, z: D }, { id: 'H', axis: 'y' as const, sign: 1 as const, x: W / 2, y: H + 70, z: D }], [W, H, D])
+  const knobs = useMemo(() => [{ id: 'W', axis: 'x' as const, sign: 1 as const, x: W + 70, y: patas + H / 2, z: D }, { id: 'H', axis: 'y' as const, sign: 1 as const, x: W / 2, y: total + 70, z: D }], [W, H, D, patas, total])
   const undo = () => { const prev = history[history.length - 1]; if (prev) { setState(prev); setHistory(history.slice(0, -1)) } }
 
   async function image() {
@@ -198,7 +201,7 @@ export default function Designer({ business }: { business: Business }) {
     try {
       const win = await deliveryNow(business, r.hours)
       const q = await saveQuoterQuote(business, formDe(), { customer, phone, description: descripcion(), delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(`Mueble ${W}×${H}×${D}`, layout.boxes, { W, H, D }, { color: swatch ? MELAMINA_FALLBACK : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
+      await attachView(q.id, makeView(`Mueble ${W}×${total}×${D}`, layout.boxes, { W, H: total, D }, { color: swatch ? MELAMINA_FALLBACK : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
@@ -224,8 +227,8 @@ export default function Designer({ business }: { business: Business }) {
   ) : null
 
   // Vista de frente: cada espacio se toca para elegirlo.
-  const k = 300 / Math.max(W, H)
-  const fw = W * k, fh = H * k
+  const k = 300 / Math.max(W, total)
+  const fw = W * k, fh = total * k
   const sy = (y: number, h: number) => fh - (y + h) * k
 
   return (
@@ -234,15 +237,23 @@ export default function Designer({ business }: { business: Business }) {
       <div className="split-view">
       <section className="card form">
         <div className="row-between"><strong>Modelos <small className="muted">· toca uno para empezar</small></strong><button type="button" className="link" onClick={() => setAllModels(!allModels)}>{allModels ? 'Ver menos' : 'Ver todos'}</button></div>
-        <div className={`mod-cat ${allModels ? 'all' : ''}`}>{models.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => { change({ ...state, values: { ...p.v }, design: p.make() }); setSel(undefined) }}><Thumb root={p.root} W={p.v.ancho} H={p.v.alto} zoclo={p.zoclo} /><span>{p.name}</span><small>{p.v.ancho / 10} × {p.v.alto / 10}</small></button>)}</div>
+        <div className={`mod-cat ${allModels ? 'all' : ''}`}>{models.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => { change({ ...conMedidas(state, p.v), design: p.make() }); setSel(undefined) }}><Thumb root={p.root} W={p.v.ancho} H={p.v.alto} zoclo={p.zoclo} /><span>{p.name}</span><small>{p.v.ancho / 10} × {p.v.alto / 10}</small></button>)}</div>
         {saved.length > 0 && <div className="chips wrap" role="group" aria-label="Tus diseños guardados">{saved.map((x) => <button key={x.id} type="button" className="chip" onClick={() => openSaved(x)}>{x.name}</button>)}</div>}
         <div className="size-rows">
           <Size label="Ancho" value={W} min={LIMITS.ancho[0]} max={LIMITS.ancho[1]} onChange={(v) => setVal('ancho', v)} />
-          <Size label="Alto" value={H} min={LIMITS.alto[0]} max={LIMITS.alto[1]} onChange={(v) => setVal('alto', v)} />
+          {patas > 0 ? (
+            <>
+              <Size label="Alto total" value={total} min={patas + CUERPO_MIN} max={LIMITS.alto[1]} onChange={(v) => change(conPatas(state, v, patas))} />
+              <Size label="Patas" value={patas} min={50} max={Math.max(50, total - CUERPO_MIN)} onChange={(v) => change(conPatas(state, total, v))} />
+              <Size label="Mueble" value={H} min={CUERPO_MIN} max={LIMITS.alto[1] - patas} onChange={(v) => change(conPatas(state, v + patas, patas))} />
+            </>
+          ) : <Size label="Alto" value={H} min={LIMITS.alto[0]} max={LIMITS.alto[1]} onChange={(v) => setVal('alto', v)} />}
           <Size label="Fondo" value={D} min={LIMITS.fondo[0]} max={LIMITS.fondo[1]} onChange={(v) => setVal('fondo', v)} />
         </div>
-        <div className="house-nums">
-          <label>Zoclo (mm)<NumField value={design.zoclo} min={0} max={300} unit="mm" onCommit={(n) => setDesign({ ...design, zoclo: n })} /></label>
+        <label>Apoyo en el piso<select value={state.opts.apoyo ?? 'normal'} onChange={(e) => change(conApoyo(state, e.target.value as Apoyo))}>{(Object.keys(APOYO_LABEL) as Apoyo[]).map((a) => <option key={a} value={a}>{APOYO_LABEL[a]}</option>)}</select></label>
+        <PreguntaPatas st={state} onChange={change} mm />
+        <div className={patas ? 'two' : 'house-nums'}>
+          {!patas && <label>Zoclo (mm)<NumField value={design.zoclo} min={0} max={300} unit="mm" onCommit={(n) => setDesign({ ...design, zoclo: n })} /></label>}
           <label>Grosor (mm)<NumField value={state.opts.esp} min={9} max={40} unit="mm" onCommit={(n) => change({ ...state, opts: { ...state.opts, esp: n } })} /></label>
           <label>Tablero<select value={state.opts.tablero ?? 'melamina'} onChange={(e) => setTablero(e.target.value as Tablero)}>{(Object.keys(TABLERO_LABEL) as Tablero[]).map((t) => <option key={t} value={t}>{t === 'melamina' ? 'Melamina' : t === 'mdf' ? 'MDF' : 'Madera'}</option>)}</select></label>
         </div>
@@ -255,8 +266,9 @@ export default function Designer({ business }: { business: Business }) {
       <section className="card form">
         <h2>De frente <small className="muted">· toca un espacio</small></h2>
         <svg viewBox={`-6 -6 ${fw + 12} ${fh + 12}`} className="design-front" role="img" aria-label="Vista de frente">
-          <rect x={0} y={0} width={fw} height={fh} fill="#e9e3d6" stroke="#555" strokeWidth="1.5" />
+          <rect x={0} y={0} width={fw} height={H * k} fill="#e9e3d6" stroke="#555" strokeWidth="1.5" />
           {layout.boxes.filter((b) => b.role === 'casco' || b.role === 'zoclo').map((b, i) => <rect key={i} x={b.x * k} y={sy(b.y, b.h)} width={Math.max(1, b.w * k)} height={Math.max(1, b.h * k)} fill="#b9ad97" />)}
+          {layout.boxes.filter((b) => b.role === 'madera').map((b, i) => <rect key={`p${i}`} x={b.x * k} y={sy(b.y, b.h)} width={b.w * k} height={b.h * k} fill="#b98d5c" />)}
           {layout.regions.map((g) => (
             <g key={g.id} onClick={() => setSel(g.id)} style={{ cursor: 'pointer' }}>
               <rect x={g.x * k} y={sy(g.y, g.h)} width={g.w * k} height={g.h * k} fill={sel === g.id ? 'rgba(201,162,74,.45)' : 'rgba(255,255,255,.55)'} stroke={sel === g.id ? '#c9a24a' : 'none'} strokeWidth="2" />
@@ -303,7 +315,7 @@ export default function Designer({ business }: { business: Business }) {
         <h2>En 3D <small className="muted">· gíralo con el dedo</small></h2>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Toca un espacio para elegirlo. Arrastra una división o repisa fija para moverla; las bolitas doradas hacen el mueble más ancho o más alto.</small></details>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D boxes={layout.boxes} W={W} H={H} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
+          <Design3D boxes={layout.boxes} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={selRegion && !open ? { x: selRegion.x, y: selRegion.y, z: 0, w: selRegion.w, h: selRegion.h, d: D } : undefined} />
         </Suspense>
         {selNode && selRegion && (
           <div className="design-tools">
@@ -367,7 +379,7 @@ export default function Designer({ business }: { business: Business }) {
           <button type="button" className="btn ghost small" disabled={!name.trim()} onClick={() => void saveDesign()}>Guardar diseño</button>
         </div>
         {saved.length === 0 && <p className="empty-line">Ponle nombre y guárdalo para abrirlo otro día.</p>}
-        <SavedDocs items={saved} detail={(x) => `${x.state.values.ancho} × ${x.state.values.alto} × ${x.state.values.fondo} mm`} onOpen={(x) => { openSaved(x); say(`Abriste «${x.name}».`) }} onRemove={(x) => void removeSaved(x)} />
+        <SavedDocs items={saved} detail={(x) => `${x.state.values.ancho} × ${x.state.values.alto + patasDe(x.state)} × ${x.state.values.fondo} mm`} onOpen={(x) => { openSaved(x); say(`Abriste «${x.name}».`) }} onRemove={(x) => void removeSaved(x)} />
       </section>
       </div>
       {toast}

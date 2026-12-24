@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
 import { Lightbulb, Plus } from 'lucide-react'
-import { calcBase, defaultValues, templateOf } from '../data/bases'
+import { calcBase, medidas } from '../data/bases'
 import { db } from '../data/db'
 import { DEFAULT_TRUCK, planTrips, type Load } from '../data/truck'
 import { furnitureWeight } from '../data/workshop'
@@ -275,8 +275,8 @@ export function TruckFit({ business }: { business: Business }) {
     const j = jobs?.find((x) => x.id === id)
     const base = j?.quote?.quoter?.base
     if (!j || !base) return setMsg(bad('Esa obra no trae mueble con medidas: agrégala a mano con sus medidas.'))
-    const tpl = templateOf(base.key)
-    const [W, H, D] = tpl.dims({ ...defaultValues(tpl), ...base.values })
+    // Armado, con sus patas puestas.
+    const { W, total: H, D } = medidas(base)
     const w = furnitureWeight(calcBase(base, quoterSettings(business).cfg).built.pieces, quoterSettings(business).cfg.esp, base.opts.tablero ?? 'melamina')
     const n = Math.max(1, Math.round(base.opts.iguales || 1))
     setItems([...items, ...Array.from({ length: n }, (_, i) => ({ id: crypto.randomUUID(), name: `${j.title}${n > 1 ? ` (${i + 1})` : ''}`, l: W, a: D || 400, h: H, kg: Math.round(w.kg / n) }))])

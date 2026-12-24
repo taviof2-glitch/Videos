@@ -1,14 +1,16 @@
 import { Star } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
-import { calcBase, fieldCount, fieldMm, fieldShown, fieldWide, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
+import { altosDe, calcBase, fieldCount, fieldMm, fieldShown, fieldWide, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
 import { DESIGN_KEY } from '../../data/design'
 import { removeFavorite } from '../../data/favorites'
 import { formDeBase } from '../../data/ficha'
 import { cmTexto, rangoDe } from '../../data/medida'
 import { listTemplates, removeTemplate, saveTemplate } from '../../data/quoteTemplates'
 import { useCan } from '../actor'
+import AltoPatas, { PreguntaPatas } from '../AltoPatas'
 import FurniturePicker from '../FurniturePicker'
 import { CampoCm, Contador } from '../MedFields'
+import { altosLigados, conMedidas } from '../patas'
 import { CON_MODULOS, formDeParte } from '../quoterDraft'
 import ServicioCampos from '../ServicesPanel'
 import { listaDelBuscador, NEW_KEYS, serviciosApagados, todoLoCotizable } from './catalogo'
@@ -58,6 +60,8 @@ export function MuebleMedidas({ c }: { c: Cot }) {
     <>
       {form.base && !CON_MODULOS.includes(form.base.key) && <Medidas c={c} st={form.base} />}
       <CocinaCampos key={c.vuelta} c={c} />
+      {/* El diseño 3D lleva sus medidas en el diseñador; aquí solo el alto con sus patas. */}
+      {!c.solo && form.base?.key === DESIGN_KEY && (altosLigados(form.base) ? <AltoPatas id="cot-alto" st={form.base} issue={c.issues.alto} onChange={c.ponerMueble} /> : <PreguntaPatas st={form.base} onChange={c.ponerMueble} />)}
       {form.serv && <ServicioCampos key={`${form.serv.key} ${c.vuelta}`} c={c} st={form.serv} />}
       {!!form.parts?.length && (
         <>
@@ -98,13 +102,15 @@ function DeSiempre({ c, cerrar }: { c: Cot; cerrar?: () => void }) {
 export function AvisoHoja({ c, k }: { c: Cot; /** La medida a la que va pegado; sin esto, cuando no es de una sola medida. */ k: string }) {
   const x = c.grande
   if (!x || x.k !== k) return null
+  // El alto se dice del piso hasta arriba, como está escrito en su campo.
+  const st = c.form.base, hasta = k === 'alto' && st ? altosDe({ ...st, values: { ...st.values, alto: x.hasta } }).total : x.hasta
   return (
     <div className="notice warn wide aviso-hoja" role="status">
       <span>No {x.piezas.length === 1 ? 'cabe' : 'caben'} en la hoja: {x.piezas.slice(0, 2).join(', ')}{x.piezas.length > 2 ? ` y ${x.piezas.length - 2} más` : ''}.{!x.k ? ' Cambia las medidas, o la hoja en Mis costos.' : x.luego ? ` Se pasa de ${x.k} y de ${x.luego}: primero baja el ${x.k} y luego arreglas el ${x.luego}.` : !c.enDos && (c.form.partido ? ' Este ya está partido en dos.' : ' No se puede partir en dos.')}</span>
       {x.k && (
         <span className="aviso-btns">
           {c.enDos && <button type="button" className="btn ghost small" onClick={c.partirEnDos}>Partir en 2</button>}
-          {x.hasta > 0 && <button type="button" className="btn ghost small" onClick={c.bajarMedida}>{x.luego ? `Bajar el ${x.k} a` : 'Bajar a'} {cmTexto(x.hasta)}</button>}
+          {x.hasta > 0 && <button type="button" className="btn ghost small" onClick={c.bajarMedida}>{x.luego ? `Bajar el ${x.k} a` : 'Bajar a'} {cmTexto(hasta)}</button>}
         </span>
       )}
     </div>
@@ -154,9 +160,10 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
   const clave = `houselite-medidas-ok-${st.key}`
   const [, setVisto] = useState(0)
   const revisadas = (() => { try { return localStorage.getItem(clave) === '1' } catch { return true } })()
-  const campos = t.fields.filter((fd) => fieldShown(fd, st.values)), mide = campos.filter((fd) => fieldMm(fd) && !deVez(fd)), resto = campos.filter((fd) => !fieldMm(fd))
+  const ligados = altosLigados(st), pon = (x: BaseState) => { c.visto('alto'); c.ponerMueble(x) }
+  const campos = t.fields.filter((fd) => fieldShown(fd, st.values)), mide = campos.filter((fd) => fieldMm(fd) && !deVez(fd) && !(ligados && fd.k === 'alto')), resto = campos.filter((fd) => !fieldMm(fd))
   const val = (fd: Field) => st.values[fd.k] ?? fd.def
-  const tres = mide.length === 3 && !mide.some((fd) => fd.label.length > 12)
+  const tres = mide.length === (ligados ? 2 : 3) && !mide.some((fd) => fd.label.length > 12)
   const avisos = br?.built.notes.filter((n) => n.startsWith(STD_NOTE) && !(c.grande && n.includes('no cabe en una hoja'))) ?? []
   const conteos = (
     <>
@@ -169,15 +176,16 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
       {NEW_KEYS.has(st.key) && !revisadas && (
         <p className="cot-otro" role="note"><span>Medidas estándar: revísalas antes de cortar.</span> <button type="button" className="link" onClick={() => { try { localStorage.setItem(clave, '1') } catch { /* sin espacio */ } setVisto((n) => n + 1) }}>Ya las revisé</button></p>
       )}
-      <div className={tres ? 'three cm-tres' : 'two fields'}>
+      <div className={tres && !ligados ? 'three cm-tres' : 'two fields'}>
         {mide.map((fd) => <Fragment key={fd.k}><CampoCm id={`cot-${fd.k}`} label={fd.label} mm={val(fd)} rango={rangoDe(fd)} normal={fd.def} error={c.issues[fd.k]?.level === 'error'} aviso={c.grande?.k === fd.k ? undefined : avisoDe(fd, val(fd), c.issues[fd.k])} onChange={(mm) => c.ponerValor(st, fd.k, mm)} />{c.grande?.k === fd.k && <AvisoHoja c={c} k={fd.k} />}</Fragment>)}
+        {ligados ? <AltoPatas id="cot-alto" st={st} issue={c.grande?.k === 'alto' ? undefined : c.issues.alto} onChange={pon} /> : <PreguntaPatas st={st} onChange={pon} />}
         {c.grande && !mide.some((fd) => fd.k === c.grande!.k) && <AvisoHoja c={c} k={c.grande.k} />}
         {!tres && conteos}
       </div>
       {tres && <div className="two fields">{conteos}</div>}
       {!!t.presets?.length && (
         <div className="chips scroll-x" role="group" aria-label="Medidas comunes">
-          {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { c.visto(...Object.keys(ps.v)); c.ponerMueble({ ...st, values: { ...st.values, ...ps.v } }) }}>{enCm(ps.name)}</button>)}
+          {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { c.visto(...Object.keys(ps.v)); c.ponerMueble(conMedidas(st, ps.v)) }}>{enCm(ps.name)}</button>)}
         </div>
       )}
       {avisos.length > 0 && <div className="notice warn cot-avisos" role="note">{avisos.map((n) => <span key={n}>{n.slice(STD_NOTE.length)}</span>)}</div>}

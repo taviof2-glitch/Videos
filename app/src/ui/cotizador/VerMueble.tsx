@@ -1,6 +1,6 @@
 import { Layers, Scissors } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { baseTitle, calcBase, defaultValues, edgeText, hojasTexto, sheetOf, tablaNombre, templateOf, type BPiece } from '../../data/bases'
+import { baseTitle, calcBase, edgeText, hojasTexto, medidas, sheetOf, tablaNombre, type BPiece } from '../../data/bases'
 import { hojaDe } from '../../data/cutlist'
 import { toeOf } from '../../data/front'
 import { cmTexto } from '../../data/medida'
@@ -25,13 +25,13 @@ export default function VerMueble({ c, titulo }: { c: Cot; titulo: string }) {
   const [todas, setTodas] = useState(false), [abre, setAbre] = useState(false)
   const base = solo ? undefined : form.base
   const r = useMemo(() => { try { return base && calcBase(base, cfg) } catch { return undefined } }, [base, cfg])
-  const [W, H, D] = (() => { if (!base) return [0, 0, 0]; const t = templateOf(base.key); return t.dims({ ...defaultValues(t), ...base.values }) })()
+  const { W, cuerpo: H, patas, D } = base ? medidas(base) : { W: 0, cuerpo: 0, patas: 0, D: 0 }
   const n = rows.reduce((a, p) => a + p.q, 0), hojas = board.sheets.length + mdf.sheets.length
   const uso = board.sheets.length ? Math.min(100, Math.round(board.sheets.reduce((a, s) => a + s.usedPct, 0) / board.sheets.length)) : 0
   const varios = tableros.length > 1, suyo = (p: BPiece) => (p.mdf ? 'Fondo 3 mm' : varios ? tablaNombre(p.mat) : '')
   const dibujo = r && base && W > 0 && H > 0 ? 'base' : !solo && cutSpec ? 'med' : !solo && form.simple && form.simple.ancho > 0 && form.simple.alto > 0 ? 'simple' : undefined
   const cambia = (v: Vista) => { setVista(v); try { localStorage.setItem(VISTA, v) } catch { /* sin espacio */ } }
-  const igual = r && base && { width: W, height: H, doors: r.built.puertas, drawers: r.built.cajones, front: r.built.front, title: baseTitle(base), business: business.name }
+  const igual = r && base && { width: W, height: H, patas, doors: r.built.puertas, drawers: r.built.cajones, front: r.built.front, title: baseTitle(base), business: business.name }
   return (
     <>
       <div className="row-between">

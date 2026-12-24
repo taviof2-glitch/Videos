@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { X } from 'lucide-react'
-import { calcBase, defaultValues, templateOf } from '../data/bases'
+import { calcBase, medidas } from '../data/bases'
 import { getContact } from '../data/contacts'
 import { dayKey, formatDay } from '../data/dates'
 import { docNumber } from '../data/folio'
@@ -31,13 +31,12 @@ export default function Present({ business }: { business: Business }) {
   const { quote, items, contact } = data
   const money = (c: number) => formatMoney(c, business.currency)
   const base = quote.quoter?.base
-  let view: { W: number; H: number; D: number; doors: number; drawers: number; front?: import('../data/bases').FrontPart[] } | undefined
+  let view: { W: number; H: number; patas: number; D: number; doors: number; drawers: number; front?: import('../data/bases').FrontPart[] } | undefined
   if (base) {
     try {
-      const t = templateOf(base.key)
-      const [W, H, D] = t.dims({ ...defaultValues(t), ...base.values })
+      const { W, cuerpo: H, patas, D } = medidas(base)
       const b = calcBase(base, quoterSettings(business).cfg).built
-      if (W > 0 && H > 0) view = { W, H, D: D || 400, doors: b.puertas, drawers: b.cajones, front: b.front }
+      if (W > 0 && H > 0) view = { W, H, patas, D: D || 400, doors: b.puertas, drawers: b.cajones, front: b.front }
     } catch { /* sin vista */ }
   }
   // Sin vista 3D: la foto que mandó el cliente o, si no hay, el primer boceto.
@@ -53,7 +52,7 @@ export default function Present({ business }: { business: Business }) {
       </header>
       <h2>{quote.title || 'Tu mueble a la medida'}</h2>
       {quote.color && <p>Color: <strong>{quote.color}</strong></p>}
-      {view && <Furniture3D width={view.W} height={view.H} depth={view.D} doors={view.doors} drawers={view.drawers} front={view.front} title={quote.title} business={business.name} />}
+      {view && <Furniture3D width={view.W} height={view.H} patas={view.patas} depth={view.D} doors={view.doors} drawers={view.drawers} front={view.front} title={quote.title} business={business.name} />}
       {photo && <img src={photo} alt="Foto de referencia del mueble" className="present-photo" />}
       {drawing && <Sketch drawing={drawing} share={false} />}
       {(quote.measurePhotos ?? []).map((src, i) => <img key={i} src={src} alt="Tu espacio con medidas" className="present-photo" />)}

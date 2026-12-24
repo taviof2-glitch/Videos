@@ -1,5 +1,5 @@
 // Todo lo que se puede cotizar, para el buscador del Cotizador: nombre, familia y otras palabras con las que se busca.
-import { calcBase, conTablero, defaultValues, fieldMm, fieldShown, GROUPS, TABLERO_LABEL, templateOf, TEMPLATES, type BaseState } from '../../data/bases'
+import { altosDe, calcBase, conTablero, defaultValues, fieldMm, fieldShown, GROUPS, patasDe, TABLERO_LABEL, templateOf, TEMPLATES, type BaseState } from '../../data/bases'
 import { DESIGN_KEY } from '../../data/design'
 import { camposDe, formDeBase, formInicial, resolverFicha, valoresDe, type Ficha, type FichaDato, type Unidad } from '../../data/ficha'
 import { restyle, type Style } from '../../data/library'
@@ -176,7 +176,8 @@ export const conMedida = (form: QuoterForm, k: string, mm: number): QuoterForm =
 export function puestasPorApp(st: BaseState, vistos: string[]): { k: string; texto: string }[] {
   if (st.kitchen || st.design || vistos.includes('*')) return []
   return templateOf(st.key).fields.filter((fd) => !fd.choices && !vistos.includes(fd.k) && (st.values[fd.k] ?? fd.def) > 0 && fieldShown(fd, st.values)).map((fd) => {
-    const n = st.values[fd.k] ?? fd.def, que = fd.label.replace(/\s*\(.*\)$/, '').toLowerCase()
+    // Con patas, el alto se dice como en su campo: del piso hasta arriba.
+    const conPata = fd.k === 'alto' && patasDe(st) > 0, n = conPata ? altosDe(st).total : st.values[fd.k] ?? fd.def, que = conPata ? 'alto total' : fd.label.replace(/\s*\(.*\)$/, '').toLowerCase()
     return { k: fd.k, texto: fieldMm(fd) ? `${que} ${cmTexto(n)}` : `${n} ${que}` }
   })
 }

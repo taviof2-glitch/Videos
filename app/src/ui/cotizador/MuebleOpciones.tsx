@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { APOYO_LABEL, CUBIERTA_LABEL, cubPrice, defaultOpts, fieldMm, templateOf, type Apoyo, type BaseState, type CubiertaTipo } from '../../data/bases'
+import { APOYO_LABEL, conApoyo, CUBIERTA_LABEL, cubPrice, defaultOpts, faltaPatas, fieldMm, patasDe, templateOf, type Apoyo, type BaseState, type CubiertaTipo } from '../../data/bases'
 import { cmTexto } from '../../data/medida'
 import { opcionesQueCuentan } from '../../data/quoter'
 import StylePicker from '../StylePicker'
@@ -15,13 +15,20 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
   const conSuave = !st && cuentan.suave, conFondo = !st && cuentan.fondo, extras = extra.mat > 0 || extra.hrs > 0
   const t = st && templateOf(st.key), normal = t && defaultOpts(cfg, t)
   const opt = (p: Partial<BaseState['opts']>) => st && c.ponerMueble({ ...st, opts: { ...st.opts, ...p } })
+  // Con patas de madera falta saber si el alto ya las incluye: se pregunta arriba, junto a las medidas.
+  const apoya = (a: Apoyo) => {
+    if (!st) return
+    const x = conApoyo(st, a)
+    c.ponerMueble(x)
+    if (faltaPatas(x)) setTimeout(() => { const el = document.getElementById('pregunta-patas'); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }) }, 60)
+  }
   const deVez = st && !st.kitchen && !st.design ? conteosDeVez(st) : []
   const cambio = [
     ...deVez.map((fd) => { const n = st!.values[fd.k] ?? 0, que = sinCero(fd.label).toLowerCase(); return n > 0 ? (fieldMm(fd) ? `${que} ${cmTexto(n)}` : `${n} ${que}`) : '' }),
     ...(o && normal ? [
       o.esp !== normal.esp && `${o.esp} mm`, o.veta && !normal.veta && 'con veta', o.fondo !== normal.fondo && (o.fondo === 'ninguno' ? 'sin fondo' : `fondo ${o.fondo}`),
       o.gola && !normal.gola && 'gola', o.pushOpen && !normal.pushOpen && 'push-open', o.frente === 'shaker' && normal.frente !== 'shaker' && 'shaker', o.suave && !normal.suave && 'cierre suave',
-      (o.apoyo ?? 'normal') !== (normal.apoyo ?? 'normal') && APOYO_LABEL[o.apoyo ?? 'normal'].split(' (')[0].toLowerCase(), t!.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta'),
+      (o.apoyo ?? 'normal') !== (normal.apoyo ?? 'normal') && APOYO_LABEL[o.apoyo ?? 'normal'].split(' (')[0].toLowerCase() + (patasDe(st!) ? ` de ${cmTexto(patasDe(st!))} cm` : ''), t!.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta'),
     ] : []),
     conSuave && e.f.suave && 'cierre suave', conFondo && e.sinFondo && 'sin fondo', extras && 'material u horas extra',
   ].filter(Boolean).join(', ')
@@ -58,7 +65,7 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
               )}
               <label className="wide">
                 Apoyo en el piso
-                <select value={o.apoyo ?? 'normal'} onChange={(x) => opt({ apoyo: x.target.value as Apoyo })}>
+                <select value={o.apoyo ?? 'normal'} onChange={(x) => apoya(x.target.value as Apoyo)}>
                   {(Object.keys(APOYO_LABEL) as Apoyo[]).map((k) => <option key={k} value={k}>{APOYO_LABEL[k]}</option>)}
                 </select>
               </label>
