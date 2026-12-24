@@ -15,7 +15,7 @@ import { noteSign } from './noteMerge'
 import { getNote, listNotes, noteDetail, removeNote } from './notes'
 import { deleteProduct, listProducts } from './products'
 import { deleteQuote, getQuoteItems, listQuotes, quoteLock, updateQuote, type QuoteInput } from './quotes'
-import { OCULTO, sinPrivado } from './privado'
+import { OCULTO, sinPrivado, traeOculto } from './privado'
 import { conDicho, mismoNombre, NUEVO, parecido, porId, resolverCon, resolverTodos, type Hallado } from './resolve'
 import { can, type Actor, type Permission } from './team'
 import { autoConcept, getItems, guardPaid, INVOICE_LOCKED, invoiceLocked, listTransactions, ORDER_LOCKED, payrollHome, PURCHASE_LOCKED, quoteOfSale, updateExpense, updateSale, voidTransaction, type ExpenseInput, type SaleInput } from './transactions'
@@ -62,7 +62,7 @@ const comillas = (s?: string) => (s?.trim() ? `«${s.trim().replace(/\s*\n\s*/g,
 function otroTexto(dicho: string, agregar: string | undefined, antes: string, campo: string): { texto: string; quita: boolean } {
   const d = dicho.trim(), mas = agregar?.trim() ?? '', era = antes.trim()
   // Al asistente le llega recortada y sin lo privado: guardar eso borraría lo demás.
-  if ([d, mas].some((x) => x.includes(OCULTO)) || /^(…|\.\.\.)/.test(d)) throw new Error(`Ese texto no es la nota completa y borraría lo que falta. Manda solo lo nuevo en «${campo}».`)
+  if ([d, mas].some(traeOculto) || /^(…|\.\.\.)/.test(d)) throw new Error(`Ese texto no es la nota completa y borraría lo que falta. Manda solo lo nuevo en «${campo}».`)
   // Y con sus renglones unidos por « / »: si los trae todos, se quedan como estaban.
   const junto = era.replace(/\s*[\r\n]+\s*/g, ' / '), base = nuevo(junto !== era && d.includes(junto) ? d.replace(junto, () => era) : d, antes)
   return { texto: mas ? [base.trimEnd(), mas].filter(Boolean).join('\n') : base, quita: !!era && !base.includes(era) }

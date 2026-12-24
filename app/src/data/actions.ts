@@ -100,8 +100,8 @@ function tarjetaDeNota(business: Business, p: NotePlan & { base: Note }, texto: 
   const hoy = noteDetail(p.base) || p.base.text.trim().split('\n').at(-1)!
   return {
     title: 'Agregar a una nota', lines: [`Nota: ${noteTitle(p.base)}`, ...mas.filter(Boolean), ...(quien ? [`Cliente: ${quien}${p.note.contactId ? '' : ' (sin darlo de alta)'}`] : []), ...(va !== era ? [era ? `Dirección: de ${era} a ${va}` : `Dirección: ${va}`] : []), hoy ? `Ahora dice: ${enUno(hoy)}` : 'Ahora está vacía', ...p.measures.map((x) => `Queda: ${x}`), `Se escribe al final: «${enUno(texto)}»`, ...p.warnings.map((x) => `Revisa: ${x}`)],
-    // Corregir una medida ya anotada también se ve antes: con ella se corta.
-    huella: p.base.id, visto: noteSign(p.base), ...((p.warnings.length > 0 || p.corrects || (!!era && va !== era)) && { soloDedo: true }),
+    // Solo lo que `voz` permite se guarda con «sí»; lo demás se ve antes.
+    huella: p.base.id, visto: noteSign(p.base), ...(p.voz && !(era && va !== era) ? { monto: 0 } : { soloDedo: true }),
     run: async () => {
       const n = await savePlan(business.id, p), { createdAt: _c, updatedAt: _u, ...antes } = p.base as NoteRow
       return { message: `Se agregó a la nota «${noteTitle(n)}».`, link: `/notas/${n.id}`, creado: { tipo: 'nota', id: n.id }, deshacer: { como: 'nota', id: n.id, antes } }
@@ -376,7 +376,7 @@ async function armar(business: Business, a: AppAction, actor: Actor | null): Pro
       return {
         title: 'Nota por confirmar',
         lines: [...p.measures, `${p.measures.length ? 'Escrito: ' : ''}«${enUno(n.text)}»`, n.contactId ? `Cliente: ${contact ? conDicho(contact.name, a.cliente) : n.customer}` : n.customer ? `Cliente: ${n.customer} (sin darlo de alta)` : '', deCita, n.address ? `Dirección: ${n.address}` : '', ...p.warnings.map((x) => `Revisa: ${x}`)].filter(Boolean),
-        huella: `${n.contactId}|${cita?.id}|${cita?.updatedAt}`, ...(p.warnings.length > 0 && { soloDedo: true }),
+        huella: `${n.contactId}|${cita?.id}|${cita?.updatedAt}`, ...(p.voz ? { monto: 0 } : { soloDedo: true }),
         run: async () => {
           const { id } = await savePlan(business.id, p)
           return { message: 'Nota guardada.', link: `/notas/${id}`, creado: { tipo: 'nota', id }, deshacer: { como: 'nota', id } }

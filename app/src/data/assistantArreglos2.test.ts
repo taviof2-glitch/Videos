@@ -177,8 +177,9 @@ describe('corregir una medida en una nota con varias piezas', () => {
     const { id } = await addNote(biz.id, 'puerta recámara 80 por 210, puerta baño 70 por 210', { customer: 'Lupita' })
     for (const texto of ['a la puerta del baño ponle 75 de ancho', 'la del baño es de 75', 'la puerta de la recámara y la del baño son de 75']) { await pon('agregar_nota', { nota: '', nota_id: id, texto }); expect(ultimo().soloDedo, texto).toBe(true); expect(await conSi()).toBeUndefined(); nuevo() }
   })
-  it('lo que sí es nuevo se sigue pudiendo guardar con «sí»', async () => {
-    for (const t of ['ventana recámara 120 por 100', 'otra puerta cocina 90 por 210', 'otra puerta para el baño muro 15', 'ventana 120 por 100', 'puerta 3 cocina 90 por 210']) expect(planAppend(dos(), t).warnings, t).toEqual([])
+  it('lo que sí es nuevo no trae avisos, salvo si ya hay una con ese nombre', async () => {
+    for (const t of ['ventana recámara 120 por 100', 'otra puerta cocina 90 por 210', 'ventana 120 por 100', 'puerta 3 cocina 90 por 210']) expect(planAppend(dos(), t).warnings, t).toEqual([])
+    expect(planAppend(dos(), 'otra puerta para el baño muro 15').warnings).toEqual(['ya hay «Puerta 2 · Baño» y se anota otra'])
     // La primera vez que se mide en una cita su nota ya trae la pieza vacía.
     const a = await cita({ title: 'Puerta' }), n = await noteOfAppointment(biz.id, a.id)
     expect(planAppend(n, 'puerta recámara 80 por 210, puerta baño 70 por 210').warnings).toEqual([])
@@ -220,7 +221,7 @@ describe('citas y sus notas', () => {
   it('la dirección dictada para una cita que ya tiene nota se ve y se guarda', async () => {
     const a = await cita(), NOTA = { texto: 'puerta 80 por 210', cliente: '', cliente_id: '', direccion: '', cita_id: a.id, libre: false }
     await haz('nota', NOTA); const { id } = ultimo().creado!; nuevo()
-    await pon('nota', { ...NOTA, texto: 'muro 15', direccion: 'Av. Juárez 123' }); expect(ultimo().lineas).toContain('Dirección: Av. Juárez 123'); expect(await conSi()).toBeDefined()
+    await pon('nota', { ...NOTA, texto: 'muro 15', direccion: 'Av. Juárez 123' }); expect(ultimo().lineas).toContain('Dirección: Av. Juárez 123'); expect(await conSi()).toBeUndefined()
     await confirma(); expect(((await getNote(biz.id, id)) as NoteRow).address).toBe('Av. Juárez 123')
     await deshaz(); expect(((await getNote(biz.id, id)) as NoteRow).address ?? '').toBe(''); nuevo()
     await haz('nota', { ...NOTA, texto: 'muro 15', direccion: 'Av. Juárez 123' }); nuevo()

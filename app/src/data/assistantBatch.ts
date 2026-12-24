@@ -14,7 +14,7 @@ import { formatMoney } from './money'
 import { deleteQuote, listQuotes, updateQuote } from './quotes'
 import { mismoNombre, NUEVO, parecido } from './resolve'
 import { refreshSheet, removeNote, saveNote } from './notes'
-import { OCULTO } from './privado'
+import { OCULTO, traeOculto } from './privado'
 import { roundQty } from './quantity'
 import { changeShop, removeShop, restoreShop } from './shoppingNotes'
 import { can, currentActor, listEmployees, type Actor, type Permission } from './team'
@@ -160,7 +160,7 @@ function valorDe(campo: string, c: Campo, v: unknown): unknown {
     return c.t === 'texto' ? '' : c.t === 'numero' ? (c.menos1 ? -1 : 0) : c.t === 'si_no' ? false : c.t === 'de' ? (c.de.includes('') ? '' : c.de[0]) : []
   }
   // Al asistente le llega así lo privado: guardarlo borraría lo que de verdad dice.
-  if ((c.t === 'texto' || c.t === 'textos') && !c.busca && (Array.isArray(v) ? v : [v]).some((x) => /\[\s*oculto\s*\]/i.test(String(x)))) throw new Error(`«${campo}» trae ${OCULTO}, que tapa un dato privado, y al guardarlo se perdería. Deja ese campo sin cambio y manda aparte solo lo nuevo, o que lo cambie la persona en su pantalla.`)
+  if ((c.t === 'texto' || c.t === 'textos') && !c.busca && (Array.isArray(v) ? v : [v]).some(traeOculto)) throw new Error(`«${campo}» trae ${OCULTO}, que tapa un dato privado, y al guardarlo se perdería. Deja ese campo sin cambio y manda aparte solo lo nuevo, o que lo cambie la persona en su pantalla.`)
   switch (c.t) {
     case 'texto': if (typeof v !== 'string' && typeof v !== 'number') throw mal(); return String(v)
     case 'numero': {
@@ -505,7 +505,9 @@ function montoPorVoz(p: Paso, prep: PreparadoLote | undefined): number | undefin
     // Cambiar de etapa además guarda sobrantes y descuenta retazos: la tarjeta no lo dice, así que tampoco se leería.
     case 'obra': return a.etapa || a.liquidado ? undefined : 0
     case 'estado_cita': return a.hecha ? 0 : undefined
-    case 'cita': case 'contacto': case 'material': case 'retazo': case 'nota': case 'agregar_nota': case 'compras': return 0
+    case 'cita': case 'contacto': case 'material': case 'retazo': case 'compras': return 0
+    // La tarjeta dice si se puede (`NotePlan.voz`): una medida para una nota que ya tiene piezas se confirma viéndola.
+    case 'nota': case 'agregar_nota': return prep?.monto
     case 'marcar_compras': return a.que === 'quitar' ? undefined : 0
     // Correcciones: lo que sea mayor entre antes y después. Lo delicado (de quién es, fiada o pagada, cuánto fue un abono) ya trae `soloDedo`.
     case 'cambiar_cita': case 'cambiar_cotizacion': case 'corregir_venta': return prep?.monto
@@ -708,12 +710,17 @@ async function selloDe(d: Deshacer): Promise<string> {
   }
   if (d.como === 'nota' || d.como === 'compras') {
     const filas = await db.doc.bulkGet(d.como === 'nota' ? [d.id] : d.ids), quitadas = d.como === 'compras' && d.que === 'quitadas'
-    return filas.every((x) => x && !!x.deletedAt === quitadas) ? filas.map((x) => `${x!.id}|${x!.updatedAt}`).join() : ''
+    // De la lista, un sello por renglón: si falta uno, los demás siguen diciendo cómo están.
+    const sellos = filas.map((x, i) => (x && !!x.deletedAt === quitadas ? `${x.id}|${x.updatedAt}` : d.como === 'compras' ? `${d.ids[i]}|` : ''))
+    return sellos.some((x) => x && !x.endsWith('|')) ? sellos.join() : ''
   }
   const r = (await db.table(TABLA[d.como === 'borrar' ? d.tipo : d.como]).get(d.id)) as { deletedAt?: string; updatedAt: string; rev?: number; edits?: string[] } | undefined
   if (!r || r.deletedAt) return ''
   return d.como === 'cita' ? `${r.rev ?? 0}` : [r.updatedAt, r.rev ?? 0, r.edits?.at(-1) ?? ''].join('|')
 }
+/** El sello en las partes que se comparan por separado: los renglones de la lista, cada uno; lo demás es uno solo. */
+const partesDe = (d: Deshacer | undefined, sello = '') => (d?.como === 'compras' ? sello.split(',') : [sello])
+const faltaAlgo = (d: Deshacer, sello: string) => partesDe(d, sello).some((x) => !x || (d.como === 'compras' && x.endsWith('|')))
 async function marcaDe(d: Deshacer): Promise<Pick<Paso, 'sello' | 'anticipo'> | undefined> {
   const sello = d.como === 'cita' ? `${d.rev}` : await selloDe(d)
   const anticipo = d.como === 'borrar' && d.tipo === 'venta' ? (await abonosDe(d.id))[0]?.batchId : undefined
@@ -801,7 +808,7 @@ async function sigueEnCopia(d: Deshacer): Promise<boolean> {
 }
 async function sigueIgual(p: Paso) {
   const hoy = await selloDe(p.deshacer!)
-  if (!hoy) throw new Error((await sigueEnCopia(p.deshacer!)) ? 'se borró y se recuperó de la Papelera: sigue guardado, quítalo en su pantalla' : 'ya no está')
+  if (faltaAlgo(p.deshacer!, hoy)) throw new Error((await sigueEnCopia(p.deshacer!)) ? 'se borró y se recuperó de la Papelera: sigue guardado, quítalo en su pantalla' : 'ya no está')
   if (hoy !== p.sello) throw new Error('alguien lo cambió después')
 }
 async function quitaODevuelve(p: Paso, d: Exclude<Deshacer, { como: 'papelera' | 'abono_antes' }>, business: Business) {
@@ -881,11 +888,14 @@ export function deshacer(l: Lote, b: Business, actor: Actor, ahora = Date.now())
         // El registro volvió a como estaba antes de este paso, pero con otro sello: se cambia el viejo por el nuevo en todos los
         // pasos que lo recuerdan, no solo en el anterior. Si alguien más lo tocó, ninguno coincide y no se pisa.
         for (const [de, nuevo] of await sellosDe(lote.pasos)) {
-          const m = p.movio?.find((x) => x.id === de), viejo = m && m.sello === estaba.get(de) ? m.antes : estaba.get(de)
-          if (!viejo || !nuevo || viejo === nuevo) continue
+          const d = lote.pasos.find((x) => x.id === de)!.deshacer, partes = (s?: string) => partesDe(d, s)
+          const m = p.movio?.find((x) => x.id === de), era = partes(estaba.get(de)), antes = partes(m?.antes), dejo = partes(m?.sello)
+          const cambio = partes(nuevo).map((hoy, i) => ({ viejo: m && dejo[i] === era[i] ? antes[i] : era[i], hoy })).filter((c) => c.viejo && c.hoy && c.viejo !== c.hoy)
+          if (!cambio.length) continue
+          const pone = (s: string) => partes(s).map((x) => cambio.find((c) => c.viejo === x)?.hoy ?? x).join()
           for (const x of lote.pasos) {
-            const movio = x.movio?.map((y) => (y.id === de && y.sello === viejo ? { ...y, sello: nuevo } : y))
-            if ((x.id === de && x.sello === viejo) || JSON.stringify(movio) !== JSON.stringify(x.movio)) lote = pon(lote, x.id, { movio, ...(x.id === de && x.sello === viejo && { sello: nuevo }) })
+            const movio = x.movio?.map((y) => (y.id === de ? { ...y, sello: pone(y.sello) } : y)), sello = x.id === de && x.sello ? pone(x.sello) : x.sello
+            if (sello !== x.sello || JSON.stringify(movio) !== JSON.stringify(x.movio)) lote = pon(lote, x.id, { movio, sello })
           }
         }
         await cuenta(lote, p.id)

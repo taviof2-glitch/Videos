@@ -30,7 +30,7 @@ it('addNote: con medidas las pone en sus campos; sin medidas es nota libre', asy
 
 it('addNote dice lo que quedó en duda', async () => {
   expect((await addNote(b.id, 'puerta 80 por dos ocho')).warnings).toEqual(['Alto: ¿208 cm o 280 cm?'])
-  expect((await addNote(b.id, 'puerta 8 por 210')).warnings.join()).toContain('¿Son 80 cm?')
+  expect((await addNote(b.id, 'puerta 8 por 210')).warnings.join()).toContain('«8» no se anotó')
   expect((await addNote(b.id, 'puerta 2.40 ancho del muro 2.80')).warnings.join()).toContain('¿«2.40» es')
   expect((await addNote(b.id, 'dos puertas de 80 por 2.10 y una de 70 por 2.10')).warnings).toEqual(['Dijiste 2 y luego 1. ¿Son 3 o 2 en total?'])
   expect((await addNote(b.id, 'escritorio 1 metro 45 de fondo')).warnings.join()).toContain('una sola medida o son dos')
