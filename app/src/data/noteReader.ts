@@ -667,8 +667,10 @@ function prepara(texto: string): ReturnType<typeof limpia> {
  */
 export function traeMedidas(texto: string): boolean {
   const ts = partir(texto)
-  return /\p{N}/u.test(texto) || ts.some(({ t, n }, i) => n !== undefined || esUnidad(t) || NUMERAL.test(t) || (/^(un|una)$/.test(ts[i - 1]?.t ?? '') && /^(cuarto|cuarta|pie|dedo|palmo|jeme)$/.test(t)))
+  return /\p{N}/u.test(texto) || ts.some(({ t, n }, i) => n !== undefined || esUnidad(t) || (NUMERAL.test(t) && !NO_ES.test(t)) || (t === 'cuarto' && /^(a|de)$/.test(ts[i - 1]?.t ?? '') && /^(a|de|triplay|mdf|vidrio|espejo|tabla|hoja|fibracel|melamina|madera|pino|tornillos?|pijas?|broca)$/.test(ts[i - 2]?.t ?? '')) || (/^(un|una)$/.test(ts[i - 1]?.t ?? '') && /^(cuarto|cuarta|pie|dedo|palmo|jeme)$/.test(t)))
 }
+/** Palabras comunes que empiezan o acaban como un número. */
+const NO_ES = /^(ventil\p{L}*|asientos?|sientos?|siento|ochoa|dosel\p{L}*|dosis|dosific\p{L}*|diesel|(termo|peri|dia|para|crono)metros?|xl|xxl|li|vi)$/u
 /** Por cómo empieza, para que también entren los pegados («dosdiez», «cientoveinte») y los mal escritos («quinze», «nobenta»). */
 const NUMERAL = /^(uno|(dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\p{L}*|die[zs]\p{L}*|dieci\p{L}*|on[cs]e|do[cs]e|tre[cs]e|cator[cs]e|quin[czs]e|[bv]e(i)?nt[ei]\p{L}*|(tr[ei]+nta|cuarenta|[cs]incuenta|[sc]e[sc]enta|setenta|ochenta|no[bv]enta)\p{L}*|[cs]ien|[cs]iento\p{L}*|\p{L}+[cs]ient[oa]s\p{L}*|quinient[oa]s\p{L}*|mil|medi[oa]s?|medi[oa]metro\p{L}*|cuart[oa]s|tercios?|octavos?|dedos|palmos|\p{L}*metros?|pulgad\p{L}*|pies|[ivxl]{2,})$/u
 /** Qué pieza nombra esa palabra (sin acentos): «ropero» → closet. */

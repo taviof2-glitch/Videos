@@ -70,8 +70,8 @@ describe('una medida siempre pide el dedo', () => {
     await pon('compras', { renglones: ['10 pijas de 2 pulgadas'] }); expect(await conSi()).toBeDefined()
   })
   it('qué cuenta como medida', () => {
-    for (const t of ['muro 15', 'quince', 'dos metros', 'medio metro', '3/4', 'puerta 2 negra', 'muro 15 puertas', 'alto 90 centrados', 'menos 2 cm', '80,5', 'dos cajones', 'tres repisas y un espejo', 'puerta de la calle 90 por 210', 'ventana del departamento 120 por 100', 'largo total 240', 'clóset 2400 1800 600', 'puerta 80-210-15', 'melamina del 15', 'jaladera a las 12 del piso', 'triplay de tres cuartos', 'ancho uno', 'muro ½', 'un metro', 'triplay de un cuarto', 'una cuarta de fondo', 'un decímetro', 'un dedo', 'cientoveinte', 'dosdiez', 'dosmil', 'dosmetros', 'mediometro', 'ventiuno', 'quinze', 'nobenta', 'sincuenta', 'seisientos', 'XV']) expect(traeMedidas(t), t).toBe(true)
-    for (const t of ['quiere nogal', 'una puerta blanca', 'el cuarto del fondo', 'a pie de escalera', 'la quiere de encino, sin jaladera', 'el vecino tiene la llave']) expect(traeMedidas(t), t).toBe(false)
+    for (const t of ['muro 15', 'quince', 'dos metros', 'medio metro', '3/4', 'puerta 2 negra', 'muro 15 puertas', 'alto 90 centrados', 'menos 2 cm', '80,5', 'dos cajones', 'tres repisas y un espejo', 'puerta de la calle 90 por 210', 'ventana del departamento 120 por 100', 'largo total 240', 'clóset 2400 1800 600', 'puerta 80-210-15', 'melamina del 15', 'jaladera a las 12 del piso', 'triplay de tres cuartos', 'ancho uno', 'muro ½', 'un metro', 'triplay de cuarto', 'mdf de a cuarto', 'triplay de un cuarto', 'una cuarta de fondo', 'un decímetro', 'un dedo', 'cientoveinte', 'dosdiez', 'dosmil', 'dosmetros', 'mediometro', 'ventiuno', 'quinze', 'nobenta', 'sincuenta', 'seisientos', 'XV']) expect(traeMedidas(t), t).toBe(true)
+    for (const t of ['quiere nogal', 'una puerta blanca', 'el cuarto del fondo', 'a pie de escalera', 'puerta de cuarto', 'lleva ventilación', 'el señor Ochoa', 'los asientos en negro', 'ya los vi', 'con ventilador y dosel', 'la quiere de encino, sin jaladera', 'el vecino tiene la llave']) expect(traeMedidas(t), t).toBe(false)
   })
 })
 
