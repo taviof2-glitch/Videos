@@ -116,6 +116,18 @@ export function resolver<T extends { id: string; name: string }>(texto: string, 
 }
 
 /**
+ * Como `resolver`, para registros con nombre armado (cliente y de qué es): llamarse justo así no gana. «Lupita» es la venta
+ * sin concepto de Lupita, y también cualquier otra suya. `tambien`: otra forma de ser el que se dijo (por su monto).
+ */
+export function resolverTodos<T extends { id: string; name: string }>(texto: string, lista: T[], tambien: (x: T) => boolean = () => false): Hallado<T> {
+  const id = porId(texto, lista)
+  if (id.ok !== 'ninguno') return id
+  const h = resolver(texto, lista), ya = h.ok === 'uno' ? [h.item] : h.ok === 'varios' ? h.items : []
+  const items = lista.filter((x) => ya.includes(x) || tambien(x) || parecido(texto, x.name) >= SEGURO)
+  return h.ok === 'varios' && items.length ? { ok: 'varios', items } : segun(items)
+}
+
+/**
  * Cuando vienen el id corto y el nombre: manda el id, pero si el nombre dice claramente otro registro se pregunta. Un id
  * completo ya lo escogió la persona y no se discute.
  */

@@ -1,20 +1,24 @@
 // El lote del asistente: lo que propuso y falta confirmar, paso por paso. Se guarda en el teléfono como JSON puro.
 // Aquí no se escribe nada hasta `confirmar`, y cada paso se vuelve a armar en ese momento: si ya no es lo que la persona vio, no corre.
 import { prepareAction, type AppAction, type Deshacer, type Prepared, type Resultado, type Tipo } from './actions'
+import { esRegistro, QUE_BORRAR } from './registros'
+import { esTurno } from './turnos'
 import { removeAppointment, updateAppointment } from './agenda'
-import { listWorkers } from './attendance'
+import { listShifts, listWorkers, removeShift, saveShift, undoWorkerPay } from './attendance'
 import { executeSale, planSale, saleLines, type SaleAction, type SalePlan } from './assistant'
 import { deleteContact } from './contacts'
 import { db } from './db'
-import { voidPayment } from './debts'
+import { replacePayment, voidPayment } from './debts'
 import { STAGES } from './jobs'
 import { formatMoney } from './money'
-import { deleteQuote, listQuotes } from './quotes'
+import { deleteQuote, listQuotes, updateQuote } from './quotes'
 import { mismoNombre, NUEVO, parecido } from './resolve'
+import { refreshSheet, removeNote, saveNote } from './notes'
 import { roundQty } from './quantity'
+import { changeShop, removeShop, restoreShop } from './shoppingNotes'
 import { can, currentActor, listEmployees, type Actor, type Permission } from './team'
-import { voidTransaction } from './transactions'
-import { restoreTrash } from './trash'
+import { updateExpense, updateSale, voidTransaction } from './transactions'
+import { restoreTrash, type TrashKind } from './trash'
 import type { Business } from './types'
 
 export type Accion = AppAction | SaleAction
@@ -34,6 +38,8 @@ export interface Paso {
   escoger?: Prepared['escoger']
   peligro?: Prepared['peligro']
   soloDedo?: boolean
+  boton?: string
+  visto?: string
   /** Ya guardado: qué se dijo, dónde se ve y cuándo fue (ISO). */
   mensaje?: string
   link?: string
@@ -43,6 +49,8 @@ export interface Paso {
   /** El anticipo que se anotó junto con la venta: se va con ella. */
   anticipo?: string
   deshecho?: boolean
+  /** Pasos de antes que estaban como se guardaron hasta que este los cambió, y cómo los dejó: al deshacer este, vuelven a valer. */
+  movio?: { id: PasoId; sello: string }[]
   /** Propio de esta propuesta: dos ventanas con el mismo lote pueden hacer cada una su «a2», y no son lo mismo. */
   uid?: string
   /** Cuándo se propuso (ms). */
@@ -97,10 +105,12 @@ export const enMarcha = (l: Lote): boolean => enCurso.has(l.id)
 // ---------------------------------------------------------------------------------------------------------------------
 // La forma de cada acción: lo que manda el modelo se revisa y se completa aquí. Una acción nueva se agrega a esta lista.
 
-type Campo = { t: 'texto' | 'numero' | 'si_no' | 'minutos'; menos1?: true; opcional?: true } | { t: 'de'; de: readonly string[]; opcional?: true } | { t: 'renglones'; de: Record<string, Campo> }
-const texto: Campo = { t: 'texto' }, numero: Campo = { t: 'numero' }, siNo: Campo = { t: 'si_no' }
+type Campo = { t: 'texto' | 'numero' | 'si_no' | 'minutos' | 'textos'; menos1?: true; opcional?: true; /** «-» es quitarlo, y vacío, que no cambia. */ guion?: true } | { t: 'de'; de: readonly string[]; opcional?: true; /** No se supone: sin él, la propuesta se regresa. */ pide?: true } | { t: 'renglones'; de: Record<string, Campo> }
+const texto: Campo = { t: 'texto' }, textos: Campo = { t: 'textos' }, numero: Campo = { t: 'numero' }, siNo: Campo = { t: 'si_no' }
 const sinCambio: Campo = { t: 'numero', menos1: true }, textoOp: Campo = { t: 'texto', opcional: true }, numeroOp: Campo = { t: 'numero', opcional: true }
+const quitable: Campo = { t: 'texto', guion: true }
 const uno = (...de: string[]): Campo => ({ t: 'de', de })
+const pide = (...de: string[]): Campo => ({ t: 'de', de, pide: true })
 const METODOS = ['efectivo', 'transferencia', 'tarjeta', 'otro'], metodo = uno(...METODOS)
 const renglon = { nombre: texto, producto_id: texto, cantidad: numero, precio: numero }
 
@@ -122,6 +132,19 @@ const FORMA: Record<Accion['type'], Record<string, Campo>> = {
   pago_taller: { nombre: texto, monto: numero, metodo },
   producto: { nombre: texto, producto_id: texto, precio: sinCambio, costo: sinCambio, existencias: sinCambio, sobre_pedido: uno('', 'si', 'no'), descripcion: texto },
   contacto: { nombre: texto, contacto_id: texto, tipo: uno('cliente', 'proveedor'), telefono: texto },
+  nota: { texto, cliente: texto, cliente_id: texto, direccion: texto, cita_id: texto, libre: siNo },
+  agregar_nota: { nota: texto, nota_id: texto, texto },
+  compras: { renglones: textos, obra: texto, proveedor: texto, proveedor_id: texto },
+  marcar_compras: { que: pide('comprado', 'falta', 'quitar'), cuales: textos, gasto_aparte: siNo },
+  cambiar_cita: { cita: texto, cita_id: texto, tipo: uno('', 'medir', 'instalar', 'entregar', 'otro', 'recordatorio'), fecha: texto, hora: quitable, cliente: quitable, cliente_id: texto, titulo: quitable, direccion: quitable, nota: quitable, nota_agregar: textoOp, avisos_minutos: { t: 'minutos', opcional: true } },
+  corregir_venta: { venta: texto, venta_id: texto, monto: sinCambio, concepto: quitable, fecha: texto, metodo: uno('', ...METODOS), cliente: quitable, cliente_id: texto, pago: uno('', 'contado', 'fiado'), vence: quitable },
+  corregir_gasto: { gasto: texto, gasto_id: texto, monto: sinCambio, concepto: quitable, fecha: texto, metodo: uno('', ...METODOS), categoria: quitable, proveedor: quitable, proveedor_id: texto, obra: quitable, pago: uno('', 'contado', 'credito'), vence: quitable },
+  corregir_abono: { abono: texto, abono_id: texto, monto: sinCambio, fecha: texto, metodo: uno('', ...METODOS) },
+  cambiar_cotizacion: { cotizacion: texto, cotizacion_id: texto, titulo: quitable, cliente: texto, cliente_id: texto, vence: texto, anticipo: sinCambio, notas: quitable, notas_agregar: textoOp },
+  borrar: { que: pide(...QUE_BORRAR), cual: texto, id: texto },
+  recuperar: { cual: texto, id: texto },
+  asistencia: { trabajador: texto, trabajador_id: texto, que: pide('entrada', 'salida', 'falta', 'turno'), dia: texto, hora: texto, hora_salida: texto, comida_min: sinCambio, turno_id: texto },
+  pago_semana: { trabajador: texto, trabajador_id: texto, semana: texto, metodo },
 }
 const MAX_RENGLONES = 50
 type Suelta = Record<string, unknown>
@@ -130,6 +153,7 @@ function valorDe(campo: string, c: Campo, v: unknown): unknown {
   const mal = () => new Error(`No entendí «${campo}»: ${String(typeof v === 'object' ? JSON.stringify(v) : v).slice(0, 60)}.`)
   if (v === undefined || v === null) {
     if ('opcional' in c && c.opcional) return undefined
+    if ('pide' in c && c.pide) throw new Error(`Falta decir «${campo}»: ${c.de.join(', ')}.`)
     return c.t === 'texto' ? '' : c.t === 'numero' ? (c.menos1 ? -1 : 0) : c.t === 'si_no' ? false : c.t === 'de' ? (c.de.includes('') ? '' : c.de[0]) : []
   }
   switch (c.t) {
@@ -145,6 +169,11 @@ function valorDe(campo: string, c: Campo, v: unknown): unknown {
     case 'minutos': {
       const l = Array.isArray(v) ? v : String(v).split(',').map((x) => x.trim()).filter(Boolean)
       return l.map((x) => { const n = Number(x); if (!Number.isInteger(n) || n < 0) throw mal(); return n })
+    }
+    case 'textos': {
+      const l = Array.isArray(v) ? v : String(v).split(/[\n;]/)
+      if (l.length > MAX_RENGLONES || l.some((x) => typeof x !== 'string' && typeof x !== 'number')) throw mal()
+      return l.map((x) => String(x).trim()).filter(Boolean)
     }
     case 'renglones': {
       if (!Array.isArray(v) || v.length > MAX_RENGLONES || v.some((x) => !x || typeof x !== 'object')) throw mal()
@@ -173,8 +202,8 @@ class Espera extends Error {}
 type Persona = { id: 'cliente_id' | 'proveedor_id' | 'contacto_id'; nombre: 'cliente' | 'proveedor' | 'nombre'; tipo: 'cliente' | 'proveedor' }
 function personaDe(a: Accion): Persona | undefined {
   switch (a.type) {
-    case 'venta': case 'cotizacion': case 'cita': return { id: 'cliente_id', nombre: 'cliente', tipo: 'cliente' }
-    case 'gasto': return { id: 'proveedor_id', nombre: 'proveedor', tipo: 'proveedor' }
+    case 'venta': case 'cotizacion': case 'cita': case 'nota': case 'cambiar_cita': case 'corregir_venta': case 'cambiar_cotizacion': return { id: 'cliente_id', nombre: 'cliente', tipo: 'cliente' }
+    case 'gasto': case 'compras': case 'corregir_gasto': return { id: 'proveedor_id', nombre: 'proveedor', tipo: 'proveedor' }
     case 'mensaje': return { id: 'contacto_id', nombre: 'nombre', tipo: 'cliente' }
     case 'abono': return { id: 'contacto_id', nombre: 'nombre', tipo: a.de }
     case 'contacto': return { id: 'contacto_id', nombre: 'nombre', tipo: a.tipo }
@@ -199,7 +228,7 @@ async function contactoDe(p: Paso, tipo: 'cliente' | 'proveedor') {
   return c && !c.deletedAt && c.type === (tipo === 'cliente' ? 'customer' : 'supplier') ? c : undefined
 }
 /** Qué tipo de registro cabe en cada campo que no es una persona. */
-const CABE: Record<string, Tipo[]> = { producto_id: ['producto'], material_id: ['material'], cita_id: ['cita'], obra: ['venta', 'cotizacion', 'obra'], referencia: ['venta', 'cotizacion', 'obra'] }
+const CABE: Record<string, Tipo[]> = { producto_id: ['producto'], material_id: ['material'], cita_id: ['cita'], venta_id: ['venta'], gasto_id: ['gasto'], abono_id: ['abono'], cotizacion_id: ['cotizacion'], nota_id: ['nota'], obra: ['venta', 'cotizacion', 'obra'], referencia: ['venta', 'cotizacion', 'obra'] }
 
 /** La acción con los ids de verdad. `hacer`: ya se va a guardar, todo de lo que depende tiene que estar hecho. `de`: el paso que da de alta a su cliente o proveedor. */
 async function amarrar(l: Lote, id: PasoId | undefined, a0: Accion, hacer: boolean): Promise<{ a: Accion; de?: number }> {
@@ -284,9 +313,9 @@ async function armar(l: Lote, id: PasoId | undefined, action: Accion, business: 
   const b = (await db.business.get(business.id)) ?? business
   const prep: PreparadoLote = a.type === 'venta' ? await prepararVenta(b, a, actor) : await prepareAction(b, a, actor)
   if (!de) return prep
-  return { ...prep, lines: prep.lines.map((x) => x.replace(/^(Cliente|Proveedor) nuevo: (.*)$/, `$1: $2 (nuevo, el del paso ${de})`)) }
+  return { ...prep, lines: prep.lines.map((x) => x.replace(/^(Cliente|Proveedor) nuevo: (.*)$/, `$1: $2 (nuevo, el del paso ${de})`).replace(/^(Cliente: .*) \(sin darlo de alta\)$/, `$1 (nuevo, el del paso ${de})`)) }
 }
-const vista = (p: Prepared) => ({ titulo: p.title, lineas: p.lines, open: p.open, escoger: p.escoger, peligro: p.peligro, soloDedo: p.soloDedo })
+const vista = (p: Prepared) => ({ titulo: p.title, lineas: p.lines, open: p.open, escoger: p.escoger, peligro: p.peligro, soloDedo: p.soloDedo, boton: p.boton, visto: p.visto })
 
 /** ¿Es lo mismo que la persona vio? Solo se acepta que lo «nuevo» ya exista cuando lo dio de alta otro paso de este lote. */
 function esLoQueVio(l: Lote, p: Paso, prep: Prepared): boolean {
@@ -300,7 +329,8 @@ function esLoQueVio(l: Lote, p: Paso, prep: Prepared): boolean {
     const prod = /^[\d.]+ × (.+), producto nuevo: /.exec(vio)
     return !!prod && vio.replace(', producto nuevo: ', ': ') === hay && hechos.some((x) => (x.titulo === 'Producto nuevo' && x.lineas[0] === prod[1]) || x.lineas.some((y) => /^[\d.]+ × (.+), producto nuevo: /.exec(y)?.[1] === prod[1]))
   }
-  return p.titulo === prep.title && p.lineas.length === prep.lines.length && p.lineas.every((x, i) => igual(x, prep.lines[i]))
+  // Lo que cambió aunque la tarjeta no lo diga: otro teléfono le puso una nota a esa cita.
+  return p.visto === prep.visto && p.titulo === prep.title && p.lineas.length === prep.lines.length && p.lineas.every((x, i) => igual(x, prep.lines[i]))
 }
 
 /** Agrega una propuesta. No guarda nada; si no se puede armar, el error dice por qué y el lote queda igual. */
@@ -379,10 +409,10 @@ export async function repasar(l: Lote, b: Business, actor: Actor): Promise<{ lot
 // ---------------------------------------------------------------------------------------------------------------------
 // Cambiar y quitar
 
-const NOMBRE_DE_ID: Record<string, string[]> = { cliente: ['cliente_id'], proveedor: ['proveedor_id'], nombre: ['contacto_id', 'producto_id', 'material_id'] }
+const NOMBRE_DE_ID: Record<string, string[]> = { cliente: ['cliente_id'], proveedor: ['proveedor_id'], nombre: ['contacto_id', 'producto_id', 'material_id'], nota: ['nota_id'], cita: ['cita_id'], venta: ['venta_id'], gasto: ['gasto_id'], abono: ['abono_id'], cotizacion: ['cotizacion_id'], cual: ['id'], trabajador: ['trabajador_id', 'turno_id'] }
 function ponCampo(o: Suelta, f: Record<string, Campo>, campo: string, valor: string) {
   if (!Object.hasOwn(f, campo) || f[campo].t === 'renglones') throw new Error(`No conozco el campo «${campo}».`)
-  const v = valorDe(campo, f[campo], valor === '-' ? (f[campo].t === 'minutos' ? [] : undefined) : valor)
+  const v = valorDe(campo, f[campo], valor === '-' && !('guion' in f[campo]) ? (f[campo].t === 'minutos' ? [] : undefined) : valor)
   if (v === undefined) delete o[campo]
   else o[campo] = v
   // Otro nombre es otra persona u otra cosa: el id que traía ya no vale.
@@ -398,9 +428,15 @@ export function cambiar(l: Lote, id: string, cambios: { campo: string; valor: st
   const a = structuredClone(p.action) as unknown as Suelta, f = FORMA[p.action.type]
   // Los nombres primero: así, si también viene el id, no se borra.
   const orden = cambios.filter((c) => c.valor.trim()).sort((x, y) => Number(/_id$/.test(x.campo)) - Number(/_id$/.test(y.campo)))
-  const borra: [unknown[], unknown][] = []
+  const borra: [unknown[], unknown][] = [], sueltos = new Set<string>()
   for (const { campo, valor } of orden) {
-    const r = /^(productos|lineas)\.(\d+)(?:\.(\w+))?$/.exec(campo), de = r && Object.hasOwn(f, r[1]) ? f[r[1]] : undefined
+    const r = /^(productos|lineas|renglones|cuales)\.(\d+)(?:\.(\w+))?$/.exec(campo), de = r && Object.hasOwn(f, r[1]) ? f[r[1]] : undefined
+    if (r && de?.t === 'textos' && !r[3]) {
+      const l = a[r[1]] as string[]
+      if (l[Number(r[2])] === undefined) throw new Error(`No hay un renglón ${Number(r[2]) + 1}.`)
+      // El que se quita se vacía y se saca al final: así los demás números no se recorren.
+      l[Number(r[2])] = valor.trim() === '-' ? '' : valor.trim(); sueltos.add(r[1]); continue
+    }
     if (!r || de?.t !== 'renglones') { ponCampo(a, f, campo, valor.trim()); continue }
     const lista = a[r[1]] as Suelta[], fila = lista[Number(r[2])]
     if (!fila) throw new Error(`No hay un renglón ${Number(r[2]) + 1}.`)
@@ -409,7 +445,8 @@ export function cambiar(l: Lote, id: string, cambios: { campo: string; valor: st
     else throw new Error(`No conozco el campo «${campo}».`)
   }
   for (const [lista, fila] of borra) lista.splice(lista.indexOf(fila), 1)
-  return pon(l, p.id, { action: a as unknown as Accion, estado: 'pendiente', titulo: '', lineas: [], open: undefined, escoger: undefined, peligro: undefined, soloDedo: undefined, error: undefined })
+  for (const k of sueltos) a[k] = (a[k] as string[]).filter(Boolean)
+  return pon(l, p.id, { action: a as unknown as Accion, estado: 'pendiente', titulo: '', lineas: [], open: undefined, escoger: undefined, peligro: undefined, soloDedo: undefined, boton: undefined, visto: undefined, error: undefined })
 }
 
 /** Cambia un paso y lo vuelve a armar. Si así no se puede (un día que no existe), se queda como estaba y el error dice por qué. */
@@ -463,7 +500,13 @@ function montoPorVoz(p: Paso, prep: PreparadoLote | undefined): number | undefin
     // Cambiar de etapa además guarda sobrantes y descuenta retazos: la tarjeta no lo dice, así que tampoco se leería.
     case 'obra': return a.etapa || a.liquidado ? undefined : 0
     case 'estado_cita': return a.hecha ? 0 : undefined
-    case 'cita': case 'contacto': case 'material': case 'retazo': return 0
+    case 'cita': case 'contacto': case 'material': case 'retazo': case 'nota': case 'agregar_nota': case 'compras': return 0
+    case 'marcar_compras': return a.que === 'quitar' ? undefined : 0
+    // Correcciones: lo que sea mayor entre antes y después. Lo delicado (de quién es, fiada o pagada, cuánto fue un abono) ya trae `soloDedo`.
+    case 'cambiar_cita': case 'cambiar_cotizacion': case 'corregir_venta': return prep?.monto
+    case 'corregir_gasto': case 'corregir_abono': return esNomina(p.lineas) || p.lineas.some((x) => A_ALGUIEN.test(plano(x))) ? undefined : prep?.monto
+    // La entrada y la salida de este momento, como el botón de Horas del equipo; con otra hora cambia lo que se le paga.
+    case 'asistencia': return a.que === 'entrada' || a.que === 'salida' ? 0 : undefined
     default: return undefined
   }
 }
@@ -495,7 +538,7 @@ const nombra = (textos: string[], nombres: string[]) => plano(textos.join(' ')).
 /** Lo que se lee para guardar con un «sí». `huella`: si ya no es la misma, lo leído no es lo que se guardaría. */
 export interface LecturaLote { titulo: string; lineas: string[]; ids: PasoId[]; huella: string }
 const faltan = (l: Lote) => l.pasos.filter((p) => p.estado !== 'hecho' && p.estado !== 'quitado')
-export const huellaDeLote = (l: Lote | undefined): string => (l ? JSON.stringify([l.id, faltan(l).map((p) => [p.id, p.uid, p.estado, p.titulo, p.lineas, p.action])]) : '')
+export const huellaDeLote = (l: Lote | undefined): string => (l ? JSON.stringify([l.id, faltan(l).map((p) => [p.id, p.uid, p.estado, p.titulo, p.lineas, p.action, p.visto])]) : '')
 
 /**
  * Todo lo que falta por confirmar, completo, para leerlo y guardarlo con un «sí». Nada si alguna tarjeta pide el dedo: borrar,
@@ -504,7 +547,7 @@ export const huellaDeLote = (l: Lote | undefined): string => (l ? JSON.stringify
 export async function paraLeer(l: Lote, preps: Record<string, PreparadoLote>, b: Business): Promise<LecturaLote | undefined> {
   const pasos = faltan(l)
   if (!pasos.length || l.businessId !== b.id || enMarcha(l)) return undefined
-  const paga = (a: Accion) => a.type === 'gasto' || (a.type === 'abono' && a.de === 'proveedor')
+  const paga = (a: Accion) => a.type === 'gasto' || a.type === 'corregir_gasto' || a.type === 'corregir_abono' || (a.type === 'abono' && a.de === 'proveedor')
   const equipo = pasos.some((p) => paga(p.action)) ? await nombresDelEquipo(b) : []
   let total = 0
   for (const p of pasos) {
@@ -584,7 +627,7 @@ const suelta = (l: Lote, id: PasoId) => db.meta.delete(llave(l, id)).catch(() =>
 /** Deja dicho cómo quedó, para las demás ventanas, y tira lo de hace días. */
 async function cuenta(l: Lote, id: PasoId) {
   const p = l.pasos.find((x) => x.id === id)!
-  const { action, id: _i, n: _n, uid: _u, at: _t, open: _o, escoger: _e, peligro: _p, error: _x, ...paso } = p
+  const { action, id: _i, n: _n, uid: _u, at: _t, open: _o, escoger: _e, peligro: _p, error: _x, boton: _b, visto: _v, ...paso } = p
   try {
     await db.meta.put({ key: llave(l, id), value: JSON.stringify({ at: Date.now(), action, paso } satisfies Marca) })
     await db.meta.where('key').startsWith(PREFIJO).filter((m) => (laMarca(m.value)?.at ?? 0) < Date.now() - DIAS_MARCA * 86_400_000).delete()
@@ -625,14 +668,17 @@ async function hacer(l: Lote, ids: string[], b: Business, actor: Actor, guarda: 
     lote = pon(lote, id, { estado: 'haciendo', error: undefined })
     // Sin poder apuntar que empezó, al reabrir la app se vería como pendiente y se guardaría dos veces.
     try { guarda(lote) } catch { lote = pon(lote, id, { estado: 'pendiente', error: 'Tu teléfono no tiene espacio para guardar. Borra algo y vuelve a intentar.' }); return lote }
-    let r: Resultado
+    let r: Resultado, enPie: Paso[] = []
     try {
       const ya = await aparta(lote, id)
       if (ya) { lote = pon(lote, id, ya); apunta(); if (ya.estado === 'haciendo' || ya.estado === 'pendiente') return lote; continue }
+      enPie = await sinTocar(alDia(lote).pasos)
       r = await prep.run()
     } catch (e) { await suelta(lote, id); return para(id, { estado: 'fallo', error: mensajeDe(e) }) }
     const marca = r.deshacer ? await marcaDe(r.deshacer).catch(() => undefined) : undefined
-    lote = pon(lote, id, { estado: 'hecho', creado: r.creado, mensaje: r.message, link: r.link, cuando: new Date().toISOString(), ...(marca && { deshacer: r.deshacer, ...marca }) })
+    const movio: Paso['movio'] = []
+    if (marca) for (const x of enPie) { const sello = await selloDe(x.deshacer!); if (sello !== x.sello) movio.push({ id: x.id, sello }) }
+    lote = pon(lote, id, { estado: 'hecho', creado: r.creado, mensaje: r.message, link: r.link, cuando: new Date().toISOString(), ...(marca && { deshacer: r.deshacer, ...marca }), ...(movio.length && { movio }) })
     await cuenta(lote, id)
     apunta()
     try { alGuardar?.(lote.pasos.find((x) => x.id === id)!, r) } catch { /* un aviso que falla no detiene lo demás */ }
@@ -650,7 +696,16 @@ const abonosDe = (ventaId: string) => db.payment.where({ transactionId: ventaId 
 async function selloDe(d: Deshacer): Promise<string> {
   if (d.como === 'abono') return (await db.payment.where('batchId').equals(d.batchId).filter((p) => !p.deletedAt).toArray()).map((p) => `${p.id}|${p.updatedAt}|${p.amountCents}`).sort().join()
   if (d.como === 'papelera') return 'papelera'
-  const r = (await db.table(d.como === 'cita' ? 'appointment' : TABLA[d.tipo]).get(d.id)) as { deletedAt?: string; updatedAt: string; rev?: number; edits?: string[] } | undefined
+  if (d.como === 'abono_antes') return selloDe({ como: 'abono', batchId: d.batchId })
+  if (d.como === 'turno' || d.como === 'raya') {
+    const r = d.como === 'turno' ? await db.doc.get(d.id) : await db.txn.get(d.expenseId)
+    return r && !r.deletedAt ? r.updatedAt : ''
+  }
+  if (d.como === 'nota' || d.como === 'compras') {
+    const filas = await db.doc.bulkGet(d.como === 'nota' ? [d.id] : d.ids), quitadas = d.como === 'compras' && d.que === 'quitadas'
+    return filas.every((x) => x && !!x.deletedAt === quitadas) ? filas.map((x) => `${x!.id}|${x!.updatedAt}`).join() : ''
+  }
+  const r = (await db.table(TABLA[d.como === 'borrar' ? d.tipo : d.como]).get(d.id)) as { deletedAt?: string; updatedAt: string; rev?: number; edits?: string[] } | undefined
   if (!r || r.deletedAt) return ''
   return d.como === 'cita' ? `${r.rev ?? 0}` : [r.updatedAt, r.rev ?? 0, r.edits?.at(-1) ?? ''].join('|')
 }
@@ -660,7 +715,21 @@ async function marcaDe(d: Deshacer): Promise<Pick<Paso, 'sello' | 'anticipo'> | 
   return sello ? { sello, ...(anticipo && { anticipo }) } : undefined
 }
 
-const permisoDe = (d: Deshacer): Permission | 'owner' | undefined => (d.como === 'abono' ? 'void' : d.como === 'papelera' ? 'owner' : d.como === 'cita' ? undefined : d.tipo === 'venta' || d.tipo === 'gasto' ? 'void' : d.tipo === 'cliente' ? 'owner' : undefined)
+/** Los pasos ya guardados, entre esos, cuyo registro sigue tal como quedó. */
+async function sinTocar(pasos: Paso[]): Promise<Paso[]> {
+  const van = pasos.filter((p) => p.estado === 'hecho' && p.deshacer && p.sello)
+  const hoy = await Promise.all(van.map((p) => selloDe(p.deshacer!).catch(() => '')))
+  return van.filter((p, i) => hoy[i] === p.sello)
+}
+
+function permisoDe(d: Deshacer): Permission | 'owner' | undefined {
+  switch (d.como) {
+    case 'abono': case 'abono_antes': case 'venta': case 'gasto': return 'void'
+    case 'papelera': case 'turno': case 'raya': return 'owner'
+    case 'borrar': return d.tipo === 'venta' || d.tipo === 'gasto' ? 'void' : d.tipo === 'cliente' ? 'owner' : undefined
+    default: return undefined
+  }
+}
 
 /** El cliente de un paso, sin «Cliente:» ni si es nuevo. */
 const clienteDe = (p: Paso) => /^Cliente(?: nuevo)?: (.*?)(?: \(nuevo, el del paso \d+\))?$/.exec(p.lineas.find((x) => x.startsWith('Cliente')) ?? '')?.[1]
@@ -676,29 +745,78 @@ export function nombreDePaso(p: Paso): string {
 }
 /** Lo que se lee de un paso ya guardado. A una cita o cotización se le agrega cuál es: dos iguales no se distinguirían. */
 export function dichoDePaso(p: Paso): string {
+  // De algo que ya existía se dice qué cambió o qué se borró: su primer renglón es como estaba antes.
+  if (p.mensaje && esTurno(p.action)) return p.mensaje
+  if (p.mensaje && esRegistro(p.action)) {
+    const que = p.action.type === 'recuperar' ? [] : p.action.type === 'borrar' ? p.lineas.slice(0, 1) : p.lineas.slice(1).filter((x) => /: de /.test(x))
+    return que.length ? `${p.mensaje.replace(/\.$/, '')}: ${que.join('; ').replace(/\.$/, '')}.` : p.mensaje
+  }
   const cual = p.creado?.tipo === 'cita' ? [p.lineas[0], clienteDe(p)] : p.creado?.tipo === 'cotizacion' ? [clienteDe(p), p.lineas.find((x) => x.startsWith('Título: '))?.slice(8)] : []
   const mas = cual.filter(Boolean).join(', ')
   return !p.mensaje ? nombreDePaso(p) : mas ? `${p.mensaje.replace(/\.$/, '')}: ${mas.replace(/\.$/, '')}.` : p.mensaje
 }
 const aTiempo = (p: Paso, ahora: number) => !!p.cuando && ahora - Date.parse(p.cuando) <= HORAS_DESHACER * 3_600_000
 
+/** Lo guardado, de lo último a lo primero: la tarjeta 2 se pudo confirmar antes que la 1. */
+const delUltimo = (l: Lote) => l.pasos.filter((p) => p.estado === 'hecho').reverse().sort((a, b) => (b.cuando ?? '').localeCompare(a.cuando ?? ''))
+
 /** Lo que se quitaría y lo que no tiene vuelta, para enseñarlo antes de deshacer. En el orden en que se va a hacer. */
 export function porDeshacer(l: Lote, ahora = Date.now()): { si: Paso[]; no: Paso[] } {
-  const hechos = l.pasos.filter((p) => p.estado === 'hecho').reverse()
+  const hechos = delUltimo(l)
   const se = (p: Paso) => !!p.deshacer && aTiempo(p, ahora)
   return { si: hechos.filter(se), no: hechos.filter((p) => !se(p)) }
 }
 
-async function regresa(p: Paso, business: Business) {
+/** Deshacer puede dejar el mismo registro con otro id (una copia de la Papelera, un abono anotado de nuevo): cuál era y cuál es. */
+type Cambio = [de: string, a: string]
+const TABLA_DE = { quote: 'quote', contact: 'contact', product: 'product', appointment: 'appointment', doc: 'doc', txn: 'txn' } as const satisfies Record<TrashKind, string>
+async function copiaDe(tabla: string, businessId: string, ids: string[]): Promise<Cambio[]> {
+  const copias = (await db.table(tabla).filter((x: { businessId: string; restoredFrom?: string; deletedAt?: string }) => x.businessId === businessId && !x.deletedAt && !!x.restoredFrom && ids.includes(x.restoredFrom)).toArray()) as { id: string; restoredFrom: string }[]
+  return copias.map((x) => [x.restoredFrom, x.id])
+}
+
+async function regresa(p: Paso, business: Business): Promise<Cambio[]> {
   const d = p.deshacer!
-  if (d.como === 'papelera') { await restoreTrash(business.id, d.tipo, d.id); return }
+  if (d.como === 'papelera') { await restoreTrash(business.id, d.tipo, d.id); return copiaDe(TABLA_DE[d.tipo], business.id, [d.id]) }
+  if (d.como === 'abono_antes') {
+    const id = await db.transaction('rw', db.tables, async () => { await sigueIgual(p); return replacePayment(d.batchId, d.antes) })
+    // Al corregirlo ya había cambiado de número una vez: los pasos de antes conocen el primero.
+    return [[d.batchId, id], ...(d.era ? [[d.era, id] as Cambio] : [])]
+  }
+  await quitaODevuelve(p, d, business)
+  return d.como === 'compras' && d.que === 'quitadas' ? copiaDe('doc', business.id, d.ids) : []
+}
+async function sigueIgual(p: Paso) {
+  const hoy = await selloDe(p.deshacer!)
+  if (!hoy) throw new Error('ya no está')
+  if (hoy !== p.sello) throw new Error('alguien lo cambió después')
+}
+async function quitaODevuelve(p: Paso, d: Exclude<Deshacer, { como: 'papelera' | 'abono_antes' }>, business: Business) {
   // Revisar y quitar van juntos: entre una cosa y otra no se cuela un cambio.
   await db.transaction('rw', db.tables, async () => {
-    const hoy = await selloDe(d)
-    if (!hoy) throw new Error('ya no está')
-    if (hoy !== p.sello) throw new Error('alguien lo cambió después')
+    await sigueIgual(p)
     if (d.como === 'abono') return voidPayment(d.batchId)
     if (d.como === 'cita') { await updateAppointment(d.id, d.antes); return }
+    if (d.como === 'venta') { await updateSale(d.id, d.antes); return }
+    if (d.como === 'gasto') { await updateExpense(d.id, d.antes); return }
+    if (d.como === 'cotizacion') { await updateQuote(d.id, d.antes); return }
+    if (d.como === 'raya') return undoWorkerPay(business.id, d.expenseId)
+    if (d.como === 'turno') {
+      if (d.antes) { await saveShift(business.id, d.antes); return }
+      if ((await listShifts(business.id)).find((x) => x.id === d.id)?.paidAt) throw new Error('ese turno ya está pagado')
+      return removeShift(business.id, d.id)
+    }
+    if (d.como === 'nota') {
+      if (!d.antes) return removeNote(business.id, d.id)
+      await saveNote(business.id, { ...d.antes, id: d.id })
+      return refreshSheet(business.id, d.id)
+    }
+    if (d.como === 'compras') {
+      if (d.que === 'apuntadas') return removeShop(d.ids)
+      if (d.que === 'quitadas') return restoreShop(business.id, d.ids)
+      for (const x of d.antes ?? []) await changeShop([x.id], { done: x.done, noExpense: x.noExpense })
+      return
+    }
     switch (d.tipo) {
       case 'cita': return removeAppointment(d.id)
       case 'cotizacion': return deleteQuote(d.id)
@@ -730,15 +848,27 @@ export function deshacer(l: Lote, b: Business, actor: Actor, ahora = Date.now())
     if (l.businessId !== b.id) throw new Error('Esto se pidió en otro negocio.')
     let lote = alDia(l)
     const hechos: string[] = [], no: string[] = []
-    for (const p of lote.pasos.filter((x) => x.estado === 'hecho').reverse()) {
-      const nombre = nombreDePaso(p)
+    const orden = delUltimo(lote).map((x) => x.id)
+    for (const [i, id] of orden.entries()) {
+      const antes = orden.slice(i + 1)
+      const p = lote.pasos.find((x) => x.id === id)!, nombre = nombreDePaso(p)
       try {
         if (!p.deshacer) throw new Error('no se puede deshacer desde aquí')
         if (!aTiempo(p, ahora)) throw new Error(`ya pasaron más de ${HORAS_DESHACER} horas`)
         const falta = permisoDe(p.deshacer), quienes = [actor, await revisaQuien(b, actor)]
         if (falta && quienes.some((q) => (falta === 'owner' ? q.role !== 'owner' : !can(q, falta)))) throw new Error('no tienes permiso para borrarlo')
-        await regresa(p, b)
+        // Los de antes que siguen bien, y los que solo cambió este: al quitarlo vuelven a estar como se guardaron.
+        const bien = (await sinTocar(lote.pasos.filter((x) => antes.includes(x.id)))).map((x) => x.id)
+        for (const m of p.movio ?? []) { const x = lote.pasos.find((y) => y.id === m.id && antes.includes(y.id)); if (x?.estado === 'hecho' && x.deshacer && (await selloDe(x.deshacer)) === m.sello) bien.push(x.id) }
+        const cambios = await regresa(p, b)
         lote = pon(lote, p.id, { estado: 'quitado', deshecho: true })
+        for (const x of lote.pasos.filter((y) => y.estado === 'hecho' && y.deshacer)) {
+          // Un id es único: donde aparezca (su registro, su cliente, su anticipo) es ese.
+          const { deshacer, creado, anticipo, link } = x, era = JSON.stringify({ deshacer, creado, anticipo, link })
+          const hoy = JSON.parse(cambios.reduce((s, [de, a]) => s.replaceAll(de, a), era)) as Pick<Paso, 'deshacer' | 'creado' | 'anticipo' | 'link'>
+          const sello = bien.includes(x.id) ? await selloDe(hoy.deshacer!) : x.sello
+          if (JSON.stringify(hoy) !== era || sello !== x.sello) lote = pon(lote, x.id, { ...hoy, sello })
+        }
         await cuenta(lote, p.id)
         hechos.push(nombre)
       } catch (e) { no.push(`${nombre} — ${mensajeDe(e).replace(/^\p{Lu}(?=\p{Ll})/u, (x) => x.toLowerCase())}`) }

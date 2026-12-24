@@ -78,8 +78,8 @@ export type ExpenseInput = {
   ownerPay?: boolean
 }
 
-const ORDER_LOCKED = 'Esta venta viene de un pedido: cancela o cambia el pedido desde Pedidos'
-const INVOICE_LOCKED = 'Esta venta tiene factura: primero cancélala'
+export const ORDER_LOCKED = 'Esta venta viene de un pedido: cancela o cambia el pedido desde Pedidos'
+export const INVOICE_LOCKED = 'Esta venta tiene factura: primero cancélala'
 
 /** Con factura timbrada (de verdad y sin cancelar) la venta ya no se cambia ni se borra: el SAT tiene esos datos. */
 export const invoiceLocked = (t: Pick<Transaction, 'invoice'>) => !!t.invoice && !t.invoice.test && !t.invoice.canceled
@@ -124,7 +124,7 @@ function creditFields(input: { credit?: boolean; dueDate?: string; contactId?: s
 }
 
 /** Con abonos ya registrados no se puede cambiar lo que los sostiene. */
-async function guardPaid(old: Transaction, next: { amountCents: number; status: Transaction['status']; contactId?: string }) {
+export async function guardPaid(old: Transaction, next: { amountCents: number; status: Transaction['status']; contactId?: string }) {
   const rows = await db.payment.where({ transactionId: old.id }).filter((p) => !p.deletedAt).toArray()
   if (rows.length === 0) return
   if (next.status !== old.status) throw new Error('Ya tiene abonos: no se puede cambiar entre contado y fiado')
@@ -372,7 +372,7 @@ export async function voidTransaction(id: string): Promise<void> {
   await voidLinkedTransaction(id)
 }
 
-const PURCHASE_LOCKED = 'Este gasto viene de una compra: anúlala desde Compras y vuelve a registrarla'
+export const PURCHASE_LOCKED = 'Este gasto viene de una compra: anúlala desde Compras y vuelve a registrarla'
 
 /**
  * Igual que `voidTransaction` pero sin los candados de origen: la usan quienes crearon el movimiento (compras, pedidos,

@@ -288,6 +288,12 @@ describe('herramientas e instrucciones', () => {
     expect(nombres(['expenses'])).toContain('proponer_gasto')
     expect(nombres(['expenses', 'balance', 'inventory', 'void'])).not.toContain('proponer_precio_linea')
   })
+  it('a una app de antes no se le ofrecen pantallas que no tiene, y su hilo es otro', async () => {
+    const de = (nuevas?: boolean) => (toolsV2(['owner'], nuevas).find((t) => t.name === 'abrir_pantalla')!.input_schema.properties as Record<string, { enum: string[] }>).pantalla.enum
+    expect(de()).toEqual(expect.arrayContaining(['papelera', 'horas', 'inicio']))
+    expect(de(false)).toContain('mi_calendario'); expect(de(false)).not.toContain('papelera'); expect(de(false)).not.toContain('horas')
+    expect((await pide({ pantallas: 1 })).body.pv).not.toBe(await pvDe())
+  })
   it('completa lo obligatorio que faltó, no lo opcional, y no toca lo que mandó Claude', () => {
     const input = Object.freeze({ monto: 500 })
     expect(completar('proponer_gasto', input)).toEqual({ concepto: '', monto: 500, categoria: '', proveedor: '', proveedor_id: '', pago: 'contado', metodo: 'efectivo' })
@@ -296,6 +302,23 @@ describe('herramientas e instrucciones', () => {
     expect(completar('proponer_cita', {})).not.toHaveProperty('avisos_minutos')
     expect(completar('listar', { que: 'citas' })).toEqual({ que: 'citas', estado: '', desde: '', hasta: '', texto: '', limite: 0 })
     expect(completar('buscar', null)).toEqual({ texto: '', tipos: [], limite: 0 })
+  })
+  it('las notas y la lista por comprar ya se pueden, también sin permisos', () => {
+    expect(SYSTEM_V2).not.toMatch(/Todavía no puedes/)
+    for (const x of ['proponer_nota', 'proponer_agregar_nota', 'proponer_compras', 'proponer_marcar_compras']) expect(nombres([])).toContain(x)
+    expect(toolsFor(true, true).map((t) => t.name).filter((x) => /nota|compras/.test(x))).toEqual([])
+  })
+  it('lo ya guardado se cambia según el permiso de su pantalla, y qué se borra nunca se supone', () => {
+    const libres = ['proponer_cambiar_cita', 'proponer_cambiar_cotizacion', 'proponer_borrar'], dueno = ['proponer_recuperar', 'proponer_asistencia', 'proponer_pago_semana']
+    for (const x of libres) expect(nombres([])).toContain(x)
+    for (const x of ['proponer_corregir_venta', 'proponer_corregir_gasto', 'proponer_corregir_abono', ...dueno]) expect(nombres([])).not.toContain(x)
+    expect(nombres(['void'])).toEqual(expect.arrayContaining(['proponer_corregir_venta', 'proponer_corregir_abono']))
+    for (const x of dueno) { expect(nombres(['expenses', 'balance', 'inventory', 'void'])).not.toContain(x); expect(nombres(['owner'])).toContain(x) }
+    expect(completar('proponer_corregir_venta', { venta: 'Lupita', monto: 900 })).toEqual({ venta: 'Lupita', venta_id: '', monto: 900, concepto: '', fecha: '', metodo: '', cliente: '', cliente_id: '', pago: '', vence: '' })
+    expect(completar('proponer_corregir_gasto', {})).toMatchObject({ monto: -1, metodo: '', pago: '' })
+    expect(completar('proponer_cambiar_cita', {})).not.toHaveProperty('avisos_minutos')
+    expect(completar('proponer_borrar', { cual: 'Lupita' })).toEqual({ cual: 'Lupita', id: '' })
+    expect(completar('proponer_asistencia', { trabajador: 'Beto' })).not.toHaveProperty('que')
   })
   it('las instrucciones solo nombran herramientas que existen', () => {
     const dichas = SYSTEM_V2.match(/\b(proponer|cambiar|quitar|cotizar|abrir|borrar|editar|recuperar|deshacer)_[a-z_]+/g)!

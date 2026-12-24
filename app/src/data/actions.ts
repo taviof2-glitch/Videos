@@ -3,23 +3,28 @@ import { passToJob } from './accept'
 import { addChange } from './changes'
 import { comoSeLiquida, settleJob } from './settle'
 import { ensureCategory, listCategories } from './categories'
-import { checkPhone, createContact, listContacts, updateContact } from './contacts'
+import { avisosDeCita, avisosDichos, busca, cents, contactos, METHOD, MONTO_GRANDE, nombreDeNota, obraDe, phone, pregunta, type Armada, type Metodo, type Prepared } from './actionKit'
+import { armarRegistro, esRegistro, permisosDeRegistro, REGISTRO_TYPES, type RegistroAction } from './registros'
+import { armarTurno, esTurno, TURNO_TYPES, type TurnoAction } from './turnos'
+import { checkPhone, createContact, updateContact } from './contacts'
 import { addDays, cuando, dayKey, formatDay, formatDayLong, isValidDayKey } from './dates'
 import { addPayment, contactBalance } from './debts'
 import { listFixed, payFixed } from './fixed'
-import { listJobs, mutateJob, setJobPaid, setJobStage, STAGE_LABEL, type JobItem } from './jobs'
+import { mutateJob, setJobPaid, setJobStage, STAGE_LABEL } from './jobs'
 import { formatMoney } from './money'
 import { roundQty } from './quantity'
 import { createProduct, listProducts, updateProduct } from './products'
 import { createQuote, listQuotes, setQuoteStatus } from './quotes'
 import { createExpense } from './transactions'
-import { conDicho, mismoNombre, NUEVO, porId, quien, resolver, resolverCon, resolverObra, type Hallado } from './resolve'
+import { planAppend, planNote, savePlan, type NotePlan } from './apuntes'
+import { noteSign } from './noteMerge'
+import { getNote, listNotes, noteDetail, noteMatches, noteTitle, type Note, type NoteRow } from './notes'
+import { addShop, alike, changeShop, listShop, pendingShop, readShop, removeShop, splitLines, tickShop, type ShopLine } from './shoppingNotes'
+import { conDicho, mismoNombre, NUEVO, porId, quien, resolver, resolverCon, resolverTodos, type Hallado } from './resolve'
 import { can, currentActor, type Actor, type Permission } from './team'
-import type { TrashKind } from './trash'
-import type { AppointmentKind, Business, JobStage, PaymentMethod, QuoteJob } from './types'
-import { alarmsOf, avisosPorSonar, avisosTexto, createAppointment, formatTime, KIND_LABEL, kindLabel, setAppointmentDone, yaPaso, type AppointmentInput } from './agenda'
+import type { AppointmentKind, Business, JobStage, QuoteJob } from './types'
+import { createAppointment, formatTime, KIND_LABEL, kindLabel, setAppointmentDone } from './agenda'
 import { db } from './db'
-import { MAX_ALARMS } from './ics'
 import { adjustMaterial, listMaterials, saveMaterial, UNITS } from './materials'
 import { addOffcut } from './offcuts'
 import { saveMonthGoal } from './cashcut'
@@ -28,10 +33,9 @@ import { whatsappLink } from './reminder'
 import { sobrasText } from './avisoSobrantes'
 import { autoUseOnCut, cutNote } from './materialUse'
 
-type Metodo = 'efectivo' | 'transferencia' | 'tarjeta' | 'otro'
-const METHOD: Record<Metodo, PaymentMethod> = { efectivo: 'cash', transferencia: 'transfer', tarjeta: 'card', otro: 'other' }
-
 export type AppAction =
+  | RegistroAction
+  | TurnoAction
   | { type: 'gasto'; concepto: string; monto: number; categoria: string; proveedor: string; proveedor_id: string; pago: 'contado' | 'credito'; metodo: Metodo; /** Día en que se pagó; sin él, hoy. */ fecha?: string; /** La obra para la que se compró. */ obra?: string }
   | { type: 'abono'; nombre: string; contacto_id: string; de: 'cliente' | 'proveedor'; monto: number; metodo: Metodo; fecha?: string }
   | { type: 'cotizacion'; cliente: string; cliente_id: string; telefono: string; titulo: string; lineas: { nombre: string; producto_id: string; cantidad: number; precio: number }[]; anticipo: number; iva: boolean; vigencia_dias: number }
@@ -48,59 +52,18 @@ export type AppAction =
   | { type: 'pago_taller'; nombre: string; monto: number; metodo: Metodo }
   | { type: 'producto'; nombre: string; producto_id: string; precio: number; costo: number; existencias: number; sobre_pedido: '' | 'si' | 'no'; descripcion: string }
   | { type: 'contacto'; nombre: string; contacto_id: string; tipo: 'cliente' | 'proveedor'; telefono: string }
+  | { type: 'nota'; /** Como se dictó: las medidas se entienden solas. */ texto: string; cliente: string; cliente_id: string; direccion: string; cita_id: string; /** Se queda como texto aunque traiga números. */ libre: boolean }
+  | { type: 'agregar_nota'; nota: string; nota_id: string; texto: string }
+  | { type: 'compras'; renglones: string[]; obra: string; proveedor: string; proveedor_id: string }
+  | { type: 'marcar_compras'; que: 'comprado' | 'falta' | 'quitar'; /** Id o palabras de cada renglón. */ cuales: string[]; /** Su gasto se anota por otro lado: ya no se pregunta por él. */ gasto_aparte: boolean }
 
-export const ACTION_TYPES = ['gasto', 'abono', 'cotizacion', 'estado_cotizacion', 'obra', 'pago_taller', 'producto', 'contacto', 'cita', 'estado_cita', 'material', 'retazo', 'mensaje', 'abrir_pantalla', 'meta_mes', 'precio_linea']
+export const ACTION_TYPES = ['gasto', 'abono', 'cotizacion', 'estado_cotizacion', 'obra', 'pago_taller', 'producto', 'contacto', 'cita', 'estado_cita', 'material', 'retazo', 'mensaje', 'abrir_pantalla', 'meta_mes', 'precio_linea', 'nota', 'agregar_nota', 'compras', 'marcar_compras', ...REGISTRO_TYPES, ...TURNO_TYPES]
 
 /** Pantallas a las que el asistente puede llevar. */
-export const SCREENS: Record<string, [string, string]> = { inicio: ['/', 'Inicio'], agenda: ['/agenda', 'Agenda'], obras: ['/obras', 'Obras'], cotizaciones: ['/cotizaciones', 'Cotizaciones'], cotizador: ['/cotizador', 'Cotizador'], material: ['/material', 'Material del taller'], campanas: ['/campanas', 'Campañas'], galeria: ['/galeria', 'Galería'], corte: ['/corte', 'Corte de caja'], estadisticas: ['/estadisticas', 'Estadísticas'], pedidos: ['/pedidos', 'Pedidos'], clientes: ['/clientes', 'Clientes'], proveedores: ['/proveedores', 'Proveedores'], inventario: ['/inventario', 'Inventario'], compras: ['/compras', 'Compras'], pagos: ['/pagos', 'Pagos fijos'], deudas: ['/deudas', 'Deudas'], negocio: ['/negocio', 'Datos del negocio'], mas: ['/mas', 'Más'], catalogo: ['/catalogo', 'Catálogo'], balance: ['/balance', 'Balance'], cuenta: ['/cuenta', 'Cuenta y nube'], plan: ['/plan', 'Plan de la semana'], buscar: ['/buscar', 'Buscar'], material_necesario: ['/material-necesario', 'Qué comprar para las obras'], herramientas: ['/herramientas', 'Herramientas'], casa: ['/casa', 'Cotizar una casa'], disenar: ['/disenar', 'Diseñar en 3D'], cocina3d: ['/cocina-3d', 'Cocina en 3D'], cortes: ['/cortes', 'Despiece'], notas: ['/notas', 'Notas'], mi_calendario: ['/mi-calendario', 'Mi calendario'], plano: ['/plano', 'Plano del cuarto'], plano_casa: ['/plano-casa', 'Plano de toda la casa'], mi_dinero: ['/mi-dinero', 'Mi dinero'] }
-
-/** `job`: la obra que se movió o entró al taller, para avisar al equipo. */
-export type JobChange = { customer: string; title: string; stageLabel: string; isNew?: boolean }
-export type Tipo = 'cliente' | 'proveedor' | 'cita' | 'obra' | 'cotizacion' | 'venta' | 'gasto' | 'abono' | 'producto' | 'material' | 'pedido' | 'trabajador'
-/** Cómo se quita lo que se acaba de guardar. */
-export type Deshacer =
-  | { como: 'borrar'; tipo: 'cita' | 'venta' | 'gasto' | 'cotizacion' | 'cliente'; id: string }
-  | { como: 'papelera'; tipo: TrashKind; id: string }
-  | { como: 'abono'; batchId: string }
-  | { como: 'cita'; id: string; antes: AppointmentInput; rev: number }
-
-export interface Resultado {
-  message: string
-  link?: string
-  job?: JobChange
-  payment?: { contactId: string; cents: number }
-  creado?: { tipo: Tipo; id: string }
-  deshacer?: Deshacer
-  /** La cita que se puede agregar al calendario del teléfono. */
-  calendario?: { citaId: string }
-}
-
-/** Lo que se muestra para confirmar y la función que lo hace. */
-export interface Prepared {
-  title: string
-  lines: string[]
-  /** En vez de confirmar, un botón que abre WhatsApp o una pantalla. */
-  open?: { href: string; label: string; external: boolean }
-  permiso?: Permission | 'owner'
-  /** Borra algo: la tarjeta va en rojo. */
-  peligro?: { recuperable: boolean; arrastra: string[] }
-  /** Nunca se confirma por voz. */
-  soloDedo?: boolean
-  /** Hay más de uno que puede ser: se pone el `id` escogido en ese `campo` de la acción y se vuelve a preparar. */
-  escoger?: { campo: string; opciones: { id: string; label: string }[] }
-  run: () => Promise<Resultado>
-}
-
-/** `huella`: a quién y cuánto toca. Si al confirmar ya no es la misma, no se guarda. */
-type Armada = Omit<Prepared, 'permiso'> & { huella: string }
+export const SCREENS: Record<string, [string, string]> = { inicio: ['/', 'Inicio'], agenda: ['/agenda', 'Agenda'], obras: ['/obras', 'Obras'], cotizaciones: ['/cotizaciones', 'Cotizaciones'], cotizador: ['/cotizador', 'Cotizador'], material: ['/material', 'Material del taller'], campanas: ['/campanas', 'Campañas'], galeria: ['/galeria', 'Galería'], corte: ['/corte', 'Corte de caja'], estadisticas: ['/estadisticas', 'Estadísticas'], pedidos: ['/pedidos', 'Pedidos'], clientes: ['/clientes', 'Clientes'], proveedores: ['/proveedores', 'Proveedores'], inventario: ['/inventario', 'Inventario'], compras: ['/compras', 'Compras'], pagos: ['/pagos', 'Pagos fijos'], deudas: ['/deudas', 'Deudas'], negocio: ['/negocio', 'Datos del negocio'], mas: ['/mas', 'Más'], catalogo: ['/catalogo', 'Catálogo'], balance: ['/balance', 'Balance'], cuenta: ['/cuenta', 'Cuenta y nube'], plan: ['/plan', 'Plan de la semana'], buscar: ['/buscar', 'Buscar'], material_necesario: ['/material-necesario', 'Qué comprar para las obras'], herramientas: ['/herramientas', 'Herramientas'], casa: ['/casa', 'Cotizar una casa'], disenar: ['/disenar', 'Diseñar en 3D'], cocina3d: ['/cocina-3d', 'Cocina en 3D'], cortes: ['/cortes', 'Despiece'], notas: ['/notas', 'Notas'], mi_calendario: ['/mi-calendario', 'Mi calendario'], plano: ['/plano', 'Plano del cuarto'], plano_casa: ['/plano-casa', 'Plano de toda la casa'], mi_dinero: ['/mi-dinero', 'Mi dinero'], papelera: ['/papelera', 'Papelera'], horas: ['/horas', 'Horas del equipo'] }
 
 const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').trim().toLowerCase()
-const cents = (pesos: number) => Math.round(Math.max(0, pesos) * 100)
-const phone = (s: string) => s.replace(/[^\d+]/g, '')
-
-/** Desde este monto se confirma con el dedo. */
-const MONTO_GRANDE = 500_000
-const MAX_OPCIONES = 8
+export type { Deshacer, JobChange, Prepared, Resultado, Tipo } from './actionKit'
 
 const NO_PUEDES: Record<Permission | 'owner', string> = {
   balance: 'ver ni cambiar los costos y la meta del negocio', expenses: 'registrar gastos ni ver proveedores', inventory: 'cambiar productos ni material',
@@ -117,42 +80,41 @@ function permisos(a: AppAction): (Permission | 'owner')[] {
     case 'producto': case 'material': case 'retazo': return ['inventory']
     case 'meta_mes': return ['balance']
     case 'precio_linea': return ['owner']
-    default: return []
+    default: return esRegistro(a) ? permisosDeRegistro(a) : esTurno(a) ? ['owner'] : []
   }
 }
 
 function revisaPermiso(a: AppAction, actor: Actor | null) {
   if (!actor) throw new Error('Primero entra con tu PIN.')
   const falta = permisos(a).find((p) => (p === 'owner' ? actor.role !== 'owner' : !can(actor, p)))
-  if (falta) throw new Error(`No tienes permiso para ${NO_PUEDES[falta]}. Pídeselo al dueño.`)
+  if (falta) throw new Error(`No tienes permiso para ${falta !== 'owner' ? NO_PUEDES[falta] : a.type === 'recuperar' ? 'abrir la Papelera' : esTurno(a) ? 'ver ni cambiar las horas y pagos del equipo' : NO_PUEDES.owner}. Pídeselo al dueño.`)
 }
-
-const contactos = (business: Business, type: 'customer' | 'supplier') => listContacts(business.id, type)
-const busca = <T extends { id: string; name: string }>(id: string, texto: string, lista: T[]): Hallado<T> => (id === NUEVO ? { ok: 'ninguno' } : resolverCon(id, texto, lista))
 
 /** ¿Es ese y no otro que se parece? Por su id, o porque se llama igual. */
 const seguro = (id: string, dicho: string, x: { id: string; name: string }) => porId(id, [x]).ok === 'uno' || mismoNombre(dicho, x.name)
 
-/** Tarjeta para escoger entre varios. `nuevo`: también puede ser alguien o algo que no está. */
-function pregunta(dicho: string, campo: string, todas: { id: string; label: string }[], nuevo = false): Armada {
-  const opciones = todas.slice(0, MAX_OPCIONES)
-  const mas = todas.length - opciones.length
-  if (nuevo) opciones.push({ id: NUEVO, label: `Es nuevo: ${dicho.trim()}` })
+const enUno = (s: string) => s.trim().replace(/\s*\n\s*/g, ' / ')
+/** Lo que se va a anotar en una nota que ya existe: cómo está, qué cambia y qué se agrega. */
+function tarjetaDeNota(business: Business, p: NotePlan & { base: Note }, texto: string, mas: string[] = []): Armada {
+  const hoy = noteDetail(p.base) || p.base.text.trim().split('\n').at(-1)!
   return {
-    title: `¿Cuál es «${dicho.trim()}»?`, lines: [...opciones.map((o) => o.label), ...(mas > 0 ? [`Y ${mas} más: dímelo con el nombre completo.`] : [])], huella: '?', escoger: { campo, opciones },
-    run: async () => { throw new Error('Hay más de uno: dime cuál es, con su nombre completo.') },
+    title: 'Agregar a una nota', lines: [`Nota: ${noteTitle(p.base)}`, ...mas, hoy ? `Ahora dice: ${enUno(hoy)}` : 'Ahora está vacía', ...p.measures.map((x) => `Queda: ${x}`), `Se escribe al final: «${enUno(texto)}»`, ...p.warnings.map((x) => `Revisa: ${x}`)],
+    // Corregir una medida ya anotada también se ve antes: con ella se corta.
+    huella: p.base.id, visto: noteSign(p.base), ...((p.warnings.length > 0 || p.corrects) && { soloDedo: true }),
+    run: async () => {
+      const n = await savePlan(business.id, p), { createdAt: _c, updatedAt: _u, ...antes } = p.base as NoteRow
+      return { message: `Se agregó a la nota «${noteTitle(n)}».`, link: `/notas/${n.id}`, creado: { tipo: 'nota', id: n.id }, deshacer: { como: 'nota', id: n.id, antes } }
+    },
   }
 }
 
-async function obraDe(business: Business, ref: string) {
-  const [jobs, clientes] = await Promise.all([listJobs(business.id), contactos(business, 'customer')])
-  const names = new Map(clientes.map((c) => [c.id, c.name]))
-  const label = (j: JobItem) => `${names.get(j.contactId ?? '') ?? 'Cliente'} · ${j.title} · ${j.folio}`
-  const h = resolverObra(ref, jobs, names)
-  if (h.ok === 'ninguno') throw new Error(ref.trim() ? `No encontré la obra «${ref.trim()}».` : 'Dime de qué obra: el cliente o el número.')
-  // Las que siguen en el taller, primero.
-  const varias = h.ok === 'varios' ? [...h.items].sort((x, y) => Number(x.job.stage === 'liquidado') - Number(y.job.stage === 'liquidado')).map((j) => ({ id: j.id, label: `${label(j)} · ${STAGE_LABEL[j.job.stage]}` })) : undefined
-  return { job: h.ok === 'uno' ? h.item : undefined, varias, names, label }
+/** Un renglón de la lista para distinguirlo de otro igual. */
+const renglonDe = (l: ShopLine) => [l.text, l.supplier, l.done && 'ya comprado'].filter(Boolean).join(' · ')
+/** Cuál renglón de la lista es. «Las pijas» encuentra «10 pijas de 2 pulgadas»; «diez pijas», también. */
+function hallaCompra(dicho: string, lista: ShopLine[]): Hallado<ShopLine> {
+  const todas = lista.map((l) => ({ id: l.id, name: l.text, l })), corto = readShop(dicho).name
+  const tal = resolver(dicho, todas), h = tal.ok === 'ninguno' ? resolver(corto, todas) : tal
+  return h.ok === 'ninguno' ? h : h.ok === 'uno' ? { ok: 'uno', item: h.item.l } : { ok: 'varios', items: h.items.map((x) => x.l) }
 }
 
 /**
@@ -376,25 +338,111 @@ async function armar(business: Business, a: AppAction, actor: Actor | null): Pro
       const nuevo = !contact && !!dicho && (!recuerda || a.cliente_id === NUEVO)
       const titulo = recuerda && !contact && !nuevo && dicho && !norm(a.titulo).includes(norm(dicho)) ? [a.titulo.trim(), dicho].filter(Boolean).join(' · ') : a.titulo.trim()
       if (recuerda && !titulo && !contact && !nuevo) throw new Error('Dime qué quieres recordar.')
-      const alarms = Array.isArray(a.avisos_minutos) ? [...new Set(a.avisos_minutos)].sort((x, y) => y - x) : undefined
-      if (alarms?.some((m) => !Number.isInteger(m) || m < 0 || m > 28 * 1440)) throw new Error('No entendí cuándo avisarte.')
-      if (alarms && alarms.length > MAX_ALARMS) throw new Error(`Son máximo ${MAX_ALARMS} avisos por cita.`)
+      const alarms = avisosDichos(a.avisos_minutos)
       // Una alarma de algo que ya pasó no suena: se avisa, por si la fecha se entendió mal.
-      const hora = a.hora.trim() || undefined, avisos = alarmsOf({ kind: a.tipo, time: hora, alarms }), momento = { date: a.fecha, time: hora }
-      const paso = !yaPaso(momento, business.timezone) ? '' : a.fecha < today ? 'esa fecha' : 'esa hora'
-      // Lo mismo con cada aviso: «hoy», sin hora, avisaría a las 8:00, que quizá ya quedaron atrás.
-      const suenan = avisosPorSonar(avisos, momento, business.timezone), tarde = avisos.filter((m) => !suenan.includes(m)), ninguno = !paso && !!tarde.length && !suenan.length
-      const lineaAvisos = ninguno ? `Ojo: no va a sonar ningún aviso, ya pasó su hora (${avisosTexto(tarde, hora)}). Dime a qué hora avisarte.`
-        : suenan.length ? `Avisos al agregarla a tu calendario: ${avisosTexto(suenan, hora)}${tarde.length ? `. Ya no alcanza a sonar: ${avisosTexto(tarde, hora)}` : ''}` : 'Sin avisos'
+      const hora = a.hora.trim() || undefined, { paso, linea, sinSonar } = avisosDeCita({ kind: a.tipo, date: a.fecha, time: hora, alarms }, business, today)
       const address = a.direccion.trim() || contact?.address || ''
       return {
         title: recuerda ? 'Recordatorio por confirmar' : 'Cita por confirmar',
-        lines: [`${KIND_LABEL[a.tipo]} · ${formatDayLong(a.fecha)}, ${formatTime(hora).toLowerCase()}`, paso && `Ojo: ${paso} ya pasó (${formatDay(a.fecha)}${hora ? `, ${formatTime(hora).toLowerCase()}` : ''}). Revísala: ya no puede sonar ningún aviso.`, contact ? `Cliente: ${conDicho(contact.name, a.cliente)}` : nuevo ? `Cliente nuevo: ${dicho}` : '', titulo, address && `Dirección: ${address}`, a.nota, paso ? '' : lineaAvisos].filter(Boolean),
-        huella: `${contact?.id}`, ...((paso || ninguno) && { soloDedo: true }),
+        lines: [`${KIND_LABEL[a.tipo]} · ${formatDayLong(a.fecha)}, ${formatTime(hora).toLowerCase()}`, paso, contact ? `Cliente: ${conDicho(contact.name, a.cliente)}` : nuevo ? `Cliente nuevo: ${dicho}` : '', titulo, address && `Dirección: ${address}`, a.nota, linea].filter(Boolean),
+        huella: `${contact?.id}`, ...(sinSonar && { soloDedo: true }),
         run: async () => {
           const c = contact ?? (nuevo ? await createContact(business.id, 'customer', { name: dicho }) : undefined)
           const cita = await createAppointment(business.id, { kind: a.tipo, date: a.fecha, time: a.hora, contactId: c?.id, title: titulo, address, note: a.nota, alarms })
           return { message: recuerda ? 'Recordatorio guardado.' : 'Cita agendada.', link: '/agenda', creado: { tipo: 'cita', id: cita.id }, deshacer: { como: 'borrar', tipo: 'cita', id: cita.id }, ...(!paso && { calendario: { citaId: cita.id } }) }
+        },
+      }
+    }
+    case 'nota': {
+      const citas = a.cita_id.trim() ? porId(a.cita_id, await db.appointment.where('businessId').equals(business.id).filter((x) => !x.deletedAt).toArray()) : undefined
+      const cita = citas?.ok === 'uno' ? citas.item : undefined
+      if (citas && !cita) throw new Error('No encontré esa cita en la agenda.')
+      let h = busca(a.cliente_id, a.cliente, await contactos(business, 'customer'))
+      // Dos Lupitas, pero la cita es de una de ellas.
+      const suya = h.ok === 'varios' && cita?.contactId ? h.items.find((c) => c.id === cita.contactId) : undefined
+      if (suya) h = { ok: 'uno', item: suya }
+      if (h.ok === 'varios') return pregunta(a.cliente || 'el cliente', 'cliente_id', h.items.map((c) => ({ id: c.id, label: quien(c) })), !!a.cliente.trim())
+      const contact = h.ok === 'uno' ? h.item : undefined, dicho = a.cliente.trim()
+      if (cita?.contactId && dicho && contact?.id !== cita.contactId) throw new Error(`Esa cita es de ${(await db.contact.get(cita.contactId))?.name ?? 'otro cliente'}, no de ${dicho}.`)
+      const deCita = cita ? `Cita: ${kindLabel(cita.kind)} · ${formatDayLong(cita.date)}, ${formatTime(cita.time).toLowerCase()}` : ''
+      const p = await planNote(business.id, a.texto, { ...(a.libre && { kind: 'libre' as const }), customer: contact?.name ?? dicho, contactId: contact?.id, address: a.direccion.trim() || (cita ? '' : contact?.address), citaId: cita?.id })
+      // Esa visita ya tiene su nota: se le agrega, en vez de hacer otra.
+      if (p.base) {
+        if (contact && p.base.contactId && p.base.contactId !== contact.id) throw new Error(`La nota de esa cita es de ${p.base.customer || 'otro cliente'}, no de ${contact.name}.`)
+        return tarjetaDeNota(business, { ...p, base: p.base }, a.texto, [deCita])
+      }
+      const n = p.note
+      return {
+        title: 'Nota por confirmar',
+        lines: [...p.measures, `${p.measures.length ? 'Escrito: ' : ''}«${enUno(n.text)}»`, n.contactId ? `Cliente: ${contact ? conDicho(contact.name, a.cliente) : n.customer}` : n.customer ? `Cliente: ${n.customer} (sin darlo de alta)` : '', deCita, n.address ? `Dirección: ${n.address}` : '', ...p.warnings.map((x) => `Revisa: ${x}`)].filter(Boolean),
+        huella: `${n.contactId}|${cita?.id}|${cita?.updatedAt}`, ...(p.warnings.length > 0 && { soloDedo: true }),
+        run: async () => {
+          const { id } = await savePlan(business.id, p)
+          return { message: 'Nota guardada.', link: `/notas/${id}`, creado: { tipo: 'nota', id }, deshacer: { como: 'nota', id } }
+        },
+      }
+    }
+    case 'agregar_nota': {
+      const notas = await listNotes(business.id), dicho = a.nota.trim()
+      if (!dicho && !a.nota_id.trim()) throw new Error('Dime en cuál nota: el cliente o de qué es.')
+      const conNombre = notas.map((n) => ({ ...n, name: nombreDeNota(n) }))
+      let h: Hallado<NoteRow> = porId(a.nota_id, notas).ok === 'ninguno' ? resolverTodos(dicho, conNombre) : resolverCon(a.nota_id, dicho, conNombre)
+      // Por lo que dice adentro: la dirección, una medida, una palabra.
+      if (h.ok === 'ninguno' && dicho) { const van = notas.filter((n) => noteMatches(n, dicho)); h = van.length === 1 ? { ok: 'uno', item: van[0] } : van.length ? { ok: 'varios', items: van } : h }
+      if (h.ok === 'varios') return pregunta(dicho || 'la nota', 'nota_id', h.items.map((n) => ({ id: n.id, label: [nombreDeNota(n), noteDetail(n), formatDay(dayKey(n.updatedAt, business.timezone))].filter(Boolean).join(' · ') })))
+      const base = h.ok === 'uno' ? await getNote(business.id, h.item.id) : undefined
+      if (!base || base === 'borrada') throw new Error(`No encontré la nota${dicho ? ` «${dicho}»` : ''}.`)
+      return tarjetaDeNota(business, { ...planAppend(base, a.texto), base }, a.texto)
+    }
+    case 'compras': {
+      const lines = a.renglones.flatMap(splitLines)
+      if (!lines.length) throw new Error('Dime qué hay que comprar.')
+      // Los proveedores solo los ve quien puede ver gastos; los demás escriben el nombre, como en la pantalla.
+      const h: Hallado<{ id: string; name: string }> = actor && can(actor, 'expenses') ? busca(a.proveedor_id, a.proveedor, await contactos(business, 'supplier')) : { ok: 'ninguno' }
+      if (h.ok === 'varios') return pregunta(a.proveedor || 'el proveedor', 'proveedor_id', h.items.map((c) => ({ id: c.id, label: quien(c) })), !!a.proveedor.trim())
+      const supplier = h.ok === 'uno' ? h.item.name : a.proveedor.trim()
+      const obra = a.obra.trim() ? await obraDe(business, a.obra) : undefined
+      if (obra?.varias) return pregunta(a.obra, 'obra', obra.varias)
+      if (obra?.job?.job.stage === 'liquidado') throw new Error(`La obra ${obra.label(obra.job)} ya está liquidada: no se le puede apuntar material.`)
+      const hay = pendingShop(await listShop(business.id)).map((l) => { const r = readShop(l.text); return { name: r.unit === 'hojas' ? `hoja ${r.name}` : r.name, l } })
+      return {
+        title: 'Apuntar en Por comprar',
+        lines: [...lines, supplier && `Proveedor: ${h.ok === 'uno' ? conDicho(supplier, a.proveedor) : supplier}`, obra?.job ? `Para la obra: ${obra.label(obra.job)}` : '', ...[...new Set(lines.flatMap((t) => alike(t, hay).map((x) => x.l.text)))].slice(0, 5).map((t) => `Ojo: ya tienes apuntado «${t}»`)].filter(Boolean),
+        huella: `${supplier}|${obra?.job?.id}`,
+        run: async () => {
+          const ids = await addShop(business.id, lines, { jobId: obra?.job?.id, supplier })
+          return { message: lines.length === 1 ? 'Apuntado en Por comprar.' : `Se apuntaron ${lines.length} cosas en Por comprar.`, link: '/material-necesario', creado: { tipo: 'compra', id: ids[0] }, deshacer: { como: 'compras', que: 'apuntadas', ids } }
+        },
+      }
+    }
+    case 'marcar_compras': {
+      if (!a.cuales.length) throw new Error('Dime cuáles renglones de la lista.')
+      const todas = await listShop(business.id), sirven = todas.filter((l) => (a.que === 'comprado' ? !l.done : a.que === 'falta' ? !!l.done : true)), van: ShopLine[] = []
+      for (const [i, dicho] of a.cuales.entries()) {
+        const id = porId(dicho, todas)
+        if (id.ok === 'uno' && !sirven.includes(id.item)) throw new Error(`«${id.item.text}» ${a.que === 'comprado' ? 'ya está marcado como comprado' : 'no está marcado como comprado'}.`)
+        const h = id.ok === 'uno' ? id : hallaCompra(dicho, sirven)
+        if (h.ok === 'varios') return pregunta(id.ok === 'varios' ? 'ese renglón' : dicho, `cuales.${i}`, h.items.map((l) => ({ id: l.id, label: renglonDe(l) })))
+        if (h.ok === 'ninguno') throw new Error(`No encontré «${dicho.trim()}» en Por comprar${a.que === 'comprado' ? ', entre lo que falta' : a.que === 'falta' ? ', entre lo comprado' : ''}.`)
+        if (!van.some((l) => l.id === h.item.id)) van.push(h.item)
+      }
+      const ids = van.map((l) => l.id), antes = van.map(({ id, done, noExpense }) => ({ id, ...(done && { done }), ...(noExpense && { noExpense }) }))
+      const huella = JSON.stringify(van.map((l) => [l.id, l.text, l.done, l.expenseId, l.noExpense, l.supplier, l.jobId]))
+      if (a.que === 'quitar') {
+        const compradas = van.some((l) => l.done)
+        return {
+          title: 'Borrar de Por comprar', lines: van.map(renglonDe), huella, visto: huella, soloDedo: true, peligro: { recuperable: !compradas, arrastra: [] },
+          run: async () => { await removeShop(ids); return { message: van.length === 1 ? 'Se borró de Por comprar.' : `Se borraron ${van.length} de Por comprar.`, link: '/material-necesario', deshacer: { como: 'compras', que: 'quitadas', ids } } },
+        }
+      }
+      const si = a.que === 'comprado'
+      return {
+        title: si ? 'Marcar como comprado' : 'Regresar a lo que falta comprar',
+        lines: [...van.map((l) => `${l.text}: de ${si ? 'por comprar a comprado' : 'comprado a por comprar'}`), si ? (a.gasto_aparte ? 'Su gasto va aparte: la lista ya no lo pregunta.' : 'No anota ningún gasto.') : van.some((l) => l.expenseId) ? 'Su gasto ya está anotado y se queda.' : ''].filter(Boolean),
+        huella, visto: huella,
+        run: async () => {
+          await (si && a.gasto_aparte ? changeShop(ids, { done: new Date().toISOString(), noExpense: true }) : tickShop(ids, si))
+          return { message: si ? 'Marcado como comprado.' : 'Regresó a lo que falta comprar.', link: '/material-necesario', deshacer: { como: 'compras', que: 'marcadas', ids, antes } }
         },
       }
     }
@@ -460,7 +508,9 @@ async function armar(business: Business, a: AppAction, actor: Actor | null): Pro
       }
     }
     case 'abrir_pantalla': {
-      const [to, label] = SCREENS[a.pantalla] ?? SCREENS.inicio
+      const de = SCREENS[a.pantalla || 'inicio']
+      if (!de) throw new Error('Esa pantalla no la tiene esta versión. Actualiza la app: ciérrala y vuelve a abrirla con internet.')
+      const [to, label] = de
       return { title: label, lines: [a.motivo], huella: '', open: { href: to, label: `Ir a ${label}`, external: false }, run: async () => ({ message: '' }) }
     }
     case 'meta_mes': {
@@ -482,6 +532,10 @@ async function armar(business: Business, a: AppAction, actor: Actor | null): Pro
         run: async () => { await saveLeadPrices(business.id, { ...leadPricesOf(business), [t[0]]: cents(a.precio_por_metro) }); return { message: 'Precio actualizado.', link: '/negocio' } },
       }
     }
-    default: throw new Error('Eso todavía no lo puede hacer esta versión. Actualiza la app: ciérrala y vuelve a abrirla con internet.')
+    default: {
+      if (esRegistro(a)) return armarRegistro(business, a, actor, today)
+      if (esTurno(a)) return armarTurno(business, a, today)
+      throw new Error('Eso todavía no lo puede hacer esta versión. Actualiza la app: ciérrala y vuelve a abrirla con internet.')
+    }
   }
 }

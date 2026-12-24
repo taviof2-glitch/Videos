@@ -155,11 +155,20 @@ export function noteText(n: Note): string {
 // ---------- Escribir o dictar de corrido ----------
 
 export type Applied = { note: Note; /** La pieza donde quedó lo último. */ pieceId?: string; /** Lo que ya decía otra cosa y cambió: se le dice a la persona. */ changed: string[]; warnings: string[] }
+/** ¿Dijeron que es otra pieza («otra puerta», «puerta nueva», «una puerta»), o la segunda? `what`: el nombre de la pieza, sin acentos. */
+function saidPiece(phrase: string, what: string): { other: boolean; nth?: number } {
+  const t = plain(phrase), w = `${what.slice(0, 5)}\\p{L}*`, nth = t.match(new RegExp(`\\b(primer|segund|tercer)[ao]?\\s+${w}`, 'u'))?.[1]
+  return {
+    other: new RegExp(`\\b(otr[ao]s?|nuev[ao]s?)\\s+(${w}|de\\b)|\\b${w}\\s+nuev[ao]s?\\b|(?<!\\b(es|son|era)\\s)\\bun[ao]?s?\\s+${w}`, 'u').test(t),
+    ...(nth && { nth: ['primer', 'segund', 'tercer'].indexOf(nth) + 1 }),
+  }
+}
 /**
  * Pasa una frase a los campos. La frase se queda tal cual en la nota. Una medida que ya decía otra cosa se cambia y se avisa.
- * `activeId`: la pieza abierta, para lo que no diga de qué es.
+ * `activeId`: la pieza abierta, para lo que no diga de qué es. `corrige`: sin pantalla abierta, «la puerta es de 90» es la puerta
+ * que ya está, no otra; si no se sabe cuál, se anota como al dictar y se avisa.
  */
-export function applyPhrase(n: Note, phrase: string, activeId?: string): Applied {
+export function applyPhrase(n: Note, phrase: string, activeId?: string, corrige = false): Applied {
   const words = phrase.trim()
   if (!words) return { note: n, changed: [], warnings: [] }
   const active = n.pieces.find((p) => p.id === activeId) ?? n.pieces[n.pieces.length - 1]
@@ -168,6 +177,28 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string): Applied
   const changed: string[] = [], warnings: string[] = []
   /** Las piezas que ya recibieron algo de esta frase: «puerta…, puerta…» son dos. */
   const used = new Set<string>()
+  /** La pieza ya anotada de la que hablan. Sin una segura, `undefined` y su aviso. */
+  const which = (r: PiezaLeida): NotePiece | undefined => {
+    if (!r.kind) {
+      if (n.pieces.length > 1 && !used.size && active) warnings.push(`no dijiste de cuál es: se anota en ${pieceName(n, active)}`)
+      return undefined
+    }
+    const same = n.pieces.filter((p) => p.kind === r.kind)
+    if (!same.length || r.veces > 1) return undefined
+    const what = visitTemplate(r.kind).corto.toLowerCase(), said = saidPiece(words, plain(what))
+    if (said.nth && !r.numero) return same[said.nth - 1]
+    if (r.numero) return undefined
+    const open = same.filter((p) => !used.has(p.id)), named = r.nombre ? open.filter((p) => plain(p.name ?? '') === plain(r.nombre!)) : []
+    if (named.length === 1) return named[0]
+    if (said.other) {
+      // «La puerta es de 90 y otra de 70»: no se sabe cuál medida es la de la que ya está.
+      if (read.length > 1 && !used.size) warnings.push(`ya hay ${what} en la nota: se anotan como otras`)
+      return undefined
+    }
+    if (open.length === 1 && !r.nombre) return open[0]
+    if (open.length && (r.nombre ? open.some((p) => !p.name) : true)) warnings.push(open.length > 1 ? `hay ${open.length} de ${what} y no dijiste cuál: se anota como otra` : `ya hay ${what} en la nota: se anota como otra`)
+    return undefined
+  }
   const find = (r: PiezaLeida): NotePiece | undefined => {
     if (!r.kind) return active && !used.has(active.id) ? active : undefined
     const same = pieces.filter((p) => p.kind === r.kind)
@@ -180,7 +211,7 @@ export function applyPhrase(n: Note, phrase: string, activeId?: string): Applied
   }
   for (const r of read) {
     for (let v = 0; v < r.veces; v++) {
-      let p = find(r)
+      let p = (corrige ? which(r) : undefined) ?? find(r)
       if (!p) { p = newPiece(r.kind || 'general'); pieces.push(p) }
       const next: NotePiece = { ...(r.kind && p.kind !== r.kind ? changeKind(p, r.kind) : p), mm: { ...p.mm }, texts: { ...p.texts }, own: [...p.own], ...(r.nombre && !p.name && { name: r.nombre }) }
       const label = () => pieceName({ pieces: pieces.map((x) => (x.id === next.id ? next : x)) }, next)

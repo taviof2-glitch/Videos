@@ -1,6 +1,6 @@
 // Las notas y la lista de compras en tres funciones, para quien las use sin pantalla (el asistente, un atajo). Son las mismas filas
 // que ven Notas y «Qué comprar»: lo que se agregue aquí aparece ahí solo. Nada de aquí manda mensajes ni toca dinero.
-import { applyPhrase, listNotes, newNote, noteDetail, noteMatches, noteText, noteTitle, saveNote, type NoteRow } from './notes'
+import { applyPhrase, getNote, listNotes, newNote, noteDetail, noteMatches, noteOfAppointment, noteText, noteTitle, pieceEmpty, pieceLines, pieceName, refreshSheet, saveNote, type Note, type NoteRow } from './notes'
 import { addShop, splitLines, splitSpoken } from './shoppingNotes'
 
 export type AddedNote = {
@@ -12,17 +12,71 @@ export type AddedNote = {
   warnings: string[]
   to: string
 }
+export type NoteExtra = { kind?: 'libre'; customer?: string; contactId?: string; address?: string; /** La cita de esa visita: si ya tiene su nota, se le agrega. */ citaId?: string }
+/** Cómo va a quedar una nota, sin guardar nada. `base`: la que ya existía, si es para agregarle. */
+export type NotePlan = {
+  base?: Note
+  note: Note
+  /** Lo nuevo o distinto, por pieza: «Puerta: ancho de 80 cm a 90 cm, muro 15 cm». */
+  measures: string[]
+  /** Cambia una medida que ya estaba anotada. */
+  corrects: boolean
+  warnings: string[]
+}
+
+/** Lo que `after` dice y `before` no, en renglones. */
+function newMeasures(before: Note | undefined, after: Note): string[] {
+  return after.pieces.flatMap((p) => {
+    const old = before?.pieces.find((x) => x.id === p.id), was = old ? pieceLines(old) : [], now = pieceLines(p)
+    const once = (rows: [string, string][], k: string) => rows.filter(([a]) => a === k).length === 1
+    const say = now.filter(([a, v]) => !was.some(([x, y]) => x === a && y === v)).map(([a, v]) => {
+      const from = once(was, a) && once(now, a) ? was.find(([x]) => x === a)![1] : ''
+      return `${a.toLowerCase()} ${from ? `de ${from} a ${v}` : v}`
+    })
+    return say.length ? [`${pieceName(after, p)}: ${say.join(', ')}`] : old || pieceEmpty(p) ? [] : [pieceName(after, p)]
+  })
+}
+
+/** Agregarle algo a una nota: las medidas van a sus campos y la frase se queda escrita al final. En una nota libre es solo texto. */
+export function planAppend(base: Note, text: string, onlyText = base.type === 'libre'): NotePlan {
+  const words = text.trim()
+  if (!words) throw new Error('No dijiste qué anotar')
+  const r = onlyText ? { note: { ...base, text: [base.text.trimEnd(), words].filter(Boolean).join('\n') }, changed: [], warnings: [] } : applyPhrase(base, words, undefined, true)
+  // Lo que se estaba escribiendo en la pantalla y no se ha anotado se queda como está.
+  const note = { ...r.note, ...(base.quick && { quick: base.quick }) }
+  return { base, note, measures: newMeasures(base, note), corrects: r.changed.length > 0, warnings: r.warnings }
+}
+
+/** Cómo quedaría una nota nueva: con medidas («puerta 80 por 2.10, muro 15») van en sus campos; si no trae, es libre. */
+export async function planNote(businessId: string, text: string, extra: NoteExtra = {}): Promise<NotePlan> {
+  const words = text.trim()
+  if (!words) throw new Error('La nota está vacía')
+  if (extra.citaId) {
+    const n = await noteOfAppointment(businessId, extra.citaId), saved = await getNote(businessId, n.id)
+    if (saved && saved !== 'borrada') return planAppend(saved, words, extra.kind === 'libre' || saved.type === 'libre')
+    const { base: _b, ...plan } = planAppend(n, words, extra.kind === 'libre')
+    return { ...plan, note: { ...plan.note, ...who(extra) }, measures: newMeasures(undefined, plan.note) }
+  }
+  const read = applyPhrase(newNote('medidas'), words), measured = extra.kind !== 'libre' && read.note.pieces.length > 0
+  const note = { ...(measured ? read.note : { ...newNote('libre'), text: words }), ...who(extra) }
+  return { note, measures: newMeasures(undefined, note), corrects: false, warnings: measured ? read.warnings : [] }
+}
+const who = (x: NoteExtra) => ({ ...(x.customer?.trim() && { customer: x.customer.trim(), contactId: x.contactId }), ...(x.address?.trim() && { address: x.address.trim() }) })
+
+/** Guarda lo planeado. Si la nota cambió entre tanto se juntan, y la hoja de su cotización se pone al día, como al salir de la pantalla. */
+export async function savePlan(businessId: string, p: NotePlan): Promise<Note> {
+  const { note } = await saveNote(businessId, p.note, p.base)
+  if (note.quoteId) await refreshSheet(businessId, note.id)
+  return note
+}
+
 /**
  * Guarda una nota nueva. Si el texto trae medidas («puerta 80 por 2.10, muro 15») quedan en sus campos y la frase se conserva;
  * si no, es una nota libre. `kind: 'libre'` la deja como texto aunque traiga números.
  */
-export async function addNote(businessId: string, text: string, extra: { kind?: 'libre'; customer?: string; contactId?: string; address?: string } = {}): Promise<AddedNote> {
-  const words = text.trim()
-  if (!words) throw new Error('La nota está vacía')
-  const read = applyPhrase(newNote('medidas'), words), measured = extra.kind !== 'libre' && read.note.pieces.length > 0
-  const note = { ...(measured ? read.note : { ...newNote('libre'), text: words }), ...(extra.customer?.trim() && { customer: extra.customer.trim() }), ...(extra.contactId && { contactId: extra.contactId }), ...(extra.address?.trim() && { address: extra.address.trim() }) }
-  await saveNote(businessId, note)
-  return { id: note.id, title: noteTitle(note), text: noteText(note), warnings: measured ? read.warnings : [], to: `/notas/${note.id}` }
+export async function addNote(businessId: string, text: string, extra: NoteExtra = {}): Promise<AddedNote> {
+  const plan = await planNote(businessId, text, extra), note = await savePlan(businessId, plan)
+  return { id: note.id, title: noteTitle(note), text: noteText(note), warnings: plan.warnings, to: `/notas/${note.id}` }
 }
 
 /** Notas que tienen todas las palabras (cliente, dirección, medidas o texto), la más reciente primero. Sin palabras, las últimas. */

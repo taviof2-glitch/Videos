@@ -1,6 +1,8 @@
 // Recorrido del asistente en Chromium real, 360x780, claro y oscuro: 8 preguntas seguidas, escoger entre varios, voz, y cita al calendario.
 // `platicas`: el asistente nuevo (varias vueltas y varias tarjetas) contra un servidor de mentira que revisa el hilo como el de verdad.
 // `conSi` (SOLO=si): guardar diciendo «sí», con voz y micrófono de mentira que tardan como los de verdad.
+// `conNotas` (SOLO=notas): notas y lista por comprar, con el dedo y con la voz.
+// `conRegistros` (SOLO=registros): cambiar, corregir, borrar y recuperar lo ya guardado, horas del equipo y pago de la semana.
 // Uso: node scripts/e2e-asistente.mjs [carpeta-de-capturas]   (APP_URL=http://localhost:4178 usa un servidor de desarrollo ya abierto)
 // La inteligencia artificial, la sesión, el micrófono y la voz se simulan aquí: no usa llaves ni internet.
 import { spawn } from 'node:child_process'
@@ -22,6 +24,8 @@ for (let i = 0; i < 100; i++) {
 const browser = await chromium.launch()
 let bad = 0
 const rec = (id, ok, note = '') => { if (!ok) bad++; console.log(`${ok ? '✓' : '✗'} ${id}${note ? ` — ${note}` : ''}`) }
+/** Con `node_modules` enlazado desde otra carpeta (una copia de trabajo), el servidor de desarrollo niega la letra de la app: solo eso no cuenta. */
+const letra = (m) => /status of 403/.test(m.text()) && /node_modules.*\.woff2?(\?|$)/.test(m.location().url)
 // Los dos primeros recorridos van contra el servidor de antes: la app nueva tiene que seguir funcionando con él.
 const VIEJO = { status: 503, contentType: 'application/json', body: '{"error":"usa_v1"}' }
 const cita = (x) => ({ text: 'Revisa y confirma:', action: { type: 'cita', tipo: 'medir', fecha: '2027-02-05', hora: '10:00', cliente: '', cliente_id: '', titulo: '', direccion: '', nota: '', ...x } })
@@ -33,7 +37,7 @@ async function recorrido(tema) {
   const reqs = [], errs = [], muebles = []
   let ans = { text: 'ok' }
   p.on('pageerror', (e) => errs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && !/status of 503/.test(m.text()) && errs.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && !letra(m) && !/status of 503/.test(m.text()) && errs.push(m.text()))
   await p.addInitScript((t) => {
     if (t === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
     class Dictado { start() { window.__dictado = this; setTimeout(() => this.onstart?.(), 0) } stop() { setTimeout(() => this.onend?.(), 0) } abort() {} }
@@ -302,7 +306,7 @@ async function platicas(tema) {
   const reqs = [], v1 = [], errs = [], fallas = []
   let guion = [], tarda = 0
   p.on('pageerror', (e) => errs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && !/ERR_INTERNET_DISCONNECTED|ERR_ABORTED/.test(m.text()) && errs.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && !letra(m) && !/ERR_INTERNET_DISCONNECTED|ERR_ABORTED/.test(m.text()) && errs.push(m.text()))
   await p.addInitScript((x) => {
     if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
     // Aquí se confirma con el dedo; lo de decir «sí» va en `conSi`.
@@ -413,7 +417,7 @@ async function platicas(tema) {
   await ask('me equivoqué, deshaz eso', [usa('deshacer_ultimo')], 'Toca «Sí, deshacer» en la pantalla.')
   rec(`${t} deshacer pregunta antes`, await p.getByText('¿Deshacer esto?').isVisible() && (await filas('txn')).length === 1)
   await shot('4-deshacer')
-  await boton('Sí, deshacer').click(); await p.getByText('Se quitó:').waitFor()
+  await boton('Sí, deshacer').click(); await p.getByText('Se deshizo:').waitFor()
   rec(`${t} deshacer quita lo guardado`, !(await filas('txn')).length && !(await filas('appointment')).length)
 
   // 6. Dos Lupitas dentro de un lote.
@@ -547,7 +551,7 @@ async function cambioDeServidor(tema, width, height) {
   const errs = [], v1 = []
   let viejo = false, tarda = 0, guion = [], ans = { text: 'Va.' }, ids = 0
   p.on('pageerror', (e) => errs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && !/status of 503/.test(m.text()) && errs.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && !letra(m) && !/status of 503/.test(m.text()) && errs.push(m.text()))
   await context.addInitScript((x) => { if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark') }, tema)
   await context.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
     const res = await r.fetch()
@@ -639,7 +643,7 @@ async function cambioDeServidor(tema, width, height) {
 
   // 5. Deshacer, confirmar otra y volver a deshacer.
   await ask('tres', [['A', 'B', 'C'].map((x, i) => gasto({ concepto: x, monto: i + 1 })), 'Van.'])
-  const deshaz = async (x) => { await p.getByRole('button', { name: /Deshacer lo guardado/ }).click(); await boton('Sí, deshacer').click(); await p.getByText('Se quitó:').waitFor(); return p.locator('.lote-fin').getByText(new RegExp(`${x}: `)).isVisible() }
+  const deshaz = async (x) => { await p.getByRole('button', { name: /Deshacer lo guardado/ }).click(); await boton('Sí, deshacer').click(); await p.getByText('Se deshizo:').waitFor(); return p.locator('.lote-fin').getByText(new RegExp(`${x}: `)).isVisible() }
   await p.getByRole('button', { name: /^Confirmar este 1/ }).click(); await p.waitForTimeout(400)
   rec(`${t} deshacer la primera`, await deshaz('A'))
   await p.getByRole('button', { name: /^Confirmar este 2/ }).click(); await p.waitForTimeout(400)
@@ -673,7 +677,7 @@ async function conSi(tema, width, height) {
   const reqs = [], errs = []
   let guion = [], ids = 0
   p.on('pageerror', (e) => errs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && errs.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && !letra(m) && errs.push(m.text()))
   await p.addInitScript((x) => {
     if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
     window.__mic = []; window.__voz = []; window.__abre = true
@@ -870,7 +874,218 @@ async function conSi(tema, width, height) {
   rec(`${t}: sin errores en la consola`, !errs.length, errs.slice(0, 2).join(' | '))
   await context.close()
 }
+/** Notas y «Por comprar»: medidas que se entienden, dudas que piden el dedo, agregar a una nota, apuntar, marcar y quitar. */
+/** El chat nuevo con servidor, voz y micrófono de mentira, y un negocio con Lupita de cliente. */
+async function chatSimulado(que, tema, width, height) {
+  const t = `${que} ${tema} ${width}x${height}`
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block', timezoneId: 'America/Mexico_City' })
+  const p = await context.newPage()
+  p.setDefaultTimeout(8000)
+  const reqs = [], errs = []
+  let guion = [], ids = 0
+  p.on('pageerror', (e) => errs.push(e.message))
+  p.on('console', (m) => m.type() === 'error' && !letra(m) && errs.push(m.text()))
+  await p.addInitScript((x) => {
+    if (x === 'oscuro') localStorage.setItem('houselite-theme', 'dark')
+    window.__mic = []; window.__voz = []; window.__abre = true
+    class Dictado {
+      start() { window.__mic.push(this); setTimeout(() => (window.__abre ? this.onstart?.() : this.onerror?.({ error: 'not-allowed' })), 20) }
+      stop() { setTimeout(() => this.onend?.(), 20) }
+      abort() {}
+    }
+    window.SpeechRecognition = window.webkitSpeechRecognition = Dictado
+    // Una voz que tarda lo suyo; callarla también «termina» la frase, como en Safari.
+    let cola = [], reloj
+    const sigue = () => { const u = cola[0]; if (!u) return; u.onstart?.(); reloj = setTimeout(() => { cola.shift(); u.onend?.(); sigue() }, u.text.length * 26) }
+    speechSynthesis.speak = (u) => { window.__voz.push(u.text); cola.push(u); if (cola.length === 1) sigue() }
+    speechSynthesis.cancel = () => { clearTimeout(reloj); const c = cola; cola = []; c.forEach((u) => u.onend?.()) }
+  }, tema)
+  await p.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, body: (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"') })
+  })
+  await p.route(/open-meteo/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
+  const usa = (name, input = {}) => ({ type: 'tool_use', id: `ts_${++ids}`, name, input })
+  await p.route(/\/api\/assistant$/, async (r) => {
+    const b = r.request().postDataJSON(); reqs.push(b)
+    const paso = guion.shift() ?? 'Bien.', content = typeof paso === 'string' ? [{ type: 'text', text: paso }] : paso
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ v: 2, pv: 'a', estado: typeof paso === 'string' ? 'listo' : 'sigue', text: typeof paso === 'string' ? paso : '', turno: { role: 'assistant', content }, uso: { modelo: 'prueba', entrada: 1, cache_leida: 1, cache_escrita: 1, salida: 1 } }) })
+  })
+  const boton = (name) => p.getByRole('button', { name, exact: true })
+  const go = async (u) => { await p.evaluate((x) => { history.pushState({}, '', x); dispatchEvent(new PopStateEvent('popstate')) }, u); await p.waitForTimeout(600) }
+  const caja = p.getByLabel('Tu pregunta')
+  const ask = async (q, ...pasos) => { guion = pasos; await caja.fill(q); await boton('Enviar').click(); await p.waitForTimeout(300); await p.locator('.bubble.typing').waitFor({ state: 'detached' }); await p.waitForTimeout(200) }
+  const docs = (kind) => p.evaluate(async (k) => (await (await import('/src/data/db.ts')).db.doc.toArray()).filter((x) => x.kind === k && !x.deletedAt).map((x) => ({ ...x.data, id: x.id })), kind)
+  const listo = () => p.getByRole('heading', { name: 'Listo, quedó guardado' }).waitFor()
+  const mics = () => p.evaluate(() => window.__mic.length)
+  const tarjeta = p.locator('.lote')
+  const ultimo = () => JSON.stringify(reqs.at(-1).hilo.at(-1).content)
+  const shot = async (n) => {
+    const w = await p.evaluate(() => [document.documentElement.scrollWidth, innerWidth])
+    rec(`${t} ${n}: nada se sale de lado`, w[0] <= w[1], w.join('/'))
+    const chicos = await p.evaluate(() => [...document.querySelectorAll('.lote button, .lote a')].filter((b) => b.offsetParent && (b.offsetHeight < 44 || b.offsetWidth < 44)).map((b) => `${b.textContent} ${b.offsetWidth}x${b.offsetHeight}`))
+    rec(`${t} ${n}: botones de 44 px`, !chicos.length, chicos.join(' | '))
+    if (shots) await p.screenshot({ path: `${shots}/${que}-${tema}-${width}-${n}.png` })
+  }
+
+  await p.goto(BASE)
+  await p.getByLabel('Nombre del negocio *').fill('Carpintería López')
+  await p.getByRole('button', { name: 'Empezar' }).click()
+  await p.getByText('Tu negocio hoy').waitFor()
+  await p.evaluate(async () => {
+    const { db } = await import('/src/data/db.ts'), { createContact } = await import('/src/data/contacts.ts')
+    await createContact((await db.business.toArray())[0].id, 'customer', { name: 'Lupita Gómez', address: 'Hidalgo 12' })
+  })
+  await go('/asistente')
+  return { t, context, p, errs, usa, boton, go, ask, docs, listo, mics, tarjeta, ultimo, shot }
+}
+
+async function conNotas(tema, width, height) {
+  const { t, context, p, errs, usa, boton, go, ask, docs, listo, mics, tarjeta, ultimo, shot } = await chatSimulado('notas', tema, width, height)
+
+  // 1. Nota con medidas y tres cosas por comprar, en un dictado.
+  await ask('anota para Lupita puerta 80 por 2.10 muro 15 y hay que comprar diez pijas, resistol y lija', [usa('proponer_nota', { texto: 'puerta 80 por 2.10, muro 15', cliente: 'Lupita' }), usa('proponer_compras', { renglones: ['10 pijas de 2 pulgadas', 'Resistol', 'Lija'] })], 'Te dejé la nota y la lista listas para confirmar.')
+  rec(`${t} la tarjeta dice las medidas que entendió`, await tarjeta.getByText(/Puerta: ancho.*80 cm.*210 cm.*15 cm/).isVisible() && await tarjeta.getByText(/Lupita Gómez/).isVisible())
+  rec(`${t} nada guardado antes de confirmar`, !(await docs('note')).length && !(await docs('compra')).length)
+  await shot('1-nota-y-lista')
+  await boton('Confirmar todo').click(); await listo()
+  const [n] = await docs('note')
+  rec(`${t} guarda la nota con sus medidas`, n.customer === 'Lupita Gómez' && n.pieces[0].mm.ancho === 800 && n.pieces[0].mm.alto === 2100 && n.pieces[0].mm.grueso === 150)
+  rec(`${t} guarda los tres renglones`, (await docs('compra')).length === 3)
+  await go(`/notas/${n.id}`)
+  rec(`${t} la nota se abre en su pantalla`, await p.getByText('Lupita Gómez').first().isVisible() || (await p.locator('input').evaluateAll((l) => l.some((x) => x.value === 'Lupita Gómez'))))
+  await go('/material-necesario'); rec(`${t} los renglones salen en Por comprar`, await p.getByText('10 pijas de 2 pulgadas').first().isVisible())
+  await go('/asistente')
+
+  // 2. Leerlas.
+  await ask('¿qué medidas tengo de Lupita y qué falta comprar?', [usa('buscar', { texto: 'Lupita', tipos: ['nota'] }), usa('ver', { tipo: 'nota', id: n.id.slice(0, 8) }), usa('listar', { que: 'por_comprar' })], 'La puerta es de 80 por 2.10.')
+  rec(`${t} lee la nota completa y la lista`, /\[nota /.test(ultimo()) && /80 cm/.test(ultimo()) && /Por comprar[\s\S]*Resistol/.test(ultimo()))
+
+  // 3. Agregarle a la nota: antes y después; se deshace.
+  await ask('agrégale a la nota de Lupita que el ancho es 90', [usa('proponer_agregar_nota', { nota: 'Lupita', texto: 'ancho 90' })], 'Lista para confirmar.')
+  rec(`${t} enseña de cuánto a cuánto cambia`, await tarjeta.getByText(/de 80 cm a 90 cm/).isVisible() && await tarjeta.getByText(/Ahora dice: 80 × 210 cm/).isVisible())
+  await shot('2-agregar')
+  await boton('Confirmar').click(); await listo()
+  rec(`${t} cambia la medida`, (await docs('note'))[0].pieces[0].mm.ancho === 900)
+  await ask('deshaz eso', [usa('deshacer_ultimo')], 'Toca el botón.')
+  await boton('Sí, deshacer').click(); await p.getByText('Se deshizo:').waitFor()
+  rec(`${t} deshacer la regresa como estaba`, (await docs('note')).length === 1 && (await docs('note'))[0].pieces[0].mm.ancho === 800)
+
+  // 4. Marcar y quitar.
+  await ask('ya compré el resistol y quita la lija', [usa('proponer_marcar_compras', { que: 'comprado', cuales: ['resistol'] }), usa('proponer_marcar_compras', { que: 'quitar', cuales: ['lija'] })], 'Listas para confirmar.')
+  rec(`${t} quitar va en rojo y dice si se recupera`, await p.locator('.lote-paso.peligro').getByText(/Se puede recuperar/).isVisible())
+  await shot('3-marcar-y-quitar')
+  await boton('Confirmar todo').click(); await listo()
+  const l = await docs('compra')
+  rec(`${t} una queda comprada y la otra se va`, l.length === 2 && !!l.find((x) => x.text === 'Resistol').done && !l.find((x) => x.text.includes('pijas')).done)
+
+  // 5. Con voz: una duda no abre el micrófono; lo sencillo se guarda con «sí».
+  await boton('Nueva conversación').click(); await boton('Sin voz').click()
+  let van = await mics()
+  await ask('anota puerta 80 por dos ocho', [usa('proponer_nota', { texto: 'puerta 80 por dos ocho' })], '¿El alto es 208 o 280?')
+  await p.waitForTimeout(6000)
+  rec(`${t} con dudas se ve qué revisar y pide el dedo`, await tarjeta.getByText('Revisa: Alto: ¿208 cm o 280 cm?').isVisible() && (await mics()) === van && await boton('Confirmar').isVisible())
+  await shot('4-duda')
+  await boton('Quitar').click(); await p.waitForTimeout(300)
+  await ask('quita las pijas de la lista', [usa('proponer_marcar_compras', { que: 'quitar', cuales: ['pijas'] })], 'Confírmalo.'); await p.waitForTimeout(6000)
+  rec(`${t} quitar nunca se guarda con la voz`, (await mics()) === van && (await docs('compra')).length === 2)
+  await p.locator('.lote-paso').getByRole('button', { name: 'Quitar', exact: true }).click(); await p.waitForTimeout(300)
+  await ask('faltan taquetes', [usa('proponer_compras', { renglones: ['Taquetes'] })], 'Va.')
+  await p.getByText('Di sí para guardar').waitFor({ timeout: 25_000 })
+  await p.evaluate(() => window.__mic.at(-1).onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'sí', confidence: 0.9 }], { isFinal: true })] }))
+  await listo()
+  rec(`${t} «sí» apunta lo que falta`, (await docs('compra')).filter((x) => x.text === 'Taquetes').length === 1)
+  rec(`${t}: sin errores en la consola`, !errs.length, errs.slice(0, 2).join(' | '))
+  await context.close()
+}
+async function conRegistros(tema, width, height) {
+  const { t, context, p, errs, usa, boton, go, ask, docs, listo, mics, tarjeta, shot } = await chatSimulado('registros', tema, width, height)
+  const filas = (tabla) => p.evaluate(async (x) => (await (await import('/src/data/db.ts')).db.table(x).toArray()).filter((r) => !r.deletedAt), tabla)
+  const suelta = async () => { await p.waitForTimeout(6000); return mics() }
+  const di = (texto) => p.evaluate((x) => window.__mic.at(-1).onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: x, confidence: 0.9 }], { isFinal: true })] }), texto)
+  await p.evaluate(async () => {
+    const imp = (x) => import(`/src/data/${x}.ts`)
+    const { db } = await imp('db'), biz = (await db.business.toArray())[0], [lupita] = await db.contact.toArray()
+    const { dayKey, addDays, weekStart } = await imp('dates'), hoy = dayKey(new Date(), biz.timezone)
+    const cita = { kind: 'medir', contactId: lupita.id, address: 'Hidalgo 12', note: '' }
+    const { createAppointment } = await imp('agenda')
+    await createAppointment(biz.id, { ...cita, date: addDays(hoy, 3), time: '10:00', title: 'Clóset' })
+    await createAppointment(biz.id, { ...cita, date: addDays(hoy, 8), time: '12:00', title: 'Cocina' })
+    const { createSale } = await imp('transactions')
+    await createSale(biz.id, { amountCents: 90_000, concept: 'Repisa', paymentMethod: 'cash', contactId: lupita.id })
+    const f = await createSale(biz.id, { amountCents: 120_000, concept: 'Buró', paymentMethod: 'cash' })
+    await db.txn.update(f.id, { invoice: { id: 'f', uuid: 'u' } })
+    const { saveWorker, saveShift } = await imp('attendance'), w = await saveWorker(biz.id, { name: 'Chuy Pérez', rateCents: 6000 })
+    await saveShift(biz.id, { workerId: w.id, day: addDays(weekStart(hoy), -7), in: '08:00', out: '18:00', breakMin: 60 })
+    window.__lunes = addDays(weekStart(hoy), -7)
+  })
+
+  // 1. Mover una cita: dos de Lupita, pregunta cuál; antes y después; se deshace.
+  await ask('pasa la cita de Lupita a las 4', [usa('proponer_cambiar_cita', { cita: 'Lupita', hora: '16:00' })], '¿Cuál de las dos?')
+  rec(`${t} dos citas: pregunta cuál y nada cambia`, await tarjeta.getByRole('button', { name: /Cocina/ }).isVisible() && await tarjeta.getByRole('button', { name: /Clóset/ }).isVisible() && !(await filas('appointment')).some((x) => x.time === '16:00'))
+  await shot('1-cual')
+  await tarjeta.getByRole('button', { name: /Cocina/ }).click(); await tarjeta.getByText(/Hora: de 12:00.* a 4:00/).waitFor()
+  await shot('2-cita')
+  await boton('Confirmar').click(); await listo()
+  rec(`${t} cambia solo la que se escogió`, (await filas('appointment')).find((x) => x.title === 'Cocina').time === '16:00' && (await filas('appointment')).find((x) => x.title === 'Clóset').time === '10:00')
+  await ask('deshaz eso', [usa('deshacer_ultimo')], 'Toca el botón.')
+  await boton('Sí, deshacer').click(); await p.getByText('Se deshizo:').waitFor()
+  rec(`${t} deshacer la regresa a su hora`, (await filas('appointment')).find((x) => x.title === 'Cocina').time === '12:00')
+
+  // 2. Corregir una venta; la que tiene factura lleva a su pantalla.
+  await ask('la repisa de Lupita fueron 850 y el buró mil', [usa('proponer_corregir_venta', { venta: 'repisa', monto: 850 }), usa('proponer_corregir_venta', { venta: 'buró', monto: 1000 })], 'La del buró tiene factura.')
+  rec(`${t} dice antes y después, y por qué la otra no`, await tarjeta.getByText('Total: de $900.00 a $850.00').isVisible() && await tarjeta.getByText(/factura/i).first().isVisible() && await tarjeta.getByRole('link', { name: 'Ver la venta' }).isVisible())
+  await shot('3-corregir-venta')
+  await tarjeta.getByRole('button', { name: /^Confirmar este/ }).click(); await p.locator('.lote-hecho').waitFor()
+  rec(`${t} corrige la venta`, (await filas('txn')).some((x) => x.concept === 'Repisa' && x.amountCents === 85_000) && (await filas('txn')).some((x) => x.concept === 'Buró' && x.amountCents === 120_000))
+
+  // 3. Si cambió después de ver la tarjeta, no se borra.
+  await boton('Nueva conversación').click()
+  await ask('borra la repisa de Lupita', [usa('proponer_borrar', { que: 'venta', cual: 'repisa' })], 'Revísala antes de borrarla.')
+  await shot('4-borrar')
+  await p.evaluate(async () => { const { db } = await import('/src/data/db.ts'), v = (await db.txn.toArray()).find((x) => x.concept === 'Repisa'); await db.txn.update(v.id, { updatedAt: new Date(Date.now() + 5).toISOString() }) })
+  await boton('Sí, borrar').click(); await tarjeta.getByText(/Cambió desde que lo viste/).waitFor()
+  rec(`${t} si cambió, no la borra`, (await filas('txn')).some((x) => x.concept === 'Repisa'))
+  await boton('Sí, borrar').click(); await listo()
+  rec(`${t} al volver a confirmar, sí`, !(await filas('txn')).some((x) => x.concept === 'Repisa'))
+  await ask('no, recupera la repisa', [usa('proponer_recuperar', { cual: 'repisa' })], 'Lista para recuperar.')
+  await shot('5-recuperar')
+  await boton('Sí, recuperar').click(); await p.waitForTimeout(500)
+  rec(`${t} la recupera de la Papelera`, (await filas('txn')).filter((x) => x.concept === 'Repisa' && x.amountCents === 85_000).length === 1)
+
+  // 4. Horas y pago de la semana.
+  await boton('Nueva conversación').click(); await boton('Sin voz').click()
+  await ask('ya llegó Chuy', [usa('proponer_asistencia', { trabajador: 'Chuy', que: 'entrada' })], 'Confírmalo.')
+  await p.getByText('Di sí para guardar').waitFor({ timeout: 25_000 }); await di('sí'); await listo()
+  rec(`${t} la entrada de hoy se guarda con «sí»`, (await docs('shift')).filter((x) => !x.out).length === 1)
+  let van = await mics()
+  const lunes = await p.evaluate(() => window.__lunes)
+  await ask('prepárame la raya de Chuy de la semana pasada', [usa('proponer_pago_semana', { trabajador: 'Chuy', semana: lunes, metodo: 'efectivo' })], 'Lista para que la confirmes.')
+  rec(`${t} el pago dice horas y monto, y no abre el micrófono`, await tarjeta.getByText(/Chuy Pérez.*\$540\.00 \(efectivo\)/).isVisible() && (await suelta()) === van)
+  await shot('6-raya')
+  await tarjeta.getByRole('button', { name: /Sí, pagar \$540\.00/ }).click(); await p.waitForTimeout(600)
+  rec(`${t} queda un gasto y el turno pagado`, (await filas('txn')).filter((x) => x.type === 'expense' && x.amountCents === 54_000).length === 1 && (await docs('shift')).filter((x) => x.paidAt).length === 1)
+
+  // 5. Borrar nunca con la voz, y la falta explica que no se guarda.
+  await boton('Nueva conversación').click(); van = await mics()
+  await ask('borra la cita del clóset', [usa('proponer_borrar', { que: 'cita', cual: 'clóset' })], 'Revísala.')
+  rec(`${t} borrar no abre el micrófono`, (await suelta()) === van && (await filas('appointment')).length === 2)
+  await boton('Quitar').click(); await p.waitForTimeout(300)
+  const dia = await p.evaluate(async () => (await import('/src/data/dates.ts')).addDays(window.__lunes, 1))
+  await ask('Chuy no vino ese martes', [usa('proponer_asistencia', { trabajador: 'Chuy', que: 'falta', dia })], 'No se le paga ese día.')
+  rec(`${t} la falta dice que no hay nada que anotar`, await tarjeta.getByText(/no se le paga/).isVisible() && await tarjeta.getByRole('link', { name: 'Ir a Horas del equipo' }).isVisible())
+  await shot('7-falta')
+  await tarjeta.getByRole('link', { name: 'Ir a Horas del equipo' }).click(); await p.getByText('Chuy Pérez').first().waitFor()
+  rec(`${t} el botón lleva a Horas del equipo`, (await p.evaluate(() => location.pathname)) === '/horas')
+  await go('/asistente')
+  rec(`${t}: sin errores en la consola`, !errs.length, errs.slice(0, 2).join(' | '))
+  await context.close()
+}
 const solo = process.env.SOLO
+if (!solo || solo === 'registros') for (const [tema, w, h] of [['claro', 360, 780], ['oscuro', 360, 780]]) await conRegistros(tema, w, h).catch((e) => rec(`registros ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
+if (solo === 'registros') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
+if (!solo || solo === 'notas') for (const [tema, w, h] of [['claro', 360, 780], ['oscuro', 360, 780]]) await conNotas(tema, w, h).catch((e) => rec(`notas ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
+if (solo === 'notas') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
 if (!solo || solo === 'si') for (const [tema, w, h] of [['claro', 360, 640], ['oscuro', 390, 844]]) await conSi(tema, w, h).catch((e) => rec(`sí ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 if (solo === 'si') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
 if (solo !== 'v2') for (const [tema, w, h] of [['claro', 390, 844], ['oscuro', 360, 640]]) await cambioDeServidor(tema, w, h).catch((e) => rec(`cambio ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))

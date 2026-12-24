@@ -16,7 +16,7 @@ const objeto = (x: unknown): Suelta => (x && typeof x === 'object' && !Array.isA
 const EN: Record<string, string> = {
   citas: 'Revisando tu agenda…', obras: 'Revisando tus obras…', cotizaciones: 'Buscando en tus cotizaciones…', ventas: 'Buscando en tus ventas…', gastos: 'Buscando en tus gastos…',
   deudas: 'Revisando quién debe…', pagos: 'Revisando los pagos…', material: 'Revisando tu material…', retazos: 'Buscando en la retacera…', asistencia: 'Revisando la asistencia…',
-  pedidos: 'Revisando los pedidos…', plan: 'Revisando el plan de la semana…', papelera: 'Buscando en la papelera…', cobros: 'Sumando lo que entró…', ganancia: 'Sacando la ganancia…',
+  pedidos: 'Revisando los pedidos…', plan: 'Revisando el plan de la semana…', papelera: 'Buscando en la papelera…', notas: 'Buscando en tus notas…', por_comprar: 'Revisando tu lista por comprar…', cobros: 'Sumando lo que entró…', ganancia: 'Sacando la ganancia…',
 }
 
 /** Lo que se lee mientras trabaja: «Buscando en tus ventas…». */

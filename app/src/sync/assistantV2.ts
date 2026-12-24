@@ -26,6 +26,8 @@ export interface PideV2 {
   nivel: Nivel
   /** Solo para no ofrecer lo que no puede: el permiso real se revisa en el teléfono. */
   puede: Puede[]
+  /** Esta app ya abre la Papelera y Horas del equipo. A una de antes no se le ofrecen. */
+  pantallas?: 1
   claves: string
   /** Congelado mientras viva el hilo: si cambia, se pierde el caché. */
   resumen: string
