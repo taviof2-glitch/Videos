@@ -79,16 +79,16 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
+- 1a61fc7 Sincronizar: despieces nuevos y cortes de caja llevan clave que la nube acepta, y los ya guardados se corrigen solos
+- d0f8452 Bloque de recuperación de sesión
 - 59ef4db Merge branch 'asistente3-local' into ccr-7a4e6d58-c3itnk
 - 72198ae Asistente: «triplay de cuarto» pide el dedo y palabras comunes ya no
 - 7f9e0b1 Merge branch 'asistente3-local' into ccr-7a4e6d58-c3itnk
-- bdf0783 Asistente: también piden el dedo «un cuarto», «una cuarta», números pegados y títulos con números
-- 6fcc3e1 Merge branch 'asistente3-local' into ccr-7a4e6d58-c3itnk
 
 **Project reminders:**
 - Verify the file content before claiming an edit is done
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-24 06:07:50 UTC
+**Hook generated:** 2026-12-24 23:29:09 UTC
 <!-- post-compact-recovery-end -->
