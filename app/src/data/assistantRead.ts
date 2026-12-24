@@ -19,6 +19,7 @@ import { LEAD_TYPES, leadPricesOf } from './leads'
 import { jobItems, materialNeeds, quoteItems } from './materialNeeds'
 import { isLow, listMaterials, priceRises } from './materials'
 import { METHOD_LABEL } from './methods'
+import { listNotes, noteDetail, noteText, noteTitle, pieceEmpty, pieceLines, pieceName, type NoteRow } from './notes'
 import { formatMoney } from './money'
 import { groupOffcuts, listOffcuts } from './offcuts'
 import { getOrderItems, listOrders, ORDER_STATUS_LABEL } from './orders'
@@ -29,6 +30,7 @@ import { quoterSettings } from './quoter'
 import { billedQuantity, getQuoteItems, listQuotes, quoteLineNet, quoteState, type QuoteState } from './quotes'
 import { parecido, porId, resolver, resolverObra, type Hallado } from './resolve'
 import { mueblesQueCotizar } from './search'
+import { doneShop, listShop, pendingShop, type ShopLine } from './shoppingNotes'
 import { vecinas } from './sobrantes'
 import { rankPeople } from './stats'
 import { can, type Actor, type Permission } from './team'
@@ -40,7 +42,7 @@ import { cutPlan, shopData, shopUnits, stateOf, tipoDeHoja } from './workshop'
 
 export type Leido = { content: string; is_error?: true }
 
-export const TIPOS: Tipo[] = ['cliente', 'proveedor', 'cita', 'obra', 'cotizacion', 'venta', 'gasto', 'abono', 'producto', 'material', 'pedido', 'trabajador']
+export const TIPOS: Tipo[] = ['cliente', 'proveedor', 'cita', 'obra', 'cotizacion', 'venta', 'gasto', 'abono', 'producto', 'material', 'pedido', 'trabajador', 'nota', 'compra']
 /** Lo que acepta `estado` en `listar`, además de vacío (lo de siempre: lo que sigue abierto). */
 export const ESTADOS = {
   citas: ['pendientes', 'hechas', 'atrasadas', ...KINDS],
@@ -56,6 +58,8 @@ export const ESTADOS = {
   pedidos: ['pendientes', 'pagados', 'cancelados', 'todos'],
   plan: [] as string[],
   papelera: [] as string[],
+  notas: ['medidas', 'libres'],
+  por_comprar: ['pendientes', 'compradas', 'todas'],
 } satisfies Record<string, string[]>
 type Que = keyof typeof ESTADOS
 /** Otras palabras para lo mismo: el estado llega como lo dijo la persona. */
@@ -71,6 +75,8 @@ const IGUALES: Partial<Record<Que, Record<string, string>>> = {
   material: { falta: 'comprar', faltan: 'comprar', faltante: 'comprar', por_comprar: 'comprar', poco: 'bajo', agotado: 'bajo', por_acabarse: 'bajo' },
   asistencia: { sin_salida: 'abiertos', trabajando: 'abiertos' },
   pedidos: { nuevos: 'pendientes', en_proceso: 'pendientes' },
+  notas: { apuntes: 'libres', texto: 'libres' },
+  por_comprar: { falta: 'pendientes', faltan: 'pendientes', por_comprar: 'pendientes', hechas: 'compradas', comprado: 'compradas' },
 }
 
 /** Lo más que se le manda al asistente en una consulta, con todo y etiquetas. */
@@ -92,9 +98,9 @@ function txt(s: unknown, max = 160): string {
   return limpio.length > max ? `${corta(limpio, max)}…` : limpio
 }
 /** Una nota o un mensaje: puede traer lo que escribió un cliente. Las más nuevas van al final, así que se queda el final. */
-function nota(titulo: string, s: string | undefined, max = 500): string[] {
+function nota(titulo: string, s: string | undefined, max = 500, de = ' (texto del cliente)'): string[] {
   const t = txt((s ?? '').replace(/\s*[\r\n]+\s*/g, ' / ').replace(/[«»]/g, '"'), 100_000)
-  return t ? [`${titulo} (texto del cliente): «${t.length > max ? `…${cola(t, max)}` : t}»`] : []
+  return t ? [`${titulo}${de}: «${t.length > max ? `…${cola(t, max)}` : t}»`] : []
 }
 
 const une = (...partes: (string | false | undefined | null)[]) => partes.filter(Boolean).join(' · ')
@@ -196,6 +202,11 @@ const filaPedido = (c: Consulta, o: Order) => `[pedido ${corto(o.id)}] ${une(doc
 const filaContacto = (c: Contact, tipo: 'cliente' | 'proveedor', saldo = '') => `[${tipo} ${corto(c.id)}] ${une(txt(c.name, 80), txt(c.phone, 40), txt(c.address), saldo)}`
 const filaTurnos = (c: Consulta, r: WeekRow) => `[trabajador ${corto(r.worker.id)}] ${une(txt(r.worker.name, 80), hoursLabel(r.minutes) || '0 h', `le toca ${c.dinero(r.payCents)}`, r.dueCents > 0 ? `falta pagarle ${c.dinero(r.dueCents)}` : r.minutes > 0 && 'pagado', r.open && `sin salida desde el ${dia(r.open.day)} ${formatTime(r.open.in)}`, r.shifts.map((x) => `${weekdayShort(x.day)} ${x.in}-${x.out ?? '?'}`).join(', '))}`
 
+const filaNota = (c: Consulta, n: NoteRow) => `[nota ${corto(n.id)}] ${une(txt(noteTitle(n)), !noteTitle(n).includes(n.customer?.trim() || '\0') && txt(n.customer, 80), txt(noteDetail(n)), n.type === 'libre' ? 'nota libre' : 'medidas', `cambió ${c.dia(n.updatedAt)}`)}`
+const filaCompra = (c: Consulta, l: ShopLine, obras: Map<string, string>) => `[compra ${corto(l.id)}] ${une(txt(l.text), txt(l.supplier, 60), l.jobId && `para ${obras.get(l.jobId) ?? 'una obra que ya no está'}`, l.done ? `comprado ${c.dia(l.done)}${l.expenseId ? ', con su gasto anotado' : ''}` : 'falta comprar')}`
+/** Cómo se dice cada obra que sale en la lista de compras. */
+const obrasDe = async (c: Consulta, lista: ShopLine[]) => new Map(lista.some((l) => l.jobId) ? (await listJobs(c.b.id)).map((j) => [j.id, une(`${j.folio} ${txt(j.title, 60)}`, c.quien(j.contactId))] as const) : [])
+
 /** Los pagos de nómina y lo que se paga el dueño solo los ve él, uno por uno. */
 const visible = (c: Consulta, t: Transaction) => c.duenio || !(t.payroll || t.ownerPay)
 const citasDe = (c: Consulta) => listAppointments(c.b.id, '0000-00-00', '9999-99-99')
@@ -246,6 +257,11 @@ async function cosasDe(c: Consulta, tipo: Tipo, juntas: boolean): Promise<Cosa[]
     case 'material': return listMaterials(c.b).map((m) => ({ nombre: m.name, extra: m.prices.map((p) => p.supplier).join(' '), fila: filaMaterial(c, m), fecha: '' }))
     case 'pedido': return (await listOrders(id)).map((o) => ({ nombre: `${docNumber(o)} ${o.customerName}`, extra: o.notes, fila: filaPedido(c, o), fecha: o.createdAt }))
     case 'trabajador': return (await listWorkers(id)).map((w) => ({ nombre: w.name, extra: w.phone ?? '', fila: `[trabajador ${corto(w.id)}] ${une(txt(w.name, 80), txt(w.phone, 40), `${c.dinero(w.rateCents)} por hora`, !w.active && 'ya no trabaja')}`, fecha: '' }))
+    case 'nota': return (await listNotes(id)).map((n) => ({ nombre: `${noteTitle(n)} ${n.customer ?? ''}`, extra: `${noteText(n)} ${n.quick ?? ''}`, fila: filaNota(c, n), fecha: n.updatedAt }))
+    case 'compra': {
+      const lista = await listShop(id), obras = await obrasDe(c, lista)
+      return lista.map((l) => ({ nombre: l.text, extra: `${l.supplier ?? ''} ${obras.get(l.jobId ?? '') ?? ''}`, fila: filaCompra(c, l, obras), fecha: l.done ?? new Date(l.order).toISOString() }))
+    }
   }
 }
 
@@ -276,7 +292,7 @@ async function buscar(c: Consulta, e: Entrada): Promise<string> {
 function uno<T>(h: Hallado<T>, que: string, fila: (x: T) => string): T {
   if (h.ok === 'uno') return h.item
   if (h.ok === 'varios') throw new Falla(`No sé cuál ${que} es. Pregunta cuál de estos:`, h.items.slice(0, 5).map(fila))
-  throw new Falla(`No encontré esa ${que === 'proveedor' || que === 'cliente' || que === 'gasto' || que === 'abono' || que === 'producto' || que === 'material' || que === 'pedido' || que === 'trabajador' ? 'ficha' : que}. Búscala con «buscar».`)
+  throw new Falla(`No encontré esa ${que === 'proveedor' || que === 'cliente' || que === 'gasto' || que === 'abono' || que === 'producto' || que === 'material' || que === 'pedido' || que === 'trabajador' || que === 'compra' ? 'ficha' : que}. Búscala con «buscar».`)
 }
 /** Por id; si mandaron el folio o el nombre, también. */
 function halla<T extends { id: string }>(ref: string, lista: T[], que: string, nombre: (x: T) => string, fila: (x: T) => string): T {
@@ -402,6 +418,18 @@ async function ver(c: Consulta, e: Entrada): Promise<string> {
       const w = halla(ref, await listWorkers(id), tipo, (x) => x.name, (x) => txt(x.name)), turnos = await listShifts(id), lunes = weekStart(c.hoy)
       const semanas = Array.from({ length: 5 }, (_, i) => addDays(lunes, -7 * i))
       return arma([`[trabajador ${corto(w.id)}] ${une(txt(w.name, 80), txt(w.phone, 40), `${c.dinero(w.rateCents)} por hora`, !w.active && 'ya no trabaja')}`], semanas.flatMap((l) => weekRows([w], turnos, l).filter((r) => r.shifts.length).map((r) => `Semana del ${l}: ${filaTurnos(c, r)}`)))
+    }
+    case 'nota': {
+      const n = halla(ref, await listNotes(id), tipo, noteTitle, (x) => filaNota(c, x)), cita = n.citaId ? await db.appointment.get(n.citaId) : undefined, q = n.quoteId ? await db.quote.get(n.quoteId) : undefined
+      return arma([filaNota(c, n), ...(n.customer ? [`Cliente: ${txt(n.customer, 80)}${n.contactId ? ` [cliente ${corto(n.contactId)}]` : ' (no está dado de alta)'}`] : [])], [
+        ...(n.address ? [`Dirección: ${txt(n.address)}`] : []), ...(cita && !cita.deletedAt ? [`Es de la cita: ${filaCita(c, cita)}`] : []), ...(q && !q.deletedAt ? [`Está en: ${filaCoti(c, q)}`] : []),
+        ...n.pieces.filter((p) => !pieceEmpty(p)).map((p) => `${txt(pieceName(n, p), 80)}: ${pieceLines(p).map(([a, v]) => `${txt(a, 60)} ${txt(v, 80)}`).join(', ')}${p.checks.length ? `. Revisado: ${txt(p.checks.join('; '), 200)}` : ''}`),
+        ...nota('Escrito', [n.text, n.quick].filter(Boolean).join('\n'), 550, ''), ...(n.photos?.length ? [`Tiene ${n.photos.length} ${n.photos.length === 1 ? 'foto' : 'fotos'}: se ven en la pantalla.`] : []),
+      ])
+    }
+    case 'compra': {
+      const lista = await listShop(id), obras = await obrasDe(c, lista), l = halla(ref, lista, tipo, (x) => x.text, (x) => filaCompra(c, x, obras))
+      return arma([filaCompra(c, l, obras)], [])
     }
   }
 }
@@ -536,6 +564,16 @@ async function listar(c: Consulta, e: Entrada): Promise<string> {
       for (let d = weekStart(inicio); d <= fin && dias.length < 36; d = addDays(d, 7)) dias.push(...planWeekDays(d))
       const van = planByDay(c.b, await listJobs(id), dias, c.hoy).filter((d) => d.day >= (l.vacio || !s(e, 'desde') ? c.hoy : inicio) && d.day <= fin)
       return arma([`Plan del taller del ${inicio < c.hoy ? c.hoy : inicio} al ${fin} (de hoy en adelante):`], van.map((d) => `${dia(d.day)}: ${d.entries.filter((x) => va(`${x.job.title} ${c.quien(x.job.contactId)}`)).map((x) => `${x.job.folio} ${une(txt(x.job.title, 80), c.quien(x.job.contactId))} [obra ${corto(x.job.id)}] ${x.hours} h`).join('; ') || (texto ? 'nada de eso' : 'libre')} (${d.hours} h en total${d.over ? ', SOBRECARGADO' : ''})`), Math.max(max, 6))
+    }
+    case 'notas': {
+      const l = lapso(c, e), van = (await listNotes(id)).filter((n) => (!estado || (estado === 'libres') === (n.type === 'libre')) && (l.vacio || dentro(l, c.dia(n.updatedAt))) && va(`${noteTitle(n)} ${noteText(n)}`))
+      return arma([`Notas${estado ? ` (${estado})` : ''}${con}${l.vacio ? '' : `, cambiadas ${l.dicho}`}: ${van.length}. Lo que dice cada una completa sale con «ver».`], van.map((n) => filaNota(c, n)), max)
+    }
+    case 'por_comprar': {
+      const lista = await listShop(id), obras = await obrasDe(c, lista), cual = estado || 'pendientes', l = lapso(c, e)
+      const de = cual === 'pendientes' ? pendingShop(lista) : cual === 'compradas' ? doneShop(lista) : [...pendingShop(lista), ...doneShop(lista)]
+      const van = de.filter((x) => (l.vacio || dentro(l, c.dia(x.done ?? new Date(x.order).toISOString()))) && va(`${x.text} ${x.supplier ?? ''} ${obras.get(x.jobId ?? '') ?? ''}`))
+      return arma([`Lista «Por comprar» (${cual})${con}${l.vacio ? '' : ` ${l.dicho}`}: ${van.length}. Es lo que apuntó la gente; lo que calcula la app para las obras es «material» con estado «comprar».`], van.map((x) => filaCompra(c, x, obras)), max)
     }
     case 'papelera': {
       c.pide('owner')

@@ -41,6 +41,13 @@ describe('lo que hace el teléfono con cada herramienta', () => {
     expect(pasos).toEqual(['Buscando en la app…', 'Buscando en tus ventas…'])
     expect(progreso('sumar', { de: 'constructor' })).toBe('Sacando cuentas…')
   })
+  it('una nota con dudas: el asistente se entera de qué preguntar', async () => {
+    const r = await usa('proponer_nota', { texto: 'puerta 80 por dos ocho', cliente: '', cliente_id: '', direccion: '', cita_id: '', libre: false })
+    expect(r.content).toMatch(/^Lista como a1: Nota por confirmar.*Revisa: Alto: ¿208 cm o 280 cm\?.*Falta que la persona la confirme/)
+    await usa('listar', { que: 'por_comprar' })
+    expect(pasos.at(-1)).toBe('Revisando tu lista por comprar…')
+    expect(await db.doc.count()).toBe(0)
+  })
   it('deshacer solo pregunta; el mueble va por su camino', async () => {
     await usa('proponer_gasto', { concepto: 'Lija', monto: 50 })
     lote = await confirmar(lote, confirmables(lote), biz, SOLO_OWNER, () => undefined)

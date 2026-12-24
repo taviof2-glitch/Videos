@@ -221,6 +221,59 @@ export async function editPayment(batchId: string, changes: { date?: string; met
   })
 }
 
+/** Lo que de un abono le toca a una deuda. */
+export type PaymentPart = { transactionId: string; amountCents: number }
+
+/**
+ * Cómo queda repartido un abono si fue de otra cantidad. Lo suyo no se mueve de deuda: si baja, se quita de la última que
+ * cubría; si sube, primero llena las que ya cubría y solo lo que sobra va a las demás, de la más antigua a la más reciente.
+ */
+export async function splitPayment(batchId: string, cents: number): Promise<{ before: PaymentPart[]; after: PaymentPart[] }> {
+  const rows = await db.payment.where('batchId').equals(batchId).filter((p) => !p.deletedAt).toArray()
+  if (!rows.length) throw new Error('El abono no existe')
+  if (!Number.isInteger(cents) || cents <= 0) throw new Error('El abono debe ser mayor que cero')
+  const had = new Map<string, number>()
+  for (const p of rows) had.set(p.transactionId, (had.get(p.transactionId) ?? 0) + p.amountCents)
+  const type = debtTxnType(rows[0].direction === 'in' ? 'receivable' : 'payable')
+  // Lo que cabe en cada deuda sin contar este abono.
+  const debts = (await contactDebts(rows[0].contactId)).filter((d) => d.txn.type === type).map((d) => ({ id: d.txn.id, room: d.remainingCents + (had.get(d.txn.id) ?? 0) })).filter((d) => d.room > 0)
+  const own = debts.filter((d) => had.has(d.id)), got = new Map<string, number>()
+  let left = cents
+  const give = (d: { id: string; room: number }, max: number) => { const part = Math.min(left, max, d.room - (got.get(d.id) ?? 0)); if (part > 0) { got.set(d.id, (got.get(d.id) ?? 0) + part); left -= part } }
+  for (const d of own) give(d, had.get(d.id)!)
+  for (const d of [...own, ...debts]) give(d, left)
+  if (left > 0) throw new Error('El abono no puede superar el saldo pendiente')
+  return { before: [...had].map(([transactionId, amountCents]) => ({ transactionId, amountCents })), after: debts.filter((d) => got.has(d.id)).map((d) => ({ transactionId: d.id, amountCents: got.get(d.id)! })) }
+}
+
+/**
+ * Corrige un abono, también de cuánto fue: se anula y se anota otro, repartido como dice `splitPayment` o justo como diga
+ * `reparto` (para deshacer). No puede pasar del saldo. Todo o nada. Regresa el `batchId` nuevo.
+ */
+export async function replacePayment(batchId: string, changes: { amountCents?: number; date?: string; method?: PaymentMethod; reparto?: PaymentPart[] }): Promise<string> {
+  return db.transaction('rw', [db.txn, db.payment, db.contact], async () => {
+    const rows = await db.payment.where('batchId').equals(batchId).filter((p) => !p.deletedAt).toArray()
+    if (!rows.length) throw new Error('El abono no existe')
+    const { contactId, direction } = rows[0], total = rows.reduce((s, p) => s + p.amountCents, 0)
+    const sign = (l: PaymentPart[]) => l.map((p) => `${p.transactionId}|${p.amountCents}`).sort().join()
+    if (changes.reparto ? sign(changes.reparto) === sign(rows) : changes.amountCents === undefined || changes.amountCents === total) return editPayment(batchId, { date: changes.date, method: changes.method })
+    if ((await db.contact.get(contactId))?.deletedAt) throw new Error('Esa persona se borró: recupérala en Más → Papelera para corregir su abono')
+    if (changes.date && Number.isNaN(Date.parse(changes.date))) throw new Error('La fecha no es válida')
+    const date = changes.date ? new Date(changes.date).toISOString() : rows[0].date
+    if (changes.date) checkNotFuture(date)
+    const parts = changes.reparto ?? (await splitPayment(batchId, changes.amountCents!)).after
+    await voidPayment(batchId)
+    const open = new Map((await contactDebts(contactId)).map((d) => [d.txn.id, d.remainingCents]))
+    if (!parts.length || parts.some((p) => p.amountCents <= 0 || p.amountCents > (open.get(p.transactionId) ?? 0))) throw new Error('El abono ya no cabe en lo que pagaba')
+    const id = crypto.randomUUID(), now = new Date().toISOString(), { createdBy } = rows[0]
+    await db.payment.bulkAdd(parts.map((p): Payment => ({
+      id: crypto.randomUUID(), businessId: rows[0].businessId, transactionId: p.transactionId, contactId, batchId: id, direction, amountCents: p.amountCents,
+      method: changes.method ?? rows[0].method, date, ...(createdBy && { createdBy }), createdAt: now, updatedAt: now,
+    })))
+    return id
+  })
+}
+
 /** Abonos vivos con fecha dentro del rango (ISO inclusivos). Una fila por deuda cubierta. */
 export async function listPayments(businessId: string, range: { from?: string; to?: string } = {}): Promise<Payment[]> {
   return db.payment

@@ -59,12 +59,15 @@ export async function restoreTrash(businessId: string, kind: TrashKind, id: stri
     delete copy.deletedAt
     return copy
   }
+  // Otro toque, u otro teléfono, ya la regresó: otra copia sería otra cotización o el mismo cliente dos veces.
+  const unaVez = (rows: object[], que: string) => { if ((rows as Restored[]).some((r) => r.restoredFrom === id)) throw new Error(`${que} ya se recuperó`) }
   if (kind === 'quote') {
     const pending = await isLinked(businessId)
     const timeZone = (await db.business.get(businessId))?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     return db.transaction('rw', [db.quote, db.quoteItem, db.txn, db.appointment], async () => {
       const q = await db.quote.get(id)
       if (!q?.deletedAt || q.businessId !== businessId) throw new Error('Esa cotización ya no está en la papelera')
+      unaVez(await db.quote.where('[businessId+number]').between([businessId, 0], [businessId, Number.MAX_SAFE_INTEGER]).toArray(), 'Esa cotización')
       const last = await db.quote.where('[businessId+number]').between([businessId, 0], [businessId, Number.MAX_SAFE_INTEGER]).last()
       const copy: Quote = { ...fresh(q), number: (last?.number ?? 0) + 1, ...(pending && { numberPending: true }) }
       // Los enlaces que se mandaron eran de la cotización borrada: la copia nace sin ellos.
@@ -91,6 +94,7 @@ export async function restoreTrash(businessId: string, kind: TrashKind, id: stri
     return db.transaction('rw', CONTACT_STORES(), async () => {
       const c = await db.contact.get(id)
       if (!c?.deletedAt || c.businessId !== businessId) throw new Error('Ese contacto ya no está en la papelera')
+      unaVez(await db.contact.where('[businessId+type]').between([businessId, ''], [businessId, '\uffff']).toArray(), 'Ese contacto')
       await db.contact.put(fresh<Contact>(c))
       // Lo suyo pasa al registro nuevo: si no, sus cotizaciones y deudas seguirían a nombre del borrado y no se podrían cobrar.
       await moveContactRows(id, newId, now)
@@ -98,18 +102,24 @@ export async function restoreTrash(businessId: string, kind: TrashKind, id: stri
     })
   }
   if (kind === 'product') {
-    const p = await db.product.get(id)
-    if (!p?.deletedAt || p.businessId !== businessId) throw new Error('Ese producto ya no está en la papelera')
-    await db.product.put({ ...fresh<Product>(p), stock: 0 })
-    return 'Producto recuperado con existencia en 0: anota cuántos tienes.'
+    return db.transaction('rw', db.product, async () => {
+      const p = await db.product.get(id)
+      if (!p?.deletedAt || p.businessId !== businessId) throw new Error('Ese producto ya no está en la papelera')
+      unaVez(await db.product.where('[businessId+name]').between([businessId, ''], [businessId, '\uffff']).toArray(), 'Ese producto')
+      await db.product.put({ ...fresh<Product>(p), stock: 0 })
+      return 'Producto recuperado con existencia en 0: anota cuántos tienes.'
+    })
   }
   if (kind === 'appointment') {
-    const a = await db.appointment.get(id)
-    if (!a?.deletedAt || a.businessId !== businessId) throw new Error('Esa cita ya no está en la papelera')
     // Su obra pudo borrarse y recuperarse mientras tanto: la cita apunta a donde vive hoy.
-    const home = a.linkId && (await jobHome(a.linkId))
-    await db.appointment.put({ ...fresh<Appointment>(a), ...(home && { linkId: home }) })
-    return 'Cita recuperada.'
+    const link = (await db.appointment.get(id))?.linkId, home = link && (await jobHome(link))
+    return db.transaction('rw', db.appointment, async () => {
+      const a = await db.appointment.get(id)
+      if (!a?.deletedAt || a.businessId !== businessId) throw new Error('Esa cita ya no está en la papelera')
+      unaVez(await db.appointment.where({ businessId }).toArray(), 'Esa cita')
+      await db.appointment.put({ ...fresh<Appointment>(a), ...(home && { linkId: home }) })
+      return 'Cita recuperada.'
+    })
   }
   await restoreDoc(businessId, id)
   return 'Recuperado.'

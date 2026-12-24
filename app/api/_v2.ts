@@ -16,7 +16,7 @@ const TOPE_MS = 54_000
 const MAX = { mensajes: 80, hilo: 200_000, claves: 20_000, resumen: 40_000 }
 
 type Nivel = keyof typeof NIVEL
-interface Pide { pv?: string; nivel: Nivel; puede: Puede[]; claves: string; resumen: string; hilo: Anthropic.MessageParam[]; cierra: boolean }
+interface Pide { pv?: string; nivel: Nivel; puede: Puede[]; claves: string; resumen: string; hilo: Anthropic.MessageParam[]; cierra: boolean; pantallas: boolean }
 export interface RespuestaV2 {
   v: 2
   pv: string
@@ -59,7 +59,7 @@ async function conPermiso(token: string): Promise<boolean> {
 }
 
 /** Con qué instrucciones, herramientas y modelo nació el hilo. Si cambia algo, su razonamiento guardado ya no vale. */
-export const versionDe = (puede: readonly Puede[]) => createHash('sha256').update(JSON.stringify([MODELO, SYSTEM_V2, toolsV2(puede)])).digest('hex').slice(0, 8)
+export const versionDe = (puede: readonly Puede[], pantallas = true) => createHash('sha256').update(JSON.stringify([MODELO, SYSTEM_V2, toolsV2(puede, pantallas)])).digest('hex').slice(0, 8)
 
 // --- Revisión de lo que manda el teléfono ---
 /** Sin medios emojis: un texto cortado a la mitad de uno hace que la API rechace todo. Siempre igual, para no romper la caché. */
@@ -127,7 +127,7 @@ function revisa(b: Obj): Pide | Falla {
     } else return 'malo'
   }
   if (hilo.at(-1)!.role !== 'user') return 'malo'
-  return { pv: b.pv as string | undefined, nivel: b.nivel as Nivel, puede: b.puede as Puede[], claves: entero(b.claves), resumen: entero(b.resumen), hilo, cierra: b.cierra === true }
+  return { pv: b.pv as string | undefined, nivel: b.nivel as Nivel, puede: b.puede as Puede[], claves: entero(b.claves), resumen: entero(b.resumen), hilo, cierra: b.cierra === true, pantallas: b.pantallas === 1 }
 }
 
 /** ¿El hilo trae razonamiento o herramientas de Claude? Eso solo vale con las instrucciones con que nació. */
@@ -159,7 +159,7 @@ export function arma(p: Pide): Anthropic.MessageCreateParamsNonStreaming {
     max_tokens: MAX_TOKENS,
     output_config: { effort: NIVEL[p.nivel].effort },
     system: [{ type: 'text', text: SYSTEM_V2, cache_control: HORA }],
-    tools: toolsV2(p.puede),
+    tools: toolsV2(p.puede, p.pantallas),
     ...(p.cierra && { tool_choice: { type: 'none' } }),
     messages,
   }
@@ -204,7 +204,7 @@ export async function contestarV2(token: string, body: Record<string, unknown>):
   const reloj = setTimeout(() => tope.abort(), TOPE_MS)
   try {
     if (!(await conPermiso(token))) return falla('sin_permiso')
-    const pv = versionDe(p.puede)
+    const pv = versionDe(p.puede, p.pantallas)
     if (p.pv === undefined ? amarrado(p.hilo) : p.pv !== pv) return falla('reinicia')
     const r = await new Anthropic({ timeout: NIVEL[p.nivel].ms, maxRetries: 1, fetch: sinEsperar }).messages.create(arma(p), { signal: tope.signal })
     const res = lee(r, pv)

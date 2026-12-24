@@ -508,7 +508,7 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
         return [c.texto, ...c.lines].join('\n').replace(/[<>]/g, '')
       },
     })
-    const v = await correrTurno({ v: 2, ...(h.pv && { pv: h.pv }), nivel: 'normal', puede: puedeDe(actor), claves: h.claves, resumen: h.resumen, hilo: [...h.hilo, mensaje] }, { pide: pideV2, usa, ahora: () => Date.now() }, ctrl.signal)
+    const v = await correrTurno({ v: 2, ...(h.pv && { pv: h.pv }), nivel: 'normal', puede: puedeDe(actor), pantallas: 1, claves: h.claves, resumen: h.resumen, hilo: [...h.hilo, mensaje] }, { pide: pideV2, usa, ahora: () => Date.now() }, ctrl.signal)
       .finally(() => { para.current = undefined; setSeParaTurno(false); setPaso('') })
     if (v.error === 'usa_v1') return false
     const muereHilo = v.error === 'malo' || v.error === 'largo'

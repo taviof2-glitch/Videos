@@ -70,7 +70,7 @@ export default function LoteCard({ lote, currency, ventas = {}, pideDeshacer = f
 
   const avisoFin = resultado && (
     <div role="status" className="lote-fin">
-      {resultado.hechos.length > 0 && <><strong>Se quitó:</strong><ul>{resultado.hechos.map((t, i) => <li key={i}>{t}</li>)}</ul></>}
+      {resultado.hechos.length > 0 && <><strong>Se deshizo:</strong><ul>{resultado.hechos.map((t, i) => <li key={i}>{t}</li>)}</ul></>}
       {resultado.no.length > 0 && <><strong>Se quedó:</strong><ul>{resultado.no.map((t, i) => <li key={i}>{t}</li>)}</ul></>}
       {!resultado.hechos.length && !resultado.no.length && <p>No había nada que deshacer.</p>}
     </div>
@@ -118,7 +118,7 @@ export default function LoteCard({ lote, currency, ventas = {}, pideDeshacer = f
           {si.some((p) => p.lineas.some((l) => /producto nuevo|^Proveedor nuevo|\(nueva\)$|^Cliente nuevo/.test(l))) && <p className="hint">Lo que se dio de alta de paso (cliente, proveedor, producto o categoría) se queda.</p>}
           <div className="quick">
             <button type="button" className="btn ghost" disabled={trabaja} onClick={() => setPregunta(false)}>{si.length ? 'No' : 'Cerrar'}</button>
-            {si.length > 0 && <button type="button" className="btn expense" disabled={trabaja} onClick={() => void haz(async () => { setResultado(await onDeshacer()); setPregunta(false) })}>{trabaja ? 'Quitando…' : 'Sí, deshacer'}</button>}
+            {si.length > 0 && <button type="button" className="btn expense" disabled={trabaja} onClick={() => void haz(async () => { setResultado(await onDeshacer()); setPregunta(false) })}>{trabaja ? 'Deshaciendo…' : 'Sí, deshacer'}</button>}
           </div>
         </div>
       ) : si.length > 0 && !resultado && <button type="button" className="btn ghost small lote-atras" disabled={trabaja} onClick={() => setPregunta(true)}><Undo2 aria-hidden /> Deshacer lo guardado</button>}
@@ -153,7 +153,7 @@ function PasoVista({ p, varios, trabaja, onConfirmar, onQuitar, onEscoger, onAbr
     </div>
   )
   if (p.escoger) return <EscogerCard suelta={false} titulo={`${varios ? `${n}. ` : ''}${titulo}`} opciones={p.escoger.opciones} resto={p.lineas.slice(p.escoger.opciones.length)} nombreQuitar={de('Quitar')['aria-label']} disabled={trabaja} onEscoger={onEscoger} onCancelar={onQuitar} />
-  const si = p.estado === 'fallo' ? 'Volver a intentar' : p.peligro ? 'Sí, borrar' : varios ? 'Confirmar este' : 'Confirmar'
+  const si = p.estado === 'fallo' ? 'Volver a intentar' : p.boton ?? (p.peligro ? 'Sí, borrar' : varios ? 'Confirmar este' : 'Confirmar')
   const aMedias = p.estado === 'haciendo' && !trabaja
   return (
     <>

@@ -49,10 +49,8 @@ export async function updateContact(id: string, input: ContactInput): Promise<Co
 
 /** Borrado lógico: ventas, deudas y cotizaciones que lo referencian conservan su historial. */
 export async function deleteContact(id: string): Promise<void> {
-  if ((await contactBalance(id)) > 0) throw new Error('No se puede borrar: tiene un saldo pendiente')
-  // Una cotización aceptada que aún no es venta también es dinero por cobrar: su anticipo se anota a nombre del cliente.
-  const owing = await db.quote.where('contactId').equals(id).filter((q) => !q.deletedAt && q.status === 'accepted' && !q.job?.paid && q.job?.stage !== 'liquidado').count()
-  if (owing > 0) throw new Error('No se puede borrar: tiene una cotización aceptada o una obra sin cobrar')
+  const reason = await deleteBlock(id)
+  if (reason) throw new Error(reason)
   const now = new Date().toISOString()
   await db.contact.update(id, { deletedAt: now, updatedAt: now })
 }
@@ -146,4 +144,12 @@ export async function mergeContacts(fromId: string, intoId: string): Promise<Con
     await db.contact.update(fromId, { deletedAt: now, updatedAt: now })
     return next
   })
+}
+
+/** Por qué no se puede borrar un contacto; undefined = sí se puede. */
+export async function deleteBlock(id: string): Promise<string | undefined> {
+  if ((await contactBalance(id)) > 0) return 'No se puede borrar: tiene un saldo pendiente'
+  // Una cotización aceptada que aún no es venta también es dinero por cobrar: su anticipo se anota a nombre del cliente.
+  const owing = await db.quote.where('contactId').equals(id).filter((q) => !q.deletedAt && q.status === 'accepted' && !q.job?.paid && q.job?.stage !== 'liquidado').count()
+  return owing > 0 ? 'No se puede borrar: tiene una cotización aceptada o una obra sin cobrar' : undefined
 }
