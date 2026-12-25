@@ -57,6 +57,7 @@ function grain(color: THREE.Color): THREE.Texture {
   return t
 }
 import { esRueda, mismaRef, type Box, type BoxRef } from '../data/design'
+import { abreAcc, afueraAcc, dibujaAcc, dibujaJala, giroDe, sitioJala, type Mats } from './accesorios3D'
 import { trasCorrediza, trasOtro } from './piezas'
 
 /** Piso de duela clara: da contraste al mueble (sobre todo si es blanco) sin cargar fotos. */
@@ -123,7 +124,7 @@ function empty(group: THREE.Group) {
 }
 
 /** Las mismas piezas en otro lugar o de otro tamaño: se pueden mover sin rearmar. */
-const sigueIgual = (a: Box[], b: Box[]) => a.length === b.length && b.every((x, i) => x.role === a[i].role && x.face === a[i].face && x.name === a[i].name)
+const sigueIgual = (a: Box[], b: Box[]) => a.length === b.length && b.every((x, i) => x.role === a[i].role && x.face === a[i].face && x.name === a[i].name && x.acc?.k === a[i].acc?.k && x.acc?.n === a[i].acc?.n && JSON.stringify(x.jala) === JSON.stringify(a[i].jala))
 
 /** Desde dónde se toma cada vista para mandar. */
 export type Shot = 'tres' | 'frente' | 'lado'
@@ -559,9 +560,18 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       extras.forEach((o) => { o.visible = false })
       boxes.forEach((b, i) => {
         const a = de[i], o = objs[i], k = (x: number, y: number) => (y > 0 ? x / y : 1)
-        if (b.role === 'tubo') o.scale.set(1, b.w >= b.d ? k(b.w, a.w) : k(b.d, a.d), 1)
+        const j = o.userData.pega as number | undefined
+        if (j != null) {
+          // Va colgado de su puerta o su cajón, que ya se estiró: se le descuenta.
+          const f = boxes[j], g = de[j], e = [k(f.w, g.w), k(f.h, g.h), k(f.d, g.d)]
+          o.scale.set(k(b.w, a.w) / e[0], k(b.h, a.h) / e[1], k(b.d, a.d) / e[2])
+          o.position.set((b.x + b.w / 2 - f.x - f.w / 2) / 1000 / e[0], (b.y + b.h / 2 - f.y - f.h / 2) / 1000 / e[1], (b.z + b.d / 2 - f.z - f.d / 2) / 1000 / e[2])
+          return
+        }
+        const tubo = b.role === 'tubo' && !b.acc
+        if (tubo) o.scale.set(1, b.w >= b.d ? k(b.w, a.w) : k(b.d, a.d), 1)
         else o.scale.set(k(b.w, a.w), k(b.h, a.h), k(b.d, a.d))
-        o.position.set((b.x + b.w / 2 - W / 2) / 1000, (b.role === 'tubo' ? b.y + 12 : b.y + b.h / 2) / 1000, (b.z + b.d / 2 - D / 2) / 1000)
+        o.position.set((b.x + b.w / 2 - W / 2) / 1000, (tubo ? b.y + 12 : b.y + b.h / 2) / 1000, (b.z + b.d / 2 - D / 2) / 1000)
       })
       s.invalidate()
       return
@@ -615,7 +625,24 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     // Centro del mueble en x y z.
     const cx = (x: number, w: number) => m(x + w / 2 - W / 2)
     const cz = (z: number, d: number) => m(z + d / 2 - D / 2)
+    const mats: Mats = { mat, front, back, metal, counter, steel, cook, glass, white, fabric, wood, dark }
+    /** Donde hay un accesorio no se pone ropa de adorno. */
+    const estorba = (x: number, y: number, w: number, h: number) => boxes.some((c) => c.acc && c.x < x + w && c.x + c.w > x && c.y < y + h && c.y + c.h > y)
+    // La caja de un accesorio no se ve, pero ahí se toca.
+    const nada = new THREE.MeshBasicMaterial({ visible: false })
     for (const b of boxes) {
+      if (b.acc && !b.acc.tabla) {
+        const o = new THREE.Group(), toca = new THREE.Mesh(new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d)), nada), g = dibujaAcc(THREE, b, mats), fuera = afueraAcc(THREE, b, boxes, mats)
+        // Lo que sale jalando se corre con todo y su caja, hacia donde ve.
+        const abre = (k: number) => { const z = abreAcc(g, k); toca.position.set(Math.sin(giroDe(b.face)) * z, 0, Math.cos(giroDe(b.face)) * z) }
+        o.add(toca, g)
+        if (fuera) o.add(fuera)
+        if (open && !b.acc.pega && !trasCorrediza(boxes, { ...b, drawer: true })) { abre(1); o.userData.hoja = { abre } }
+        o.userData.grab = b.grab; o.userData.ref = b.ref
+        o.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
+        s.group.add(o); objs.push(o)
+        continue
+      }
       if (b.role === 'tubo') {
         const alongX = b.w >= b.d
         const rod = new THREE.Mesh(new THREE.CylinderGeometry(m(12), m(12), m(alongX ? b.w : b.d), 16), metal)
@@ -656,7 +683,15 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         const hinge = cristal ? ((b.ref?.i ?? 0) % 2 ? 'r' : 'l') : b.hinge
         const len = b.drawer ? m(Math.min(192, fw * 0.45)) : m(Math.min(192, b.h * 0.32))
         const pull = new THREE.Group()
-        if (handle === 'boton') {
+        // Con jaladera especial o propia manda la del frente; las demás se dibujan como siempre.
+        const jala = b.jala
+        if (jala) {
+          const donde = sitioJala(jala, { w: fw, h: b.h, drawer: b.drawer, hinge }), dib = dibujaJala(THREE, { ...jala, o: donde.o }, donde.o === 'v' ? b.h : fw, mats)
+          if (dib) { if (donde.voltea) dib.rotation.z += Math.PI; pull.add(dib) }
+          // Sobre el marco shaker, encima de su tira.
+          const marco = mesh.children.length > 1 && (Math.abs(donde.x) > fw / 2 - 75 || Math.abs(donde.y) > b.h / 2 - 75)
+          pull.position.set(m(donde.x), m(donde.y), m(th) / 2 + (marco ? m(5) : 0))
+        } else if (handle === 'boton') {
           const knob = new THREE.Mesh(new THREE.SphereGeometry(m(14), 16, 12), metal)
           knob.position.z = m(24); knob.castShadow = true
           const stem = new THREE.Mesh(new THREE.CylinderGeometry(m(5), m(7), m(20), 10), metal)
@@ -667,16 +702,16 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         if (b.drawer) bar.rotation.z = Math.PI / 2
         bar.position.z = m(26)
         bar.castShadow = true
-        if (handle === 'barra') pull.add(bar)
-        if (handle === 'barra') for (const k of [-1, 1]) {
+        if (!jala && handle === 'barra') pull.add(bar)
+        if (!jala && handle === 'barra') for (const k of [-1, 1]) {
           const post = new THREE.Mesh(new THREE.CylinderGeometry(m(4), m(4), m(26), 10), metal)
           post.rotation.x = Math.PI / 2
           post.position.set(b.drawer ? k * len * 0.36 : 0, b.drawer ? 0 : k * len * 0.36, m(13))
           pull.add(post)
         }
-        pull.position.set(b.drawer ? 0 : (hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
+        if (!jala) pull.position.set(b.drawer ? 0 : (hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
         // Una hoja corrediza pasa por atrás de la otra: ahí no cabe jaladera salida. La del cajón de atrás de una puerta cerrada la atravesaría.
-        if (b.corre == null && !(b.drawer && !open && trasOtro(boxes, b))) mesh.add(pull)
+        if ((b.corre == null || (jala && ['embutida', 'concha', 'perfil'].includes(jala.k) && !alAire)) && !(b.drawer && !open && trasOtro(boxes, b))) mesh.add(pull)
         if (b.corre != null) {
           mesh.position.x = open ? m(b.corre) : 0
           holder.userData.hoja = { mesh, corre: m(b.corre) }
@@ -756,7 +791,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         s.group.add(det)
       }
       // Ropa colgada del tubo y dobleces en las repisas: se entiende de un vistazo cuánto cabe.
-      if (dress && b.role === 'repisa' && b.w > 380 && b.d > 250) {
+      if (dress && b.role === 'repisa' && !b.acc && b.w > 380 && b.d > 250) {
         let seed = Math.round(b.x * 7 + b.y * 13) % 997 + 3
         const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
         const stacks = b.w > 800 ? 2 : 1
@@ -766,20 +801,35 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
             const it = new THREE.Mesh(new THREE.BoxGeometry(m(250 - rnd() * 30), m(34), m(Math.min(300, b.d - 60))), cloth[Math.floor(rnd() * cloth.length)])
             it.position.set(cx(sx - 125, 250), m(b.y + b.h + 17 + i * 35), cz(b.z + 20, b.d - 40))
             it.castShadow = true; it.receiveShadow = true; it.raycast = () => {}
+            if (estorba(sx - 125, b.y + b.h, 250, 17 + i * 35 + 17)) { it.geometry.dispose(); continue }
             s.group.add(it)
           }
         }
       }
     }
+    // Lo que va pegado a una puerta o a un cajón cuelga de él: se abre y se cierra junto.
+    boxes.forEach((b, i) => {
+      if (!b.acc?.pega || b.acc.tabla) return
+      const lejos = (c: Box) => Math.hypot(c.x + c.w / 2 - b.x - b.w / 2, c.y + c.h / 2 - b.y - b.h / 2, c.z - b.z)
+      const f = boxes.filter((c) => c !== b && !c.acc && (c.role === 'frente' || c.role === 'vidrio') && mismaRef(c.ref, b.acc!.pega)).sort((x, y) => lejos(x) - lejos(y))[0], j = f ? boxes.indexOf(f) : -1
+      const hoja = j >= 0 ? (objs[j].userData.hoja as { mesh: THREE.Mesh } | undefined) : undefined
+      if (!hoja) return
+      const o = objs[i], giro = objs[j].rotation.y
+      o.position.set(m(b.x + b.w / 2 - f.x - f.w / 2), m(b.y + b.h / 2 - f.y - f.h / 2), m(b.z + b.d / 2 - f.z - f.d / 2)).applyAxisAngle(new THREE.Vector3(0, 1, 0), -giro)
+      o.rotation.y = -giro; o.userData.pega = j
+      hoja.mesh.add(o)
+    })
     if (dress) for (const b of boxes) {
-      if (b.role !== 'tubo' || b.w < b.d || b.w < 260) continue
+      if (b.role !== 'tubo' || b.acc || b.w < b.d || b.w < 260) continue
       let seed = Math.round(b.x * 3 + b.y * 5) % 997 + 5
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
       const span = b.w * 0.72, n = Math.floor(span / 62), drop = Math.min(980, Math.max(300, b.y - 120))
       for (let i = 0; i < n; i++) {
         const long = rnd() > 0.7, hgt = Math.min(drop, (long ? 900 : 620) + rnd() * 120), wd = 26 + rnd() * 18, deep = Math.min(430, Math.max(200, D - 110))
         const gx = b.x + 40 + (i * span) / n
-        const body = new THREE.Mesh(new THREE.BoxGeometry(m(wd), m(hgt), m(deep)), cloth[Math.floor(rnd() * cloth.length)])
+        const tela = cloth[Math.floor(rnd() * cloth.length)]
+        if (estorba(gx, b.y - 45 - hgt, wd, hgt)) continue
+        const body = new THREE.Mesh(new THREE.BoxGeometry(m(wd), m(hgt), m(deep)), tela)
         body.position.set(cx(gx, wd), m(b.y - 45 - hgt / 2), cz(b.z + 12 - deep / 2, deep))
         body.castShadow = true; body.receiveShadow = true; body.raycast = () => {}
         const hook = new THREE.Mesh(new THREE.CylinderGeometry(m(2.5), m(2.5), m(50), 6), metal)
@@ -835,8 +885,9 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     if (!s?.hecho || !mete) return
     const aire = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.16, depthWrite: false })
     for (const o of s.hecho.objs) {
-      const h = o.userData.hoja as { mesh: THREE.Mesh; pivot?: THREE.Group; gira?: number; corre?: number; cajon?: true } | undefined
+      const h = o.userData.hoja as { mesh: THREE.Mesh; pivot?: THREE.Group; gira?: number; corre?: number; cajon?: true; abre?: (k: number) => void } | undefined
       if (!h) continue
+      if (h.abre) { const f = h.abre; f(0); vuelve.push(() => f(1)); continue }
       if (h.cajon) { const z = h.mesh.position.z; h.mesh.position.z = 0; vuelve.push(() => { h.mesh.position.z = z }); continue }
       if (!abre) continue
       const mt = h.mesh.material, x = h.mesh.position.x, g = h.pivot?.rotation.y ?? 0, piezas = h.mesh.children.filter((c) => c.visible && !(c as THREE.LineSegments).isLineSegments)
