@@ -37,7 +37,7 @@ export function medSpec(kind: FurnitureKind, f: MedForm, grosor = 15): CutSpec {
  * es muy chico…). Cuando lo escrito pudo ser otra medida, se ofrece con un toque y se queda hasta que se escriba otra.
  * `onChange` dice también si se escribió un número (0 y vacío no son lo mismo). `alSalir`: solo se avisa al terminar de escribir.
  */
-export function CampoCm({ label, mm, onChange, rango = [1, 6000], normal, aviso, error, wide, nombre, placeholder, id, alSalir, lista, crudo, onTexto }: { label?: ReactNode; mm: number; onChange: (mm: number, hay: boolean) => void; rango?: [number, number]; normal?: number; aviso?: string; error?: boolean; wide?: boolean; nombre?: string; placeholder?: string; id?: string; alSalir?: boolean; lista?: string; /** Lo guardado que no se entendió como medida, y dónde avisar de eso al escribir ('' si ya es una medida). */ crudo?: string; onTexto?: (t: string) => void }) {
+export function CampoCm({ label, mm, onChange, rango = [1, 6000], normal, aviso, error, wide, nombre, placeholder, id, alSalir, alVacio, lista, crudo, onTexto }: { label?: ReactNode; mm: number; onChange: (mm: number, hay: boolean) => void; rango?: [number, number]; normal?: number; aviso?: string; error?: boolean; wide?: boolean; nombre?: string; placeholder?: string; id?: string; alSalir?: boolean; /** Con `alSalir`: salió con el campo vacío o en cero, y se quedó la medida de antes. */ alVacio?: () => void; lista?: string; /** Lo guardado que no se entendió como medida, y dónde avisar de eso al escribir ('' si ya es una medida). */ crudo?: string; onTexto?: (t: string) => void }) {
   const [campo, setCampo] = useState<CampoMedida>(() => (crudo && !(mm > 0) ? { texto: crudo, mm: 0 } : campoCon(mm))), [seen, setSeen] = useState(mm)
   const hint = useId(), titulo = useId(), focused = useRef(false)
   if (Math.abs(mm - seen) > 0.05) {
@@ -62,7 +62,7 @@ export function CampoCm({ label, mm, onChange, rango = [1, 6000], normal, aviso,
           onBlur={() => {
             focused.current = false
             if (!alSalir) setCampo(campoAlSalir(campo))
-            else if (campo.suyo) { if (campo.mm > 0 && Math.abs(campo.mm - mm) > 0.5) pon(campoAlSalir(campo), true); else setCampo(campoCon(mm)) }
+            else if (campo.suyo) { if (campo.mm > 0 && Math.abs(campo.mm - mm) > 0.5) pon(campoAlSalir(campo), true); else { setCampo(campoCon(mm)); if (!(campo.mm > 0)) alVacio?.() } }
           }} />
         <small aria-hidden>cm</small>
       </span>

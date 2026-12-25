@@ -8,7 +8,7 @@ import { linePrice, lineQty, lineTitle, saveHouseQuote, vaConBajos } from '../da
 import { putQuoteInbox } from '../data/quoteInbox'
 import { formatMoney, parseMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings } from '../data/quoter'
-import { area, CATALOG, corners, FIXTURE_NAME, foot, fromDesign, fromHouse, gaps, itemLine, mergeLines, newItem, newRoom, openingZone, rotate, roomBoxes, roomLines, roomText, snapMove, wallName, wallsOf, type Fixture, type FixtureKind, type Obstacle, type Opening, type RoomItem, type RoomState } from '../data/room'
+import { altoMinimo, area, CATALOG, corners, FIXTURE_NAME, foot, fromDesign, fromHouse, gaps, itemLine, mergeLines, newItem, newRoom, openingZone, rotate, roomBoxes, roomLines, roomText, snapMove, wallName, wallsOf, type Fixture, type FixtureKind, type Obstacle, type Opening, type RoomItem, type RoomState } from '../data/room'
 import { activeName, addVariant, allWarnings, ARRANGE_PRESETS, arrangeOptions, idealDiagonal, installerHtml, newFixture, planSvg, removeVariant, squareness, switchVariant, variantsOf } from '../data/room2'
 import { saveOptions } from '../data/quoteOptions'
 import { attachView, makeView } from '../data/view3d'
@@ -425,7 +425,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
             <div className="house-nums">
               <label>Ancho<input key={`w${selIt.id}${selIt.w}`} defaultValue={selIt.w} onBlur={(e) => { const v = num(e.target.value); if (v >= 50) setItem(selIt.id, { w: Math.round(v) }) }} inputMode="numeric" /></label>
               <label>Fondo<input key={`d${selIt.id}${selIt.d}`} defaultValue={selIt.d} onBlur={(e) => { const v = num(e.target.value); if (v >= 20) setItem(selIt.id, { d: Math.round(v) }) }} inputMode="numeric" /></label>
-              <label>Alto<input key={`h${selIt.id}${selIt.h}`} defaultValue={selIt.h} onBlur={(e) => { const v = num(e.target.value); if (v >= 20) setItem(selIt.id, { h: Math.round(v) }) }} inputMode="numeric" /></label>
+              <label>Alto<input key={`h${selIt.id}${selIt.h}`} defaultValue={selIt.h} onBlur={(e) => { const v = num(e.target.value), h = Math.max(altoMinimo(selIt), Math.round(v)); if (v >= 20) { e.target.value = String(h); setItem(selIt.id, { h }) } }} inputMode="numeric" /></label>
             </div>
             <div className="house-nums">
               <label>De la pared izq.<input key={`x${selIt.id}${selIt.x}`} defaultValue={selIt.x} onBlur={(e) => setItem(selIt.id, snapMove(room, selIt, num(e.target.value), selIt.z, 0))} inputMode="numeric" /></label>

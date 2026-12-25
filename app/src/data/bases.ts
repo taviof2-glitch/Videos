@@ -2672,11 +2672,17 @@ export function conPatas<T extends ConOpts>(s: T, total: number, patas: number):
   if (!CON_PATAS.includes(s.key)) return s
   return { ...s, values: { ...s.values, alto: ALTO_ES_TOTAL.includes(s.key) ? total : total - patas }, opts: { ...s.opts, apoyo: 'madera', patas } }
 }
-/** Cambia cómo se apoya. Al dejar la madera se olvida el alto de las patas; el cuerpo no cambia de medida. */
+/** Cambia cómo se apoya. Al dejar la madera se olvida el alto de las patas y el mueble se queda con su alto total, el que se ve en pantalla. */
 export function conApoyo<T extends ConOpts>(s: T, apoyo: Apoyo): T {
   if (apoyo === 'madera') return { ...s, opts: { ...s.opts, apoyo } }
-  const { patas: _p, ...opts } = s.opts, { cuerpo } = altosDe(s)
-  return { ...s, ...(ALTO_ES_TOTAL.includes(s.key) && patasDe(s) && { values: { ...s.values, alto: cuerpo } }), opts: { ...opts, apoyo } }
+  const { patas: _p, ...opts } = s.opts
+  return { ...s, ...(patasDe(s) > 0 && { values: { ...s.values, alto: altosDe(s).total } }), opts: { ...opts, apoyo } }
+}
+/** Los consejos del mueble, sin lo que ya no es cierto cuando lleva sus patas. */
+export function tipsDe(s: ConOpts): string[] {
+  const { tips } = templateOf(s.key)
+  if (!patasDe(s)) return tips
+  return [...(s.key === 'tv' ? ['Con patas va en el piso: los 3 soportes al muro son para que no se voltee.'] : []), ...tips.filter((x) => !(s.key === 'tv' && x.startsWith('Va atornillado al muro'))).map((x) => x.replace(/(?:;| con) zoclo de 80/, ''))]
 }
 /** Lleva patas de madera pero no se sabe si su alto ya las incluye: hay que preguntar «¿ya incluye las patas?». */
 export const faltaPatas = (s: ConOpts): boolean => s.opts.apoyo === 'madera' && CON_PATAS.includes(s.key) && !ALTO_ES_TOTAL.includes(s.key) && !patasDe(s)
@@ -2689,7 +2695,9 @@ export function cuerpoMin(s: ConOpts): number {
     : s.key === 'coffee_bar' ? e + 4 + nc * 163 + 120
       : s.key === 'librero' ? 2 * e + nc * 183 + (np ? 156 : 0)
         : s.key === 'caja_libre' ? 2 * e + (s.opts.tv && v.divisiones ? Math.ceil(nc / (int(v.divisiones) + 1)) : nc) * 183 + (np ? 156 : 0)
-          : s.key === 'ropero_infantil' ? 3 * e + nc * (v.altoCajon + 4) + 4 : 0
+          : s.key === 'ropero_infantil' ? 3 * e + nc * (v.altoCajon + 4) + 4
+            // Los 50 cm del vidrio y, si lleva parte cerrada, una puerta que se pueda usar.
+            : s.key === 'vitrina' && v.bajo > 0 ? 500 + Math.min(v.bajo, 150) : 0
   return Math.max(CUERPO_MIN, Math.ceil(pide / 10) * 10)
 }
 

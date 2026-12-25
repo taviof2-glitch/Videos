@@ -180,7 +180,7 @@ function Drilling({ plans }: { plans: DrillPlan[] }) {
   )
 }
 
-function Exploded() {
+function Exploded({ abajo }: { abajo: string }) {
   const box = (x: number, y: number, w: number, h: number, t: string) => (<g><rect x={x} y={y} width={w} height={h} className="paper" strokeWidth="1.5" rx="2" /><text x={x + w / 2} y={y + h / 2} textAnchor="middle" dominantBaseline="central" fontSize="10">{t}</text></g>)
   return (
     <svg viewBox="0 0 320 210" className="drill-svg" role="img" aria-label="Mueble desarmado">
@@ -188,7 +188,7 @@ function Exploded() {
       {box(40, 34, 18, 120, '')}{box(262, 34, 18, 120, '')}
       <text x="49" y="168" textAnchor="middle" fontSize="10">Lateral</text><text x="271" y="168" textAnchor="middle" fontSize="10">Lateral</text>
       {box(100, 34, 120, 14, 'Repisa')}{box(100, 62, 120, 60, 'Fondo (atrás)')}
-      {box(100, 136, 120, 16, 'Base')}{box(100, 164, 120, 12, 'Zoclo')}
+      {box(100, 136, 120, 16, 'Base')}{box(100, 164, 120, 12, abajo)}
       {box(70, 186, 80, 18, 'Puertas')}{box(170, 186, 80, 18, 'Cajones')}
       <path d="M66 94h26M254 94h-26M160 26v6M160 126v8M160 156v6" className="guide" strokeWidth="2" strokeDasharray="4 3" />
     </svg>
@@ -216,7 +216,7 @@ function Assembly({ item, business }: { item: JobItem; business: Business }) {
     </section>
     <section className="card">
       <h2>Armado paso a paso</h2>
-      <Exploded />
+      <Exploded abajo={data.pieces.some((p) => /^Zoclo/i.test(p.n)) || !data.apoyo?.otros.length ? 'Zoclo' : data.apoyo.otros.some((a) => a.tipo !== 'ruedas') ? 'Patas' : 'Ruedas'} />
       <ol className="assembly">
         {steps.map((s, i) => (
           <li key={i} className={done.includes(i) ? 'done' : ''}>

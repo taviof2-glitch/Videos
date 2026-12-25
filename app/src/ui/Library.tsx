@@ -9,7 +9,7 @@ import { toeOf } from '../data/front'
 import { COLLECTIONS, dimsText, itemsOf, loadProject, moduleLine, projectTotals, restyle, saveProject, searchItems, styleText, type LibItem, type ProjMod, type Style } from '../data/library'
 import type { JobOverrides, JobType, Mat, QLine, QuoterConfig } from '../data/quoter'
 import AltoPatas, { PreguntaPatas } from './AltoPatas'
-import { altosLigados, conMedidas } from './patas'
+import { altosLigados, conSugerida } from './patas'
 import ToCutsButton from './ToCuts'
 
 type Props = {
@@ -138,7 +138,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
           </div>
           {!!t.presets?.length && (
             <div className="chips wrap" role="group" aria-label="Medidas comunes">
-              {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { setRaw({}); put(conMedidas(s, ps.v)) }}>{ps.name}</button>)}
+              {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { setRaw({}); put(conSugerida(s, ps)) }}>{ps.name}</button>)}
             </div>
           )}
           {hasFronts && (

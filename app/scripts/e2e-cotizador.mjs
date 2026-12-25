@@ -34,7 +34,7 @@ async function session() {
   p.setDefaultTimeout(8000)
   const S = { ans: undefined, furn: undefined, reqs: [], wait: 0, errs: [] }
   p.on('pageerror', (e) => S.errs.push(e.message))
-  p.on('console', (m) => m.type() === 'error' && !/status of 503/.test(m.text()) && S.errs.push(m.text()))
+  p.on('console', (m) => m.type() === 'error' && !/status of 503/.test(m.text()) && S.errs.push(`${m.text()} ${m.location().url}`))
   await p.addInitScript(() => {
     class Dictado { start() { window.__dictado = this; setTimeout(() => this.onstart?.(), 0) } stop() { setTimeout(() => this.onend?.(), 0) } abort() { this.stop() } }
     window.SpeechRecognition = window.webkitSpeechRecognition = Dictado
@@ -513,12 +513,15 @@ await run('22-patas', async (h) => {
   await mas.click(); await p.getByLabel('Apoyo en el piso').selectOption('madera'); await p.waitForTimeout(500)
   const pide = p.locator('#pregunta-patas')
   rec('22 al poner patas pregunta si el alto ya las incluye, y no mueve el mueble', /¿Los 70 cm ya incluyen las patas\?/.test(await texto(pide)) && JSON.stringify((await h.form()).base.values) === antes, await texto(pide))
+  rec('22 sin contestar no da piezas y dice por qué', /Contesta si el alto ya incluye las patas/.test(await texto(p.locator('#cot-taller'))))
   await mas.click(); await p.waitForTimeout(200); await pide.scrollIntoViewIfNeeded(); await h.shot('22-pregunta')
   await pide.getByRole('button', { name: /^Sí/ }).click(); await p.waitForTimeout(500)
   const pata = caja.getByRole('textbox', { name: 'Patas', exact: true })
   await pata.fill('35'); await pata.press('Tab'); await p.waitForTimeout(700)
   rec('22 total 70 y patas 35: el mueble queda de 35', (await altos()).join() === '70,35,35', (await altos()).join())
   rec('22 el lateral se corta de 33.5 y el precio cambia', /33\.5/.test(await lateral()) && (await h.price()) !== p0, `${await lateral()} · ${p0} → ${await h.price()}`)
+  await pata.fill('0'); await pata.press('Tab'); await p.waitForTimeout(300)
+  rec('22 patas en 0 no las quita sola: dice cómo', (await altos()).join() === '70,35,35' && /Para quitar las patas/.test(await texto(caja)), (await altos()).join())
   await caja.scrollIntoViewIfNeeded(); await h.shot('22-altos')
   await caja.getByRole('textbox', { name: 'Mueble', exact: true }).fill('40'); await p.waitForTimeout(400)
   rec('22 mover el mueble mueve el total', (await altos()).join() === '75,35,40', (await altos()).join())
@@ -540,8 +543,24 @@ await run('22-patas', async (h) => {
   rec('22 al abrirla sigue igual: 70, 35, 35 y el mismo lateral', (await altos()).join() === antesDe.a && antesDe.a === '70,35,35' && (await lateral()) === antesDe.l && (await p.locator('#pregunta-patas').count()) === 0, `${await altos()} · ${await lateral()}`)
   rec('22 se guarda el cuerpo de 350 con patas de 350', q.quoter.base.values.alto === 350 && q.quoter.base.opts.patas === 350)
   await mas.click(); await p.getByLabel('Apoyo en el piso').selectOption('ruedas'); await p.waitForTimeout(500)
-  rec('22 con ruedas vuelve el campo «Alto» de siempre', (await caja.count()) === 0 && (await p.locator('#cot-alto').inputValue()) === '35' && (await h.form()).base.opts.patas === undefined)
+  rec('22 con ruedas vuelve el campo «Alto» de siempre, con el total', (await caja.count()) === 0 && (await p.locator('#cot-alto').inputValue()) === '70' && (await h.form()).base.opts.patas === undefined)
   await h.go(`/presentar/${q.id}`); await h.shot('22-presentar')
+})
+await run('22-patas-taller', async (h) => {
+  const { p } = h, caja = p.getByRole('group', { name: 'Alto con sus patas' })
+  await h.go('/cotizador'); await elige(h, 'ropero infantil')
+  rec('22 el ropero infantil abre con su campo de siempre', (await caja.count()) === 0 && (await p.locator('#cot-alto').count()) === 1)
+  await p.getByText('Lleva patas de 20 cm.').scrollIntoViewIfNeeded(); await h.shot('22-t-ropero')
+  const antes = await h.price()
+  await p.getByRole('button', { name: 'Cambiar su alto' }).click(); await p.waitForTimeout(500)
+  rec('22 al pedirlo salen sus tres altos con el mismo precio', (await caja.count()) === 1 && (await h.price()) === antes, `${antes} → ${await h.price()}`)
+  await h.go('/cotizador'); await elige(h, 'mueble de tv de piso')
+  const q = await guardada(h, '22 taller')
+  // Una guardada de antes: con patas, sin decir si el alto ya las incluye, y ya en obra.
+  await p.evaluate(async (id) => { const l = await indexedDB.databases(), db = await new Promise((r) => { const x = indexedDB.open(l[0].name); x.onsuccess = () => r(x.result) }), t = db.transaction('quote', 'readwrite'), s = t.objectStore('quote'); const c = await new Promise((r) => { const x = s.get(id); x.onsuccess = () => r(x.result) }); c.quoter.base.opts.apoyo = 'madera'; c.status = 'accepted'; c.job = { stage: 'material' }; s.put(c); await new Promise((r) => { t.oncomplete = r }); db.close() }, q.id)
+  await h.go(`/taller/${q.id}`); await p.getByText('¿El alto ya incluye las patas?').scrollIntoViewIfNeeded()
+  rec('22 el taller avisa antes de cortar y lleva a la cotización', (await p.getByRole('link', { name: 'Ver la cotización' }).filter({ visible: true }).count()) >= 1)
+  await h.shot('22-t-aviso')
 })
 await run('22-patas-disenador', async (h) => {
   const { p } = h, campo = (n) => p.getByRole('textbox', { name: `${n} (mm)`, exact: true }), pon = async (n, v) => { await campo(n).fill(String(v)); await campo(n).press('Enter'); await p.waitForTimeout(300) }
@@ -549,6 +568,8 @@ await run('22-patas-disenador', async (h) => {
   await p.locator('.mod-card', { hasText: 'Mueble de TV' }).click(); await pon('Alto', 700); await pon('Ancho', 1500); await pon('Fondo', 400)
   await p.getByLabel('Apoyo en el piso').selectOption('madera'); await p.waitForTimeout(300)
   rec('22 diseñador: pregunta en milímetros, como escribe esa pantalla', /¿Los 700 mm ya incluyen las patas\?/.test(await p.locator('#pregunta-patas').innerText()))
+  const directo = p.getByRole('button', { name: 'Guardar directo como cotización' })
+  rec('22 diseñador: sin contestar no se guarda directo', await directo.isDisabled())
   await p.locator('#pregunta-patas').scrollIntoViewIfNeeded(); await h.shot('22-d-pregunta')
   await p.locator('#pregunta-patas').getByRole('button', { name: /^Sí/ }).click(); await pon('Patas', 350)
   rec('22 diseñador: 700, 350 y 350', (await Promise.all(['Alto total', 'Patas', 'Mueble'].map((n) => campo(n).inputValue()))).join() === '700,350,350')
@@ -557,6 +578,7 @@ await run('22-patas-disenador', async (h) => {
   await p.getByText('Jaladeras, medidas y ropa de ejemplo').click(); await p.getByRole('button', { name: 'Medidas y persona' }).click(); await p.locator('canvas').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(2500); await h.shot('22-d-3d')
   await p.getByRole('button', { name: 'Ver despiece' }).click()
   rec('22 diseñador: el lateral es de 350', /Lateral\s+2\s+400 × 350/.test(await p.locator('.cut-table').innerText()), (await p.locator('.cut-table').innerText()).slice(0, 80))
+  rec('22 diseñador: ya contestada sí se guarda', await directo.isEnabled())
   await p.getByRole('button', { name: 'Pasar al Cotizador' }).click(); await p.waitForTimeout(900)
   rec('22 diseñador: llega al Cotizador con sus tres altos', (await p.getByRole('group', { name: 'Alto con sus patas' }).getByRole('textbox', { name: 'Alto total', exact: true }).inputValue()) === '70')
   await h.shot('22-d-cotizador')

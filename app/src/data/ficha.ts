@@ -334,8 +334,8 @@ export function ponerPatas(base: BaseState, d: { alto?: number; patas?: number; 
   const lleva = patasDe(base), { alto, cuerpo } = d
   if (!CON_PATAS.includes(base.key) || (d.patas === undefined && cuerpo === undefined && !lleva)) return { base }
   const m = medidaTexto, pon = (total: number, patas: number) => conPatas(base, total, patas), cabe = (x: BaseState) => altosDe(x).cuerpo >= cuerpoMin(x)
-  // «Sin patas»: se queda el alto que se dijo o, si no, el del cuerpo.
-  if (d.patas === 0) { const x = { ...base, values: { ...base.values, alto: alto ?? cuerpo ?? hoy.cuerpo } }; return { base: base.opts.apoyo === 'madera' ? conApoyo({ ...x, opts: { ...x.opts, patas: undefined } }, 'normal') : x } }
+  // «Sin patas»: se queda el alto que se dijo o, si no, el total que ya tenía.
+  if (d.patas === 0) { const x = { ...base, values: { ...base.values, alto: alto ?? cuerpo ?? hoy.total } }; return { base: base.opts.apoyo === 'madera' ? conApoyo({ ...x, opts: { ...x.opts, patas: undefined } }, 'normal') : x } }
   const patas = d.patas ?? (lleva || (alto !== undefined && cuerpo !== undefined && alto > cuerpo ? alto - cuerpo : 0))
   if (!patas) return { base: cuerpo === undefined ? base : { ...base, values: { ...base.values, alto: cuerpo } } }
   if (cuerpo !== undefined) return { base: pon(cuerpo + patas, patas), ...(alto !== undefined && Math.abs(alto - cuerpo - patas) > 10 && { aviso: `${m(cuerpo)} de mueble y ${m(patas)} de patas no dan ${m(alto)}: puse ${m(cuerpo + patas)} en total. Revisa.` }) }

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { APOYO_LABEL, conApoyo, CUBIERTA_LABEL, cubPrice, defaultOpts, faltaPatas, fieldMm, patasDe, templateOf, type Apoyo, type BaseState, type CubiertaTipo } from '../../data/bases'
+import { APOYO_LABEL, conApoyo, CUBIERTA_LABEL, cubPrice, defaultOpts, faltaPatas, fieldMm, patasDe, templateOf, tipsDe, type Apoyo, type BaseState, type CubiertaTipo } from '../../data/bases'
 import { cmTexto } from '../../data/medida'
 import { opcionesQueCuentan } from '../../data/quoter'
 import StylePicker from '../StylePicker'
@@ -28,7 +28,7 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
     ...(o && normal ? [
       o.esp !== normal.esp && `${o.esp} mm`, o.veta && !normal.veta && 'con veta', o.fondo !== normal.fondo && (o.fondo === 'ninguno' ? 'sin fondo' : `fondo ${o.fondo}`),
       o.gola && !normal.gola && 'gola', o.pushOpen && !normal.pushOpen && 'push-open', o.frente === 'shaker' && normal.frente !== 'shaker' && 'shaker', o.suave && !normal.suave && 'cierre suave',
-      (o.apoyo ?? 'normal') !== (normal.apoyo ?? 'normal') && APOYO_LABEL[o.apoyo ?? 'normal'].split(' (')[0].toLowerCase() + (patasDe(st!) ? ` de ${cmTexto(patasDe(st!))} cm` : ''), t!.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta'),
+      (o.apoyo ?? 'normal') !== (normal.apoyo ?? 'normal') && (patasDe(st!) ? `patas ${cmTexto(patasDe(st!))} cm` : APOYO_LABEL[o.apoyo ?? 'normal'].split(' (')[0].toLowerCase()), t!.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta'),
     ] : []),
     conSuave && e.f.suave && 'cierre suave', conFondo && e.sinFondo && 'sin fondo', extras && 'material u horas extra',
   ].filter(Boolean).join(', ')
@@ -82,7 +82,7 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
                 </select>
               </label>
             )}
-            {t.tips.length > 0 && <small className="muted">{t.tips.join(' ')}</small>}
+            {t.tips.length > 0 && <small className="muted">{tipsDe(st).join(' ')}</small>}
           </>
         )}
         {conSuave && <label className="check"><input type="checkbox" checked={e.f.suave} onChange={(x) => set({ f: { ...e.f, suave: x.target.checked } })} /><span>Herrajes de cierre suave</span></label>}

@@ -89,9 +89,9 @@ describe('cambiarle a uno que ya está', () => {
     const r = cambia(sin, pon('patas', 20))
     expect(r.preguntas?.[0].texto).toContain('60 cm'); expect(r.antesDespues.length).toBeGreaterThan(0)
   })
-  it('«sin patas» se las quita y deja el mueble', () => {
+  it('«sin patas» se las quita y deja el alto total, como en la pantalla', () => {
     const r = cambia(con, pon('patas', 0, 'pieza'))
-    expect(altos(r.form.base)).toEqual({ total: 350, patas: 0, cuerpo: 350 }); expect(r.form.base!.opts.apoyo).not.toBe('madera')
+    expect(altos(r.form.base)).toEqual({ total: 700, patas: 0, cuerpo: 700 }); expect(r.form.base!.opts.apoyo).not.toBe('madera')
     expect(r.antesDespues.length).toBeGreaterThan(0)
   })
   it('uno hecho en el diseñador también cambia de alto, con y sin patas', () => {

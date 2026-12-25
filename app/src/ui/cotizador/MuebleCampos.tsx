@@ -10,7 +10,7 @@ import { useCan } from '../actor'
 import AltoPatas, { PreguntaPatas } from '../AltoPatas'
 import FurniturePicker from '../FurniturePicker'
 import { CampoCm, Contador } from '../MedFields'
-import { altosLigados, conMedidas } from '../patas'
+import { altosLigados, conSugerida } from '../patas'
 import { CON_MODULOS, formDeParte } from '../quoterDraft'
 import ServicioCampos from '../ServicesPanel'
 import { listaDelBuscador, NEW_KEYS, serviciosApagados, todoLoCotizable } from './catalogo'
@@ -185,7 +185,7 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
       {tres && <div className="two fields">{conteos}</div>}
       {!!t.presets?.length && (
         <div className="chips scroll-x" role="group" aria-label="Medidas comunes">
-          {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { c.visto(...Object.keys(ps.v)); c.ponerMueble(conMedidas(st, ps.v)) }}>{enCm(ps.name)}</button>)}
+          {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { c.visto(...Object.keys(ps.v)); c.ponerMueble(conSugerida(st, ps)) }}>{enCm(ps.name)}</button>)}
         </div>
       )}
       {avisos.length > 0 && <div className="notice warn cot-avisos" role="note">{avisos.map((n) => <span key={n}>{n.slice(STD_NOTE.length)}</span>)}</div>}

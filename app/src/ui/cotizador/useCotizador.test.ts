@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { calcBase, conTablero, defaultOpts, defaultValues, initialBase, TEMPLATES, type BaseState } from '../../data/bases'
+import { calcBase, conPatas, conTablero, defaultOpts, defaultValues, initialBase, TEMPLATES, type BaseState } from '../../data/bases'
 import { createBusiness, getCurrentBusiness } from '../../data/business'
 import { sellarBase } from '../../data/carpentry'
 import { db } from '../../data/db'
@@ -273,6 +273,18 @@ describe('una sola pantalla', () => {
     const otro = otroCalculo(c.form, biz)
     expect(otro?.exacto).toBe(false)
     expect(otro!.cents).toBeGreaterThan(0)
+  })
+  it('con patas de madera no se ofrece el otro cálculo, que no las lleva', () => {
+    const s = mueble('librero', 3), con = (base: BaseState) => otroCalculo(abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: base }).form, biz)
+    expect(con(s)).toBeDefined()
+    expect(con(conPatas(s, 1800, 200))).toBeUndefined()
+  })
+  it('sin decir si el alto ya incluye las patas no se guarda; una guardada sin tocar sigue con su precio', () => {
+    const s = mueble('tv_piso', 3), sin = { ...s, opts: { ...s.opts, apoyo: 'madera' as const } }, c = abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: sin })
+    expect([c.pidePatas, c.miss]).toEqual([true, 'Contesta si el alto ya incluye las patas'])
+    for (const base of [s, conPatas(s, 700, 350), mueble('ropero_infantil', 3)]) { const x = abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: base }); expect([x.pidePatas, x.miss]).toEqual([false, undefined]) }
+    const e = leerBorrador({ tv: 3, f: f({ type: 'otro' }), baseSnap: sin }, k()), g = calcular({ ...e, quoteId: 'q', held: { key: '*', cents: 500000 } } as Estado, k())
+    expect([g.pidePatas, g.miss, g.r.priceCents]).toEqual([false, undefined, 500000])
   })
   it('un costado de 260 no cabe: «Partir en 2» deja piezas que sí caben y cuesta lo mismo', () => {
     for (const key of ['ropero', 'librero']) {

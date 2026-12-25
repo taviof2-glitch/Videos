@@ -1,7 +1,7 @@
 // Plano del cuarto: se dibuja el cuarto (recto o en L) con puertas y ventanas, se acomodan muebles propios (con precio)
 // y de referencia (cama, sofá, refri…) en la vista de arriba, y sale el 3D, los avisos de espacio y lo que se cobra.
 // Medidas en mm. x crece a la derecha y z hacia abajo en el plano (hacia quien mira en el 3D).
-import { conVetaDeMadera, patasDe, type BaseState } from './bases'
+import { conVetaDeMadera, CUERPO_MIN, patasDe, type BaseState } from './bases'
 import { layoutDesign, DEFAULT_DESIGN, type Box } from './design'
 import { layoutKitchen } from './kitchen3d'
 import { DEFAULT_KITCHEN } from './kitchen'
@@ -344,13 +344,16 @@ function table(w: number, d: number, h: number): Box[] {
   return [{ name: 'Cubierta', role: 'madera', x: 0, y: h - 30, z: 0, w, h: 30, d }, leg(30, 30), leg(w - 80, 30), leg(30, d - 80), leg(w - 80, d - 80)]
 }
 
+/** Lo menos que puede medir de alto en el plano (mm): con patas de madera, ellas y algo de mueble. */
+export const altoMinimo = (it: Pick<RoomItem, 'src'>): number => { const patas = it.src ? patasDe(it.src) : 0; return patas ? patas + CUERPO_MIN : 20 }
+
 /** Las cajas del mueble en su lugar, viendo hacia +z antes de girar. */
 export function localBoxes(it: RoomItem, esp = 15): { boxes: Box[]; W: number; D: number } {
   const { w, d, h } = it
   if (it.src?.design) {
     // El alto en el plano es el total: el cuerpo va arriba de sus patas.
     const patas = patasDe(it.src)
-    return { boxes: layoutDesign(it.src.design, w, h - patas, d, it.src.opts.esp ?? esp, undefined, patas).boxes, W: w, D: d }
+    return { boxes: layoutDesign(it.src.design, w, patas ? Math.max(CUERPO_MIN, h - patas) : h, d, it.src.opts.esp ?? esp, undefined, patas).boxes, W: w, D: d }
   }
   if (it.src?.kitchen) {
     const k = layoutKitchen(it.src.kitchen ?? DEFAULT_KITCHEN, esp)

@@ -443,6 +443,12 @@ Los de dinero viven en `app/src/ui/words.ts`; úsalos de ahí en vez de escribir
 - La huella `m2-` de `planSig` NO se cambia: lo guardado o empezado a cortar se queda como estaba; lo nuevo entra al hacer o cambiar un despiece.
 - Trabaja por conteo, con pausas; seguro de 24 s (`SAFE_MS`). **Falta** probarlo en un teléfono real con 80 a 150 piezas.
 
+## Patas de madera (dic 2026, etapa 1)
+- `opts.patas` (mm) dice cuánto miden; sin ese dato todo sale igual que antes. `values.alto` es el **cuerpo** y el total es cuerpo + patas (`altosDe`); solo en `ropero_infantil` el `alto` guardado ya es el total. Muebles que las llevan: `CON_PATAS`. Todo en `data/bases.ts`: `conPatas` (pone total y patas), `conApoyo` (cambia el apoyo; al quitarlas se queda el alto total), `faltaPatas` (no se sabe si el alto ya las incluye), `cuerpoMin`, `tipsDe`. Con patas no hay zoclo de frente.
+- Pantallas: `ui/AltoPatas.tsx` (los tres altos y la pregunta) y `ui/patas.ts` (`conMedidas`, `conSugerida`, `conModelo`). Sin contestar la pregunta no hay precio que guardar ni piezas (`pidePatas` en `quoterDraft.ts`); una guardada sin tocar sigue igual y el taller lo avisa (`obraAvisos().patas`).
+- Obra: `job.herrajes` guarda patas y herrajes junto con `job.pieces` y solo cuenta si su huella es de esas piezas (`herrajesFijos`). Si la cotización cambia, la obra avisa y piezas y patas cambian juntas, o ninguna.
+- `data/patasGolden.test.ts` cuida que sin `patas` nada cambie: no actualizar su foto. Recorrido: casos `22-patas` y `22-patas-disenador` de `scripts/e2e-cotizador.mjs`.
+
 ## Claves de la nube (`app/src/data/claves.ts`)
 
 Toda fila que se sincroniza lleva UUID: con otra clave la nube la rechaza y sale «Error al sincronizar». Pasó con los despieces nuevos y los cortes de caja; `arreglaClaves` corrige los guardados al abrir la app y al restaurar una copia. Para una clave que debe salir igual en los dos teléfonos: `claveNube(texto)`. Los fallos de los teléfonos se ven en la tabla `app_diag`.

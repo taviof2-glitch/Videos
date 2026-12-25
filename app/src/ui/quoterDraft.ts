@@ -1,6 +1,6 @@
 // Borrador del Cotizador: lo que llevas se guarda en este teléfono para que no se pierda
 // al cambiar de pestaña, cerrar la app o que el teléfono la saque de memoria.
-import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, patasDe, planesDe, sheetOf, tablaKey, tablerosDe, TEMPLATES, templateOf, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
+import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, faltaPatas, patasDe, planesDe, sheetOf, tablaKey, tablerosDe, TEMPLATES, templateOf, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
 import { CON_MODULOS, descDe, huella3D } from '../data/resumenMueble'
 import { nuevo as nuevoForm, sellar, sellarBase, sinTvBase } from '../data/carpentry'
 import { DEFAULT_SPECS, lectorPlan, planGuardado, type CutSpec, type LectorPlan } from '../data/cutlist'
@@ -515,7 +515,9 @@ export function calcular(e: Estado, k: Conf) {
   // Falta un dato de lo que se está armando: el precio no vale, y no se guarda ni se manda hasta ponerlo.
   // En los muebles con despiece, una medida vacía o mucho más chica de lo normal tampoco se cotiza (la cocina y el diseño 3D llevan las suyas, salvo que el diseño tenga patas de madera).
   const issues = form.base && (!CON_MODULOS.includes(form.base.key) || patasDe(form.base) > 0) ? fieldIssues(form.base) : {}
-  const miss = solo ? undefined : Object.values(issues).find((x) => x.level === 'error')?.text ?? r0.error
+  // Lleva patas de madera y no ha dicho si su alto ya las incluye: se cortaría otro mueble. Una guardada que no se ha tocado sigue como estaba.
+  const pidePatas = !solo && !!form.base && faltaPatas(form.base) && !(quoteId && (!e.held || heldCents !== undefined))
+  const miss = solo ? undefined : Object.values(issues).find((x) => x.level === 'error')?.text ?? r0.error ?? (pidePatas ? 'Contesta si el alto ya incluye las patas' : undefined)
   // El formulario sigue como recién abierto: nadie pidió ese mueble (un paquete agregado así va solo).
   const pristine = !quoteId && !my && f.type === DEFAULT_FORM.type && e.byMed && !e.sinFondo && !e.mat && !cutPrefs?.more?.length && (Object.keys(F0) as (keyof typeof F0)[]).every((x) => f[x] === F0[x]) && stableKey(e.med) === stableKey(MED_0())
   // Lo respetado contra lo de hoy, con los demás muebles del proyecto: ellos también conservan lo que ya se cobró.
@@ -526,7 +528,7 @@ export function calcular(e: Estado, k: Conf) {
   // «Mi precio» se puso para otra cantidad o medidas: se avisa junto al precio (ajustado en proporción, a $50 cerrados).
   const drift = !solo && !!my?.sugCents && my.sugCents !== r0.priceCents
   return {
-    form, type, builtin, medKind, isMed, isDesk, cutSpec, moreSpecs, project, heldKey, heldCents, r0, r, myKey, my, soloNow, solo, issues, miss, pristine, precioDado, precioHoy, price, total, costos, drift,
+    form, type, builtin, medKind, isMed, isDesk, cutSpec, moreSpecs, project, heldKey, heldCents, r0, r, myKey, my, soloNow, solo, issues, pidePatas, miss, pristine, precioDado, precioHoy, price, total, costos, drift,
     fijo: form.door ? doorFijo(form.door) : undefined, extra: extrasDe(f, e.propio), shownName: displayName(types, form, cfg),
     driftCents: my?.sugCents ? Math.max(5000, Math.round((my.cents * r0.priceCents) / my.sugCents / 5000) * 5000) : 0,
     hours: (solo ? 0 : r.hours + project.reduce((a, x) => a + x.result.hours, 0)) + lines.reduce((a, l) => a + l.hours, 0),

@@ -56,6 +56,8 @@ function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidde
   const abajo = y0 + h, base = abajo + g.lh // abajo del cuerpo y piso: lo mismo si no lleva patas
   const cota = '#7a756b'
   const cm = (mm: number) => `${Math.round(mm / 10)} cm`
+  // Mueble y patas muy bajitos en el dibujo: sus dos medidas se apartan lo que les falte para no encimarse.
+  const aparta = g.lh > 0 ? Math.max(0, 32 - (h + g.lh) / 2) / 2 : 0
   return (
     <svg ref={svgRef} viewBox={`0 0 ${vw} ${vh}`} xmlns="http://www.w3.org/2000/svg" role="img" aria-label={`Vista 3D de ${title}`} style={hidden ? { display: 'none' } : { background: '#f1eee8', borderRadius: 12 }}>
       <defs>
@@ -134,8 +136,8 @@ function Draw({ id, flip, g, color, title, business, dims, person, svgRef, hidde
       </g>
       <g fontSize="10" fill="#4e4a43" fontFamily="system-ui, sans-serif" fontWeight="600">
         <text x={X(x0 + w / 2)} y={base + 25} textAnchor="middle">{cm(dims[0])}</text>
-        <text x={X(x0 - 17)} y={y0 + h / 2} textAnchor="middle" transform={`rotate(${flip ? 90 : -90} ${X(x0 - 17)} ${y0 + h / 2})`}>{cm(dims[1])}</text>
-        {g.lh > 0 && ([[17, abajo + g.lh / 2, dims[3]], [39, (y0 + base) / 2, dims[1] + dims[3]]] as const).map(([dx, y, mm]) => <text key={dx} x={X(x0 - dx)} y={y} textAnchor="middle" transform={`rotate(${flip ? 90 : -90} ${X(x0 - dx)} ${y})`}>{cm(mm)}</text>)}
+        <text x={X(x0 - 17)} y={y0 + h / 2 - aparta} textAnchor="middle" transform={`rotate(${flip ? 90 : -90} ${X(x0 - 17)} ${y0 + h / 2 - aparta})`}>{cm(dims[1])}</text>
+        {g.lh > 0 && ([[17, abajo + g.lh / 2 + aparta, dims[3]], [39, (y0 + base) / 2, dims[1] + dims[3]]] as const).map(([dx, y, mm]) => <text key={dx} x={X(x0 - dx)} y={y} textAnchor="middle" transform={`rotate(${flip ? 90 : -90} ${X(x0 - dx)} ${y})`}>{cm(mm)}</text>)}
         {dims[2] > 60 && <text x={X(x0 + w + dx / 2 + 12)} y={base - dy / 2 + 16} textAnchor={flip ? 'end' : 'start'}>{cm(dims[2])}</text>}
       </g>
       <text x={vw / 2} y={vh - 20} textAnchor="middle" fontSize="10.5" fill="#4e4a43" fontFamily="system-ui, sans-serif">{title.length > 44 ? `${title.slice(0, 43)}…` : title} · {color}</text>

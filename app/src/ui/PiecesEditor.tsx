@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { ClipboardPaste, Plus, Trash2 } from 'lucide-react'
 import { edgeText, type BPiece } from '../data/bases'
 import type { JobItem } from '../data/jobs'
+import { cmTexto } from '../data/medida'
 import { readPieces, type ReadPiece } from '../data/piecesReader'
 import type { Business } from '../data/types'
 import { avisoPuertas, dejarPiezas, hasMarks, obraAvisos, saveJobPieces, usarPiezas, type ShopData } from '../data/workshop'
@@ -53,6 +55,13 @@ export function PiecesSource({ item, business, data, onEdit }: { item: JobItem; 
       <p className={`note-box ${data.source === 'propuesto' || data.source === 'vacio' || puerta ? 'warn' : ''}`}>
         {text}{puerta && puerta !== text && ` ${puerta}`} <button type="button" className="link-btn" onClick={onEdit}>{data.source === 'vacio' ? 'Agregar piezas' : 'Corregir despiece'}</button>
       </p>
+      {avisos.patas && item.quote && (
+        <div className="note-box warn aviso-obra" role="status">
+          <strong>¿El alto ya incluye las patas?</strong>
+          <p>Lleva patas de madera y falta decirlo. Aquí el mueble se corta de {avisos.patas.map(cmTexto).join(' y ')} cm y las patas van aparte. Revísalo antes de cortar.</p>
+          <div className="aviso-botones"><Link to={`/cotizaciones/${item.quote.id}`} className="btn ghost">Ver la cotización</Link></div>
+        </div>
+      )}
       {avisos.cambio && (
         <div className="note-box warn aviso-obra" role="status">
           <strong>La cotización cambió después de empezar esta obra</strong>

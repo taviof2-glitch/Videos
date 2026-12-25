@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CON_PATAS, altosDe, baseTitle, buildBase, calcBase, conApoyo, conPatas, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, hardwareList, medidas, patasDe, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
+import { CON_PATAS, altosDe, baseTitle, buildBase, calcBase, conApoyo, conPatas, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, hardwareList, medidas, patasDe, templateOf, TEMPLATES, tipsDe, type BaseOpts, type BaseState } from './bases'
 import { sellarBase } from './carpentry'
 import { DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, layoutDesign, leaf } from './design'
 import { toeOf } from './front'
@@ -56,7 +56,9 @@ describe('patas de madera con su alto', () => {
     expect(lateral(alto)).toBe(1135)
     const b = buildBase(alto, cfg)
     expect(Math.max(...b.front!.map((p) => p.y + p.h))).toBeLessThanOrEqual(1150)
-    expect(lateral(conApoyo(alto, 'normal'))).toBe(1135)
+    // Al quitarlas se queda en 150, y de regreso no se encoge.
+    expect(conApoyo(alto, 'normal').values.alto).toBe(1500)
+    expect(lateral(conApoyo(conApoyo(conPatas(s, 1450, 200), 'normal'), 'madera'))).toBe(1235)
   })
   it('solo cuenta con patas de madera y en los muebles que las llevan', () => {
     for (const t of TEMPLATES) for (const apoyo of ['normal', 'ruedas', 'madera'] as const) {
@@ -68,6 +70,22 @@ describe('patas de madera con su alto', () => {
     }
     expect(conPatas(st('mesa_libre'), 750, 200)).toEqual(st('mesa_libre'))
     expect(conApoyo(conPatas(st('buro'), 500, 150), 'ruedas').opts).toEqual({ ...st('buro').opts, apoyo: 'ruedas' })
+  })
+  it('al quitar las patas se queda el alto total: ningún mueble se queda demasiado chico', () => {
+    for (const key of CON_PATAS) for (const apoyo of ['normal', 'ruedas'] as const) {
+      const s = key === DESIGN_KEY ? { ...st(key), design: DEFAULT_DESIGN } : st(key), alto = s.values.alto, x = conApoyo(conPatas(s, alto, 200), apoyo)
+      expect(x.values.alto, key).toBe(alto)
+      expect(x.opts.patas).toBeUndefined()
+      expect(errores(x), key).toEqual([])
+    }
+  })
+  it('la vitrina no pierde sus puertas de abajo sin decirlo', () => {
+    expect(errores(conPatas(st('vitrina'), 1200, 700))[0]).toContain('lo menos es 65 cm')
+    expect(errores(conPatas(st('vitrina', { bajo: 0 }), 1200, 700))).toEqual([])
+    for (let patas = 50; patas <= 700; patas += 50) { const s = conPatas(st('vitrina'), 1200, patas); if (!errores(s).length) expect(buildBase(s, cfg).puertas).toBe(2) }
+  })
+  it('los consejos no hablan de zoclo ni de colgarlo cuando lleva patas', () => {
+    for (const key of CON_PATAS) { expect(tipsDe(st(key))).toEqual(templateOf(key).tips); expect(tipsDe(conPatas(st(key), 1000, 200)).join(' ')).not.toMatch(/zoclo|^Va atornillado/) }
   })
   it('pregunta solo si lleva patas de madera y no se sabe su alto', () => {
     const s = st('tv_piso')

@@ -109,8 +109,9 @@ function conLoMismo(de: QuoterForm, a: QuoterForm, business: Business, prefs?: {
   if (que && !(mat && opcionesQueCuentan(cfg, types, form).mat)) falta.push(TABLERO_LABEL[que])
   return { form: con(form), falta, ...(o && (o.esp !== 15 || o.veta) && { prefs: { grosor: o.esp, girar: !o.veta } }) }
 }
-/** El otro cálculo del mismo mueble con las mismas medidas y lo que ya se había escogido, y lo que sale. */
+/** El otro cálculo del mismo mueble con las mismas medidas y lo que ya se había escogido, y lo que sale. Con sus patas de madera no hay otro: por medidas no se pueden poner y sería otro mueble. */
 export function otroCalculo(form: QuoterForm, business: Business, prefs?: { grosor: number; girar: boolean }): OtroCalculo | undefined {
+  if (form.base && patasDe(form.base) > 0) return undefined
   const a = valoresDe(form, business), par = a && PARES.find((p) => p.includes(a.clave))
   if (!a || !par) return undefined
   const exacto = a.clave !== par[0], otra = exacto ? par[0] : par[1], f0 = formInicial(otra, business), b = f0 && valoresDe(f0, business)

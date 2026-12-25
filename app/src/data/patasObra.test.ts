@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { conPatas, defaultOpts, defaultValues, templateOf, type BaseOpts, type BaseState } from './bases'
+import { conPatas, defaultOpts, defaultValues, templateOf, TEMPLATES, type BaseOpts, type BaseState } from './bases'
 import { createBusiness } from './business'
 import { createContact } from './contacts'
 import { db } from './db'
@@ -36,6 +36,7 @@ async function ve() {
   const b = (await db.business.get(biz.id))!, j = (await listJobs(b.id))[0], d = shopData(j.quote, b, j.job, j.title)
   return { b, j, d, av: obraAvisos(d, j.quote, b, j.job, j.title) }
 }
+const obraSin = async (base: BaseState) => { await db.quote.clear(); return obra(base, 'anticipo') }
 /** Cambia el mueble desde el Cotizador, como lo hace el dueño. */
 const cambia = async (base: BaseState, id: string) => { await saveQuoterQuote((await db.business.get(biz.id))!, form(base), { ...extra, quoteId: id }); return ve() }
 const donde = (v: Awaited<ReturnType<typeof ve>>) => { const p = cutPlan(v.j.quote, v.b, v.j.job, v.j.title); return p.sheets.map((s) => [s.kind, ...s.steps.map((x) => [x.no, x.x, x.y, x.w, x.h])]) }
@@ -136,7 +137,9 @@ describe('una obra en corte no cambia sola', () => {
     const v = await obra(st('tv_piso'), 'corte'), pieces = [{ n: 'Lateral', l: 700, a: 400, q: 2, e: '----' }]
     await db.quote.where('id').equals(v.j.quote!.id).modify((q) => { q.job!.pieces = pieces })
     await fijaPiezas((await ve()).j.quote!, v.b)
-    expect((await ve()).j.job).toEqual({ ...v.j.job, pieces })
+    const f = (await ve()).j.job
+    expect(f).toEqual({ ...v.j.job, pieces, herrajes: f.herrajes, piezasDe: f.piezasDe })
+    expect(f.herrajes?.hw).toEqual(v.d.hw)
     await db.quote.clear()
     const c = await createContact(biz.id, 'customer', { name: 'Luis' })
     const q = await createQuote(biz.id, { title: 'Buró', contactId: c.id, validUntil: '2026-12-30', items: [{ name: 'Buró', quantity: 1, unitPriceCents: 100 }] })
@@ -144,6 +147,67 @@ describe('una obra en corte no cambia sola', () => {
     const s = await ve()
     await fijaPiezas(s.j.quote!, s.b)
     expect((await ve()).j.job).toEqual(s.j.job)
+  })
+  it('las patas van con sus piezas: no se mezclan las de antes con las nuevas', async () => {
+    const v = await obra(tv, 'corte'), a = await cambia(conPatas(st('tv_piso'), 700, 200), v.j.quote!.id), dice = (x: typeof a) => assemblySteps(x.d).flatMap((s) => s.hardware).filter((h) => /pata/.test(h)), compra = (x: typeof a) => quoteItems(x.j.quote!, x.b).filter((i) => /pata/i.test(i.name)).map((i) => i.name)
+    expect([a.d.pieces, a.d.apoyo, a.d.hw]).toEqual([v.d.pieces, v.d.apoyo, v.d.hw])
+    expect([dice(a), compra(a)]).toEqual([['4 patas de madera de 35 cm'], ['Patas de madera de 35 cm']])
+    expect(a.av.cambio!.notas[0]).toBe('Apoyo: 4 patas de madera de 20 cm (antes 4 patas de madera de 35 cm)')
+    await dejarPiezas(a.j.id, a.d)
+    const b = await ve()
+    expect([b.av.cambio, dice(b), compra(b)]).toEqual([undefined, ['4 patas de madera de 35 cm'], ['Patas de madera de 35 cm']])
+    const c = await cambia(conPatas(st('tv_piso'), 700, 250), b.j.quote!.id)
+    await usarPiezas(c.j.id, c.av.cambio!.nuevas, c.d)
+    const d = await ve()
+    expect([d.av.cambio, dice(d), compra(d)]).toEqual([undefined, ['4 patas de madera de 25 cm'], ['Patas de madera de 25 cm']])
+    expect(d.d.pieces.some((p) => p.n === 'Lateral' && [p.l, p.a].includes(435))).toBe(true)
+  })
+  it('fijar las piezas no cambia la lista de material de ningún mueble', async () => {
+    for (const t of TEMPLATES) for (const apoyo of ['normal', 'madera', 'ruedas'] as const) {
+      const v = await obraSin(st(t.key, {}, { apoyo })), antes = quoteItems(v.j.quote!, v.b), job = { ...v.j.job, pieces: v.d.pieces, herrajes: undefined }
+      if (!v.d.pieces.length) continue
+      await usarPiezas(v.j.id, v.d.pieces, v.d)
+      const a = await ve()
+      expect([t.key, apoyo, quoteItems(a.j.quote!, a.b)]).toEqual([t.key, apoyo, antes])
+      expect(a.d.hw).toEqual(shopData({ ...v.j.quote!, job }, v.b).hw)
+    }
+  }, 60000)
+  it('si solo cambia el alto de las patas también avisa', async () => {
+    const v = await obra(tv, 'corte'), a = await cambia(conPatas(st('tv_piso'), 550, 200), v.j.quote!.id)
+    expect(a.av.cambio).toEqual({ notas: ['Apoyo: 4 patas de madera de 20 cm (antes 4 patas de madera de 35 cm)'], nuevas: v.d.pieces })
+    await usarPiezas(a.j.id, a.av.cambio!.nuevas, a.d)
+    const b = await ve()
+    expect([b.av, b.d.apoyo?.otros[0].alto]).toEqual([{}, 200])
+  })
+  it('una obra que ya tenía sus piezas de antes, sin herrajes guardados, se queda con las patas que se ven', async () => {
+    const v = await obra(tv, 'corte')
+    await setPieceState(v.j.id, 1, 1, v.d)
+    await db.quote.where('id').equals(v.j.quote!.id).modify((q) => { delete q.job!.herrajes })
+    const a = await cambia(conPatas(st('tv_piso'), 700, 200), v.j.quote!.id)
+    expect(a.d.apoyo?.otros[0].alto).toBe(350)
+    expect(a.av.cambio?.notas[0]).toContain('Apoyo')
+  })
+  it('si otro teléfono cambió las piezas, los herrajes guardados ya no cuentan', async () => {
+    const v = await obra(tv, 'corte')
+    await setPieceState(v.j.id, 1, 1, v.d)
+    await db.quote.where('id').equals(v.j.quote!.id).modify((q) => { q.job!.pieces = [{ n: 'Lateral', l: 700, a: 400, q: 2, e: '----' }]; q.job!.herrajes!.hw.bis = 99 })
+    expect((await ve()).d.hw.bis).toBe(v.d.hw.bis)
+  })
+  it('las palomitas no se recorren si el mueble gana el paso de las patas', async () => {
+    const v = await obra(st('caja_libre'), 'armado'), n = assemblySteps(v.d).findIndex((s) => s.title === 'Fondo')
+    await toggleAssemblyStep(v.j.id, n, v.d)
+    const hechos = (x: typeof a) => (x.j.job.assemblyDone ?? []).map((i) => assemblySteps(x.d)[i].title)
+    const a = await cambia(conPatas(st('caja_libre'), 900, 200), v.j.quote!.id)
+    expect(hechos(a)).toEqual(['Fondo'])
+    await usarPiezas(a.j.id, a.av.cambio!.nuevas, a.d)
+    const b = await ve()
+    expect([hechos(b), assemblySteps(b.d).some((s) => s.title === 'Zoclo y apoyos')]).toEqual([['Fondo'], true])
+  })
+  it('una guardada sin contestar se avisa en el taller antes de cortar, sin cambiarla', async () => {
+    const v = await obra(st('tv_piso', { alto: 700 }, { apoyo: 'madera' }), 'material')
+    expect(v.av).toEqual({ patas: [700] })
+    expect((await obraSin(tv)).av).toEqual({})
+    expect((await obraSin(st('ropero_infantil'))).av).toEqual({})
   })
   it('las palomitas del armado siguen al usar las piezas nuevas', async () => {
     const v = await obra(st('tv_piso', { alto: 700 }), 'armado'), n = assemblySteps(v.d).findIndex((s) => s.title === 'Fondo')

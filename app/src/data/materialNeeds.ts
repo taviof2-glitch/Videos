@@ -7,7 +7,7 @@ import { addDays } from './dates'
 import { listJobs, type JobItem } from './jobs'
 import { hardwareItems, type ShoppingItem } from './jobProfit'
 import { cutList } from './cutlist'
-import { apoyoNombre, newSheets, quoteBases } from './workshop'
+import { apoyoNombre, herrajesFijos, newSheets, quoteBases } from './workshop'
 import { bestPrice, listMaterials } from './materials'
 import { findMaterial, withColor, withColorName } from './materialUse'
 import { sameUnit } from './quantity'
@@ -75,7 +75,12 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
   // Las hojas de todos los productos juntos, como los corta la obra; los herrajes, de cada mueble.
   const items: NeedItem[] = [...newSheets(q, business)]
   if (s.cut) items.push(...hardwareItems([s.cut.spec, ...(s.cut.more ?? [])], s.cut.pieces, cfg))
-  for (const b of quoteBases(q, cfg)) items.push(...sinHojas(baseItems(b, cfg)))
+  const bases = quoteBases(q, cfg).flatMap((b) => sinHojas(baseItems(b, cfg))), fijo = herrajesFijos(q.job)
+  // Una obra con sus piezas fijas se para en las patas que van con ellas, aunque la cotización ya diga otras.
+  const esApoyo = (i: ShoppingItem) => /^(Patas de madera|Patas niveladoras|Ruedas)\b/.test(i.name)
+  const suyas: ShoppingItem[] = fijo ? [...(fijo.apoyo?.otros ?? []).map((a) => ({ name: apoyoNombre(a), qty: a.n, unit: 'piezas' })), ...[fijo.apoyo?.niveladoras ?? fijo.hw.pata].filter((n) => n > 0).map((qty) => ({ name: 'Patas niveladoras', qty, unit: 'piezas' }))] : []
+  const cuenta = (l: ShoppingItem[]) => { const m = new Map<string, number>(); for (const i of l) m.set(i.name, (m.get(i.name) ?? 0) + i.qty); return [...m].sort().join() }
+  items.push(...(fijo && bases.length && cuenta(bases.filter(esApoyo)) !== cuenta(suyas) ? [...bases.filter((i) => !esApoyo(i)), ...suyas] : bases))
   const add = (name: string, per: number, n: number, unit: string, whole = true) => { const v = per * n; if (v > 0) items.push({ name, qty: whole ? Math.ceil(v - 1e-9) : r1(v), unit, est: true }) }
   const propio = (f: QuoterForm, principal: boolean) => {
     const n = f.q || 1

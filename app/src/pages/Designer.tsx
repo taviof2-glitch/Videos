@@ -5,7 +5,7 @@ import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, Plus, Rows3, Trash2, Undo2 } from 'lucide-react'
-import { APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conPatas, conTablero, CUERPO_MIN, patasDe, conVetaDeMadera, edgeText, piezasDe, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
+import { APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conPatas, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, edgeText, piezasDe, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, duplicatePart, findNode, layoutDesign, parentOf, removePart, setFill, setSize, unsplit, type Design, type DNode, dragDivider } from '../data/design'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
@@ -21,7 +21,7 @@ import { threeViews } from '../ui/threeViews'
 import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
 import type { Api3D } from '../ui/Design3D'
 import { PreguntaPatas } from '../ui/AltoPatas'
-import { conMedidas } from '../ui/patas'
+import { conModelo } from '../ui/patas'
 import NumField from '../ui/NumField'
 import SavedDocs from '../ui/SavedDocs'
 import { useToast } from '../ui/Toast'
@@ -237,7 +237,7 @@ export default function Designer({ business }: { business: Business }) {
       <div className="split-view">
       <section className="card form">
         <div className="row-between"><strong>Modelos <small className="muted">· toca uno para empezar</small></strong><button type="button" className="link" onClick={() => setAllModels(!allModels)}>{allModels ? 'Ver menos' : 'Ver todos'}</button></div>
-        <div className={`mod-cat ${allModels ? 'all' : ''}`}>{models.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => { change({ ...conMedidas(state, p.v), design: p.make() }); setSel(undefined) }}><Thumb root={p.root} W={p.v.ancho} H={p.v.alto} zoclo={p.zoclo} /><span>{p.name}</span><small>{p.v.ancho / 10} × {p.v.alto / 10}</small></button>)}</div>
+        <div className={`mod-cat ${allModels ? 'all' : ''}`}>{models.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => { change({ ...conModelo(state, p.v), design: p.make() }); setSel(undefined) }}><Thumb root={p.root} W={p.v.ancho} H={p.v.alto} zoclo={p.zoclo} /><span>{p.name}</span><small>{p.v.ancho / 10} × {p.v.alto / 10}</small></button>)}</div>
         {saved.length > 0 && <div className="chips wrap" role="group" aria-label="Tus diseños guardados">{saved.map((x) => <button key={x.id} type="button" className="chip" onClick={() => openSaved(x)}>{x.name}</button>)}</div>}
         <div className="size-rows">
           <Size label="Ancho" value={W} min={LIMITS.ancho[0]} max={LIMITS.ancho[1]} onChange={(v) => setVal('ancho', v)} />
@@ -366,8 +366,9 @@ export default function Designer({ business }: { business: Business }) {
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
         </div>
         {!sizeOk && <p className="notice warn" role="status">Revisa las medidas: así no se puede fabricar, por eso no sale precio.</p>}
+        {faltaPatas(state) && <p className="notice warn" role="status">Contesta arriba si el alto ya incluye las patas para poder guardarla.</p>}
         <button type="button" className="btn primary" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar al Cotizador</button>
-        <button type="button" className="btn ghost" disabled={!layout.ok || !sizeOk} onClick={() => void toQuote()}>Guardar directo como cotización</button>
+        <button type="button" className="btn ghost" disabled={!layout.ok || !sizeOk || faltaPatas(state)} onClick={() => void toQuote()}>Guardar directo como cotización</button>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">En el Cotizador le pones flete, IVA o más muebles y lo mandas. Lleva su despiece completo: al pasarla a obra sirven el taller (modo corte, piezas, perforaciones y armado), el material necesario y las etiquetas. Si la guardas directo, también lleva el 3D para que el cliente lo gire.</small></details>
         {err && <p className="error" role="alert">{err}</p>}
       </section>

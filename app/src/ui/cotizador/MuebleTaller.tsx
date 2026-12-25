@@ -44,7 +44,7 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
   if (medidasMal(c)) return (
     <section className="card cot-taller" id="cot-taller">
       <h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>
-      <p className="note-box" role="status">Corrige las medidas para ver las piezas y las hojas.</p>
+      <p className="note-box" role="status">{c.pidePatas ? 'Contesta si el alto ya incluye las patas' : 'Corrige las medidas'} para ver las piezas y las hojas.</p>
     </section>
   )
   const notas = r && lines.length === 0 ? r.built.notes.filter((x) => !x.startsWith(STD_NOTE)) : []
