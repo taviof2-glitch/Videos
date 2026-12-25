@@ -23,7 +23,7 @@ import { conEstilo, conMedida, conSuCalculo, noCabe, otroCalculo, puestasPorApp,
 import { conCuerpos, cuadrado, enDosCuerpos, precioEnDos } from './cuerpos'
 import {
   acomodoDe, aMedias, apartadasDe, apartadoInicial, borradorDe, borradorInicial, calcular, clearLocalPrices, conApartadas, conCorregidas, conElegido, conExtras, conLineaEnPantalla, conMueble, conServicio, conSinPasar, contestar, copiaDe, DE_UN_TOQUE, deVuelta, draftDeForm, draftDeGuardada, descDe, quitarDe, draftDePlantilla, entrar, enPantalla, extrasDe, hojasDe, huellaDe, IVA_RATE, juntarConAnterior, kmObra, leerBorrador, lineasDe, llevarA3D, localPrices, mejorAcomodo, movidoDe, mudarPantalla, num, pasoAtras, planDe, planEnOtroOrden, ponerPlantilla, propioDe, saveApartado, saveQuoterDraft, soloApartadas, tocada, todoDe, tiraDeNueva,
-  type Cambio, type Estado, type Hoy, type QuoterDraft, type Tira, type Trabajo, enProporcion,
+  type Cambio, type Estado, type Hoy, type QuoterDraft, type Tira, type Trabajo, enProporcion, id3D,
 } from '../quoterDraft'
 
 export type Tab = 'cotizar' | 'costos' | 'aprendido' | 'guardadas'
@@ -246,8 +246,9 @@ export function useCotizador(business: Business) {
   }
   /** Abre el mueble de pantalla en el diseñador 3D. Aquí nada cambia hasta que regrese con «Pasar al Cotizador». */
   function abrirEn3D(st: BaseState): boolean {
-    if (!llevarA3D(business.id, st, () => window.confirm('En el diseñador 3D tienes otro mueble sin guardar. ¿Lo cambias por este?'))) return false
-    set({ en3D: true })
+    const id = id3D(e) ?? crypto.randomUUID()
+    if (!llevarA3D(business.id, st, id, () => window.confirm('En el diseñador 3D tienes otro mueble sin guardar. ¿Lo cambias por este?'))) return false
+    set({ en3D: id })
     return true
   }
   /** Lo que llega desde esta misma pantalla (foto o Biblioteca). */

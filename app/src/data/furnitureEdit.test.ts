@@ -17,7 +17,7 @@ import { materialCount } from './standards'
 import { toDesign } from './toDesign'
 import type { Business, JobStage, Quote } from './types'
 import { attachView, makeView, vistaAtrasada } from './view3d'
-import { cambiosDe, cutPlan, guardaPiezas, hasMarks, hojasEmpezadas, obraAvisos, saveJobPieces, setPieceStates, shopData, toggleAssemblyStep, usarPiezas } from './workshop'
+import { cambiosDe, cutPlan, dejarPiezas, guardaPiezas, hasMarks, hojasEmpezadas, obraAvisos, saveJobPieces, setPieceStates, shopData, toggleAssemblyStep, usarPiezas } from './workshop'
 
 let biz: Business
 beforeEach(async () => {
@@ -387,6 +387,32 @@ describe('un mueble editado en 3D entra al taller', () => {
     expect((await ve()).av).toEqual({})
     expect((await lee(q.id)).job!.pieces).toEqual(shopData(q, biz).pieces)
   })
+  it('en corte y sin marcas, cambiar la cotización no mueve sus hojas ni su veta', async () => {
+    const b0 = a3D('librero'), b = { ...b0, opts: { ...b0.opts, veta: true } }, q = await cotiza(b)
+    await startJob(q.id)
+    await setJobStage(q.id, 'corte')
+    const hojas = async () => { const v = await ve(), c = cutPlan(v.j.quote, v.b, v.j.job); return [c.veta, c.sheets.map((s) => s.steps)] }, antes = await hojas()
+    await saveQuoterQuote(biz, form({ ...ancho(b, 1000), opts: { ...b.opts, veta: false } }), { ...extra, quoteId: q.id })
+    expect(await hojas()).toEqual(antes)
+    expect((await ve()).av.cambio).toBeTruthy()
+  })
+  it('mover «Mis costos» no dice que las guardó otro teléfono, y sin empezar sigue a su cotización', async () => {
+    const q = await cotiza(a3D('comoda')), holg = (n: number) => db.business.update(biz.id, { quoter: { ...biz.quoter, cfg: { ...biz.quoter?.cfg, holgCajon: n } } as never })
+    await startJob(q.id)
+    await holg(60)
+    expect((await ve()).av).toEqual({})
+    const r = await saveQuoterQuote(await negocio(), form(ancho(q.quoter!.base!, 1100)), { ...extra, quoteId: q.id })
+    expect(r.job!.pieces).toEqual(shopData({ ...r, job: undefined }, await negocio()).pieces)
+    expect((await ve()).av).toEqual({})
+    // Sin la marca, pero con las mismas piezas, tampoco avisa; y lo que se dejó como está ya no vuelve a avisar.
+    await mutateJob(q.id, (j) => ({ ...j, herrajes: undefined }))
+    expect((await ve()).av).toEqual({})
+    await holg(20)
+    const v = await ve()
+    await dejarPiezas(q.id, v.d)
+    await holg(60)
+    expect((await ve()).av).toEqual({})
+  })
   it('conserva su nombre en todos lados', async () => {
     const b = a3D('buro', { ancho: 500 }), q = await cotiza(b)
     expect(mueblesDe(q)[0].nombre).toBe(templateOf('buro').name)
@@ -436,7 +462,11 @@ describe('un mueble editado en 3D entra al taller', () => {
     const antes = await dinero(q.id), r = await edita(q.id, 'main', (b) => ancho(b, 700))
     expect(await dinero(q.id)).toEqual(antes)
     expect(r.pv.precioFijo).toMatch(/pagos/)
+    // Sin obra no hay dónde anotar el cambio.
+    expect(r.pv.obra).toBeUndefined()
     expect(r.q.quoter!.base!.values.ancho).toBe(700)
     expect(r.q.job).toBeUndefined()
+    await startJob(q.id)
+    expect((await vistaPrevia(await lee(q.id), biz, 'main', ancho(r.q.quoter!.base!, 800))).obra).toBe(true)
   })
 })

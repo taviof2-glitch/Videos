@@ -21,7 +21,7 @@ import { formDeBase, resolverFicha } from '../../data/ficha'
 import { learnPrices, priceHabits } from '../../data/priceLearning'
 import { huella3D, resumenMueble } from '../../data/resumenMueble'
 import { cutPlan } from '../../data/workshop'
-import { acomodoDe, borradorDe, calcular, conElegido, copiaDe, conMueble, conSinPasar, deVuelta, draftDeForm, draftDeGuardada, F0, hojasDe, leerBorrador, lineasDe, mejorAcomodo, planDe, planEnOtroOrden, saveQuoterDraft, conLineaEnPantalla, entrar, llevarA3D, pendiente3D, quitarDe, sinLinea, tiraDeNueva, type Estado, type QuoterDraft } from '../quoterDraft'
+import { acomodoDe, borradorDe, calcular, conElegido, copiaDe, conMueble, conSinPasar, deVuelta, draftDeForm, draftDeGuardada, F0, hojasDe, leerBorrador, lineasDe, mejorAcomodo, planDe, planEnOtroOrden, saveQuoterDraft, conLineaEnPantalla, entrar, id3D, llevarA3D, pendiente3D, quitarDe, sinLinea, tiraDeNueva, type Estado, type QuoterDraft } from '../quoterDraft'
 import { medForm, NORMAL } from '../MedFields'
 import { conMedida, conEstilo, conSuCalculo, listaDelBuscador, noCabe, otroCalculo, puestasPorApp, todoLoCotizable, usadosEn } from './catalogo'
 import { toDesign } from '../../data/toDesign'
@@ -241,7 +241,7 @@ describe('quitar y cambiar productos no mueve lo que no se tocó', () => {
   it('«Editar en 3D» solo pregunta si el diseñador trae algo que no se ha pasado', () => {
     const a = mueble('cocina', 3), b = { ...a, kitchen: { ...a.kitchen!, forma: 'U' as const } }, key = `houselite-cocina3d-${biz.id}`
     let preguntas = 0
-    const lleva = () => llevarA3D(biz.id, b, () => { preguntas++; return false })
+    const lleva = () => llevarA3D(biz.id, b, 'a', () => { preguntas++; return false })
     localStorage.setItem(key, JSON.stringify({ state: a, color: 'Blanco', enviado: huella3D(a, 'Blanco') }))
     expect([lleva(), preguntas]).toEqual([true, 0])
     localStorage.setItem(key, JSON.stringify({ state: a, color: 'Blanco' }))
@@ -251,13 +251,18 @@ describe('quitar y cambiar productos no mueve lo que no se tocó', () => {
     const pasa = () => { const r = toDesign(mueble('buro', 3)); if ('no' in r) throw new Error(r.no); return r.base }, key = `houselite-diseno-${biz.id}`
     localStorage.removeItem(key)
     const no = () => { throw new Error('no debe preguntar') }
-    expect([llevarA3D(biz.id, pasa(), no), pendiente3D(biz.id, pasa())]).toEqual([true, false])
+    expect([llevarA3D(biz.id, pasa(), 'a', no), pendiente3D(biz.id, pasa(), 'a')]).toEqual([true, false])
     const d = JSON.parse(localStorage.getItem(key)!), movido = { ...d, state: { ...d.state, values: { ...d.state.values, ancho: 777 } } }
     localStorage.setItem(key, JSON.stringify(movido))
-    expect([pendiente3D(biz.id, pasa()), llevarA3D(biz.id, pasa(), no)]).toEqual([true, true])
+    expect([pendiente3D(biz.id, pasa(), 'a'), llevarA3D(biz.id, pasa(), 'a', no)]).toEqual([true, true])
     expect(JSON.parse(localStorage.getItem(key)!).state.values.ancho).toBe(777)
     const otro = { ...pasa(), values: { ...pasa().values, alto: 700 } }
-    expect([pendiente3D(biz.id, otro), llevarA3D(biz.id, otro, () => false)]).toEqual([false, false])
+    expect([pendiente3D(biz.id, otro, 'a'), llevarA3D(biz.id, otro, 'a', () => false)]).toEqual([false, false])
+    // El mismo buró en otra cotización, o en una nueva, no trae lo de esta.
+    expect([pendiente3D(biz.id, pasa(), 'b'), pendiente3D(biz.id, pasa(), undefined), llevarA3D(biz.id, pasa(), 'b', () => false)]).toEqual([false, false, false])
+    const abierta = leerBorrador({ f: f({ type: 'otro' }), quoteId: 'q1', baseSnap: pasa() }, k())
+    expect([id3D(abierta), id3D({ ...abierta, en3D: 'd1' }), id3D(leerBorrador({}, k()))]).toEqual(['q1', 'd1', undefined])
+    expect(conMueble({ ...abierta, en3D: 'd1' }, calcular(abierta, k()), k(), pasa(), true)).toHaveProperty('en3D', undefined)
   })
 })
 

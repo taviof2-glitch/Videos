@@ -149,7 +149,7 @@ function Precios({ v, money }: { v: VistaPrevia; money: (c: number) => string })
 }
 
 /** Lo último antes de guardar: medidas, precios, qué hay que saber y qué piezas cambian. `yaQuedo`: el mueble se guardó, pero falta algo que hacer a mano. */
-function Revisar({ v, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClose, onSalir }: { v: VistaPrevia; nombre: string; money: (c: number) => string; busy: boolean; err: string; obra: boolean; yaQuedo: string; onGuardar: (cobrar: boolean) => void; onClose: () => void; onSalir: () => void }) {
+function Revisar({ v, nombre, money, busy, err, yaQuedo, onGuardar, onClose, onSalir }: { v: VistaPrevia; nombre: string; money: (c: number) => string; busy: boolean; err: string; yaQuedo: string; onGuardar: (cobrar: boolean) => void; onClose: () => void; onSalir: () => void }) {
   const box = useRef<HTMLDivElement>(null), [cobrar, setCobrar] = useState(false)
   const cierra = yaQuedo ? onSalir : onClose
   useOverlay(true, cierra, box)
@@ -161,7 +161,7 @@ function Revisar({ v, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClos
         <Precios v={v} money={money} />
         {v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
         <Cambios v={v} plegado />
-        {!yaQuedo && obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
+        {!yaQuedo && v.obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
         </div>
         <div className="d3-rev-pie">
           {err && <p className="error" role="alert">{err}</p>}
@@ -565,7 +565,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         {de && <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); setRevisa(true) }}>Guardar</button>}
         {delCotizador && <button type="button" className="btn primary small" aria-label="Pasar al Cotizador" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar</button>}
       </div>
-      {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarMueble(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
+      {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} onGuardar={(c) => void guardarMueble(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
       {toast}
     </>
   )
