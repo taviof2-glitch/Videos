@@ -57,7 +57,7 @@ function grain(color: THREE.Color): THREE.Texture {
   return t
 }
 import { esRueda, mismaRef, type Box, type BoxRef } from '../data/design'
-import { abreAcc, afueraAcc, dibujaAcc, dibujaJala, giroDe, sitioJala, type Mats } from './accesorios3D'
+import { abreAcc, afueraAcc, dibujaAcc, dibujaJala, giroDe, sitioJala, type Mats, bisagraDe } from './accesorios3D'
 import { trasCorrediza, trasOtro } from './piezas'
 
 /** Piso de duela clara: da contraste al mueble (sobre todo si es blanco) sin cargar fotos. */
@@ -683,7 +683,9 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         }
         // Jaladera de barra: tubo separado del frente con sus dos postes.
         const hinge = cristal ? ((b.ref?.i ?? 0) % 2 ? 'r' : 'l') : b.hinge
-        const len = b.drawer ? m(Math.min(192, fw * 0.45)) : m(Math.min(192, b.h * 0.32))
+        // En la que abre hacia arriba va acostada, abajo y al centro.
+        const acostada = b.drawer || b.sube
+        const len = acostada ? m(Math.min(192, fw * 0.45)) : m(Math.min(192, b.h * 0.32))
         const pull = new THREE.Group()
         // Con jaladera especial o propia manda la del frente; las demás se dibujan como siempre.
         const jala = b.jala
@@ -701,17 +703,18 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
           pull.add(knob, stem)
         }
         const bar = new THREE.Mesh(new THREE.CylinderGeometry(m(6.5), m(6.5), len, 14), metal)
-        if (b.drawer) bar.rotation.z = Math.PI / 2
+        if (acostada) bar.rotation.z = Math.PI / 2
         bar.position.z = m(26)
         bar.castShadow = true
         if (!jala && handle === 'barra') pull.add(bar)
         if (!jala && handle === 'barra') for (const k of [-1, 1]) {
           const post = new THREE.Mesh(new THREE.CylinderGeometry(m(4), m(4), m(26), 10), metal)
           post.rotation.x = Math.PI / 2
-          post.position.set(b.drawer ? k * len * 0.36 : 0, b.drawer ? 0 : k * len * 0.36, m(13))
+          post.position.set(acostada ? k * len * 0.36 : 0, acostada ? 0 : k * len * 0.36, m(13))
           pull.add(post)
         }
-        if (!jala) pull.position.set(b.drawer ? 0 : (hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
+        if (!jala && b.sube) pull.position.set(0, m(Math.min(60, b.h / 3)) - m(b.h) / 2, m(th) / 2)
+        else if (!jala) pull.position.set(b.drawer ? 0 : (hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
         // Una hoja corrediza pasa por atrás de la otra: ahí no cabe jaladera salida. La del cajón de atrás de una puerta cerrada la atravesaría.
         if ((b.corre == null || (jala && ['embutida', 'concha', 'perfil'].includes(jala.k) && !alAire)) && !(b.drawer && !open && trasOtro(boxes, b))) mesh.add(pull)
         if (b.corre != null) {
@@ -723,14 +726,13 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
           holder.userData.hoja = { mesh, cajon: true }
           holder.add(mesh)
         } else {
-          // La puerta gira sobre su bisagra.
-          const pivot = new THREE.Group()
-          pivot.position.set((hinge === 'r' ? 1 : -1) * m(fw) / 2, 0, -m(th) / 2)
-          mesh.position.set((hinge === 'r' ? -1 : 1) * m(fw) / 2, 0, m(th) / 2)
-          pivot.rotation.y = open ? (hinge === 'r' ? 1 : -1) * Math.PI * 0.55 : 0
+          // La puerta gira sobre su bisagra; la que sube, sobre su orilla de arriba.
+          const pivot = new THREE.Group(), g = bisagraDe({ w: fw, h: b.h, d: th, hinge, sube: b.sube })
+          pivot.position.set(m(g.x), m(g.y), m(g.z)); mesh.position.set(-m(g.x), -m(g.y), -m(g.z))
+          pivot.rotation[g.eje] = open ? g.gira : 0
           pivot.add(mesh)
           holder.add(pivot)
-          holder.userData.hoja = { mesh, pivot, gira: (hinge === 'r' ? 1 : -1) * Math.PI * 0.55 }
+          holder.userData.hoja = { mesh, pivot, gira: g.gira, eje: g.eje }
         }
         s.group.add(holder); objs.push(holder)
         continue
@@ -887,15 +889,15 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     if (!s?.hecho || !mete) return
     const aire = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.16, depthWrite: false })
     for (const o of s.hecho.objs) {
-      const h = o.userData.hoja as { mesh: THREE.Mesh; pivot?: THREE.Group; gira?: number; corre?: number; cajon?: true; abre?: (k: number) => void } | undefined
+      const h = o.userData.hoja as { mesh: THREE.Mesh; pivot?: THREE.Group; gira?: number; eje?: 'x' | 'y'; corre?: number; cajon?: true; abre?: (k: number) => void } | undefined
       if (!h) continue
       if (h.abre) { const f = h.abre; f(0); vuelve.push(() => f(1)); continue }
       if (h.cajon) { const z = h.mesh.position.z; h.mesh.position.z = 0; vuelve.push(() => { h.mesh.position.z = z }); continue }
       if (!abre) continue
-      const mt = h.mesh.material, x = h.mesh.position.x, g = h.pivot?.rotation.y ?? 0, piezas = h.mesh.children.filter((c) => c.visible && !(c as THREE.LineSegments).isLineSegments)
+      const mt = h.mesh.material, x = h.mesh.position.x, eje = h.eje ?? 'y', g = h.pivot?.rotation[eje] ?? 0, piezas = h.mesh.children.filter((c) => c.visible && !(c as THREE.LineSegments).isLineSegments)
       h.mesh.material = aire; h.mesh.castShadow = false; piezas.forEach((c) => { c.visible = false })
-      if (h.pivot) h.pivot.rotation.y = h.gira!; else h.mesh.position.x = h.corre!
-      vuelve.push(() => { h.mesh.material = mt; h.mesh.castShadow = true; h.mesh.position.x = x; if (h.pivot) h.pivot.rotation.y = g; piezas.forEach((c) => { c.visible = true }) })
+      if (h.pivot) h.pivot.rotation[eje] = h.gira!; else h.mesh.position.x = h.corre!
+      vuelve.push(() => { h.mesh.material = mt; h.mesh.castShadow = true; h.mesh.position.x = x; if (h.pivot) h.pivot.rotation[eje] = g; piezas.forEach((c) => { c.visible = true }) })
     }
     s.invalidate()
     return () => { vuelve.forEach((f) => f()); aire.dispose(); s.invalidate() }

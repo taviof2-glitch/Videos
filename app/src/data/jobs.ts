@@ -70,9 +70,12 @@ export async function startJob(id: string, input: { deliveryDate?: string } = {}
 }
 
 /** Si lleva un mueble editado en 3D (los de antes y los del catálogo no llevan `v: 2`). */
-export function lleva3D(q: Pick<Quote, 'quoter'> | undefined): boolean {
+export const lleva3D = (q: Pick<Quote, 'quoter'> | undefined): boolean => disenos(q).some((d) => d.v === 2)
+/** Alguno de sus muebles en 3D trae accesorios o jaladeras escogidas ahí. */
+export const llevaAcc = (q: Pick<Quote, 'quoter'> | undefined): boolean => disenos(q).some((d) => { const t = JSON.stringify(d); return /"(acc|jalas?)":/.test(t) })
+const disenos = (q: Pick<Quote, 'quoter'> | undefined): NonNullable<BaseState['design']>[] => {
   const s = q?.quoter, de = (f?: { base?: BaseState; parts?: { base?: BaseState }[] }) => [f?.base, ...(f?.parts ?? []).map((p) => p.base)]
-  return [...de(s), ...(s?.lines ?? []).flatMap((l) => de(l.form))].some((b) => b?.design?.v === 2)
+  return [...de(s), ...(s?.lines ?? []).flatMap((l) => de(l.form))].flatMap((b) => b?.design ?? [])
 }
 /**
  * Con qué se le guardan las piezas a la obra de un mueble en 3D al empezarla (ver `conPiezasDe3D`). Trae todo el cotizador: se

@@ -57,6 +57,8 @@ export type AccItem = {
   compra?: Compra
   /** Las tablas que lleva: las arma `tablasAcc` y van al despiece. */
   tablas?: 'zapatera' | 'casillero'
+  /** Con `cubierta`: lo que mide el corte por abajo (ancho y alto libre) y el fondo que pide el mueble. */
+  abajo?: { w: number; h: number; fondo: number }
   /** Horas de «Horas por accesorio» que cuenta cada uno. */
   hrs: number
   /** Lo que se le dice al que arma. */
@@ -104,11 +106,11 @@ export const CATALOGO: CatItem[] = [
   x('escurridor', ['cocina'], 'Escurridor', 'Para platos', { va: 'piso', w: de(560, 770), h: 350, d: 250, rol: 'aparato', z: 'centro', compra: pza('accEscurridor'), hrs: 0.5 }),
   x('portacopas', ['cocina'], 'Portacopas', 'Copas colgadas', { va: 'cuelga', w: de(110, 900), h: 250, d: 350, rol: 'aparato', z: 'frente', n: { ini: 3, min: 1, max: 8, label: 'Filas' }, paso: 110, edita: ['w'], compra: pza('accPortacopas', 'n'), hrs: 0.5 }),
   x('casillero', ['cocina'], 'Casillero de botellas', 'De tablero', { va: 'llena', w: de(250, 900), h: de(250, 1200), d: de(250, 350), rol: 'madera', z: 'frente', n: { ini: 3, min: 2, max: 8, label: 'Botellas a lo ancho' }, tablas: 'casillero', hrs: 0 }),
-  x('tarja', ['cocina'], 'Tarja', 'En la cubierta', { va: 'cubierta', w: 510, h: 180, d: de(280, 400), rol: 'tarja', z: 'centro', compra: pza('accTarja'), hrs: 2, nota: 'Corta la cubierta con la plantilla de la tarja y sella con silicón.' }),
-  x('parrilla', ['cocina'], 'Parrilla', 'En la cubierta', { va: 'cubierta', w: 600, h: 40, d: 500, rol: 'parrilla', z: 'centro', compra: pza('accParrilla'), hrs: 1, nota: 'El gas lo conecta un técnico.' }),
+  x('tarja', ['cocina'], 'Tarja', 'En la cubierta', { va: 'cubierta', w: 510, h: 180, d: de(280, 400), rol: 'tarja', z: 'centro', abajo: { w: 510, h: 180, fondo: 530 }, compra: pza('accTarja'), hrs: 2, nota: 'Corta la cubierta con la plantilla de la tarja y sella con silicón.' }),
+  x('parrilla', ['cocina'], 'Parrilla', 'En la cubierta', { va: 'cubierta', w: 600, h: 40, d: 500, rol: 'parrilla', z: 'centro', abajo: { w: 555, h: 120, fondo: 550 }, compra: pza('accParrilla'), hrs: 1, nota: 'El corte de la cubierta es de unos 55.5 × 47 cm: usa la plantilla y, si topa con los amarres de arriba, recórtalos. El gas lo conecta un técnico.' }),
   x('horno', ['cocina'], 'Hueco para horno', 'El horno va aparte', { va: 'llena', w: de(560, 600), h: de(590, 600), d: de(550, 580), rol: 'aparato', z: 'frente', hrs: 1, nota: 'Deja 5 cm libres atrás del horno para que respire. Revisa la ficha del horno.' }),
   x('micro', ['cocina'], 'Hueco para micro', 'El micro va aparte', { va: 'llena', w: de(500, 600), h: de(380, 400), d: de(450, 550), rol: 'aparato', z: 'frente', hrs: 0.5, nota: 'Deja 5 cm libres para que respire. Revisa la ficha del micro.' }),
-  x('cerradura', ['mas'], 'Cerradura', 'En puerta o cajón', { va: 'frente', en: ['puerta', 'cajon'], cara: 'fuera', w: 25, h: 25, d: 10, rol: 'aparato', z: 'frente', compra: pza('accCerradura'), hrs: 0.5, nota: 'Barreno de 19 mm.' }),
+  x('cerradura', ['mas'], 'Cerradura', 'En puerta o cajón', { va: 'frente', en: ['puerta', 'cajon'], cara: 'fuera', w: 25, h: 25, d: 10, rol: 'aparato', z: 'frente', compra: pza('accCerradura'), hrs: 0.5, nota: 'Barreno de 22 mm; mide antes el cilindro de la tuya.' }),
   x('reten', ['mas'], 'Imán para puerta', 'Para que no se abra', { va: 'frente', en: ['puerta'], cara: 'dentro', w: 50, h: 15, d: 15, rol: 'aparato', z: 'frente', compra: pza('accReten'), hrs: 0.25 }),
   x('pasacables', ['mas'], 'Pasacables', 'Hoyo de 6 cm', { va: 'fondo', w: 60, h: 60, d: 10, rol: 'aparato', z: 'atras', compra: pza('accPasacables'), hrs: 0.25, nota: 'Broca de copa de 60 mm.' }),
   x('contacto', ['mas', 'closet', 'cocina'], 'Contacto', 'Para enchufar', { va: 'fondo', w: 120, h: 70, d: 15, rol: 'aparato', z: 'atras', compra: pza('accContacto'), hrs: 0.5, nota: 'La corriente la conecta un electricista.' }),
@@ -119,6 +121,24 @@ export const CATALOGO: CatItem[] = [
 export const itemDe = (id: string): CatItem | undefined => CATALOGO.find((c) => c.id === id)
 export const accDe = (id: string): AccItem | undefined => { const c = itemDe(id); return c?.tipo === 'acc' ? c : undefined }
 export const deSeccion = (s: Seccion): CatItem[] => CATALOGO.filter((c) => c.seccion.includes(s))
+
+/** Con otras palabras también se encuentra. */
+const TAMBIEN: Record<string, string> = {
+  pared_v: 'division costado separador', pared_h: 'entrepano division separador', repisa: 'entrepano', repisa_vidrio: 'entrepano cristal vitrina', tabla: 'pieza', costado: 'pared lateral pieza', cajon: 'gaveta cajonera', cajones: 'gaveta cajonera',
+  puertas: 'dos puertas', puerta_vidrio: 'cristal vitrina', abatible: 'hacia arriba piston', corredizas: 'closet riel', cubierta: 'tapa barra', ruedas: 'llanta rodaja', patas: 'pie', tubo: 'colgador barra', tubo2: 'colgador barra dos tubos',
+  luz: 'foco tira lampara luces iluminacion', percheros: 'gancho percha colgador', perchero_fondo: 'colgador gancho', pantalonero: 'pantalon', corbatero: 'corbata cinturon', cesto: 'ropa sucia', joyero: 'reloj relojero relojes joya', bote: 'basurero',
+  especiero: 'especias', especiero_puerta: 'especias', despensero: 'alacena despensa', giratorio: 'esquinero', cubiertero: 'cubiertos separador', divisor: 'separador organizador', escurridor: 'trastes', portacopas: 'copero', casillero: 'vino cava',
+  tarja: 'lavabo fregadero lavaplatos', parrilla: 'estufa hornilla quemador', horno: 'estufa', micro: 'microondas', cerradura: 'chapa llave cerrojo', pasacables: 'cable hoyo', contacto: 'enchufe luz', rejilla: 'ventilacion', soporte_tv: 'tele television pantalla',
+  oculta: 'riel corredera suave cajon', suave: 'bisagra', push: 'jaladera manija',
+}
+const plano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+/** Lo que se escribe, palabra por palabra y sin plurales: «botes» también halla el bote. */
+const palabras = (q: string) => plano(q).split(/[^a-z0-9]+/).filter((w) => w && !/^(de|para|con|en|la|el|los|las|un|una)$/.test(w)).map((w) => w.replace(/([nrld])es$/, '$1').replace(/([aeiou])s$/, '$1'))
+/** Lo del catálogo y las jaladeras que se llaman así o parecido. */
+export function busca(q: string): { items: CatItem[]; jalas: JalaItem[] } {
+  const ws = palabras(q), va = (t: string) => { const x = plano(t); return ws.length > 0 && ws.every((w) => x.includes(w)) }
+  return { items: CATALOGO.filter((c) => va(`${c.nombre} ${c.corto} ${TAMBIEN[c.id] ?? ''}`)), jalas: JALADERAS.filter((j) => va(`${j.nombre} jaladera manija agarradera`)) }
+}
 
 // ── Jaladeras ──
 /** La que lleva un frente. `c` = entre barrenos (mm); `o` = acostada o parada; `y` = a qué altura de la puerta. Lo que falta es lo normal de ese diseño. */

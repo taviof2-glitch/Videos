@@ -221,7 +221,8 @@ function DesdeCero({ onCrear, onClose }: { onCrear: (m: { ancho: number; total: 
 /** Ya se escogió qué agregar: falta dónde. Se toca un lugar verde o se escoge de la lista. */
 function EscogeLugar({ base, que, holg, no, onLugar, onNo }: { base: BaseState; que: string; holg: Parameters<typeof lugares>[2]; /** Por qué no cupo donde se tocó. */ no?: string; onLugar: (l: LugarMover) => void; onNo: () => void }) {
   useAtras(true, onNo)
-  const nombre = itemDe(que)!.nombre, exacto = /^(pared|repisa)/.test(que)
+  // Lo que tapa todo el mueble no se toca: se escoge con su botón, y ahí dice si queda muy ancho.
+  const nombre = itemDe(que)!.nombre, enteros = lugares(base, { t: 'nuevo', que }, holg).filter((l) => !l.zonas.length), exacto = /^(pared|repisa)/.test(que)
   return (
     <section className="sheet pz-hoja" role="dialog" aria-label={`Dónde va: ${nombre}`} onKeyDown={(e) => { if (e.key === 'Escape') onNo() }}>
       <header className="pz-cabeza">
@@ -231,6 +232,7 @@ function EscogeLugar({ base, que, holg, no, onLugar, onNo }: { base: BaseState; 
       </header>
       <div className="pz-cuerpo">
         {no && <p className="notice warn" role="status">{no}</p>}
+        {enteros.map((l) => <button key={l.id} type="button" className="btn ghost small" onClick={() => onLugar(l)}>{l.label}{l.avisos.length > 0 && <small className="muted"> · {l.avisos.join(' ')}</small>}</button>)}
         <details className="mini-fold"><summary>O escoge de la lista</summary><Lugares base={base} t={{ t: 'nuevo', que }} holg={holg} onLugar={onLugar} /></details>
       </div>
     </section>
@@ -405,7 +407,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
     if (c.d?.no && !/^Queda igual/.test(c.d.no)) say(c.d.no)
     return undefined
   }
-  const vacioTodo = !design.sinCaja && !design.cuerpos?.length && !design.libres?.length && design.root.kind === 'leaf' && design.root.fill === 'abierto' && !design.root.acc?.length
+  const vacioTodo = !design.sinCaja && !design.cuerpos?.length && !design.libres?.length && design.root.kind === 'leaf' && design.root.fill === 'abierto' && !design.root.acc?.length && !design.acc?.length
   const hud = useMemo(() => {
     if (trae) return trae.d?.dice ?? trae.d?.l?.label ?? trae.d?.no ?? `${trae.x.nombre} · llévalo al mueble`
     if (poner) return 'Toca dónde va'
@@ -700,7 +702,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
     <>
       {de ? <div className="page-head"><BackLink fallback={`/cotizaciones/${de.quote.id}`} /><h1>{de.nombre}</h1></div> : delCotizador ? <div className="page-head"><BackLink fallback="/cotizador" /><h1>{nombreBase(state)}</h1></div> : <h1>Diseñar mueble en 3D</h1>}
       {cambiado && <section className="card form"><p className="notice warn" role="alert">{cambiado}</p><button type="button" className="btn ghost" onClick={otraVez}>Abrirlo como está ahora</button></section>}
-      <div className={`split-view ${elegido || cat || poner ? 'd3-con-hoja' : ''}`}>
+      <div className={`split-view ${elegido || cat || poner ? 'd3-con-hoja' : ''} ${poner ? 'd3-donde' : ''}`}>
       <div className="d3-edita">
       <section ref={escena} className="card form split-stage d3-escena">
         <h2 className="sr-only">En 3D</h2>

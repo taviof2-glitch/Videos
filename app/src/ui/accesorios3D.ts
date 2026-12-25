@@ -395,6 +395,11 @@ const DIBUJOS: Record<string, Dibujo> = {
 /** Los que tienen dibujo propio (para la prueba que revisa que no falte ninguno). */
 export const CON_DIBUJO = Object.keys(DIBUJOS)
 
+/** De dónde gira una puerta y cuánto se abre, desde el centro de su hoja: de un lado o, la que sube, de su orilla de arriba hacia el frente. */
+export const bisagraDe = (f: { w: number; h: number; d: number; hinge?: 'l' | 'r'; sube?: boolean }): { eje: 'x' | 'y'; gira: number; x: number; y: number; z: number } => {
+  const lado = f.hinge === 'r' ? 1 : -1, gira = Math.PI * 0.55
+  return f.sube ? { eje: 'x', gira: -gira, x: 0, y: f.h / 2, z: -f.d / 2 } : { eje: 'y', gira: lado * gira, x: (lado * f.w) / 2, y: 0, z: -f.d / 2 }
+}
 /** Hacia dónde ve una pieza: se arma viendo a +z y se gira. */
 export const giroDe = (f: Box['face']): number => (f === '+x' ? Math.PI / 2 : f === '-x' ? -Math.PI / 2 : f === '-z' ? Math.PI : 0)
 const medidas = (b: Box): V3 => (b.face === '+x' || b.face === '-x' ? [b.d, b.h, b.w] : [b.w, b.h, b.d])
@@ -437,7 +442,8 @@ export function afueraAcc(T: T3, b: Box, boxes: Box[], m: Mats): THREE.Group | u
     })
   }
   if (k === 'tarja') {
-    const cub = boxes.find((c) => c.role === 'cubierta' && sobre(orilla(c)) && c.y + c.h > a.y1 - 1), [w, , d] = medidas(b)
+    // La de tablero se dibuja como la caja y puede ir en capas: cuenta la de hasta arriba.
+    const cub = boxes.filter((c) => (c.role === 'cubierta' || c.ref?.part === 'cubierta') && sobre(orilla(c)) && c.y + c.h > a.y1 - 1).sort((p, q) => q.y + q.h - p.y - p.h)[0], [w, , d] = medidas(b)
     if (!cub) return undefined
     const y = cub.y + cub.h - cy
     const g = saca(T, m, `tarja|${w}|${d}|${y}`, (f) => {

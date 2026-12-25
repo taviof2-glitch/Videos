@@ -4,7 +4,7 @@ import { esJala, jalaDe, nombreJala, notaDe } from './accesorios'
 import type { JalaPuesta } from './design'
 import { PATA_NORMAL, altosDe, apartaVeta, calcBase, comprados, conTabla as de, cubiertaDe, cubiertaNombre, defaultOpts, defaultValues, faltaPatas, hingesFor, MDF_SHEET, mezclaVeta, sheetOf, tablaBase, tablaKey, tablaNombre, TEMPLATES, tablerosDe, writeSct, type BaseResult, type BaseState, type BPiece, type Built, type CubiertaObra, type Layout, type PlacedPiece, type Hardware, type Sheet, type SheetSpec, type Tabla } from './bases'
 import { fixNotes, sellar, sellarBase, sellarSpec } from './carpentry'
-import { lleva3D, mutateJob, STAGES } from './jobs'
+import { lleva3D, llevaAcc, mutateJob, STAGES } from './jobs'
 import { cmTexto } from './medida'
 import type { SobraAviso } from './avisoSobrantes'
 import { conSobrantes, type DeLista } from './sobrantes'
@@ -266,9 +266,9 @@ function hash(s: string): string {
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519) ^ (b >>> 15) }
   return (a >>> 0).toString(36) + (b >>> 0).toString(36)
 }
-const huellaPiezas = (ps: BPiece[]) => hash(ps.map((p) => [p.n, p.l, p.a, p.q, p.e, p.mdf ? 1 : 0].join('|')).join(';'))
+export const huellaPiezas = (ps: BPiece[]) => hash(ps.map((p) => [p.n, p.l, p.a, p.q, p.e, p.mdf ? 1 : 0].join('|')).join(';'))
 /** Los herrajes y patas que se guardan junto con esas piezas, para que la obra no mezcle piezas de antes con patas nuevas. */
-const herrajesDe = (d: Pick<ShopData, 'hw' | 'puertas' | 'cajones' | 'apoyo' | 'cubiertas' | 'accesorios' | 'jalas'>, pieces: BPiece[]): QuoteJob['herrajes'] => ({ de: huellaPiezas(pieces), hw: d.hw, puertas: d.puertas, cajones: d.cajones, ...(d.apoyo && { apoyo: d.apoyo }), ...(d.cubiertas && { cubiertas: d.cubiertas }), ...(d.accesorios && { accesorios: d.accesorios }), ...(d.jalas && { jalas: d.jalas }), con3D: true })
+const herrajesDe = (d: Pick<ShopData, 'hw' | 'puertas' | 'cajones' | 'apoyo' | 'cubiertas' | 'accesorios' | 'jalas'>, pieces: BPiece[]): QuoteJob['herrajes'] => ({ de: huellaPiezas(pieces), hw: d.hw, puertas: d.puertas, cajones: d.cajones, ...(d.apoyo && { apoyo: d.apoyo }), ...(d.cubiertas && { cubiertas: d.cubiertas }), ...(d.accesorios && { accesorios: d.accesorios }), ...(d.jalas && { jalas: d.jalas }), con3D: true, conAcc: true })
 /** Los guardados con las piezas de la obra. Un teléfono sin actualizar puede cambiar las piezas y dejar estos: entonces no cuentan. */
 export const herrajesFijos = (job?: QuoteJob) => (job?.pieces?.length && job.herrajes?.de === huellaPiezas(job.pieces) ? job.herrajes : undefined)
 /**
@@ -593,7 +593,7 @@ export async function fijaPiezas(q: Quote, business: Business): Promise<void> {
   const data = shopData(q, business)
   if (q.job!.pieces?.length && !herrajesFijos(q.job) && data.calculado?.().source === 'medidas') {
     // Sin `con3D`: esas piezas no las guardó esta versión.
-    await mutateJob(q.id, (job) => (!job.pieces?.length || herrajesFijos(job) ? job : { ...job, herrajes: { ...herrajesDe(data, job.pieces)!, con3D: undefined }, ...(!job.piezasDe && data.de && { piezasDe: data.de }) }))
+    await mutateJob(q.id, (job) => (!job.pieces?.length || herrajesFijos(job) ? job : { ...job, herrajes: { ...herrajesDe(data, job.pieces)!, con3D: undefined, conAcc: undefined }, ...(!job.piezasDe && data.de && { piezasDe: data.de }) }))
   }
   if (q.job!.pieces?.length ? !sinHojas : data.source !== 'medidas') return
   // Sin marcas también se guarda el acomodo que se ve, como con la primera marca. Con un solo tablero la veta sale de la
@@ -646,7 +646,7 @@ export const tallerNuevo = (q: Quote, business: Business, job: QuoteJob | undefi
 /** «Dejarla como está»: ya no se avisa por ese cambio de la cotización. */
 export async function dejarPiezas(jobId: string, data: ShopData): Promise<void> {
   const de = data.de
-  await mutateJob(jobId, (job) => ({ ...job, ...(de && { piezasDe: de }), ...(data.de3D && job.pieces?.length && { herrajes: { ...(herrajesFijos(job) ?? herrajesDe(data, job.pieces)!), con3D: true as const } }) }))
+  await mutateJob(jobId, (job) => ({ ...job, ...(de && { piezasDe: de }), ...(data.de3D && job.pieces?.length && { herrajes: { ...(herrajesFijos(job) ?? herrajesDe(data, job.pieces)!), con3D: true as const, conAcc: true as const } }) }))
 }
 
 /**
@@ -689,7 +689,7 @@ export function cambiosHerrajes(antes: ShopData, ahora: ShopData): string[] {
   va('Cubierta', cub(antes), cub(ahora))
   const cuanto = (d: ShopData, n: string) => { const c = d.accesorios?.find((x) => x.name === n); return c ? compradoTexto(c).slice(n.length + 2) : '0' }
   for (const n of new Set([...(antes.accesorios ?? []), ...(ahora.accesorios ?? [])].map((x) => x.name))) va(n, cuanto(antes, n), cuanto(ahora, n))
-  if (antes.jalas && ahora.jalas) va('Diseño de jaladeras', cualesJalas(antes.jalas), cualesJalas(ahora.jalas))
+  if (ahora.jalas) va('Diseño de jaladeras', antes.jalas ? cualesJalas(antes.jalas) : 'la normal', cualesJalas(ahora.jalas))
   return out
 }
 
@@ -715,7 +715,8 @@ export function obraAvisos(data: ShopData, q: Quote | undefined, business: Busin
   if (de && data.de) {
     const a = de.split('-'), b = data.de.split('-'), hoy = data.calculado?.(), nuevas = hoy?.pieces ?? []
     // Las mismas piezas con otras patas también son otro mueble. Con `con3D`, lo distinto es por los costos o una mejora de la app: no se avisa.
-    const otro = a[0] === b[0] && a[1] !== b[1] && !!data.de3D && !!job.piecesAuto && !herrajesFijos(job)?.con3D
+    // Sin `conAcc` las guardó uno que no entiende los accesorios ni las jaladeras: faltan sus tablas o lo que se compra.
+    const fijo = herrajesFijos(job), otro = a[0] === b[0] && !!data.de3D && !!job.piecesAuto && ((a[1] !== b[1] && !fijo?.con3D) || (!fijo?.conAcc && llevaAcc(q)))
     if ((a[0] !== b[0] || otro) && hoy && nuevas.length) { const notas = [...(herrajesFijos(job) ? cambiosHerrajes(data, hoy) : []), ...(a[1] !== b[1] ? cambiosDe(data.pieces, nuevas) : [])]; if (notas.length) out.cambio = { notas, nuevas, ...(otro && { otro }) } }
   }
   if (data.source === 'medidas' && !job.pieces?.length && !hasMarks(job)) { const altos = quoteBases(q, quoterSettings(business).cfg).filter(faltaPatas).map((b) => altosDe(b).total); if (altos.length) out.patas = [...new Set(altos)] }
@@ -1307,12 +1308,14 @@ function barrenoJala(p: BPiece, jalas: JalaPuesta[], puerta: boolean): { holes: 
   if (distintas.size > 1 || (distintas.size && otras > 0)) return { holes: [], nota: `Ojo: llevan jaladeras distintas (${cualesJalas(suyas)}${otras > 0 ? ` y ${otras} la normal` : ''}). Marca cada una antes de barrenar.` }
   const j = suyas[0]?.j, it = jalaDe(j?.k), c = j?.c ?? it.centros[0]
   if (it.id === 'ninguna') return { holes: [], nota: 'Sin jaladera: se abre por el canto, no la perfores al frente.' }
-  const que = j ? nombreJala(j) : 'Jaladera'
+  const que = j ? nombreJala(j) : 'Jaladera', alta = !!suyas[0]?.alta
+  if (it.tornillos === 2 && !puerta && suyas.some((x) => !!x.alta !== alta)) return { holes: [], nota: `${que}: unas tapas van paradas y otras acostadas. Marca cada una antes de barrenar.` }
   if (!it.tornillos) return { holes: [], nota: `${que}. ${it.nota ?? 'Sin barrenos.'}` }
-  const acostada = (j?.o ?? (puerta ? 'v' : 'h')) === 'h', alto = j?.y ?? (puerta ? '' : 'centro')
+  const acostada = ((j?.o ?? 'h') === 'h') !== alta, alto = j?.y ?? ''
+  // La que abre hacia arriba la lleva abajo, al centro de su ancho.
+  if (puerta && /abatible/i.test(p.n)) return { holes: [], nota: `${que}, ${it.tornillos === 1 ? 'un barreno' : `dos barrenos de 5 mm separados ${c} mm`}, al centro de su ancho y ${alto === 'centro' ? 'a media altura' : `a 60 mm de ${alto || 'abajo'}`}.` }
   if (puerta) return { holes: [], nota: `${que}, ${it.tornillos === 1 ? 'un barreno' : `dos barrenos de 5 mm separados ${c} mm`}, del lado contrario a la bisagra, a 38 mm de la orilla y ${alto === 'centro' ? 'a media altura' : `a 60 mm de ${alto === 'arriba' ? 'arriba' : alto === 'abajo' ? 'abajo' : 'arriba o abajo'}`}.` }
-  if (alto !== 'centro') return { holes: [], nota: `${que}: a lo ancho va al centro, a 60 mm de ${alto}. Márcala antes de barrenar.` }
-  // La pieza se ve con su lado largo acostado: en una tapa más alta que ancha, la jaladera acostada corre por lo corto.
+  // En un cajón siempre va al centro. La pieza se ve con su lado largo acostado: en una tapa más alta que ancha, la jaladera acostada corre por lo corto (`alta`).
   const d = (c ?? 96) / 2, at = (k: number): Hole => ({ x: p.l / 2 + (acostada ? k : 0), y: p.a / 2 + (acostada ? 0 : k), d: 5, label: '' })
   return it.tornillos === 1 ? { holes: [at(0)], nota: `${que} al centro: un barreno de 5 mm.` } : { holes: [at(-d), at(d)], nota: `${que} al centro: dos barrenos de 5 mm separados ${c ?? 96} mm.` }
 }
@@ -1330,7 +1333,7 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
     const n = p.n
     if (/^Puerta/i.test(n) && !/corrediza/i.test(n)) {
       const ys = hingePositions(p.l), jala = jalas?.length ? barrenoJala(p, jalas, true) : undefined
-      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: ys.map((y) => ({ x: y, y: CUP_CENTER, d: 35, label: `${y}` })), notes: [`${ys.length} cazoletas de 35 mm, a 12.5 mm de profundidad, con el centro a ${CUP_CENTER} mm del canto.`, `Desde arriba: ${ys.join(', ')} mm.`, jala ? jala.nota : sinJaladera ? 'Sin jaladera.' : 'Jaladera del lado contrario, a la altura que acostumbres (normal: a 60 mm de la orilla).'] })
+      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: ys.map((y) => ({ x: y, y: CUP_CENTER, d: 35, label: `${y}` })), notes: [`${ys.length} cazoletas de 35 mm, a 12.5 mm de profundidad, con el centro a ${CUP_CENTER} mm del canto.`, `Desde arriba: ${ys.join(', ')} mm.`, jala ? jala.nota : sinJaladera ? 'Sin jaladera.' : /abatible/i.test(n) ? 'Jaladera acostada, al centro de su ancho y a 60 mm de abajo.' : 'Jaladera del lado contrario, a la altura que acostumbres (normal: a 60 mm de la orilla).'] })
     } else if (/^(Tapa de caj[oó]n|Frente de caj[oó]n)/i.test(n)) {
       const jala = jalas?.length ? barrenoJala(p, jalas, false) : undefined
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: jala ? jala.holes : sinJaladera ? [] : [{ x: p.l / 2 - 48, y: p.a / 2, d: 5, label: '' }, { x: p.l / 2 + 48, y: p.a / 2, d: 5, label: '' }], notes: [jala ? jala.nota : sinJaladera ? 'Sin jaladera: se abre por el canto, no la perfores al frente.' : 'Jaladera al centro: dos barrenos de 5 mm separados 96 mm (o lo que mida tu jaladera).', 'La tapa se fija desde dentro del cajón con 4 tornillos de 30 mm.'] })

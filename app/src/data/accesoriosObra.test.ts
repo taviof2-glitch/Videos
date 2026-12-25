@@ -17,7 +17,7 @@ import { packBoxes } from './room2'
 import { A_DISENO, toDesign } from './toDesign'
 import { de, libre, revisa } from './toDesign/revisa.testutil'
 import type { Business } from './types'
-import { assemblySteps, drillPlans, shopData } from './workshop'
+import { assemblySteps, dejarPiezas, drillPlans, huellaPiezas, obraAvisos, shopData, usarPiezas } from './workshop'
 
 const dis = (root: DNode, x: Partial<Design> = {}): Design => ({ root, zoclo: 0, fondo: true, v: 2, ...x })
 const con = (id: string, x: Partial<Leaf> = {}): Leaf => ({ ...leaf(), ...x, id })
@@ -78,6 +78,46 @@ describe('cuánto cuesta', () => {
   it('en el despiece, cada frente dice su jaladera y suman lo mismo que las piezas', () => {
     const b = buildBase(rico(3), cfg), suma = (l: { q: number }[]) => l.reduce((a, x) => a + x.q, 0)
     expect(suma(b.jalas!)).toBe(suma(b.pieces.filter((p) => /^(Puerta|Tapa de caj|Frente de caj)/i.test(p.n))))
+  })
+})
+
+describe('siempre se cobra lo que se agrega', () => {
+  const aPrecio = (id: string) => { const it2 = accDe(id)!; return gana * (ACC_PRECIOS[it2.compra!.precio as AccPrecio].precio * (id === 'percheros' ? 3 : 1) + it2.hrs * cfg.hAcc * costoHora(cfg)) }
+  it('por metro o con precio de lista, aunque los frentes vayan sin jaladera', () => {
+    let vistos = 0
+    for (const key of ['closet', 'ropero', 'closet_corredizo', 'multiusos8', 'carrito']) {
+      const r = toDesign(sellarBase(de(key), 3), cfg)
+      if ('no' in r) continue
+      const frentes = acomodoDe(r.base, cfg).boxes.filter((b) => b.ref?.part === 'cajon' || b.ref?.part === 'puerta').map((b) => b.ref!)
+      let s = r.base
+      for (const [i, ref] of [undefined, ...frentes].entries()) {
+        if (ref) { const x = setJala(s, { k: 'ninguna' }, ref, cfg); if (!x.ok) continue; s = x.base }
+        if (i > 1 && i < frentes.length) continue
+        for (const id of ['pasacables', 'percheros']) {
+          const l = lugares(s, { t: 'nuevo', que: id }, cfg)[0]
+          if (!l) continue
+          vistos++
+          expect(calcBase(l.base, cfg).precio! - calcBase(s, cfg).precio!, `${key} con ${i} sin jaladera: ${id}`).toBeCloseTo(aPrecio(id), 0)
+        }
+      }
+    }
+    expect(vistos).toBeGreaterThan(12)
+  })
+  it('en los bajos de cocina por metro igual, y la jaladera especial no se compensa con las que se quitan', () => {
+    const r = toDesign(sellarBase(de('closet', { cajones: 2 }), 3), cfg)
+    if ('no' in r) throw new Error(r.no)
+    const s0: BaseState = { ...r.base, design: { ...r.base.design!, origen: { key: 'cot_bajo', values: { ancho: r.base.values.ancho }, opts: r.base.opts } } }, sin = (s: BaseState, n: number) => acomodoDe(s, cfg).boxes.filter((b) => b.ref?.part === 'cajon').slice(0, n).reduce((x, b) => setJala(x, { k: 'ninguna' }, b.ref, cfg).base, s)
+    for (const n of [0, 1, 3]) { const s = sin(s0, n), l = lugares(s, { t: 'nuevo', que: 'pasacables' }, cfg)[0], a = calcBase(s, cfg), b = calcBase(l.base, cfg); expect(b.porMetro).toBe(true); expect(b.precio! - a.precio!, String(n)).toBeCloseTo(aPrecio('pasacables'), 0) }
+    const ult = acomodoDe(r.base, cfg).boxes.filter((b) => b.ref?.part === 'cajon').at(-1)!.ref!, sube = (s: BaseState) => calcBase(setJala(s, { k: 'concha' }, ult, cfg).base, cfg).precio! - calcBase(s, cfg).precio!
+    expect(sube(r.base)).toBeGreaterThan(100); expect(sube(sin(r.base, 2))).toBeCloseTo(sube(r.base), 0)
+  })
+  it('en un mueble que sale al precio mínimo también', () => {
+    for (const m of [[200, 200, 200], [250, 250, 250], [300, 300, 200], [400, 250, 250], [700, 700, 500]] as [number, number, number][]) {
+      const s = libre(dis(con('a')), ...m), l = lugares(s, { t: 'nuevo', que: 'pasacables' }, cfg)[0]
+      expect(precio(l.base) - precio(s), m.join()).toBeCloseTo(aPrecio('pasacables'), -2)
+      expect(precio(l.base)).toBeGreaterThan(precio(s) + 70)
+    }
+    expect(calcBase(sellarBase(libre(dis(con('a')), 200, 200, 200), 3), cfg).precio).toBe(cfg.m2Min)
   })
 })
 
@@ -155,6 +195,52 @@ describe('en la obra', () => {
     for (const p of iguales) expect(Math.abs(p.holes[0].x - p.holes[1].x)).toBe(128)
     const mezcla = planes([{ k: 'concha' }, null, null])
     expect(mezcla.some((p) => p.holes.length === 0 && /distinta|cada/i.test(p.notes.join(' ')))).toBe(true)
+  })
+  it('en una tapa más alta que ancha, los barrenos corren a lo ancho aunque el ancho sea el lado corto', () => {
+    const plan = (x: Partial<Leaf>, w = 230, h = 400) => { const b = buildBase(libre(dis(con('a', { fill: 'cajones', n: 1, ...x })), w, h, 450), cfg); return drillPlans(b.pieces, false, b.jalas).filter((p) => /^Tapa de caj/.test(p.name)) }
+    const corre = (p: { holes: { x: number; y: number }[] }) => [Math.abs(p.holes[0].x - p.holes[1].x), Math.abs(p.holes[0].y - p.holes[1].y)]
+    expect(plan({})[0]).toMatchObject({ l: 397, a: 227 })
+    expect(corre(plan({ jalas: [{ k: 'arco' }] })[0])).toEqual([0, 96])
+    expect(corre(plan({ jalas: [{ k: 'arco', o: 'v' }] })[0])).toEqual([96, 0])
+    expect(corre(plan({}, 700, 300)[0])).toEqual([96, 0]); expect(corre(plan({ jalas: [{ k: 'arco' }] }, 700, 300)[0])).toEqual([96, 0])
+    // Mismas medidas, una parada y otra acostada: no se marcan mal.
+    expect(drillPlans([{ n: 'Tapa de cajón', l: 397, a: 227, q: 2, e: 'GGGG' }], false, [{ n: 'Tapa de cajón', l: 397, a: 227, q: 1, j: { k: 'arco' } }, { n: 'Tapa de cajón', l: 397, a: 227, q: 1, j: { k: 'arco' }, alta: true }])[0]).toMatchObject({ holes: [], notes: [expect.stringMatching(/Marca cada una/), expect.anything()] })
+  })
+  it('la puerta que sube: su jaladera va abajo, al centro, y la cerradura pide su barreno de 22', () => {
+    for (const jalas of [undefined, [{ k: 'arco' }]]) {
+      const s = libre(dis(con('a', { fill: 'puerta', abatible: true, ...(jalas && { jalas }) })), 700, 400, 400), b = buildBase(s, cfg)
+      expect(drillPlans(b.pieces, false, b.jalas)[0]).toBeDefined()
+      expect(drillPlans(b.pieces, false, b.jalas).find((p) => /^Puerta/.test(p.name))!.notes.join(' ')).toMatch(/al centro de su ancho y a 60 mm de abajo/)
+      expect(acomodoDe(s, cfg).boxes.find((x) => x.ref?.part === 'puerta')!.sube).toBe(true)
+    }
+    expect(accDe('cerradura')!.nota).toMatch(/22 mm/)
+  })
+  it('una obra que empezó un teléfono sin actualizar avisa que le faltan tablas o accesorios', async () => {
+    const vieja = async (base: BaseState, sinTablas: boolean) => {
+      const q = await cotiza(base), d = shopData(q, biz), pieces = sinTablas ? d.pieces.filter((p) => p.n !== 'Repisa para zapatos') : d.pieces
+      await startJob(q.id)
+      const h = (await db.quote.get(q.id))!, sinMarca = { ...h.job!, pieces }, de0 = h.job!.piezasDe!
+      // Lo que guarda la versión de antes: `con3D`, sin la marca nueva ni los accesorios, y la huella de SUS piezas.
+      const { accesorios: _a, jalas: _j, conAcc: _c, ...her } = h.job!.herrajes!
+      const huella = huellaPiezas(pieces)
+      await db.quote.update(q.id, { job: { ...sinMarca, herrajes: { ...her, de: huella }, piezasDe: `${de0.split('-')[0]}-${huella}` } })
+      return (await db.quote.get(q.id))!
+    }
+    const zap = await vieja(libre(dis(split('col', [con('a', { fill: 'cajones', n: 3 }), con('b', { acc: [{ id: 'bo', k: 'bote' }] }), con('c', { acc: [{ id: 'za', k: 'zapatera' }] })])), 1800, 900, 550), true)
+    const av = obraAvisos(shopData(zap, biz, zap.job), zap, biz, zap.job)
+    expect(av.cambio?.otro).toBe(true)
+    expect(av.cambio!.notas.join(' ')).toMatch(/Bote de basura: 1/); expect(av.cambio!.notas.join(' ')).toMatch(/Repisa para zapatos: se agregan? 3/)
+    expect(av.cambio!.nuevas.reduce((a, p) => a + p.q, 0) - zap.job!.pieces!.reduce((a, p) => a + p.q, 0)).toBe(3)
+    // Con las mismas piezas pero sin lo que se compra, también.
+    const bote = await vieja(libre(dis(con('a', { acc: [{ id: 'bo', k: 'bote' }] })), 700, 900, 550), false)
+    expect(obraAvisos(shopData(bote, biz, bote.job), bote, biz, bote.job).cambio).toMatchObject({ otro: true, notas: [expect.stringMatching(/Bote de basura: 1/)] })
+    // Al tomarlas queda al día; «Dejarla como está» también deja de avisar; y una de esta versión nunca avisa.
+    await usarPiezas(zap.id, av.cambio!.nuevas, shopData(zap, biz, zap.job))
+    const z2 = (await db.quote.get(zap.id))!; expect(obraAvisos(shopData(z2, biz, z2.job), z2, biz, z2.job)).toEqual({}); expect(shopData(z2, biz, z2.job).accesorios).toHaveLength(1)
+    await dejarPiezas(bote.id, shopData(bote, biz, bote.job)); const b2 = (await db.quote.get(bote.id))!; expect(obraAvisos(shopData(b2, biz, b2.job), b2, biz, b2.job)).toEqual({})
+    const nueva = await cotiza(rico()); await startJob(nueva.id); const n = (await db.quote.get(nueva.id))!; expect(n.job!.herrajes!.conAcc).toBe(true); expect(obraAvisos(shopData(n, biz, n.job), n, biz, n.job)).toEqual({})
+    // Uno sin nada de esto sigue sin aviso aunque lo haya empezado el otro teléfono.
+    const liso = await vieja(libre(dis(con('a', { fill: 'cajones', n: 3 })), 700, 900, 550), false); expect(obraAvisos(shopData(liso, biz, liso.job), liso, biz, liso.job)).toEqual({})
   })
   it('en un mueble de dos cajas, el accesorio se pone en la que se escoge, cuesta y se quita', () => {
     let vistos = 0

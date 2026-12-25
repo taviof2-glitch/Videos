@@ -50,7 +50,8 @@ const vistos = (ls: LugarMover[], a: Apunta, D: number, p: { x: number; y: numbe
 /** Lo que mide de un lado y del otro una pared recién puesta. */
 const lados = (base: BaseState, t: Toma, acostada: boolean, holg?: Holgura): string => {
   const ref = t.t === 'pieza' ? t.ref : undefined, sz = ref?.node ? acomodoDe(base, typeof holg === 'number' ? { holgCajon: holg } : holg).splits[ref.node] : undefined, cm = (v: number) => cmTexto(Math.round(v))
-  return !sz ? '' : acostada ? `Arriba ${cm(sz[0])} cm · abajo ${cm(sz[1])} cm` : `Izquierda ${cm(sz[0])} cm · derecha ${cm(sz[1])} cm`
+  const i = ref?.i ?? 0
+  return !sz ? '' : acostada ? `Arriba ${cm(sz[i])} cm · abajo ${cm(sz[i + 1])} cm` : `Izquierda ${cm(sz[i])} cm · derecha ${cm(sz[i + 1])} cm`
 }
 /** Qué hay bajo el dedo. Si no cae justo, se va al lugar más cercano (unos 36 px; menos si está sobre uno donde no cabe). `toque`: solo se tocó el lugar, así que un tubo o un accesorio queda donde va mejor; una pared, siempre donde está el dedo. */
 export function destino(base: BaseState, { t, caja, desde }: Lleva, a: Apunta, D: number, holg?: Holgura, abierto = true, toque = false): Destino {

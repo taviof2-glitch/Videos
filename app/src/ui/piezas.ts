@@ -120,7 +120,7 @@ export function listaPiezas(s: BaseState, L: DesignLayout, holgCajon?: Holgura):
       const ref = b.ref
       if (!ref || !partes.includes(ref.part) || vistas.some((x) => mismaRef(x, ref) || (x.part === ref.part && x.cuerpo === ref.cuerpo && (['cubierta', 'fondo', 'pata'].includes(ref.part) || ((ref.part === 'libre' || ref.part === 'accesorio') && x.node === ref.node))))) continue
       vistas.push(ref)
-      const p = piezaDe(s, ref, holgCajon)
+      const p = piezaDe(s, ref, holgCajon, true)
       if (!p) continue
       const lado = ref.part === 'lateral' ? (ref.i ? 'derecho' : 'izquierdo') : columna(ref.node), c = (mm: number) => Math.round(mm) / 10
       // Una tabla se dice por sus dos lados grandes; un cajón o una puerta, por su frente.

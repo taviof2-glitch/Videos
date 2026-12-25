@@ -265,9 +265,9 @@ export type Parte = 'lateral' | 'base' | 'techo' | 'zoclo' | 'amarre' | 'fondo' 
 export type BoxRef = { node?: string; part: Parte; i?: number; cuerpo?: string }
 export const mismaRef = (a?: BoxRef, b?: BoxRef) => !!a && !!b && a.part === b.part && a.node === b.node && a.cuerpo === b.cuerpo && (a.i ?? 0) === (b.i ?? 0)
 /** Caja 3D: posición desde la esquina de atrás, abajo, izquierda (x a la derecha, y hacia arriba, z hacia el frente). */
-export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hoja corrediza: no gira, se recorre estos mm para abrir (negativo = a la izquierda). */ corre?: number; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x'; /** De qué parte del mueble es (ver `BoxRef`). */ ref?: BoxRef; /** Se puede arrastrar en el 3D: qué es (`id`), sobre qué eje se mueve y hacia dónde crece la medida. */ grab?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1 }; /** Es un accesorio: qué es, cuántos lleva y a qué frente va pegado (se abre con él). `tabla`: es de tablero, va al despiece. */ acc?: { k: string; n?: number; pega?: BoxRef; tabla?: true }; /** Solo en frentes con jaladera especial o propia; sin esto se dibuja la del mueble. */ jala?: Jala; /** Con `jala`: la puerta abre hacia arriba, su jaladera va abajo y acostada. */ sube?: true }
-/** Unas piezas con su jaladera: para barrenar y para la obra. `n`, `l` y `a` como salen en el despiece, con `l` el lado largo. */
-export type JalaPuesta = { n: string; l: number; a: number; q: number; j: Jala }
+export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hoja corrediza: no gira, se recorre estos mm para abrir (negativo = a la izquierda). */ corre?: number; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x'; /** De qué parte del mueble es (ver `BoxRef`). */ ref?: BoxRef; /** Se puede arrastrar en el 3D: qué es (`id`), sobre qué eje se mueve y hacia dónde crece la medida. */ grab?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1 }; /** Es un accesorio: qué es, cuántos lleva y a qué frente va pegado (se abre con él). `tabla`: es de tablero, va al despiece. */ acc?: { k: string; n?: number; pega?: BoxRef; tabla?: true }; /** Solo en frentes con jaladera especial o propia; sin esto se dibuja la del mueble. */ jala?: Jala; /** La puerta abre hacia arriba: gira de su orilla de arriba y su jaladera va abajo y acostada. */ sube?: true }
+/** Unas piezas con su jaladera: para barrenar y para la obra. `n`, `l` y `a` como salen en el despiece, con `l` el lado largo. `alta`: tapa de cajón más alta que ancha (su ancho es `a`). */
+export type JalaPuesta = { n: string; l: number; a: number; q: number; j: Jala; alta?: true }
 export type Region = { id: string; x: number; y: number; w: number; h: number; fill: Fill; n: number; /** De cuál de los `cuerpos` es. */ cuerpo?: string }
 export type DesignLayout = { /** Medida real (mm) de cada parte de cada grupo, por id del grupo. */ splits: Record<string, number[]>; boxes: Box[]; regions: Region[]; /** Lo que va atrás de las puertas. */ adentro: Region[]; pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; ok: boolean; /** Lo que no cabe, en palabras (`x` = a lo ancho, `y` = a lo alto, `z` = a lo hondo). En un diseño de la versión 2 cualquiera deja `ok` en falso. */ faltas: Falta[]; /** LED, vidrio, patas sueltas… lo que no es tablero ni herraje. */ extras?: Extra[]; /** Los accesorios de adentro de los cajones: no se dibujan, pero se listan y se quitan. `pega` = su cajón. */ enCajon?: Box[]; /** Todos los frentes con su jaladera, si alguna es especial o propia. */ jalas?: JalaPuesta[] }
 export type Falta = { eje: 'x' | 'y' | 'z'; texto: string }
@@ -446,14 +446,13 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   if (!caja) { /* sin caja no hay espacios */ } else if (inner.w <= 50 || inner.h <= 50) { ok = false; falta(inner.w <= 50 ? 'x' : 'y', 'El mueble queda muy chico: no le queda lugar por dentro.') }
 
   const jalas: JalaPuesta[] = [], enCajon: Box[] = []
-  const pon = (p: JalaPuesta) => { const ya = jalas.find((o) => o.n === p.n && o.l === p.l && o.a === p.a && JSON.stringify(o.j) === JSON.stringify(p.j)); if (ya) ya.q += p.q; else jalas.push({ ...p }) }
+  const pon = (p: JalaPuesta) => { const ya = jalas.find((o) => o.n === p.n && o.l === p.l && o.a === p.a && o.alta === p.alta && JSON.stringify(o.j) === JSON.stringify(p.j)); if (ya) ya.q += p.q; else jalas.push({ ...p }) }
   /** La jaladera de un frente: la normal del taller se cuenta en `hw.jal`, como siempre; la especial se compra aparte y sustituye a una normal. */
   const jaladera = (n: Leaf, i: number, b: Box, pieza: string, va: 'cajon' | 'puerta' | 'sube' | 'corrediza') => {
     const j = n.jalas?.[i] ?? d.jala
-    pon({ n: pieza, l: Math.round(Math.max(b.w, b.h)), a: Math.round(Math.min(b.w, b.h)), q: 1, j: j ?? NORMAL })
+    pon({ n: pieza, l: Math.round(Math.max(b.w, b.h)), a: Math.round(Math.min(b.w, b.h)), q: 1, j: j ?? NORMAL, ...(va === 'cajon' && b.h > b.w && { alta: true as const }) })
     if (!j) { hw.jal += 1; return }
     b.jala = j
-    if (va === 'sube') b.sube = true
     const it = jalaDe(j.k), o = j.o ?? (va === 'cajon' || va === 'sube' ? 'h' : 'v'), lado = o === 'h' ? b.w : b.h, largo = (j.c ?? it.centros[0] ?? 0) + it.sobra, que = va === 'cajon' ? 'un cajón' : 'una puerta'
     if (it.id !== j.k) notes.push('Trae una jaladera que esta versión no conoce: actualiza la app.')
     if (it.id === 'ninguna') { notes.push(`${va === 'cajon' ? 'Un cajón' : 'Una puerta'} va sin jaladera: se abre por el canto.`); return }
@@ -624,7 +623,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
           notes.push(`Puertas de vidrio: ${k} de ${cmT(dw)} × ${cmT(fh)}. El vidrio ya va en el precio; las bisagras y el marco de aluminio pídelos con tu vidriero.`)
         } else {
           const sube = nuevo && !!n.abatible
-          for (let i = 0; i < k; i++) { boxes.push({ name: 'Puerta', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + 3), y: fy, z: D, w: dw, h: fh, d: esp, hinge: k > 1 && i === k - 1 ? 'r' : 'l' }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, sube ? 'Puerta abatible hacia arriba' : 'Puerta', sube ? 'sube' : 'puerta') }
+          for (let i = 0; i < k; i++) { boxes.push({ name: 'Puerta', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + 3), y: fy, z: D, w: dw, h: fh, d: esp, hinge: k > 1 && i === k - 1 ? 'r' : 'l', ...(sube && { sube: true as const }) }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, sube ? 'Puerta abatible hacia arriba' : 'Puerta', sube ? 'sube' : 'puerta') }
           piece(sube ? 'Puerta abatible hacia arriba' : 'Puerta', fh, dw, 'GGGG', k)
           hw.bis += k * (sube ? 2 : hinges(fh))
           if (sube) hw.piston += 2 * k
@@ -704,20 +703,23 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
       if (p.mat === 'metal') notes.push('Las patas de metal se cobran al precio de las de madera de «Mis costos»: revísalo.')
     }
   }
-  // Lo de la cubierta: la parrilla va encima; la tina de la tarja, abajo, entre los dos amarres.
+  // Lo de la cubierta: la parrilla va encima y su corte llega abajo; la tina de la tarja, abajo, entre los dos amarres.
   const deck: Box[] = []
   for (const a of sub ? [] : d.acc ?? []) {
-    const it = accDe(a.k), tina = it?.id === 'tarja', g = amarres ? Math.min(100, Math.floor((D - atras) / 2) - 1) : 0
+    const it = accDe(a.k), tina = it?.id === 'tarja', bajo = it?.abajo, g = amarres ? Math.min(100, Math.floor((D - atras) / 2) - 1) : 0
     if (!it) { desconocido(); continue }
     if (!cub) { falta('y', `${it.nombre}: necesita cubierta. Agrégala primero.`); continue }
-    if (tina && conTecho) { falta('y', `${it.nombre}: con techo completo no cabe. Cámbialo por dos amarres.`); continue }
-    const alto = pideAcc(a, it).h, c = cajaAcc(a, it, tina ? { x: caja ? esp : 0, y: Hc - alto, z: atras + g, w: caja ? iw : W, h: alto, d: D - g - (amarres ? 0 : 20) - atras - g } : { x: 0, y: H, z: 0, w: W, h: alto, d: D })
+    if (bajo && conTecho) { falta('y', `${it.nombre}: con techo completo no cabe. Cámbialo por dos amarres.`); continue }
+    if (bajo && D < bajo.fondo - 0.01) { falta('z', `${it.nombre}: necesita un mueble de ${cmT(bajo.fondo)} de fondo y este mide ${cmT(D)}.`); continue }
+    const alto = pideAcc(a, it).h, abajo = { y: Hc - (bajo?.h ?? alto), z: atras + g, h: bajo?.h ?? alto, d: D - g - (amarres ? 0 : 20) - atras - g }, c = cajaAcc(a, it, tina ? { x: caja ? esp : 0, w: caja ? iw : W, ...abajo } : { x: 0, y: H, z: 0, w: W, h: alto, d: D })
     if ('no' in c) { falta(c.eje, c.no); continue }
-    const b: Box = { name: it.nombre, role: it.rol, ref: { node: a.id, part: 'accesorio', i: 0 }, ...c, acc: { k: it.id } }, enX = (o: { x: number; w: number }) => Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) > 0.4
-    const otro = deck.find(enX), topa = tina ? boxes.find((o) => o.ref?.part !== 'cubierta' && seEnciman(b, o)) : undefined
+    const b: Box = { name: it.nombre, role: it.rol, ref: { node: a.id, part: 'accesorio', i: 0 }, ...c, acc: { k: it.id } }, seCruzan = (p: { x: number; w: number }, o: { x: number; w: number }) => Math.min(p.x + p.w, o.x + o.w) - Math.max(p.x, o.x) > 0.4
+    // Lo que tiene que quedar libre debajo de la cubierta: la tina o el corte de la parrilla.
+    const hueco: Box | undefined = tina ? b : bajo && { ...b, ...abajo, x: b.x + (b.w - bajo.w) / 2, w: bajo.w }
+    const otro = deck.find((o) => seCruzan(b, o)), topa = hueco && boxes.find((o) => o.ref?.part !== 'cubierta' && seEnciman(hueco, o))
     if (otro) falta('x', `${it.nombre}: se encima con ${otro.name.toLowerCase()}. Recórrela.`)
-    else if (tina && [...regions, ...adentro].some((r) => r.fill === 'cajones' && !r.cuerpo && enX(r) && r.y + r.h > b.y + 0.4)) falta('y', 'Abajo de la tarja no van cajones: recórrela o quítalos.')
-    else if (topa) falta('y', `${it.nombre}: choca con ${loQueEs(topa)}. Recórrela o quita lo que estorba.`)
+    else if (hueco && [...regions, ...adentro].some((r) => r.fill === 'cajones' && !r.cuerpo && seCruzan(hueco, r) && r.y + r.h > hueco.y + 0.4)) falta('y', `Abajo de la ${it.nombre.toLowerCase()} no van cajones: recórrela o quítalos.`)
+    else if (topa) falta('y', tina ? `${it.nombre}: choca con ${loQueEs(topa)}. Recórrela o quita lo que estorba.` : `${it.nombre}: necesita ${cmT(hueco!.h)} libres debajo de la cubierta y ahí está ${loQueEs(topa)}. Recórrela o quita lo que estorba.`)
     if (tina) notes.push('La cubierta se compra completa: el hueco de la tarja no se descuenta.')
     deck.push(b); boxes.push(b); compra(a, it, c)
   }

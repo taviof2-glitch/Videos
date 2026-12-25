@@ -101,10 +101,16 @@ body:has(.d3-barra) .toast { bottom: calc(var(--tabbar-h) + var(--tap) + var(--s
     .d3-edita > .pz-hoja :is(button, input, select, label, summary, svg) { scroll-margin-top: 0; }
   }
   .pz-hoja { position: fixed; inset: auto 0 0; z-index: var(--z-sheet); margin-inline: auto; grid-template-rows: auto minmax(0, 1fr); max-height: max(9rem, calc(100dvh - var(--topbar-h) - min(34dvh, 100vw) - var(--tap) - var(--sp-6))); padding-top: var(--sp-3); box-shadow: var(--sh-2); }
+  /* Escogiendo dónde va algo nuevo solo se ven el mueble y la hoja: lo demás espera sin moverse de su lugar. */
+  .d3-donde > .d3-edita > :not(.d3-escena, .pz-hoja), .d3-donde > :not(.d3-edita), .d3-donde ~ .d3-barra { visibility: hidden; }
   /* Teléfono acostado: el mueble a la izquierda y la hoja a la derecha, para ver los dos. */
   @media (max-height: 419px) {
+    /* Sin el menú de abajo, que se llevaba la cuarta parte de la pantalla: regresa al enderezar el teléfono. */
+    :root:has(.d3-escena) { --tabbar-h: 0px; }
+    :root:has(.d3-escena) .tabbar { display: none; }
+    .d3-edita { --d3-alto: calc(100dvh - var(--topbar-h) - 2 * var(--tap) - 2 * var(--sp-8)); }
     .pz-hoja { inset: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)) 0 0 auto; width: 50vw; max-width: none; max-height: none; border-radius: 0; }
-    .d3-con-hoja .d3-escena { width: calc(50% - var(--sp-2)); position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); --d3-alto: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - var(--tap) - var(--sp-8)); }
+    .d3-con-hoja .d3-escena { width: calc(50% - var(--sp-2)); position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); --d3-alto: calc(100dvh - var(--topbar-h) - var(--tap) - var(--sp-8)); }
     .d3-con-hoja ~ .d3-barra { display: none; }
   }
 }

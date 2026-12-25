@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { CATALOGO, deSeccion, jalaDe, JALADERAS, SECCIONES, type CatItem, type Jala, type JalaItem, type Seccion } from '../data/accesorios'
+import { busca as buscar, deSeccion, jalaDe, JALADERAS, SECCIONES, type CatItem, type Jala, type JalaItem, type Seccion } from '../data/accesorios'
 import { cmTexto } from '../data/medida'
 import { AccIcono } from './IconoAccesorio'
 import { PasosBtns } from './PiezaSheet'
@@ -7,9 +7,6 @@ import { useAtras } from './useAtras'
 
 /** Lo que se escoge: algo del catálogo o una jaladera. */
 export type Cosa = { t: 'item'; it: CatItem } | { t: 'jala'; it: JalaItem }
-const plano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-/** Con otras palabras también se encuentra. */
-const TAMBIEN: Record<string, string> = { pared_v: 'division costado', pared_h: 'entrepano division', repisa: 'entrepano', tabla: 'pieza', horno: 'estufa', luz: 'foco tira', bote: 'basurero', giratorio: 'esquinero', portacopas: 'copero', puertas: 'dos puertas', oculta: 'riel corredera suave cajon', suave: 'bisagra', push: 'jaladera', contacto: 'enchufe luz', pasacables: 'cable hoyo', cerradura: 'chapa llave', soporte_tv: 'tele', costado: 'pared lateral pieza', cubiertero: 'cubiertos', percheros: 'ganchos percha', joyero: 'relojes' }
 
 /** El porqué con su nombre, si no lo trae ya. */
 const conNombre = (n: string, r: string) => (r.startsWith(n) ? r : `${n}: ${r.charAt(0).toLowerCase()}${r.slice(1)}`)
@@ -32,8 +29,8 @@ export default function Agregar({ sec, onSec, no, de, precio, precioJala, notaPr
 }) {
   const [busca, setBusca] = useState(''), [dice, setDice] = useState<{ de: object; texto: string }>(), rejilla = useRef<HTMLDivElement>(null), cuerpo = useRef<HTMLDivElement>(null)
   useAtras(true, onClose)
-  const q = plano(busca.trim()), jalas = sec === 'jaladeras' && !q
-  const items = useMemo(() => (q ? CATALOGO.filter((c) => plano(`${c.nombre} ${c.corto} ${TAMBIEN[c.id] ?? ''}`).includes(q)) : deSeccion(sec)), [q, sec]), hallo = q ? JALADERAS.filter((j) => plano(`${j.nombre} jaladera`).includes(q)) : jalas ? JALADERAS : []
+  const q = busca.trim(), jalas = sec === 'jaladeras' && !q
+  const halla = useMemo(() => (q ? buscar(q) : { items: deSeccion(sec), jalas: sec === 'jaladeras' ? JALADERAS : [] }), [q, sec]), { items, jalas: hallo } = halla
   // Se revisa uno por uno, para que la hoja abra luego luego aunque el mueble sea grande.
   const [noVan, setNoVan] = useState<{ de: object; m: Record<string, string | undefined> }>({ de, m: {} }), ref = useRef(no)
   useEffect(() => { ref.current = no })

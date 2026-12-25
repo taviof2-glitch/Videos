@@ -575,7 +575,7 @@ await run('22-patas-disenador', async (h) => {
   rec('22 diseñador: 70 de alto con patas de 35 y mueble de 35', (await Promise.all(['Alto total con patas', 'Alto de las patas'].map((n) => campo(n).inputValue()))).join() === '70,35' && (await p.getByText('Sin las patas, el mueble mide 35 cm de alto.').count()) === 1)
   await campo('Alto total con patas').scrollIntoViewIfNeeded(); await h.shot('22-d-altos')
   await p.getByRole('img', { name: 'Vista de frente' }).scrollIntoViewIfNeeded(); await h.shot('22-d-frente')
-  await p.getByText('Jaladeras, medidas y ropa de ejemplo').click(); await p.getByRole('button', { name: 'Medidas y persona' }).click(); await p.locator('canvas').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(2500); await h.shot('22-d-3d')
+  await p.getByText('Cómo abre, medidas y ropa de ejemplo').click(); await p.getByRole('button', { name: 'Medidas y persona' }).click(); await p.locator('canvas').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(2500); await h.shot('22-d-3d')
   await p.getByRole('button', { name: 'Ver despiece' }).click()
   rec('22 diseñador: el lateral es de 350', /Lateral\s+2\s+400 × 350/.test(await p.locator('.cut-table').innerText()), (await p.locator('.cut-table').innerText()).slice(0, 80))
   rec('22 diseñador: ya contestada sí se guarda', await directo.isEnabled())
@@ -936,7 +936,7 @@ await run('26-closet', async (h) => {
   rec('26 todo se alcanza con el dedo', !(await e.chicos()), await e.chicos())
   // Una pared: se toca y queda donde se tocó; luego en cm.
   await a.toca('General', 'Pared vertical'); await h.shot('26-pared-donde'); await a.en(0.42, 0.5); const w = (await e.diseno()).design.root
-  rec('26 la pared queda donde tocó, elegida y con sus medidas', w.kind === 'split' && w.dir === 'col' && w.sizes[0] > 400 && Math.abs(w.sizes[0] - 885) > 8 && /División/.test(await e.hoja() ?? ''), `${w.sizes?.join()} · ${await e.hoja()}`); await h.shot('26-pared')
+  rec('26 la pared queda donde tocó, elegida y con sus medidas', w.kind === 'split' && w.dir === 'col' && w.sizes[0] > 400 && Math.abs(w.sizes[0] - 885) > 8 && /Pared vertical/.test(await e.hoja() ?? ''), `${w.sizes?.join()} · ${await e.hoja()}`); await h.shot('26-pared')
   await e.pon('Ancho a la izquierda', 80); rec('26 y se mide en cm', (await e.diseno()).design.root.sizes[0] === 800)
   // Con el dedo desde la hoja.
   const l1 = await a.lleva('Clóset', 'Tubo', /columna 1/, '26-lleva-tubo'); rec('26 llevar el tubo con el dedo', /^tubo \| /.test(await ve()), `${l1} · ${await ve()}`); await h.shot('26-tubo')
@@ -998,6 +998,20 @@ await run('26-cocina', async (h) => {
   // Al Cotizador.
   await p.getByRole('button', { name: 'Pasar al Cotizador' }).tap(); await p.waitForTimeout(1800); const f = await h.form(); rec('26 pasa al Cotizador con todo y su precio', /"bote"/.test(JSON.stringify(f?.base)) && cents(await h.price()) === luego, `${luego} / ${await h.price()}`); await h.shot('26-cotizador')
   await p.getByRole('link', { name: /en 3D$/ }).filter({ visible: true }).first().tap(); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500); await a.toca('Más', 'Pasacables'); await a.lista(/./); await h.shot('26-del-cotizador'); await a.listo(); await p.getByRole('button', { name: 'Pasar al Cotizador' }).filter({ visible: true }).first().tap(); await p.waitForTimeout(1800); rec('26 editado desde el Cotizador, regresa con lo nuevo', /"pasacables"/.test(JSON.stringify((await h.form())?.base)), await h.price()); void d
+}, TACTIL)
+await run('26-paredes', async (h) => {
+  const { p } = h, a = await armar(h), { e } = a, L = () => p.evaluate(async () => { const b = await import('/src/data/bases.ts'), s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('houselite-diseno-')))).state; return b.acomodoDe(s).boxes.map((x) => ({ part: x.ref?.part, x: x.x, y: x.y, w: x.w, h: x.h })) })
+  const puertas = async () => (await L()).filter((x) => x.part === 'puerta')
+  await a.cero(240, 240, 60); await a.toca('Clóset', 'Maletero'); await a.toca('General', 'Pared vertical'); await a.en(0.4, 0.55); await a.toca('General', 'Pared vertical'); await a.en(0.6, 0.55)
+  const col = (await e.diseno()).design.root.parts?.[1]; rec('26 dos paredes hacen tres columnas del mismo grupo', col?.dir === 'col' && col.parts.length === 3, JSON.stringify(col?.sizes)); await h.shot('26-p-paredes')
+  await a.toca('General', 'Puerta'); await h.shot('26-p-donde'); rec('26 al escoger dónde, lo de abajo no estorba', await p.locator('button', { hasText: 'Empezar de cero' }).evaluate((x) => getComputedStyle(x).visibility === 'hidden') && await p.locator('.d3-barra').evaluate((x) => getComputedStyle(x).visibility === 'hidden'))
+  await a.en(0.5, 0.55); const una = await puertas(); rec('26 tocar la columna de en medio tapa solo esa', una.length === 1 && una[0].w < 1300 && una[0].h > 1500 && una[0].w < (await L()).find((x) => x.part === 'base').w * 0.6, JSON.stringify(una)); await h.shot('26-p-puerta')
+  await a.deshacer(); await a.listo(); await a.toca('Clóset', 'Puertas corredizas'); await p.getByRole('button', { name: 'Tapar todo abajo del maletero' }).first().tap(); await p.waitForTimeout(700); const dos = await puertas(); rec('26 tapar todo se escoge con su botón', dos.length === 2 && dos[0].w > 1100, JSON.stringify(dos)); await h.shot('26-p-corredizas')
+  // La tarja se ve también en la cubierta del mismo tablero, y la puerta que sube abre hacia arriba.
+  await a.listo(); await a.cero(120, 80, 60); await a.toca('Cocina', 'Cubierta'); await a.toca('Cocina', 'Tarja'); await a.lista(/cubierta/); rec('26 la tarja se pone en la del mismo tablero', /tarja/.test(await a.ks()) && (await e.diseno()).design.cubierta.mat === 'tablero', await a.ks()); rec('26 ya no sale la pista de empezar encima de la tarja', !(await p.getByText(/Toca «Agregar» para poner/).count())); await h.shot('26-p-tarja')
+  await a.cero(90, 45, 35); await a.toca('Cocina', 'Puerta que sube'); await a.lista(/./); await h.shot('26-p-sube-cerrada'); await a.listo(); await p.getByRole('button', { name: 'Abrir puertas y cajones' }).tap(); await p.waitForTimeout(900); await h.shot('26-p-sube')
+  await p.getByRole('button', { name: 'Cerrar puertas y cajones' }).tap(); await a.abre('General'); await p.getByLabel('Buscar qué agregar').fill('lavabo'); await p.waitForTimeout(400); rec('26 el buscador entiende «lavabo»', (await a.carta('Tarja').count()) === 1); await h.shot('26-p-busca')
+  await a.listo(); await p.setViewportSize({ width: 780, height: 360 }); await p.waitForTimeout(700); await h.shot('26-p-acostado'); await a.toca('General', 'Repisa'); await h.shot('26-p-acostado-donde')
 }, TACTIL)
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })

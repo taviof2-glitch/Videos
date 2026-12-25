@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { CATALOGO, JALADERAS, type AccItem, type Medida } from '../data/accesorios'
 import type { Box } from '../data/design'
-import { abreAcc, afueraAcc, CON_DIBUJO, dibujaAcc, dibujaJala, sitioJala, type Mats } from './accesorios3D'
+import { abreAcc, afueraAcc, bisagraDe, CON_DIBUJO, dibujaAcc, dibujaJala, sitioJala, type Mats } from './accesorios3D'
 import { AccIcono } from './IconoAccesorio'
 
 const mats = () => Object.fromEntries(['mat', 'front', 'back', 'metal', 'counter', 'steel', 'cook', 'glass', 'white', 'fabric', 'wood', 'dark'].map((k) => [k, new THREE.MeshStandardMaterial()])) as unknown as Mats
@@ -48,6 +48,9 @@ describe('dibujos de accesorios', () => {
     const tarja: Box = { name: 'Tarja', role: 'tarja', x: 100, y: 690, z: 80, w: 510, h: 180, d: 400, acc: { k: 'tarja' } }, cub: Box = { name: 'Cubierta', role: 'cubierta', x: 0, y: 870, z: 0, w: 800, h: 30, d: 600 }
     expect(mide(afueraAcc(THREE, tarja, [cub, tarja], mats())!).min.y + 780).toBeCloseTo(900, 0)
     expect(afueraAcc(THREE, tarja, [tarja], mats())).toBeUndefined()
+    // La cubierta del mismo tablero se dibuja como la caja, y doble va en dos capas: la tarja sale arriba de la última.
+    const capa = (i: number): Box => ({ ...cub, role: 'casco', y: 870 + 15 * i, h: 15, ref: { part: 'cubierta', i } })
+    expect(mide(afueraAcc(THREE, tarja, [capa(0), capa(1), tarja], mats())!).min.y + 780).toBeCloseTo(900, 0)
   })
 })
 
@@ -60,6 +63,12 @@ describe('jaladeras', () => {
     expect(m.max.z).toBeLessThanOrEqual(j.sale + 1)
     expect(m.max.x - m.min.x).toBeLessThanOrEqual(L + 1)
     if (j.id !== 'argolla') expect(m.max.x - m.min.x).toBeGreaterThan(L * 0.9)
+  })
+  it('la puerta que sube gira de arriba: su orilla de abajo queda al frente y hasta arriba; la de lado, igual que siempre', () => {
+    const abierta = (f: Parameters<typeof bisagraDe>[0], x: number, y: number) => { const g = bisagraDe(f); return new THREE.Vector3(x - g.x, y - g.y, 0 - g.z).applyAxisAngle(new THREE.Vector3(g.eje === 'x' ? 1 : 0, g.eje === 'y' ? 1 : 0, 0), g.gira).add(new THREE.Vector3(g.x, g.y, g.z)) }
+    const s = { w: 900, h: 400, d: 15, sube: true }, p = abierta(s, 0, -200)
+    expect(p.z).toBeGreaterThan(380); expect(p.y).toBeGreaterThan(200); expect(abierta(s, 0, 200).z).toBeLessThan(20)
+    expect(abierta({ w: 400, h: 700, d: 15, hinge: 'l' }, 200, 0).z).toBeGreaterThan(380); expect(abierta({ w: 400, h: 700, d: 15, hinge: 'r' }, -200, 0).z).toBeGreaterThan(380)
   })
   it('dónde va: al centro en el cajón, del lado contrario a la bisagra en la puerta y abajo en la que sube', () => {
     expect(sitioJala({ k: 'arco' }, { w: 500, h: 180, drawer: true })).toEqual({ x: 0, y: 0, o: 'h' })

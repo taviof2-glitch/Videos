@@ -1,14 +1,14 @@
 // Agregar algo nuevo en el 3D: cada cosa del catálogo encuentra dónde ir, cabe de verdad, no estorba y se puede mover, repetir y quitar.
 import { describe, expect, it } from 'vitest'
-import { accDe, CATALOGO, type AccItem } from './accesorios'
+import { accDe, busca, CATALOGO, JALADERAS, type AccItem } from './accesorios'
 import { acomodoDe, calcBase, type BaseState } from './bases'
 import { sellarBase } from './carpentry'
 import { accsTodos, DESIGN_PRESETS, findNode, leaf, split, type Design, type DNode, type Leaf, type Split } from './design'
-import { desdeCero, otroAcc, ponAlMueble, quitaAcc } from './designEdit'
+import { cambiaCampo, camposMueble, desdeCero, otroAcc, piezaDe, ponAlMueble, ponSuelta, quitaAcc } from './designEdit'
 import { cajasDe, cuantasPiezas, lugarEn, lugares, movidos, mueve, noCaben, noSeToma, tomasDe, type LugarMover, type Toma } from './designMove'
 import { DEFAULT_CONFIG as cfg } from './quoter'
 import { A_DISENO, toDesign } from './toDesign'
-import { azar, de, libre, revisa } from './toDesign/revisa.testutil'
+import { azar, de, libre, revisa, revisaCampos } from './toDesign/revisa.testutil'
 
 const dis = (root: DNode, x: Partial<Design> = {}): Design => ({ root, zoclo: 0, fondo: true, v: 2, ...x })
 const caja = (w: number, h: number, d: number, root: DNode = leaf(), x: Partial<Design> = {}) => libre(dis(root, x), w, h, d)
@@ -36,7 +36,7 @@ describe('poner algo nuevo', () => {
         if (it2.compra || it2.hrs) expect(precio(l.base), id).toBeGreaterThan(precio(s))
         const q = quitaAcc(l.base, suyo!, cfg)
         expect(q).toMatchObject({ ok: true, avisos: [] })
-        if (it2.va !== 'llena' && it2.id !== 'tarja') expect(precio(q.base), id).toBe(precio(s))
+        if (it2.va !== 'llena' && !it2.abajo) expect(precio(q.base), id).toBe(precio(s))
         for (const m of lugares(l.base, l.sel, cfg)) { revisa(m.base, `${id} otra vez ${m.id}`); expect(ids(m.base)).toEqual(ids(l.base)) }
         expect(tomasDe(l.base, { ref: suyo! })[0]).toMatchObject({ label: 'Este accesorio' })
         const o = otroAcc(l.base, suyo!, cfg)
@@ -129,14 +129,119 @@ describe('un mueble desde cero', () => {
     expect(accsTodos(s.design!).map((a) => a.k).sort()).toEqual(['bote', 'cubiertero', 'especiero_puerta', 'parrilla'])
   })
   it('un mueble de baño y un escritorio', () => {
-    let b = cero(900, 800, 500)
-    b = libre({ ...b.design!, cubierta: { mat: 'piedra', esp: 20, vuelo: { f: 0, i: 0, d: 0 } } }, 900, 800, 500)
+    let b = cero(900, 800, 550)
+    b = libre({ ...b.design!, cubierta: { mat: 'piedra', esp: 20, vuelo: { f: 0, i: 0, d: 0 } } }, 900, 800, 550)
     b = pon(b, 'tarja', 450, 790)
     expect(b.design!.arriba).toBe('amarres')
     b = pon(b, 'puertas', 450, 400); b = pon(b, 'reten', 200, 400)
     let e = cero(1400, 750, 600)
     e = pon(e, 'pared_v', 900, 300); e = pon(e, 'cajones', 1150, 300); e = pon(e, 'pasacables', 450, 600); e = pon(e, 'cerradura', 1150, 650)
     expect(accsTodos(e.design!)).toHaveLength(2)
+  })
+})
+
+describe('lo que salió en la revisión', () => {
+  const V = { f: 20, i: 0, d: 0 }, pared = (s: BaseState, x: number) => { const t = nuevo('pared_v'), l = lugares(s, t, cfg).find((q) => q.zonas.some((z) => x > z.x && x < z.x + z.w && 500 > z.y && 500 < z.y + z.h))!; return mueve(s, t, l.id, cfg, { x }) }
+  const tres = (maletero = true) => { let s = desdeCero(libre(dis(leaf()), 900, 900, 500), { ancho: 2400, total: 2400, fondo: 600 }); if (maletero) s = ponAlMueble(s, 'maletero', cfg).base; return pared(pared(s, 800).base, 1600) }
+  it('la segunda pared entra al mismo grupo: cada columna se mide sola, nada más se mueve y se reparten iguales', () => {
+    const una = pared(ponAlMueble(desdeCero(libre(dis(leaf()), 900, 900, 500), { ancho: 2400, total: 2400, fondo: 600 }), 'maletero', cfg).base, 800), r = tres(), s = r.base, L = revisa(s), col = (s.design!.root as Split).parts[1] as Split
+    expect(col).toMatchObject({ dir: 'col', sizes: [785, 785, null] })
+    expect(col.parts.every((p) => p.kind === 'leaf')).toBe(true)
+    const xs = (q: BaseState) => acomodoDe(q, cfg).boxes.filter((b) => b.ref?.part === 'division').map((b) => b.x)
+    expect(xs(una.base)).toEqual([800]); expect(xs(s)).toEqual([800, 1600])
+    expect(r.sel).toEqual({ t: 'pieza', ref: { node: col.id, part: 'division', i: 1 } })
+    // Lo que dice su hoja es lo que se ve.
+    const c0 = piezaDe(s, { node: col.id, part: 'division', i: 0 }, cfg)!.campos
+    expect(c0.map((c) => [c.label, c.valor])).toEqual([['Ancho a la izquierda', 785], ['Ancho a la derecha', 785]])
+    // «Se reparte» en las dos deja tres columnas iguales.
+    let q = cambiaCampo(s, c0[0], null, cfg).base
+    q = cambiaCampo(q, piezaDe(q, { node: col.id, part: 'division', i: 0 }, cfg)!.campos[1], null, cfg).base
+    const sz = acomodoDe(q, cfg).splits[col.id]
+    expect(Math.max(...sz) - Math.min(...sz)).toBeLessThan(0.2)
+    expect(L.regions.filter((g) => g.y < 100)).toHaveLength(3)
+  })
+  it('una pared entre dos que ya estaban no mueve a las demás, y las acostadas igual', () => {
+    const s = tres(false).base, r = pared(s, 400), xs = acomodoDe(r.base, cfg).boxes.filter((b) => b.ref?.part === 'division').map((b) => b.x)
+    expect(xs).toEqual([400, 800, 1600]); revisa(r.base)
+    const h = (b: BaseState, y: number) => { const t = nuevo('pared_h'), l = lugarEn<LugarMover>(lugares(b, t, cfg), { x: 500, y })!; return mueve(b, t, l.id, cfg, { y }).base }
+    const a = h(h(h(caja(900, 2000, 500), 700), 1300), 300), ys = acomodoDe(a, cfg).boxes.filter((b) => b.ref?.part === 'repisa_fija').map((b) => b.y)
+    revisa(a)
+    expect([...ys].sort((p, q) => p - q)).toEqual([300, 700, 1300]); expect((a.design!.root as Split).parts.every((p) => p.kind === 'leaf')).toBe(true)
+  })
+  it('con maletero, cada lugar dice su columna', () => {
+    const l = lugares(tres().base, nuevo('puerta'), cfg).map((x) => x.label)
+    for (const c of [1, 2, 3]) expect(l).toContain(`Tapar este espacio · columna ${c}`)
+    expect(new Set(l).size).toBe(l.length)
+  })
+  it('una puerta tocada a la mitad de cualquier columna tapa solo ese espacio; tapar todo se escoge aparte', () => {
+    const s = tres().base
+    for (const que of ['puerta', 'puertas', 'corredizas', 'puerta_vidrio']) {
+      const ls = lugares(s, nuevo(que), cfg)
+      for (const x of [400, 1200, 2000]) { const l = lugarEn<LugarMover>(ls, { x, y: 1000 })!; revisa(l.base, que); expect(l.caja.w, `${que} ${x}`).toBeLessThan(830); expect(Math.abs(l.caja.x + l.caja.w / 2 - x), que).toBeLessThan(20) }
+      expect(ls.filter((l) => !l.zonas.length).every((l) => /^Tapar todo/.test(l.label))).toBe(true)
+    }
+    expect(lugares(s, nuevo('corredizas'), cfg).map((l) => l.label)).toEqual(expect.arrayContaining(['Tapar todo el mueble', 'Tapar todo abajo del maletero']))
+    // Una hoja de 2.40 m no sale de un tablero: no se ofrece y dice por qué.
+    expect(lugares(s, nuevo('puerta'), cfg).some((l) => /todo/.test(l.label))).toBe(false)
+    expect(noCaben(s, nuevo('puerta'), cfg).find((n) => n.label === 'Tapar todo el mueble')?.razon).toMatch(/239\.7 cm × 239\.7 cm: no sale de una hoja/)
+    // En uno más angosto sí, y avisa que es ancha.
+    const g = lugares(caja(900, 900, 500, split('col', [leaf(), leaf()])), nuevo('puerta'), cfg).find((l) => !l.zonas.length)!
+    expect(g.label).toBe('Tapar todo el mueble'); expect(g.avisos.join()).toMatch(/89\.7 cm de ancho: es muy ancha/)
+  })
+  it('la parrilla pide techo de amarres, 12 cm libres abajo y 55 cm de fondo', () => {
+    const piedra = { cubierta: { mat: 'piedra' as const, esp: 20, vuelo: V } }, base = (root: DNode, d = 600, w = 700) => caja(w, 900, d, root, piedra), con3 = base(con('c', { fill: 'cajones', n: 3 }))
+    expect(lugares(con3, nuevo('parrilla'), cfg)).toEqual([])
+    expect(noSeToma(con3, nuevo('parrilla'), cfg)).toBe('Abajo de la parrilla no van cajones: recórrela o quítalos.')
+    expect(noSeToma(base(leaf(), 500), nuevo('parrilla'), cfg)).toBe('Parrilla: necesita un mueble de 55 cm de fondo y este mide 50 cm.')
+    const l = lugares(base(leaf()), nuevo('parrilla'), cfg)[0], L = revisa(l.base)
+    expect(l.base.design!.arriba).toBe('amarres'); expect(l.avisos[0]).toMatch(/dos amarres para que quepa la parrilla/)
+    expect(L.boxes.some((b) => b.ref?.part === 'techo')).toBe(false)
+    // Una repisa muy arriba le estorba; más abajo, no.
+    const rep = (y: number) => lugares(base(con('r', { fill: 'repisas', n: 1, pos: [y] })), nuevo('parrilla'), cfg).length
+    expect(rep(780)).toBe(0); expect(rep(600)).toBe(1)
+    expect(noSeToma(base(con('r', { fill: 'repisas', n: 1, pos: [780] })), nuevo('parrilla'), cfg)).toMatch(/necesita 12 cm libres debajo de la cubierta y ahí está la repisa 1/)
+    // Con cajones de un lado se va al otro.
+    const dos = lugares(base(split('col', [con('c', { fill: 'cajones', n: 3 }), leaf()]), 600, 1300), nuevo('parrilla'), cfg)[0]
+    expect(dos.caja.x).toBeGreaterThan(600); revisa(dos.base)
+  })
+  it('la tarja pide 53 cm de fondo', () => {
+    const piedra = { cubierta: { mat: 'piedra' as const, esp: 20, vuelo: V } }
+    expect(noSeToma(caja(900, 900, 480, leaf(), piedra), nuevo('tarja'), cfg)).toMatch(/necesita un mueble de 53 cm de fondo y este mide 48 cm/)
+    expect(lugares(caja(900, 900, 530, leaf(), piedra), nuevo('tarja'), cfg)).toHaveLength(1)
+  })
+  it('una tabla suelta nunca queda escondida entre los cajones', () => {
+    const lleno = caja(1000, 750, 600, con('c', { fill: 'cajones', n: 3 }))
+    for (const que of ['tabla', 'costado'] as const) {
+      expect(ponSuelta(lleno, que, cfg)).toMatchObject({ ok: false, base: lleno })
+      const s = caja(1600, 750, 600, split('col', [con('c', { fill: 'cajones', n: 3 }), con('v')])), r = ponSuelta(s, que, cfg)
+      expect(r.ok).toBe(true)
+      const L = revisa(r.base), b = L.boxes.find((x) => x.ref?.node === r.ref.node)!, v = L.regions.find((x) => x.id === 'v')!
+      expect(b.x).toBeGreaterThanOrEqual(v.x)
+      expect(mueve(r.base, { t: 'pieza', ref: r.ref }, 'punto', cfg, { x: 200, y: 200 })).toMatchObject({ ok: false, avisos: ['Ahí corren los cajones: déjala en otro lado.'] })
+    }
+  })
+  it('un cajón de más de un metro avisa', () => {
+    expect(lugares(caja(1330, 700, 500), nuevo('cajones'), cfg)[0].avisos.join()).toMatch(/Queda un cajón de 132\.7 cm de ancho: es muy ancho/)
+    expect(lugares(caja(900, 700, 500), nuevo('cajones'), cfg)[0].avisos).toEqual([])
+  })
+  it('lo menos y lo más que se ofrece siempre se arma: accesorios juntos, jaladera larga, cubiertero y tarja', () => {
+    const casos: Record<string, BaseState> = {
+      juntos: caja(900, 900, 550, split('col', [con('a', { acc: [{ id: 'b', k: 'bote', x: 0 }, { id: 'e', k: 'especiero', x: 260 }] }), leaf()])),
+      larga: caja(1400, 700, 500, split('col', [con('a', { fill: 'cajones', n: 3, jalas: [{ k: 'larga' }, null, null] }), leaf()])),
+      cubiertero: caja(900, 700, 550, split('col', [con('a', { fill: 'cajones', n: 3, acc: [{ id: 'q', k: 'cubiertero', i: 1 }] }), leaf()])),
+      tarja: caja(900, 900, 600, leaf(), { arriba: 'amarres', cubierta: { mat: 'piedra', esp: 20, vuelo: V }, acc: [{ id: 't', k: 'tarja' }] }),
+    }
+    for (const [que, s] of Object.entries(casos)) { revisa(s, que); if (que !== 'tarja') revisaCampos(s, que); for (const c of camposMueble(s, cfg)) for (const v of [c.min, c.max]) { const r = cambiaCampo(s, c, v, cfg); expect(r.ok, `${que} ${c.k}=${v} ${r.avisos}`).toBe(true); revisa(r.base, que) } }
+    expect(camposMueble(casos.tarja, cfg).find((c) => c.k === 'fondo')!.min).toBe(530)
+    // El de los dos juntos pide lo de los dos, no lo del más grande.
+    expect(piezaDe(casos.juntos, { node: casos.juntos.design!.root.id, part: 'division', i: 0 }, cfg)!.campos[0].min).toBeGreaterThanOrEqual(335)
+  })
+  it('el buscador entiende las palabras de siempre', () => {
+    const halla: Record<string, string> = { lavabo: 'tarja', fregadero: 'tarja', cristal: 'puerta_vidrio', vitrina: 'puerta_vidrio', llanta: 'ruedas', cajonera: 'cajones', separador: 'divisor', televisión: 'soporte_tv', tapa: 'cubierta', colgador: 'tubo', relojero: 'joyero', botes: 'bote', Estufa: 'parrilla', cerraduras: 'cerradura', 'luces led': 'luz', 'puerta vidrio': 'puerta_vidrio', cajones: 'cajon', repisas: 'repisa' }
+    for (const [q, id] of Object.entries(halla)) expect(busca(q).items.map((c) => c.id), q).toContain(id)
+    expect(busca('estufa').items.map((c) => c.id)).toContain('horno')
+    expect(busca('manija').jalas).toHaveLength(JALADERAS.length); expect(busca('argolla').jalas.map((j) => j.id)).toEqual(['argolla'])
+    expect(busca('xyz')).toEqual({ items: [], jalas: [] }); expect(busca(' de ')).toEqual({ items: [], jalas: [] })
   })
 })
 
@@ -157,7 +262,7 @@ describe('al azar', () => {
         if (it.compra) expect(precio(base), di).toBeGreaterThan(precio(s))
         const q = quitaAcc(base, sel.t === 'pieza' ? sel.ref : {} as never, cfg)
         expect(q.ok, di).toBe(true); expect(ks(q.base), di).toEqual(ks(s))
-        if (it.va !== 'llena' && que !== 'tarja') expect(precio(q.base), di).toBe(precio(s))
+        if (it.va !== 'llena' && !it.abajo) expect(precio(q.base), di).toBe(precio(s))
       }
       total.add(que)
       s = base

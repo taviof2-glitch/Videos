@@ -1,6 +1,6 @@
 // Bases: muebles con despiece automático en milímetros (piezas con cantos, herrajes, horas, acomodo en hojas y precio).
 // Las fórmulas son reglas de taller redactadas con nuestras palabras; las medidas de los modelos son guía y se verifican en obra.
-import type { AccPrecio } from './accesorios'
+import { jalaDe, type AccPrecio, type Jala } from './accesorios'
 import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
 import { cmTexto, notaCm } from './medida'
 import { avisoHojaAncha, hojaCorrediza, reglaDe, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
@@ -161,7 +161,7 @@ export type Template = {
 
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
-import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinAcc, sinJalas, sinVidrio, type Design, type DesignLayout, type JalaPuesta } from './design'
+import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinAcc, sinJalas, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
 import { stableKey } from './stableKey'
 import { readNumber } from './number'
@@ -3180,8 +3180,8 @@ function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
     if (!k) return r
     const o = s.design.origen, note = `${LISTA_NOTE}: $${Math.round(k.lista).toLocaleString('es-MX')} «${templateOf(o.key).name}» como estaba en el catálogo. Lo que le cambies sube o baja en proporción a su material; la luz, el vidrio y la cubierta comprada van a su costo con tu ganancia. Por m² (sin lista) este saldría en $${a50(r.precio!).toLocaleString('es-MX')}.`
     // Lo que va aparte no lleva el descuento de la lista: a su costo con su ganancia. Si se le quita algo que ya traía, baja lo que ahí valía.
-    const mas = (1 + cfg.margen / 100) * (costoAparte(s, cfg) - k.aparte), solo = calcBaseRaw({ ...s, design: soloMueble(s.design) }, cfg).precio!
-    return { ...r, precio: Math.max(0, k.lista * (solo / k.solo) + mas * (mas < 0 ? Math.min(1, k.lista / k.igual) : 1)), built: { ...r.built, notes: [...r.built.notes, note] } }
+    const { sin, cuesta } = agregados(s, cfg), gana = 1 + cfg.margen / 100, mas = gana * (costoAparte(sin, cfg) - k.aparte), solo = calcBaseRaw({ ...s, design: soloMueble(s.design) }, cfg).precio!
+    return { ...r, precio: Math.max(0, k.lista * (solo / k.solo) + mas * (mas < 0 ? Math.min(1, k.lista / k.igual) : 1)) + gana * cuesta, built: { ...r.built, notes: [...r.built.notes, note] } }
   }
   const t = templateOf(s.key)
   const anchor = t.ref ?? (t.lista ? { v: {}, pesos: t.lista } : undefined)
@@ -3253,6 +3253,19 @@ function soloMueble(dis: Design): Design {
   return { ...d, ...(cubierta?.mat === 'tablero' && { cubierta }), ...(libres && { libres }), ...(d.cuerpos && { cuerpos: d.cuerpos.map((c) => ({ ...c, design: soloMueble(c.design) })) }), ...(!d.sinCaja && { root: sinVidrio(d.root) }) }
 }
 
+/**
+ * Lo que él agregó y se cobra siempre, aunque al mueble se le quite otra cosa: sus accesorios y las jaladeras con precio propio. `sin`: el
+ * mueble sin eso (los frentes sin jaladera siguen sin ella); `cuesta`: lo que valen puestos ($, sin ganancia).
+ */
+function agregados(s: BaseState, cfg: QuoterConfig): { sin: BaseState; cuesta: number } {
+  const cara = (j?: Jala | null) => !!j && !!jalaDe(j.k).precio, hoja = (n: DNode): boolean => (n.kind === 'split' ? n.parts.some(hoja) : !!n.jalas?.some(cara) || (!!n.dentro && hoja(n.dentro))), d = s.design
+  const caras = (x: Design): boolean => cara(x.jala) || hoja(x.root) || !!x.cuerpos?.some((c) => caras(c.design))
+  if (!d || (!accsTodos(d).length && !caras(d))) return { sin: s, cuesta: 0 }
+  const normal = (n: DNode): DNode => (n.kind === 'split' ? { ...n, parts: n.parts.map(normal) } : { ...n, ...(n.jalas && { jalas: n.jalas.map((j) => (cara(j) ? null : j)) }), ...(n.dentro && { dentro: normal(n.dentro) }) })
+  const quita = ({ jala, ...x }: Design): Design => ({ ...x, ...(jala && !cara(jala) && { jala }), root: normal(x.root), ...(x.cuerpos && { cuerpos: x.cuerpos.map((c) => ({ ...c, design: quita(c.design) })) }) }), sin = { ...s, design: sinAcc(quita(d)) }
+  return { sin, cuesta: Math.max(0, costoRaw(s, cfg) - costoRaw(sin, cfg)) }
+}
+
 /** El precio por metro de «Mis costos» (clóset completo, cocina con todo) aplicado a este mueble; nada si no va por metro. */
 function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
   const suyo = s.key === DESIGN_KEY ? s.design?.origen?.key : undefined
@@ -3263,14 +3276,16 @@ function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
     if (precio == null) return undefined
     // Tablero, frentes, correderas o patas distintas de las normales: lo que cuesten de más, con su ganancia.
     const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }, ...(s.key === DESIGN_KEY && s.design && { design: soloMueble(s.design) }) }
-    return n * precio + gana * Math.max(0, costoRaw(s, cfg) - costoRaw(normal, cfg))
+    const { sin, cuesta } = agregados(s, cfg)
+    return n * precio + gana * (Math.max(0, costoRaw(sin, cfg) - costoRaw(normal, cfg)) + cuesta)
   }
   if (s.key === DESIGN_KEY && s.design?.origen?.key === BAJO_POR_METRO && cfg.cocinaMl > 0) {
     // Los bajos por medidas que ya se editan en 3D: el de siempre de ese largo vale su metro y este, en proporción a lo que cuesta. La cubierta,
     // el vidrio, la luz, otro tablero y lo que él agregó van aparte, a su costo con su ganancia.
     const d = s.design, cub = cubiertaMl(s) * cubPrice(cfg, d.cubierta?.mat as CubiertaTipo) * n, opts: BaseOpts = { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }
     const solo = costoRaw({ ...s, opts, design: { ...soloMueble(d), ...(d.cubierta && { cubierta: d.cubierta }) } }, cfg), ref = costoRaw(bajoDeSiempre(s.values.ancho, opts, d.origen!.values.ancho), cfg)
-    return ref > 0 ? (bajoPorMetro(cfg)! * s.values.ancho * n * (solo - cub)) / ref / 1000 + gana * (cub + Math.max(0, costoRaw(s, cfg) - solo)) : undefined
+    const { sin, cuesta } = agregados(s, cfg)
+    return ref > 0 ? (bajoPorMetro(cfg)! * s.values.ancho * n * (solo - cub)) / ref / 1000 + gana * (cub + Math.max(0, costoRaw(sin, cfg) - solo) + cuesta) : undefined
   }
   if (s.key !== 'cocina' || !(cfg.cocinaMl > 0)) return undefined
   const k = s.kitchen ?? DEFAULT_KITCHEN, metros = metrosCocina(k)
@@ -3396,7 +3411,9 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
     const base = m2 * cfg.m2Precio
     // Cajones y puertas son el trabajo de más: sus horas cuentan junto con los herrajes contra el tope.
     const fino = herr + (built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta) * perHour
-    precio = Math.max(cfg.m2Min * n, base + (1 + cfg.margen / 100) * (Math.max(0, fino - (base * cfg.m2Herr) / 100) + extra + extraHrs * perHour))
+    // Los accesorios y las jaladeras especiales van encima del mínimo: en un mueble chico tampoco salen gratis.
+    const deAcc = accs.size ? (built.extras ?? []).reduce((a, x) => a + (x.acc ? (x.price ? x.qty * cfg[x.price] : 0) + (x.hours ? x.qty * cfg[x.hours] * perHour : 0) : 0), 0) - deJal + hrsAcc * perHour : 0, encima = (1 + cfg.margen / 100) * deAcc
+    precio = Math.max(cfg.m2Min * n, base + (1 + cfg.margen / 100) * (Math.max(0, fino - (base * cfg.m2Herr) / 100) + extra + extraHrs * perHour) - encima) + encima
   }
   return { built, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales, ...(built.patas && { alto: built.patas }) }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours, m2, ...(precio != null && { precio }) }
 }

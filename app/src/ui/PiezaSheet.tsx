@@ -60,10 +60,10 @@ export function PasosBtns({ undo, redo }: { undo?: () => void; redo?: () => void
 
 /** Los lugares por nombre y, plegado, dónde no cabe y por qué. */
 export function Lugares({ base, t, holg, onLugar }: { base: BaseState; t: Toma; holg?: Holgura; onLugar: (l: LugarMover) => void }) {
-  const ls = lugares(base, t, holg), nos = noCaben(base, t, holg).filter((x) => !/^Queda igual/.test(x.razon)), alturas = new Set(ls.map((l) => Math.round(l.caja.y))).size > 1
+  const ls = lugares(base, t, holg), nos = noCaben(base, t, holg).filter((x) => !/^Queda igual/.test(x.razon)), alturas = new Set(ls.map((l) => Math.round(l.caja.y))).size > 1, ojo = (l: LugarMover) => [alturas && `a ${cmTexto(Math.round(l.caja.y))} cm del piso`, t.t === 'nuevo' && l.avisos.join(' ')].filter(Boolean).join('. ')
   return (
     <>
-      {ls.length > 0 && <ul className="pz-lista" aria-label="Lugares donde cabe">{ls.map((l) => <li key={l.id}><button type="button" onClick={() => onLugar(l)}><span>{l.label}</span>{alturas && <small className="muted">a {cmTexto(Math.round(l.caja.y))} cm del piso</small>}</button></li>)}</ul>}
+      {ls.length > 0 && <ul className="pz-lista" aria-label="Lugares donde cabe">{ls.map((l) => <li key={l.id}><button type="button" onClick={() => onLugar(l)}><span>{l.label}</span>{ojo(l) && <small className="muted">{ojo(l)}</small>}</button></li>)}</ul>}
       {ls.length > 0 && nos.length > 0 && <details className="mini-fold"><summary>Dónde no cabe ({nos.length})</summary><ul className="warn-list">{nos.map((x) => <li key={x.id}>{x.label}: {x.razon}</li>)}</ul></details>}
     </>
   )
@@ -82,6 +82,8 @@ function MoverA({ base, t, opciones, holg, onToma, onLugar, onNo }: { base: Base
   )
 }
 
+/** Lo que lleva un espacio, para su título: «Espacio con 3 cajones». */
+const conQue = ({ fill, n }: { fill: string; n: number }) => { const k = Math.max(1, Math.round(n)); return fill === 'cajones' ? ` con ${k > 1 ? `${k} cajones` : 'un cajón'}` : fill === 'repisas' ? ` con ${k > 1 ? `${k} repisas` : 'una repisa'}` : '' }
 /** Hoja de abajo con lo que se tocó en el 3D. No tapa el mueble ni bloquea la pantalla: se cambia una medida y se ve ahí mismo. */
 export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, undo, redo, espacio, mover, onMover, onLugar, agregar, sinOtra }: {
   base: BaseState; layout: DesignLayout; sel: Elegido; holg?: Holgura; onSel: (s: Elegido | undefined) => void; onCambio: (r: Cambio, sel?: Elegido) => void
@@ -106,7 +108,7 @@ export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, u
   const caja = sel.t === 'pieza' && sel.ref.cuerpo ? { nombre: base.design?.cuerpos?.find((c) => c.id === sel.ref.cuerpo)?.n ?? 'esta caja', r: quitaSuelto(base, { part: 'lateral', cuerpo: sel.ref.cuerpo }, holg) } : undefined
   const opciones = useMemo(() => (sel.t === 'pieza' ? tomasDe(base, { ref: sel.ref }) : sel.t === 'espacio' && region ? tomasDe(base, sel) : []), [base, sel, region]), grupo = sel.t === 'pieza' && sel.ref.part === 'cajon' ? opciones.find((o) => o.t.t === 'cajones') : undefined
   const muevela = (t: Toma | undefined) => { setDice(undefined); onMover(t); cuerpo.current?.scrollTo({ top: 0 }) }
-  const cm = (mm: number) => cmTexto(Math.round(mm)), titulo = sel.t === 'lista' ? 'Piezas del mueble' : pieza?.nombre ?? (region ? 'Espacio' : '')
+  const cm = (mm: number) => cmTexto(Math.round(mm)), titulo = sel.t === 'lista' ? 'Piezas del mueble' : pieza?.nombre ?? (region ? `Espacio${conQue(region)}` : '')
   const mide = pieza ? (['cajon', 'puerta', 'fondo'].includes(pieza.ref.part) ? `${cm(pieza.mide.w)} × ${cm(pieza.mide.h)} cm` : `${cm(pieza.mide.w)} × ${cm(pieza.mide.h)} × ${cm(pieza.mide.d)} cm`) : region ? `${cm(region.w)} × ${cm(region.h)} cm por dentro` : 'Toca una para cambiarla'
   const cambia = (r: Cambio, nuevo?: Elegido) => { if (r.ok) { setDice(r.avisos.length ? { de: r.base, texto: r.avisos.join(' ') } : undefined); onCambio(r, nuevo) } else setDice({ de: base, texto: r.avisos.join(' ') }) }
   const elige = (ref: BoxRef) => { onSel({ t: 'pieza', ref }); cuerpo.current?.scrollTo({ top: 0 }) }
