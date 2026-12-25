@@ -10,9 +10,9 @@ import type { Quote } from '../data/types'
 type Cfg = { holgCajon: number }
 export type Mueble3D = { nombre: string; /** Su lugar en la cotización: con él se abre el editor. */ slot: Slot; /** La pantalla que lo edita, si no es la de muebles (`/disenar`). */ ruta?: '/cocina-3d' } | { nombre: string; no: string }
 
-const POR_MEDIDAS = 'está cotizado por medidas; ese todavía no se edita en 3D.'
-/** Los muebles de una cotización, cada uno con su lugar o con la razón. Da igual si ya es obra: al guardar, el precio acordado no se mueve. */
-export function muebles3D(q: Pick<Quote, 'quoter' | 'title'>, cfg: Cfg, _abierta?: boolean): Mueble3D[] {
+const POR_MEDIDAS = 'está cotizado por medidas; ese todavía no se edita en 3D.', CREALO = 'está cotizado por medidas, sin piezas. Ábrela en el Cotizador y toca «Crear su 3D».'
+/** Los muebles de una cotización, cada uno con su lugar o con la razón. Da igual si ya es obra: al guardar, el precio acordado no se mueve. `abierta`: todavía es cotización, así que a lo cotizado por medidas se le puede crear su 3D. */
+export function muebles3D(q: Pick<Quote, 'quoter' | 'title'>, cfg: Cfg, abierta?: boolean): Mueble3D[] {
   const s = q.quoter
   if (!s) return []
   const f = s as unknown as QuoterForm, medido = (x: QuoterForm) => !x.base && !x.parts?.length && !!(x.med || x.simple)
@@ -22,8 +22,8 @@ export function muebles3D(q: Pick<Quote, 'quoter' | 'title'>, cfg: Cfg, _abierta
       const x = toDesign(base, cfg)
       return 'no' in x ? { nombre, no: razon(x.no) } : { nombre, slot }
     }),
-    ...(!s.soloLineas && (medido(f) || (!f.base && !f.parts?.length && s.cut)) ? [{ nombre: q.title || 'Este mueble', no: POR_MEDIDAS }] : []),
-    ...(s.lines ?? []).filter((l) => medido(l.form)).map((l) => ({ nombre: l.name, no: POR_MEDIDAS })),
+    ...(!s.soloLineas && (medido(f) || (!f.base && !f.parts?.length && s.cut)) ? [{ nombre: q.title || 'Este mueble', no: abierta && medido(f) ? CREALO : POR_MEDIDAS }] : []),
+    ...(s.lines ?? []).filter((l) => medido(l.form)).map((l) => ({ nombre: l.name, no: abierta ? CREALO : POR_MEDIDAS })),
   ]
 }
 /** «Este mueble todavía no…» dicho después del nombre. */

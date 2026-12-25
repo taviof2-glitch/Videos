@@ -2,12 +2,12 @@ import { huella3D, resumenMueble } from '../data/resumenMueble'
 import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
-import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
 import { acomodoDe, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
-import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, findNode, layoutDesign, mismaRef, parentOf, removePart, type BoxRef, type Design, type DNode } from '../data/design'
-import { arrastraPieza, cambiaMedidas, camposCubierta, camposMueble, type Cambio } from '../data/designEdit'
+import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, findNode, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type DNode, type Region } from '../data/design'
+import { arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, libreNueva, ponLibre, setDentro, type Cambio } from '../data/designEdit'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
 import { cmTexto } from '../data/medida'
 import { formatMoney } from '../data/money'
@@ -30,7 +30,7 @@ import { useBack } from '../ui/from'
 import { explicar } from '../ui/forms'
 import NumField from '../ui/NumField'
 import PiezaSheet, { CamposPieza, PasosBtns, type Elegido } from '../ui/PiezaSheet'
-import { guardarEdicion, juntaEspacio, leerEdicion, otroEspacio, prueba } from '../ui/piezas'
+import { acomodoEn, cajasDuda, cambiaAcomodo, dudasDe, dudasTexto, guardarEdicion, juntaEspacio, leerEdicion, otroEspacio, prueba, sinDuda, trasCorrediza, type Duda } from '../ui/piezas'
 import { useOverlay } from '../ui/useOverlay'
 import SavedDocs from '../ui/SavedDocs'
 import { useToast } from '../ui/Toast'
@@ -38,8 +38,16 @@ import { useToast } from '../ui/Toast'
 const Design3D = lazy(() => import('../ui/Design3D'))
 /** Medidas que sí se pueden fabricar (mm). Fuera de esto no se da precio. */
 const LIMITS = { ancho: [200, 6000], alto: [200, 3000], fondo: [150, 1200] } as const
+/** Lo que se puede agregar suelto. */
+const SUELTAS: [Parameters<typeof libreNueva>[1], string][] = [['tabla', 'Tabla acostada'], ['costado', 'Costado'], ['frente', 'Tabla de frente'], ['pata_madera', 'Pata de madera'], ['pata_metal', 'Pata de metal']]
 const DRAFT = (b: Business) => `houselite-diseno-${b.id}`
 const HANDLES: ['barra' | 'boton' | 'ninguna', string][] = [['barra', 'Barra'], ['boton', 'Botón'], ['ninguna', 'Sin jaladera (push)']]
+
+/** Lo avanzado va plegado y se arma hasta que se abre. */
+function Pliegue({ titulo, children }: { titulo: string; children: () => ReactNode }) {
+  const [abierto, setAbierto] = useState(false)
+  return <details className="mini-fold" onToggle={(e) => { if (e.target === e.currentTarget) setAbierto(e.currentTarget.open) }}><summary>{titulo}</summary>{abierto && children()}</details>
+}
 
 /** Dibujito de frente de un mueble o de lo que va en un espacio (sale del mismo acomodo que el 3D). */
 function Thumb({ root, W, H, zoclo = 0 }: { root: DNode; W: number; H: number; zoclo?: number }) {
@@ -81,7 +89,7 @@ export default function Designer({ business }: { business: Business }) {
 /** Abre el mueble de la cotización. Si es del catálogo, primero dice qué cambia al pasarlo a piezas libres y él decide. Aquí no se guarda nada. */
 function DeCotizacion({ business, id, slot }: { business: Business; id: string; slot: Slot }) {
   const { to } = useBack(`/cotizaciones/${id}`), navigate = useNavigate()
-  const [x, setX] = useState<{ no: string } | { ofrece: Cotizado; perdidas: string[]; vista: VistaPrevia } | { abierto: Cotizado }>(), [vez, setVez] = useState(0)
+  const [x, setX] = useState<{ no: string } | { cocina: true } | { ofrece: Cotizado; perdidas: string[]; vista: VistaPrevia } | { abierto: Cotizado }>(), [vez, setVez] = useState(0)
   useEffect(() => {
     let vivo = true
     const abre = async (): Promise<NonNullable<typeof x>> => {
@@ -89,7 +97,7 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
       const quote = await getQuote(id), m = quote && api.leerMueble(quote, slot)
       if (!quote) return { no: 'Esa cotización ya no existe.' }
       if (!m) return { no: 'Ese mueble ya no está en la cotización.' }
-      if (m.base.key === 'cocina') return { no: 'Las cocinas se mueven en su propio diseñador, desde el Cotizador.' }
+      if (m.base.key === 'cocina') return { cocina: true }
       const d = toDesign(m.base, quoterSettings(business).cfg)
       if ('no' in d) return d
       const antes = leerEdicion(id, slot, m.huella), pasado = m.base.key !== DESIGN_KEY
@@ -103,6 +111,7 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
   }, [id, slot, vez]) // eslint-disable-line react-hooks/exhaustive-deps
   const cabeza = <div className="page-head"><BackLink fallback={`/cotizaciones/${id}`} /><h1>Editar en 3D</h1></div>
   if (!x) return <p className="loading">Abriendo el mueble…</p>
+  if ('cocina' in x) return <Navigate to={`/cocina-3d?q=${id}&pieza=${slot}`} replace />
   if ('no' in x) return <>{cabeza}<section className="card form"><p className="notice warn" role="status">{x.no}</p><button type="button" className="btn ghost" onClick={() => navigate(to)}>Regresar</button></section></>
   if ('abierto' in x) return <Editor key={vez} business={business} de={x.abierto} otraVez={() => { setX(undefined); setVez(vez + 1) }} />
   const { ofrece, perdidas, vista } = x, money = (c: number) => formatMoney(c, business.currency)
@@ -149,7 +158,7 @@ function Precios({ v, money }: { v: VistaPrevia; money: (c: number) => string })
 }
 
 /** Lo último antes de guardar: medidas, precios, qué hay que saber y qué piezas cambian. `yaQuedo`: el mueble se guardó, pero falta algo que hacer a mano. */
-function Revisar({ v, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClose, onSalir }: { v: VistaPrevia; nombre: string; money: (c: number) => string; busy: boolean; err: string; obra: boolean; yaQuedo: string; onGuardar: (cobrar: boolean) => void; onClose: () => void; onSalir: () => void }) {
+function Revisar({ v, dudas, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClose, onSalir }: { v: VistaPrevia; /** Lo que falta confirmar. */ dudas: string; nombre: string; money: (c: number) => string; busy: boolean; err: string; obra: boolean; yaQuedo: string; onGuardar: (cobrar: boolean) => void; onClose: () => void; onSalir: () => void }) {
   const box = useRef<HTMLDivElement>(null), [cobrar, setCobrar] = useState(false)
   const cierra = yaQuedo ? onSalir : onClose
   useOverlay(true, cierra, box)
@@ -159,6 +168,7 @@ function Revisar({ v, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClos
         <div className="d3-rev-cuerpo">
         <h2>{nombre}: así queda</h2>
         <Precios v={v} money={money} />
+        {dudas && <p className="notice warn" role="status">{dudas} Puedes guardarlo así, pero confírmalo antes de cortar.</p>}
         {v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
         <Cambios v={v} plegado />
         {!yaQuedo && obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
@@ -180,7 +190,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const navigate = useNavigate(), { to } = useBack(de ? `/cotizaciones/${de.quote.id}` : '/')
   // Se abrió desde el Cotizador: es el mueble que se está cotizando allá, no uno nuevo.
   const delCotizador = !!(useLocation().state as { cotizador?: boolean } | null)?.cotizador && !de
-  const { cfg } = quoterSettings(business), holg = cfg.holgCajon
+  // Con toda su configuración: de ahí salen también las reglas de las corredizas.
+  const cfg = useMemo(() => quoterSettings(business).cfg, [business]), holg = cfg
   const draft = de ? null : (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string; desde?: string } | null } catch { return null } })()
   const [pasos, setPasos] = useState<{ antes: BaseState[]; state: BaseState; luego: BaseState[] }>(() => ({ antes: [], luego: [], state: de ? de.state : draft?.state ? conVetaDeMadera(draft.state) : { key: DESIGN_KEY, values: { ancho: 1800, alto: 2400, fondo: 600 }, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto', estilo: 'A' }, design: DEFAULT_DESIGN } }))
   const { state } = pasos
@@ -211,18 +222,21 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const design = state.design ?? DEFAULT_DESIGN
   // Medidas de lo que se ve: `H` es el cuerpo; `total` va del piso hasta arriba (lo mismo si no lleva patas de madera).
   const W = ver.values.ancho, D = ver.values.fondo, patas = patasDe(ver), { total } = altosDe(ver), H = state.values.alto
-  const layout = useMemo(() => acomodoDe(ver, { holgCajon: holg }), [ver, holg])
+  const layout = useMemo(() => acomodoDe(ver, cfg), [ver, cfg])
   // El precio se calcula un instante después que el dibujo, para que el toque responda luego luego.
   const quieto = useDeferredValue(state), r = useMemo(() => calcBase(sellarBase(quieto, 3), cfg), [quieto, cfg]) // eslint-disable-line react-hooks/exhaustive-deps
   const price = priceFromCost(cfg, r.material, r.hours, 0, quieto.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatch = swatches.find((s) => (de ? s.name === color : s.id === color))
   const colorHex = de && !MELAMINA_COLORS[color] ? de.quote.view3d?.color ?? MELAMINA_FALLBACK : MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK
-  const sizeOk = (['ancho', 'alto', 'fondo'] as const).every((d) => { const v = d === 'alto' ? total : state.values[d]; return v >= LIMITS[d][0] && v <= LIMITS[d][1] }) && !(patas && H < CUERPO_MIN)
+  // Las camas y las cabeceras pasan de lo que mide un mueble de caja: sus límites son los de sus piezas.
+  const suyas = !!design.sinCaja || !!design.origen
+  const sizeOk = (['ancho', 'alto', 'fondo'] as const).every((d) => { const v = d === 'alto' ? total : state.values[d]; return (suyas ? v > 0 && v <= Math.max(3000, LIMITS[d][1]) : v >= LIMITS[d][0] && v <= LIMITS[d][1]) }) && !(patas && H < CUERPO_MIN)
   // El espacio elegido, o en el que está la pieza elegida (una división no es un espacio: junta dos).
-  const selId = sel?.t === 'espacio' ? sel.id : sel?.t === 'pieza' ? sel.ref.node : undefined, selHoja = selId ? findNode(design.root, selId) : undefined
-  const selNode = selHoja?.kind === 'leaf' ? selHoja : undefined, selParent = selNode && parentOf(design.root, selNode.id)
-  const selRegion = selNode && [...layout.regions, ...layout.adentro].find((x) => x.id === selNode.id)
+  const selId = sel?.t === 'espacio' ? sel.id : sel?.t === 'pieza' ? sel.ref.node : undefined, selCuerpo = sel?.t === 'espacio' ? sel.cuerpo : sel?.t === 'pieza' ? sel.ref.cuerpo : undefined
+  const acomodo = acomodoEn(state, selCuerpo), selHoja = selId && acomodo ? findNode(acomodo.root, selId) : undefined
+  const selNode = selHoja?.kind === 'leaf' ? selHoja : undefined, selParent = selNode && parentOf(acomodo!.root, selNode.id)
+  const selRegion = selNode && [...layout.regions, ...layout.adentro].find((x) => x.id === selNode.id && x.cuerpo === selCuerpo)
   const selCaja = sel?.t === 'pieza' ? layout.boxes.find((b) => mismaRef(b.ref, sel.ref)) : undefined
   // Si al deshacer la pieza ya no está, la hoja se cierra.
   const elegido = sel?.t === 'lista' || (sel?.t === 'pieza' && selCaja) || (sel?.t === 'espacio' && selRegion) ? sel : undefined
@@ -261,10 +275,10 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       b.paso = paso; b.tope = false; b.avisos = []
       if (!paso) b.r = b.base
       else if (id === 'W' || id === 'H') {
-        const c = camposMueble(b.base).find((x) => x.k === (id === 'W' ? 'ancho' : 'alto_total'))!, v = Math.max(c.min, Math.min(c.max, Math.round((Number(c.valor) + delta) / 10) * 10)), n = cambiaMedidas(b.base, id === 'W' ? { ancho: v } : { total: v }, holg)
+        const c = camposMueble(b.base, holg).find((x) => x.k === (id === 'W' ? 'ancho' : 'alto_total'))!, v = Math.max(c.min, Math.min(c.max, Math.round((Number(c.valor) + delta) / 10) * 10)), n = cambiaMedidas(b.base, id === 'W' ? { ancho: v } : { total: v }, holg)
         if (n.ok) { b.r = n.base; b.avisos = n.avisos } else b.tope = true
       // La repisa fija llega medida hacia abajo (crece el nivel de arriba); `arrastraPieza` mide hacia arriba.
-      } else if (b.ref) b.r = arrastraPieza(b.base, b.ref, b.ref.part === 'repisa_fija' ? -delta : delta, holg)
+      } else if (b.ref) b.r = arrastraPieza(b.base, b.ref, b.ref.part === 'repisa_fija' && id !== 'pieza' ? -delta : delta, holg)
       setVivo(b.r === b.base ? undefined : b.r); setMueve(true); setAgarrado({ id, tope: b.tope })
     }
     if (phase === 'end') {
@@ -272,19 +286,29 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       if (b.r !== b.base) { change(b.r); if (b.avisos.length) say(b.avisos.join(' ')) }
     }
   }
+  // Una tabla acostada sube y baja; un costado, una tabla de frente, una pata o una división van a los lados.
+  const suelta = selCaja?.ref?.part === 'libre' ? design.libres?.find((p) => p.id === selCaja.ref!.node) : undefined
+  const agarraEje = selCaja?.ref?.part === 'division' || (suelta && !(suelta.eje === 'y' && suelta.mat !== 'madera' && suelta.mat !== 'metal')) ? 'x' : 'y'
   const hud = useMemo(() => {
     if (!agarrado) return undefined
     const [grupo, i] = agarrado.id.split(':'), s = layout.splits[grupo], tope = agarrado.tope ? ' · ya no cabe' : ''
     if (agarrado.id === 'W') return `Ancho ${cmTexto(W)} cm${tope}`
     if (agarrado.id === 'H') return `${patas ? 'Alto total' : 'Alto'} ${cmTexto(total)} cm${tope}`
     if (s) return `${cmTexto(Math.round(s[Number(i)]))} cm · ${cmTexto(Math.round(s[Number(i) + 1]))} cm`
+    if (selCaja?.ref?.part === 'libre') return agarraEje === 'x' ? `A ${cmTexto(Math.round(selCaja.x))} cm de la izquierda` : `A ${cmTexto(Math.round(selCaja.y))} cm del piso`
+    if (selCaja?.ref?.part === 'division') return `${cmTexto(Math.round(selCaja.x))} cm`
     return selCaja && (selCaja.drawer ? `Cajón de ${cmTexto(Math.round(selCaja.h))} cm` : `A ${cmTexto(Math.round(selCaja.y - (selRegion?.y ?? 0)))} cm`)
-  }, [agarrado, layout, W, total, patas, selCaja, selRegion])
+  }, [agarrado, layout, W, total, patas, selCaja, selRegion, agarraEje])
+  // Abierto, se ve y se elige lo de atrás de las puertas en lugar de la puerta.
+  const huecos = useMemo(() => {
+    const tapa = (g: Region) => layout.adentro.some((a) => a.cuerpo === g.cuerpo && a.x + a.w / 2 > g.x && a.x + a.w / 2 < g.x + g.w && a.y + a.h / 2 > g.y && a.y + a.h / 2 < g.y + g.h)
+    return open ? [...layout.adentro, ...layout.regions.filter((g) => !tapa(g))] : layout.regions
+  }, [open, layout])
   /** Un toque elige la pieza; en un hueco (se toca el fondo), el espacio. */
   const onTap = (p: { x: number; y: number }, ref?: BoxRef) => {
     if (ref && ref.part !== 'fondo') { elige({ t: 'pieza', ref }); return }
-    const g = layout.regions.find((g) => p.x >= g.x - 8 && p.x <= g.x + g.w + 8 && p.y >= g.y - 8 && p.y <= g.y + g.h + 8)
-    if (g) elige({ t: 'espacio', id: g.id })
+    const gs = huecos.filter((g) => p.x >= g.x - 8 && p.x <= g.x + g.w + 8 && p.y >= g.y - 8 && p.y <= g.y + g.h + 8), g = gs.find((x) => x.cuerpo === ref?.cuerpo) ?? gs[0]
+    if (g) elige({ t: 'espacio', id: g.id, cuerpo: g.cuerpo })
     else if (ref) elige({ t: 'pieza', ref })
   }
   const escena = useRef<HTMLElement>(null)
@@ -292,9 +316,27 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const elige = (e: Elegido) => { setSel(e); if (!window.matchMedia?.('(min-width: 1024px)').matches) escena.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }
   const knobs = useMemo(() => [{ id: 'W', axis: 'x' as const, sign: 1 as const, x: W + 70, y: patas + (total - patas) / 2, z: D }, { id: 'H', axis: 'y' as const, sign: 1 as const, x: W / 2, y: total + 70, z: D }], [W, D, patas, total])
   const marca = selCaja ?? (sel?.t === 'espacio' && selRegion ? { ...selRegion, z: 0, d: D } : undefined)
-  // Abiertos, el cajón sale y la puerta gira: el recuadro sigue al cajón y en la puerta no se pone.
-  const highlight = !marca || (open && selCaja?.role === 'frente' && !selCaja.drawer) ? undefined : { x: marca.x - 3, y: marca.y - 3, z: marca.z - 3 + (open && selCaja?.drawer ? Math.min(450, D * 0.45) : 0), w: marca.w + 6, h: marca.h + 6, d: marca.d + 6 }
-  const agarra = sel?.t === 'pieza' && !open && (sel.ref.part === 'repisa' || (sel.ref.part === 'cajon' && (selNode?.n ?? 0) > 1)) ? sel.ref : undefined
+  // Abiertos, el cajón sale, la corrediza se recorre y la puerta gira: el recuadro sigue a los dos primeros y en la que gira no se pone.
+  const highlight = !marca || (open && selCaja?.ref?.part === 'puerta' && selCaja.corre == null) ? undefined : { x: marca.x - 3 + (open ? selCaja?.corre ?? 0 : 0), y: marca.y - 3, z: marca.z - 3 + (open && selCaja?.drawer && !trasCorrediza(layout.boxes, selCaja) ? Math.min(450, D * 0.45) : 0), w: marca.w + 6, h: marca.h + 6, d: marca.d + 6 }
+  const agarra = sel?.t === 'pieza' && (['repisa', 'tubo', 'libre'].includes(sel.ref.part) || (!open && ((!!sel.ref.cuerpo && ['division', 'repisa_fija'].includes(sel.ref.part)) || (sel.ref.part === 'cajon' && (selNode?.n ?? 0) > 1)))) ? sel.ref : undefined
+
+  // Lo que se supuso de la foto: va en rojo en el 3D y en una lista hasta que se confirma.
+  const dudas = dudasDe(state), porConfirmar = dudasTexto(dudas), rojos = useMemo(() => cajasDuda(ver, layout, D), [ver, layout, D]), medidasEl = useRef<HTMLElement>(null)
+  const verDuda = (x: Duda) => {
+    const n = findNode(design.root, x.id)
+    // Lo del mueble completo (su ancho o su alto) se confirma en sus medidas.
+    if (n?.kind !== 'leaf' || x.id === design.root.id && /^El (ancho|alto) /.test(x.que)) { setSel(undefined); medidasEl.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return }
+    if (puertasDe(n) || layout.adentro.some((r) => r.id === n.id)) setOpen(true)
+    elige({ t: 'espacio', id: n.id })
+  }
+  /** Pone una pieza suelta donde quepa y la deja elegida para moverla. */
+  const agrega = (que: (typeof SUELTAS)[number][0]) => {
+    const r = ponLibre(state, libreNueva(state, que), holg)
+    aplica(r)
+    if (!r.ok) return
+    if (layout.adentro.length) setOpen(true)
+    elige({ t: 'pieza', ref: r.ref })
+  }
 
   // Mueble de una cotización: qué pasaría al guardar. Se calcula cuando deja de moverle.
   const [vista, setVista] = useState<{ de: BaseState; v: VistaPrevia }>(), [revisa, setRevisa] = useState(false), [guardando, setGuardando] = useState(false)
@@ -373,6 +415,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   }
   async function toQuote() {
     setErr('')
+    if (porConfirmar && !window.confirm(`${porConfirmar}\n\n¿Lo guardas así?`)) return
     try {
       const win = await deliveryNow(business, r.hours)
       const q = await saveQuoterQuote(business, formDe(), { customer, phone, description: descripcion(), delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
@@ -396,18 +439,26 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   // Los dibujos de los modelos no se rehacen en cada paso de un arrastre.
   const modelos = useMemo(() => <div className={`mod-cat ${allModels ? 'all' : ''}`}>{models.map((p) => <button key={p.name} type="button" className="mod-card" onClick={() => { change({ ...conModelo(state, p.v), design: p.make() }); setSel(undefined); setEncuadre((n) => n + 1) }}><Thumb root={p.root} W={p.v.ancho} H={p.v.alto} zoclo={p.zoclo} /><span>{p.name}</span><small>{p.v.ancho / 10} × {p.v.alto / 10}</small></button>)}</div>, [state, allModels]) // eslint-disable-line react-hooks/exhaustive-deps
   // Lo que lleva el espacio elegido y cómo partirlo: va en la hoja de abajo, junto a sus medidas.
-  const irEspacio = (id: string): Elegido => ({ t: 'espacio', id })
-  const espacio = selNode && selRegion && (
-    <details key={`lleva ${selNode.id}`} className="mini-fold" open={sel?.t === 'espacio' || undefined}>
-      <summary>Qué lleva este espacio</summary>
+  const irEspacio = (id: string): Elegido => ({ t: 'espacio', id, ...(selCuerpo && { cuerpo: selCuerpo }) })
+  const enEste = (fn: (d: Design) => Design) => cambiaAcomodo(state, selCuerpo, fn, holg)
+  const conHojas = !!selNode && puertasDe(selNode) > 0
+  const espacio = selNode && selRegion && acomodo && (
+    <details key={`lleva ${selNode.id}`} className="mini-fold" open={(sel?.t === 'espacio' && !conHojas) || undefined}>
+      <summary>{conHojas ? 'Partir adentro o cambiar las puertas' : 'Qué lleva este espacio'}</summary>
       <div className="design-tools">
-        <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} aria-pressed={!!c.fill && c.fill === selRegion.fill} onClick={() => { const r = applyCombo(design, selNode.id, c.make, selRegion); intenta(r.design, irEspacio(r.id)) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div>
+        {conHojas && selNode.dentro?.kind !== 'split' && (
+          <div className="chips wrap" role="group" aria-label="Atrás de las puertas">
+            {(['col', 'row'] as const).map((dir) => <button key={dir} type="button" className="chip" onClick={() => { const r = enEste((d) => setDentro(d, selNode.id, split(dir, [selNode.dentro ?? leaf(), leaf()]))); aplica(r, irEspacio(selNode.id)); if (r.ok) setOpen(true) }}>{dir === 'col' ? <Columns3 size={14} aria-hidden /> : <Rows3 size={14} aria-hidden />} {dir === 'col' ? 'Adentro, 2 columnas' : 'Adentro, 2 niveles'}</button>)}
+          </div>
+        )}
+        {conHojas && <small className="muted">Para cambiar lo de adentro, toca «Abrir» y luego el espacio.</small>}
+        <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} aria-pressed={!!c.fill && c.fill === selRegion.fill} onClick={() => { let id = selNode.id; const r = enEste((d) => { const y = applyCombo(d, selNode.id, c.make, selRegion); id = y.id; return y.design }); aplica(r, irEspacio(id)) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div>
         <div className="chips wrap">
-          <button type="button" className="chip" onClick={() => intenta(divide(design, selNode.id, 'col', 2), irEspacio(selNode.id))}><Columns3 size={14} aria-hidden /> Partir en 2 columnas</button>
-          <button type="button" className="chip" onClick={() => intenta(divide(design, selNode.id, 'row', 2), irEspacio(selNode.id))}><Rows3 size={14} aria-hidden /> Partir en 2 niveles</button>
-          <button type="button" className="chip" onClick={() => { const r = otroEspacio(state, selNode.id, holg); aplica(r, irEspacio(r.id)) }}><Copy size={14} aria-hidden /> Otro espacio igual</button>
-          {selParent && <button type="button" className="chip danger-link" onClick={() => { intenta(removePart(design, selNode.id)); setSel(undefined) }}><Trash2 size={14} aria-hidden /> Quitar este espacio</button>}
-          {selParent && <button type="button" className="chip danger-link" onClick={() => { aplica(prueba(state, juntaEspacio(state, selNode.id), holg)); setSel(undefined) }}>{selParent.dir === 'col' ? 'Juntar las columnas' : 'Juntar los niveles'}</button>}
+          <button type="button" className="chip" onClick={() => aplica(enEste((d) => divide(d, selNode.id, 'col', 2)), irEspacio(selNode.id))}><Columns3 size={14} aria-hidden /> Partir en 2 columnas</button>
+          <button type="button" className="chip" onClick={() => aplica(enEste((d) => divide(d, selNode.id, 'row', 2)), irEspacio(selNode.id))}><Rows3 size={14} aria-hidden /> Partir en 2 niveles</button>
+          <button type="button" className="chip" onClick={() => { const r = otroEspacio(state, selNode.id, holg, selCuerpo); aplica(r, irEspacio(r.id)) }}><Copy size={14} aria-hidden /> Otro espacio igual</button>
+          {selParent && <button type="button" className="chip danger-link" onClick={() => { aplica(enEste((d) => removePart(d, selNode.id))); setSel(undefined) }}><Trash2 size={14} aria-hidden /> Quitar este espacio</button>}
+          {selParent && <button type="button" className="chip danger-link" onClick={() => { aplica(juntaEspacio(state, selNode.id, holg, selCuerpo)); setSel(undefined) }}>{selParent.dir === 'col' ? 'Juntar las columnas' : 'Juntar los niveles'}</button>}
         </div>
       </div>
     </details>
@@ -417,7 +468,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const vuelo = design.cubierta?.vuelo, k = 300 / Math.max(W, total), fw = W * k, fh = total * k
   const sy = (y: number, h: number) => fh - (y + h) * k
   const faltas = [...new Set([...layout.faltas.map((f) => f.texto), ...layout.notes])]
-  const cubierta = camposCubierta(state), medidas = camposMueble(state)
+  const cubierta = camposCubierta(state), medidas = useMemo(() => camposMueble(state, holg), [state, holg])
 
   return (
     <>
@@ -428,7 +479,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       <section ref={escena} className="card form split-stage d3-escena">
         <h2 className="sr-only">En 3D</h2>
         <Suspense fallback={<div className="design-3d"><p className="loading">Cargando el 3D…</p></div>}>
-          <Design3D boxes={layout.boxes} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} />
+          <Design3D boxes={layout.boxes} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} agarraEje={agarraEje} huecos dudas={rojos} />
         </Suspense>
         <div className="chips scroll-x" role="group" aria-label="Ver el mueble">
           <button type="button" className={`chip ${elegido?.t === 'lista' ? 'on' : ''}`} aria-pressed={elegido?.t === 'lista'} onClick={() => (elegido?.t === 'lista' ? setSel(undefined) : elige({ t: 'lista' }))}><LayoutList size={16} aria-hidden /> Piezas</button>
@@ -436,6 +487,19 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
           <button type="button" className="chip" aria-label="Centrar el mueble" onClick={() => setEncuadre(encuadre + 1)}><Maximize size={16} aria-hidden /> Centrar</button>
         </div>
       </section>
+
+      {dudas.length > 0 && (
+        <section className="card form d3-dudas" aria-label="Falta confirmar">
+          <h2>Falta confirmar <small className="muted">· va en rojo en el 3D</small></h2>
+          <ul>{dudas.map((x, i) => (
+            <li key={i}>
+              <span>{x.que}</span>
+              <button type="button" className="btn ghost small" aria-label={`Ver: ${x.que}`} onClick={() => verDuda(x)}>Ver</button>
+              <button type="button" className="btn ghost small" aria-label={`Está bien: ${x.que}`} onClick={() => change(sinDuda(state, x))}>Está bien</button>
+            </li>
+          ))}</ul>
+        </section>
+      )}
 
       {elegido && <PiezaSheet base={state} layout={layout} sel={elegido} holg={holg} onSel={setSel} onCambio={(r, luego) => { change(r.base); if (luego) setSel(luego) }} undo={undo} redo={redo} espacio={espacio} />}
 
@@ -447,7 +511,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         </section>
       )}
 
-      <section className="card form">
+      <section ref={medidasEl} className="card form d3-medidas">
         <h2>Medidas del mueble</h2>
         <CamposPieza base={state} campos={medidas} holg={holg} onCambio={(r) => aplica(r)} />
         {patas > 0 && <small className="muted">Sin las patas, el mueble mide {cmTexto(H)} cm de alto.</small>}
@@ -460,25 +524,32 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
           <label>Tablero<select value={state.opts.tablero ?? 'melamina'} onChange={(e) => setTablero(e.target.value as Tablero)}>{(Object.keys(TABLERO_LABEL) as Tablero[]).map((t) => <option key={t} value={t}>{t === 'melamina' ? 'Melamina' : t === 'mdf' ? 'MDF' : 'Madera'}</option>)}</select></label>
         </div>
         <div className="row-between">
-          <label className="check"><input type="checkbox" checked={design.fondo} onChange={(e) => setDesign({ ...design, fondo: e.target.checked })} /><span>Con fondo</span></label>
+          {!design.sinCaja && <label className="check"><input type="checkbox" checked={design.fondo} onChange={(e) => setDesign({ ...design, fondo: e.target.checked })} /><span>Con fondo</span></label>}
           <label className="check"><input type="checkbox" checked={state.opts.suave} onChange={(e) => change({ ...state, opts: { ...state.opts, suave: e.target.checked } })} /><span>Cierre suave</span></label>
         </div>
+        <Pliegue titulo="Agregar una pieza suelta">{() => (
+          <div className="pz-cuerpo">
+            <small className="muted">Se pone donde quepa. Luego la mueves con el dedo o le escribes su lugar.</small>
+            <div className="chips wrap" role="group" aria-label="Qué pieza">{SUELTAS.map(([que, l]) => <button key={que} type="button" className="chip" onClick={() => agrega(que)}><Plus size={14} aria-hidden /> {l}</button>)}</div>
+          </div>
+        )}</Pliegue>
+        <Pliegue titulo={design.sinCaja ? 'Luz LED y extras' : 'Base, techo, maletero y luz'}>{() => <div className="pz-cuerpo"><CamposPieza base={state} campos={[...camposCasco(state, holg), ...camposExtras(state)]} holg={holg} onCambio={(r) => aplica(r)} /></div>}</Pliegue>
       </section>
 
       <section className="card form">
         <h2>De frente <small className="muted">· toca un espacio</small></h2>
         <svg viewBox={`${-6 - (vuelo?.i ?? 0) * k} -6 ${fw + 12 + ((vuelo?.i ?? 0) + (vuelo?.d ?? 0)) * k} ${fh + 12}`} className="design-front" role="img" aria-label="Vista de frente">
-          <rect x={0} y={0} width={fw} height={(total - patas) * k} fill="#e9e3d6" stroke="#555" strokeWidth="1.5" />
+          {!design.sinCaja && <rect x={0} y={0} width={fw} height={(total - patas) * k} fill="#e9e3d6" stroke="#555" strokeWidth="1.5" />}
           {layout.boxes.filter((b) => b.role === 'casco' || b.role === 'zoclo' || b.role === 'cubierta').map((b, i) => <rect key={i} x={b.x * k} y={sy(b.y, b.h)} width={Math.max(1, b.w * k)} height={Math.max(1, b.h * k)} fill="#b9ad97" />)}
-          {layout.boxes.filter((b) => b.role === 'madera').map((b, i) => <rect key={`p${i}`} x={b.x * k} y={sy(b.y, b.h)} width={b.w * k} height={b.h * k} fill="#b98d5c" />)}
-          {layout.regions.map((g) => <rect key={g.id} onClick={() => elige({ t: 'espacio', id: g.id })} className="d3-hueco" x={g.x * k} y={sy(g.y, g.h)} width={g.w * k} height={g.h * k} fill={selId === g.id ? 'rgba(201,162,74,.45)' : 'rgba(255,255,255,.55)'} stroke={selId === g.id ? '#c9a24a' : 'none'} strokeWidth="2" />)}
+          {layout.boxes.filter((b) => b.role === 'madera' || (b.ref?.part === 'libre' && b.role !== 'casco')).map((b, i) => <rect key={`p${i}`} x={b.x * k} y={sy(b.y, b.h)} width={b.w * k} height={b.h * k} fill={b.role === 'madera' ? '#b98d5c' : b.role === 'vidrio' ? 'rgba(159,196,220,.5)' : '#a9adb1'} />)}
+          {huecos.map((g) => <rect key={`${g.cuerpo ?? ''} ${g.id}`} onClick={() => elige({ t: 'espacio', id: g.id, cuerpo: g.cuerpo })} className="d3-hueco" x={g.x * k} y={sy(g.y, g.h)} width={g.w * k} height={g.h * k} fill={selId === g.id && selCuerpo === g.cuerpo ? 'rgba(201,162,74,.45)' : 'rgba(255,255,255,.55)'} stroke={selId === g.id && selCuerpo === g.cuerpo ? '#c9a24a' : 'none'} strokeWidth="2" />)}
           <g pointerEvents="none">
-            {layout.boxes.map((b, i) => (b.role === 'repisa' || b.role === 'tubo' ? <line key={i} x1={b.x * k + 2} x2={(b.x + b.w) * k - 2} y1={sy(b.y, 0)} y2={sy(b.y, 0)} stroke={b.role === 'tubo' ? '#777' : '#8b7d63'} strokeWidth={b.role === 'tubo' ? 3 : 1.5} />
-              : b.role === 'frente' ? <rect key={i} x={b.x * k} y={sy(b.y, b.h)} width={b.w * k} height={b.h * k} fill="none" stroke="#6b5d45" strokeWidth="1.2" /> : null))}
-            {layout.regions.map((g) => <text key={g.id} x={(g.x + g.w / 2) * k} y={sy(g.y, 0) - 4} textAnchor="middle" fontSize="9" fill="#444">{cmTexto(Math.round(g.w))}×{cmTexto(Math.round(g.h))}</text>)}
+            {layout.boxes.map((b, i) => (b.role === 'repisa' || b.role === 'tubo' || (b.role === 'vidrio' && b.ref?.part === 'repisa') ? <line key={i} x1={b.x * k + 2} x2={(b.x + b.w) * k - 2} y1={sy(b.y, 0)} y2={sy(b.y, 0)} stroke={b.role === 'tubo' ? '#777' : '#8b7d63'} strokeWidth={b.role === 'tubo' ? 3 : 1.5} />
+              : (b.role === 'frente' || b.ref?.part === 'puerta') && !(open && b.ref?.part === 'puerta') ? <rect key={i} x={b.x * k} y={sy(b.y, b.h)} width={b.w * k} height={b.h * k} fill="none" stroke="#6b5d45" strokeWidth="1.2" /> : null))}
+            {huecos.map((g) => <text key={`${g.cuerpo ?? ''} ${g.id}`} x={(g.x + g.w / 2) * k} y={sy(g.y, 0) - 4} textAnchor="middle" fontSize="9" fill="#444">{cmTexto(Math.round(g.w))}×{cmTexto(Math.round(g.h))}</text>)}
           </g>
         </svg>
-        <button type="button" className="btn ghost small" onClick={() => { const r = addColumn(design); intenta(r.design, irEspacio(r.id)) }}><Plus size={16} aria-hidden /> Agregar torre</button>
+        {!design.sinCaja && <button type="button" className="btn ghost small" onClick={() => { const r = addColumn(design); intenta(r.design, { t: 'espacio', id: r.id }) }}><Plus size={16} aria-hidden /> Agregar torre</button>}
         {faltas.map((n) => <p key={n} className="note-box bad">{n}</p>)}
       </section>
       </div>
@@ -528,7 +599,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         </div>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {layout.puertas} puertas · {layout.cajones} cajones. Con tus costos de «Mis costos».</small></details>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
-        <ToCutsButton pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={name.trim() || baseTitle(state)} className="btn ghost small" />
+        {porConfirmar && <p className="note-box warn" role="note">{porConfirmar} Confírmalo antes de cortar.</p>}
+        <ToCutsButton {...(porConfirmar && { falta: porConfirmar })} pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={name.trim() || baseTitle(state)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
         {!delCotizador && <div className="two">
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>
@@ -565,7 +637,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         {de && <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); setRevisa(true) }}>Guardar</button>}
         {delCotizador && <button type="button" className="btn primary small" aria-label="Pasar al Cotizador" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar</button>}
       </div>
-      {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarMueble(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
+      {revisa && de && alDia && <Revisar v={alDia} dudas={porConfirmar} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarMueble(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
       {toast}
     </>
   )

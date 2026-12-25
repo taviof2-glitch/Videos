@@ -29,6 +29,7 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
 .d3-escena .design-3d { aspect-ratio: auto; height: var(--d3-alto); }
 .d3-hueco { cursor: pointer; }
 .pz-campo { display: grid; gap: var(--sp-1); min-width: 0; }
+.pz-campo > label > select { display: block; width: 100%; margin-top: var(--sp-1); }
 .pz-tit { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 1.5rem; font-weight: 600; font-size: var(--fs-md); }
 .pz-tit > small { flex: none; }
 .pz-mide { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); gap: var(--sp-2); align-items: start; }
@@ -51,6 +52,13 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
 .d3-pasar > p { margin: 0; }
 .d3-cambios { margin: 0; padding-left: 1.1rem; display: grid; gap: var(--sp-1); }
 .d3-mide { font-weight: 600; }
+/* «Crear su 3D»: lo que hay que saber antes de ponerlo. */
+.d3-crear { display: grid; gap: var(--sp-2); }
+/* Lo que se supuso de la foto y falta confirmar. */
+.d3-dudas ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.d3-dudas li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-left: var(--sp-3); border-left: 3px solid var(--warn-ink); }
+.d3-dudas li > span { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+.d3-dudas .btn { min-height: var(--tap); }
 /* Los botones se quedan a la vista aunque haya muchos avisos o piezas. */
 .d3-revisar { max-height: calc(100dvh - var(--topbar-h)); grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
 .d3-rev-cuerpo, .d3-rev-pie { display: grid; gap: var(--sp-3); min-width: 0; align-content: start; }

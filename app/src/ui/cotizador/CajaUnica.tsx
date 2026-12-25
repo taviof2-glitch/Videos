@@ -5,7 +5,9 @@ import type { FichaCambio } from '../../data/ficha'
 import { canDictate, useDictation, useVerLoUltimo } from '../dictation'
 import { RespuestaPedido, usePedido } from '../PhotoQuote'
 import { aMedias, apartadasDe, medidasMal, preguntasVivas, tiraDeAhora, type QuoterDraft, type Tira } from '../quoterDraft'
-import BotonEn3D from './BotonEn3D'
+import { DESIGN_KEY } from '../../data/design'
+import { dudasDe } from '../piezas'
+import { AbreEn3D } from './BotonEn3D'
 import type { Cot } from './useCotizador'
 
 /** Una sola caja para pedir: se escribe, se dicta (se manda sola al terminar) o se manda foto. Abajo, lo que se entendió. */
@@ -49,7 +51,7 @@ export default function CajaUnica({ c }: { c: Cot }) {
       {p.photos.length > 0 && !p.busy && <small className="muted">Agrega las medidas si las tienes, o mándala así.</small>}
       {p.busy && <p className="muted" role="status">Viendo qué es y sacando su precio…</p>}
       {voz.error && <p className="error" role="alert">{voz.error}</p>}
-      {tira && <TiraEntrada en3D={tira.origen === 'foto' && tira.lugares.includes('*') && !medidasMal(c) && <BotonEn3D c={c} callado className="btn ghost small" />} tira={tiraDeAhora(tira, lines, solo ? undefined : c.r.priceCents, business.currency)} preguntas={preguntasVivas(tira, lines, solo ? undefined : c.shownName)} movida={c.movida} onCerrar={c.soltarTira} onDeshacer={c.deshacer} onRecuperar={c.recuperar} onBorrar={c.borrarApartada} onAgregar={c.agregarALaAnterior} onResponder={c.responder} onCorregir={corregir} />}
+      {tira && <TiraEntrada en3D={!solo && (tira.origen === 'foto' || (tira.origen === 'disenador' && c.form.base?.key === DESIGN_KEY)) && tira.lugares.includes('*') && !medidasMal(c) && <AbreEn3D c={c} />} dudas={!solo && tira.lugares.includes('*') ? dudasDe(c.form.base).length : 0} tira={tiraDeAhora(tira, lines, solo ? undefined : c.r.priceCents, business.currency)} preguntas={preguntasVivas(tira, lines, solo ? undefined : c.shownName)} movida={c.movida} onCerrar={c.soltarTira} onDeshacer={c.deshacer} onRecuperar={c.recuperar} onBorrar={c.borrarApartada} onAgregar={c.agregarALaAnterior} onResponder={c.responder} onCorregir={corregir} />}
       <RespuestaPedido business={business} p={p} />
     </section>
   )
@@ -58,7 +60,7 @@ export default function CajaUnica({ c }: { c: Cot }) {
 const TIRA_TITULO: Record<Tira['modo'], string> = { puesto: 'Entendí', nueva: 'Entendí', agregado: 'Lo agregué a tu cotización', cambiado: 'Cambié' }
 
 /** Arriba de Cotizar: qué se entendió, lo que falta por decir (con botones) y cómo regresar a lo de antes. */
-function TiraEntrada({ en3D, tira, preguntas, movida, onCerrar, onDeshacer, onRecuperar, onBorrar, onAgregar, onResponder, onCorregir }: { /** El mueble de la foto se abre de una vez en 3D. */ en3D: ReactNode; onCorregir: () => void; tira: Tira; preguntas: ReturnType<typeof preguntasVivas>; movida: boolean; onCerrar: () => void; onDeshacer: () => void; onRecuperar: (i: number) => void; onBorrar: (i: number) => void; onAgregar: () => void; onResponder: (i: number, cambios: FichaCambio[]) => void }) {
+function TiraEntrada({ en3D, dudas, tira, preguntas, movida, onCerrar, onDeshacer, onRecuperar, onBorrar, onAgregar, onResponder, onCorregir }: { /** El mueble de la foto se abre de una vez en 3D. */ en3D: ReactNode; /** Cuántas cosas de la foto faltan por confirmar. */ dudas: number; onCorregir: () => void; tira: Tira; preguntas: ReturnType<typeof preguntasVivas>; movida: boolean; onCerrar: () => void; onDeshacer: () => void; onRecuperar: (i: number) => void; onBorrar: (i: number) => void; onAgregar: () => void; onResponder: (i: number, cambios: FichaCambio[]) => void }) {
   const que = tira.modo === 'cambiado' ? tira.cambio?.join(' · ') || tira.entendi : tira.entendi
   const revisar = tira.avisos?.filter((a) => a.nivel !== 'info') ?? [], info = tira.avisos?.filter((a) => a.nivel === 'info') ?? []
   const quien = (d: QuoterDraft) => (typeof d.customer === 'string' && d.customer.trim() ? ` de ${d.customer.trim()}` : '')
@@ -80,6 +82,7 @@ function TiraEntrada({ en3D, tira, preguntas, movida, onCerrar, onDeshacer, onRe
       {que && <button type="button" className="cot-entendi" title="Toca para corregirlo" onClick={onCorregir}><span><strong>{TIRA_TITULO[tira.modo]}:</strong> {que}.{tira.modo !== 'cambiado' && tira.cambio?.length ? ` ${tira.cambio.join(' · ')}.` : ''}</span><Pencil aria-hidden /></button>}
       {tira.nota && <div>{tira.nota}</div>}
       {revisar.map((a, i) => <div key={i} className="field-warn">{a.texto}</div>)}
+      {dudas > 0 && <div className="field-warn">{dudas === 1 ? 'Falta confirmar una cosa: va' : `Faltan ${dudas} cosas por confirmar: van`} en rojo en el 3D.</div>}
       {info.map((a, i) => <small key={i} className="muted">{a.texto}</small>)}
       {preguntas.slice(0, 2).map(({ p, i, de: cual }) => (
         <div key={i}>

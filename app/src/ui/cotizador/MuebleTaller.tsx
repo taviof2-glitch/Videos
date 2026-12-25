@@ -20,6 +20,7 @@ import ToCutsButton, { volverACotizar } from '../ToCuts'
 import { SinHoja } from './MuebleCampos'
 import type { Cot } from './useCotizador'
 import VerMueble from './VerMueble'
+import { CrearEn3D, dudasDeCot } from './BotonEn3D'
 
 /** Plegado que arma lo de adentro hasta que se abre (el 3D y las hojas pesan). */
 function Pliegue({ titulo, nota, children }: { titulo: string; nota?: string; children: () => ReactNode }) {
@@ -36,11 +37,11 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
   const base = solo ? undefined : form.base
   const r = useMemo(() => { try { return base && calcBase(base, cfg) } catch { return undefined } }, [base, cfg])
   // La puerta de un cuarto se cotiza, pero su despiece no sale solo.
-  const puerta = avisoPuertas({ ...(!solo && form), lines })
+  const puerta = avisoPuertas({ ...(!solo && form), lines }), dudas = dudasDeCot(c), falta = [puerta, dudas.length > 0 && `Falta confirmar en el 3D. ${dudas.join(' ')}`].filter(Boolean).join(' ')
   const titulo = `${solo ? lines[0].name : base && !form.partido?.nombre ? baseTitle(base) : c.shownName}${lines.length > (solo ? 1 : 0) ? ` y ${lines.length - (solo ? 1 : 0)} más` : ''}`
   const ensena = !solo && <Pliegue titulo="Enséñale tu corte" nota="para que tus piezas salgan como tú las haces">{() => <CutTeach businessId={business.id} learnKey={c.myKey} calc={shop.pieces} veta={veta} title={`${titulo}${e.customer.trim() ? ` · ${e.customer.trim()}` : ''}`} />}</Pliegue>
   // Un trabajo del que la app no saca piezas: aquí se le enseñan.
-  if (!rows.length) return ensena && !c.pristine && !form.serv && !form.board ? <section className="card cot-taller" id="cot-taller"><h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>{puerta ? <p className="note-box warn" role="note">{puerta}</p> : <small className="muted">De este trabajo no salen piezas solas.</small>}<div className="cot-plegados">{ensena}</div></section> : null
+  if (!rows.length) return ensena && !c.pristine && !form.serv && !form.board ? <section className="card cot-taller" id="cot-taller"><h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>{puerta ? <p className="note-box warn" role="note">{puerta}</p> : <small className="muted">De este trabajo no salen piezas solas.</small>}<CrearEn3D c={c} /><div className="cot-plegados">{ensena}</div></section> : null
   if (medidasMal(c)) return (
     <section className="card cot-taller" id="cot-taller">
       <h2><Scissors className="i-inline" aria-hidden /> Piezas y hojas</h2>
@@ -70,6 +71,7 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
   return (
     <section className="card cot-taller" id="cot-taller">
       <VerMueble c={c} titulo={titulo} />
+      <CrearEn3D c={c} />
       {shop.source === 'propuesto' && <small className="muted">Salen de «{shop.from}»: revísalas.</small>}
       {puerta && <p className="note-box warn" role="note">{puerta}</p>}
       {c.sinHoja.length > 0 && !(form.tablas && !solo) && <SinHoja piezas={c.sinHoja} />}
@@ -82,7 +84,8 @@ export default function MuebleTaller({ c, showCosts }: { c: Cot; showCosts: bool
               <button type="button" className="btn ghost small" onClick={() => c.visto('*')}>Están bien</button>
             </div>
           )}
-          <ToCutsButton pieces={rows} title={conCliente} {...(puerta && { falta: puerta })} plan={e.plan} volver={volverACotizar(e.quoteId, c.sucio)} {...(!varios && { veta })} className="btn ghost small" />
+          {dudas.length > 0 && <p className="note-box warn" role="note">Antes de cortar, confirma en el 3D lo que la foto no dejó ver: {dudas.join(' ')}</p>}
+          <ToCutsButton pieces={rows} title={conCliente} {...(falta && { falta })} plan={e.plan} volver={volverACotizar(e.quoteId, c.sucio)} {...(!varios && { veta })} className="btn ghost small" />
           <button type="button" className="btn ghost small" onClick={() => void copiar()}>Copiar despiece</button>
           <a className="btn ghost small" href={whatsappLink(texto, '', business.country)} target="_blank" rel="noopener noreferrer">Despiece por WhatsApp</a>
           <button type="button" className="btn ghost small" onClick={() => void baja(labelsPdf(rows, titulo) as Uint8Array<ArrayBuffer>, 'application/pdf', `etiquetas-${archivo}.pdf`, ': imprímelo, recorta y pega cada etiqueta en su pieza.')}>Etiquetas para las piezas (PDF)</button>

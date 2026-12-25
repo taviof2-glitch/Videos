@@ -57,6 +57,7 @@ function grain(color: THREE.Color): THREE.Texture {
   return t
 }
 import { mismaRef, type Box, type BoxRef } from '../data/design'
+import { trasCorrediza } from './piezas'
 
 /** Piso de duela clara: da contraste al mueble (sobre todo si es blanco) sin cargar fotos. */
 function planks(): THREE.Texture {
@@ -128,18 +129,19 @@ const sigueIgual = (a: Box[], b: Box[]) => a.length === b.length && b.every((x, 
 export type Shot = 'tres' | 'frente' | 'lado'
 export type Api3D = { look: (v: Shot) => void }
 
-type Props = { /** Frentes shaker: se les pone su marco. */ shaker?: boolean; boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }, /** La pieza que se tocó, si las cajas traen su `ref`. */ ref?: BoxRef) => void; /** Editor: la cámara no se mueve al cambiar medidas; solo se vuelve a encuadrar cuando esto cambia. */ encuadre?: number; /** Se está arrastrando: las piezas se mueven sin volver a armar todo. */ moviendo?: boolean; /** Repisa o cajón elegido: también se puede agarrar y subir o bajar (llega a `onGrab` como «pieza»). */ agarra?: BoxRef; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: { x: number; y: number; z: number; w: number; h: number; d: number }; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Bolitas doradas para agarrar y estirar (no salen en la imagen que se manda). */ knobs?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1; x: number; y: number; z: number }[]; /** Medidas del mueble y una persona al lado, para dar escala. */ dims?: boolean; /** Ropa colgada y dobleces en las repisas, para que se entienda el tamaño. */ dress?: boolean; /** Para tomar las vistas que se mandan (de tres cuartos, de frente y de lado). */ onApi?: (api: Api3D) => void; walk?: { x: number; z: number; dx: number; dz: number } }
+type Caja = { x: number; y: number; z: number; w: number; h: number; d: number }
+type Props = { /** Frentes shaker: se les pone su marco. */ shaker?: boolean; boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }, /** La pieza que se tocó, si las cajas traen su `ref`. */ ref?: BoxRef) => void; /** Editor: la cámara no se mueve al cambiar medidas; solo se vuelve a encuadrar cuando esto cambia. */ encuadre?: number; /** Se está arrastrando: las piezas se mueven sin volver a armar todo. */ moviendo?: boolean; /** Repisa o cajón elegido: también se puede agarrar y subir o bajar (llega a `onGrab` como «pieza»). */ agarra?: BoxRef; /** Hacia dónde se mueve lo que se agarra: de abajo a arriba si no se dice. */ agarraEje?: 'x' | 'y'; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: Caja; /** Lo que falta confirmar: va en rojo, sin estorbar al toque. */ dudas?: Caja[]; /** Un toque en un hueco sin fondo también avisa, con el punto del fondo que se ve ahí. */ huecos?: boolean; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Bolitas doradas para agarrar y estirar (no salen en la imagen que se manda). */ knobs?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1; x: number; y: number; z: number }[]; /** Medidas del mueble y una persona al lado, para dar escala. */ dims?: boolean; /** Ropa colgada y dobleces en las repisas, para que se entienda el tamaño. */ dress?: boolean; /** Para tomar las vistas que se mandan (de tres cuartos, de frente y de lado). */ onApi?: (api: Api3D) => void; walk?: { x: number; z: number; dx: number; dz: number } }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', shaker = false, knobs, dims, dress, onApi, encuadre, moviendo = false, agarra }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', shaker = false, knobs, dims, dress, onApi, encuadre, moviendo = false, agarra, agarraEje = 'y', dudas, huecos = false }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; /** Lo elegido y las bolitas: aparte de las piezas, para no rearmarlas al elegir. */ marcas: THREE.Group; /** Qué objeto es cada caja del último armado; `extras`: ropa y medidas. */ hecho?: { boxes: Box[]; objs: THREE.Object3D[]; extras: THREE.Object3D[] }; raf: number; /** Pide que se vuelva a dibujar (solo se dibuja cuando algo cambió). */ invalidate: () => void; /** La foto de color que se cargó para este armado. */ photo?: THREE.Texture; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
-  const cb = useRef({ onGrab, onTap, W, D, agarra })
-  cb.current = { onGrab, onTap, W, D, agarra }
+  const cb = useRef({ onGrab, onTap, W, D, agarra, agarraEje, huecos })
+  cb.current = { onGrab, onTap, W, D, agarra, agarraEje, huecos }
   // Desde dónde se centró el mueble. En el editor no cambia al estirarlo: la orilla izquierda y la de atrás se quedan quietas y la otra sigue al dedo.
   const centro = useRef({ W, D })
   // Con qué se encuadró la última vez (solo en el editor).
@@ -213,7 +215,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const AX = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) }
     let drag: { id: string; axis: THREE.Vector3; sign: number; plane: THREE.Plane; start: THREE.Vector3; pid: number; moved: boolean; x: number; y: number; /** Píxeles de pantalla por metro sobre el eje, medidos al agarrar. */ sx: number; sy: number } | undefined
     let tap: { x: number; y: number } | undefined
-    const grabOf = (o: THREE.Object3D | null): { id: string; axis: 'x' | 'y' | 'z'; sign: number } | undefined => { for (let c = o; c; c = c.parent) { if (c.userData.grab) return c.userData.grab; if (cb.current.agarra && mismaRef(c.userData.ref, cb.current.agarra)) return { id: 'pieza', axis: 'y', sign: 1 } } return undefined }
+    const grabOf = (o: THREE.Object3D | null): { id: string; axis: 'x' | 'y' | 'z'; sign: number } | undefined => { for (let c = o; c; c = c.parent) { if (c.userData.grab) return c.userData.grab; if (cb.current.agarra && mismaRef(c.userData.ref, cb.current.agarra)) return { id: 'pieza', axis: cb.current.agarraEje, sign: 1 } } return undefined }
     const refDe = (o: THREE.Object3D | null): BoxRef | undefined => { for (let c = o; c; c = c.parent) if (c.userData.ref) return c.userData.ref; return undefined }
     const toca = () => ray.intersectObjects([...group.children, ...marcas.children], true).find((x) => (x.object as THREE.Mesh).isMesh)
     // Cuántos píxeles se mueve en pantalla un metro sobre el eje, visto desde la cámara de ahora. El arrastre se mide
@@ -292,6 +294,9 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
           }
           const p = hit.point.clone().sub(group.position)
           cb.current.onTap({ x: p.x * 1000 + cb.current.W / 2, y: p.y * 1000, z: p.z * 1000 + cb.current.D / 2 }, ref)
+        } else if (cb.current.huecos) {
+          const p = ray.ray.intersectPlane(new THREE.Plane(AX.z, cb.current.D / 2000 - group.position.z), new THREE.Vector3())?.sub(group.position)
+          if (p) cb.current.onTap({ x: p.x * 1000 + cb.current.W / 2, y: p.y * 1000, z: 0 })
         }
       }
       tap = undefined
@@ -471,6 +476,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     const wall = new THREE.MeshStandardMaterial({ color: new THREE.Color(wallColor ?? '#ece9e2'), roughness: 1 })
     const piso = new THREE.MeshStandardMaterial({ color: new THREE.Color(floorColor ?? '#c9c2b4'), roughness: 0.8 })
     const glass = new THREE.MeshStandardMaterial({ color: 0x9fc4dc, transparent: true, opacity: 0.35, roughness: 0.1 })
+    // Las corredizas siempre tapan una parte: abiertas se ven a través, para enseñar y tocar lo de atrás.
+    const fantasma = new THREE.MeshStandardMaterial({ color: base, transparent: true, opacity: 0.16, roughness: 0.55, depthWrite: false })
     const ref = new THREE.MeshStandardMaterial({ color: 0xbdb8ae, roughness: 0.9 })
     const white = new THREE.MeshStandardMaterial({ color: 0xf7f6f2, roughness: 0.7 })
     const fabric = new THREE.MeshStandardMaterial({ color: 0x7d8a96, roughness: 1 })
@@ -494,7 +501,9 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         s.group.add(rod); objs.push(rod)
         continue
       }
-      if (b.role === 'frente') {
+      // Las puertas de vidrio del editor abren igual que las de tablero.
+      const cristal = b.role === 'vidrio' && b.ref?.part === 'puerta'
+      if (b.role === 'frente' || cristal) {
         // El frente se arma como si viera hacia +z y luego se gira hacia donde ve de verdad.
         const side = !b.face || b.face === '+z' || b.face === '-z'
         const fw = side ? b.w : b.d, th = side ? b.d : b.w
@@ -503,10 +512,11 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         holder.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
         holder.rotation.y = b.face === '+x' ? Math.PI / 2 : b.face === '-x' ? -Math.PI / 2 : b.face === '-z' ? Math.PI : 0
         const geo = new THREE.BoxGeometry(m(fw), m(b.h), m(th))
-        const mesh = new THREE.Mesh(geo, front)
+        const alAire = open && b.corre != null, mesh = new THREE.Mesh(geo, alAire ? fantasma : cristal ? glass : front)
+        if (alAire) mesh.raycast = () => {}
         mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
-        mesh.castShadow = true; mesh.receiveShadow = true
-        if (shaker && Math.min(fw, b.h) >= 180) {
+        mesh.castShadow = mesh.receiveShadow = !cristal && !alAire
+        if (shaker && !cristal && !alAire && Math.min(fw, b.h) >= 180) {
           // Marco shaker: cuatro tiras de 7 cm apenas salidas del frente.
           const t = m(70), out = m(5)
           for (const [w, h, x, y] of [[m(fw), t, 0, m(b.h) / 2 - t / 2], [m(fw), t, 0, -m(b.h) / 2 + t / 2], [t, m(b.h) - 2 * t, -m(fw) / 2 + t / 2, 0], [t, m(b.h) - 2 * t, m(fw) / 2 - t / 2, 0]] as const) {
@@ -517,6 +527,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
           }
         }
         // Jaladera de barra: tubo separado del frente con sus dos postes.
+        const hinge = cristal ? ((b.ref?.i ?? 0) % 2 ? 'r' : 'l') : b.hinge
         const len = b.drawer ? m(Math.min(192, fw * 0.45)) : m(Math.min(192, b.h * 0.32))
         const pull = new THREE.Group()
         if (handle === 'boton') {
@@ -537,17 +548,21 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
           post.position.set(b.drawer ? k * len * 0.36 : 0, b.drawer ? 0 : k * len * 0.36, m(13))
           pull.add(post)
         }
-        pull.position.set(b.drawer ? 0 : (b.hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
-        mesh.add(pull)
-        if (b.drawer) {
-          mesh.position.z = open ? m(Math.min(450, D * 0.45)) : 0
+        pull.position.set(b.drawer ? 0 : (hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
+        // Una hoja corrediza pasa por atrás de la otra: ahí no cabe jaladera salida.
+        if (b.corre == null) mesh.add(pull)
+        if (b.corre != null) {
+          mesh.position.x = open ? m(b.corre) : 0
+          holder.add(mesh)
+        } else if (b.drawer) {
+          mesh.position.z = open && !trasCorrediza(boxes, b) ? m(Math.min(450, D * 0.45)) : 0
           holder.add(mesh)
         } else {
           // La puerta gira sobre su bisagra.
           const pivot = new THREE.Group()
-          pivot.position.set((b.hinge === 'r' ? 1 : -1) * m(fw) / 2, 0, -m(th) / 2)
-          mesh.position.set((b.hinge === 'r' ? -1 : 1) * m(fw) / 2, 0, m(th) / 2)
-          pivot.rotation.y = open ? (b.hinge === 'r' ? 1 : -1) * Math.PI * 0.55 : 0
+          pivot.position.set((hinge === 'r' ? 1 : -1) * m(fw) / 2, 0, -m(th) / 2)
+          mesh.position.set((hinge === 'r' ? -1 : 1) * m(fw) / 2, 0, m(th) / 2)
+          pivot.rotation.y = open ? (hinge === 'r' ? 1 : -1) * Math.PI * 0.55 : 0
           pivot.add(mesh)
           holder.add(pivot)
         }
@@ -704,8 +719,15 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       hl.raycast = () => {}; hl.userData.knob = true
       s.marcas.add(hl)
     }
+    for (const c of dudas ?? []) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(m(c.w), m(c.h), m(c.d)), new THREE.MeshBasicMaterial({ color: 0xb3402e, transparent: true, opacity: 0.16, depthWrite: false }))
+      hl.add(new THREE.LineSegments(new THREE.EdgesGeometry(hl.geometry), new THREE.LineBasicMaterial({ color: 0xb3402e, depthTest: false, transparent: true })))
+      hl.position.set(cx(c.x, c.w), m(c.y + c.h / 2), cz(c.z, c.d))
+      hl.raycast = () => {}; hl.userData.knob = true
+      s.marcas.add(hl)
+    }
     s.invalidate()
-  }, [W, D, knobs?.map((k) => `${k.id}${k.x},${k.y},${k.z}`).join(), highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [W, D, dudas?.map((c) => `${c.x},${c.y},${c.z},${c.w},${c.h},${c.d}`).join(' '), knobs?.map((k) => `${k.id}${k.x},${k.y},${k.z}`).join(), highlight?.x, highlight?.y, highlight?.z, highlight?.w, highlight?.h, highlight?.d]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Dar un paso hacia donde se está viendo (o hacia atrás). */
   const step = (k: number) => {

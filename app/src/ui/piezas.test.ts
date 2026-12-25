@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { acomodoDe, conApoyo, type BaseState } from '../data/bases'
 import { DEFAULT_DESIGN, DESIGN_KEY, findNode, type Design, type DNode, type Leaf } from '../data/design'
-import { cambiaCampo, cambiaPatas, piezaDe, setAltoCajon, setCubierta } from '../data/designEdit'
-import { camposEspacio, guardarEdicion, juntaEspacio, leerEdicion, listaPiezas, otraIgual, otroEspacio, quitaPieza } from './piezas'
+import { cambiaCampo, cambiaPatas, libreNueva, piezaDe, ponLibre, setDentro, setAltoCajon, setCubierta } from '../data/designEdit'
+import { acomodoEn, cajasDuda, cambiaAcomodo, camposEspacio, dudasDe, dudasTexto, sinDuda, guardarEdicion, juntaEspacio, leerEdicion, listaPiezas, otraIgual, otroEspacio, quitaPieza } from './piezas'
 
 const hoja = (id: string, fill: Leaf['fill'], n = 1, mas: Partial<Leaf> = {}): Leaf => ({ kind: 'leaf', id, fill, n, ...mas })
 const mueble = (root: DNode, mas: Partial<Design> = {}): BaseState => ({ key: DESIGN_KEY, values: { ancho: 1200, alto: 900, fondo: 450 }, opts: { esp: 15, mat: 'blanca', fondo: 'sobrepuesto', cantos: 'visibles', veta: false, cubierta: false, suave: false, iguales: 1, gola: false, estilo: 'A' }, design: { ...DEFAULT_DESIGN, v: 2, root, ...mas } } as unknown as BaseState)
@@ -43,7 +43,7 @@ describe('quitar y poner otra igual', () => {
     const r = otroEspacio(dos(), 'a')
     expect(r.ok).toBe(true); expect(acomodoDe(r.base).regions).toHaveLength(3); expect(acomodoDe(r.base).cajones).toBe(6)
   })
-  it('juntar deja un solo espacio', () => expect(acomodoDe(juntaEspacio(dos(), 'a')).regions).toHaveLength(1))
+  it('juntar deja un solo espacio', () => expect(acomodoDe(juntaEspacio(dos(), 'a').base).regions).toHaveLength(1))
 })
 
 describe('lista y medidas', () => {
@@ -86,5 +86,33 @@ describe('los topes de los campos se pueden guardar', () => {
   it('el alto total no baja de 20 cm, que es lo menos que se guarda', () => {
     const [, alto] = camposEspacio(mueble(hoja('a', 'abierto')), 'a')
     expect(alto).toMatchObject({ k: 'alto_total' }); expect(alto.min).toBeGreaterThanOrEqual(200)
+  })
+})
+
+describe('lo que falta confirmar de una foto', () => {
+  const conDudas = () => { const s = dos(); return { ...s, design: { ...s.design!, revisa: [{ id: 'g', que: 'El ancho no se dijo: confírmalo.' }, { id: 'b', que: 'No se ve adentro: puse lo normal.' }, { id: 'ya no está', que: 'x' }] } } }
+  it('solo cuenta lo que todavía existe y se marca donde va', () => {
+    const s = conDudas(), L = acomodoDe(s), cs = cajasDuda(s, L, 450)
+    expect(dudasDe(s).map((d) => d.id)).toEqual(['g', 'b']); expect(dudasDe(dos())).toEqual([]); expect(dudasTexto([])).toBe('')
+    const b = L.regions.find((r) => r.id === 'b')!
+    expect(cs).toHaveLength(2); expect(cs[1]).toMatchObject({ x: b.x, w: b.w, h: b.h }); expect(cs[0].w).toBeGreaterThan(cs[1].w)
+  })
+  it('confirmar una deja las demás; confirmar todas no deja rastro ni cambia las piezas', () => {
+    const s = conDudas(), una = sinDuda(s, dudasDe(s)[0])
+    expect(dudasDe(una).map((d) => d.id)).toEqual(['b']); expect(sinDuda(s)).toEqual(dos()); expect(acomodoDe(una).boxes).toEqual(acomodoDe(s).boxes)
+  })
+})
+
+describe('piezas sueltas y lo de atrás de las puertas', () => {
+  it('poner una suelta, otra igual y quitarla', () => {
+    const s = dos(), r = ponLibre(s, libreNueva(s, 'tabla'))
+    expect(r.ok).toBe(true); expect(listaPiezas(r.base, acomodoDe(r.base)).find((g) => g.grupo === 'Piezas sueltas')?.piezas).toHaveLength(1)
+    const otra = otraIgual(r.base, r.ref)!; expect(otra.ok).toBe(true); expect(otra.base.design!.libres).toHaveLength(2)
+    expect(quitaPieza(quitaPieza(otra.base, otra.ref)!.base, r.ref)!.base.design!.libres ?? []).toHaveLength(0)
+  })
+  it('lo de adentro se edita con las medidas de su hueco', () => {
+    const s = mueble(hoja('p', 'puertas', 2)), r = cambiaAcomodo(s, undefined, (d) => setDentro(d, 'p', 'repisas', 3), 13)
+    expect(r.ok).toBe(true); expect(acomodoEn(r.base)?.root.id).toBe('p')
+    const a = acomodoDe(r.base).adentro[0]; expect(a).toBeDefined(); expect(camposEspacio(r.base, a.id, 13).length).toBeGreaterThan(0)
   })
 })

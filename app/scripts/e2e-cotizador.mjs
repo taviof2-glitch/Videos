@@ -729,6 +729,78 @@ await run('23-cotizador', async (h) => {
   rec('23 si no se pudo anotar el cambio, lo dice y el mueble ya quedó', /El mueble ya se guardó, pero no se pudo anotar/.test(await p.locator('.d3-revisar').innerText()) && (await quotes(h)).at(-1).quoter.base.values.ancho === 800); await h.shot('23-c-sin-anotar')
   h.S.errs = h.S.errs.filter((x) => !/changes\.ts/.test(x))
 })
+// Los muebles que ahora también se editan en 3D: de la caja al Cotizador, al editor y de regreso.
+const al3D = async (h) => { const { p } = h; await p.getByRole('link', { name: /^(Editar|Seguir) en 3D$/ }).filter({ visible: true }).first().click(); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1800) }
+const plegado = async (h, t) => { const s = h.p.locator('details.mini-fold > summary', { hasText: t }).first(); await s.scrollIntoViewIfNeeded(); await s.click(); await h.p.waitForTimeout(300) }
+const abiertas = async (h) => { await h.p.getByRole('button', { name: 'Abrir puertas y cajones' }).click(); await h.p.waitForTimeout(1300) }
+await run('24-corredizo', async (h) => {
+  const { p } = h, e = ed(h)
+  await h.photo(foto('closet_corredizo', { ancho: 1800, alto: 2300, fondo: 600 })); await al3D(h)
+  rec('24 clóset corredizo: llega al editor en piezas', (await e.diseno())?.key !== undefined || /180/.test(await e.valor('Ancho del mueble')), await e.valor('Ancho del mueble')); await h.shot('24-corredizo-cerrado')
+  await abiertas(h); await h.shot('24-corredizo-abierto')
+  await e.pieza('Puerta'); rec('24 la hoja corrediza se puede elegir', /puerta|hoja/i.test(await e.hoja()), await e.hoja()); await h.shot('24-corredizo-hoja')
+  await p.getByRole('button', { name: 'Listo' }).click(); await e.pieza('Tubo')
+  rec('24 el tubo se mueve por número', (await p.locator('.pz-hoja input').count()) > 0, await e.hoja())
+  const n = await p.locator('.pz-hoja input').first().getAttribute('aria-label'), v = Number((await e.valor(n)).replace(',', '.')); await e.pon(n, v - 10)
+  const quedo = Number((await e.valor(n)).replace(',', '.')); rec('24 el tubo quedó 10 cm más abajo', Math.abs(quedo - (v - 10)) < 0.2, `${n}: ${v} → ${quedo}`)
+  rec('24 todo se alcanza con el dedo', !(await e.chicos()), await e.chicos()); await h.shot('24-corredizo-tubo')
+})
+await run('24-escritorio', async (h) => {
+  const { p } = h, e = ed(h)
+  await h.photo(foto('escritorio', { ancho: 1200, fondo: 600, alto: 750 })); await al3D(h); await h.shot('24-escritorio')
+  await plegado(h, 'Agregar una pieza suelta'); await h.shot('24-escritorio-agregar')
+  await p.getByRole('button', { name: 'Tabla acostada' }).click(); await p.waitForTimeout(900)
+  const hay = async () => (await e.diseno())?.design?.libres?.length ?? 0, n0 = await hay()
+  rec('24 la tabla suelta queda puesta y elegida', n0 > 0 && !!(await e.hoja()), `${n0} · ${await e.hoja()}`); await h.shot('24-escritorio-suelta')
+  const nombres = await p.locator('.pz-hoja input').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label'))), alto = nombres.find((x) => /piso|altura/i.test(x)) ?? nombres[0], a0 = await e.valor(alto)
+  await e.pon(alto, 40); rec('24 se mueve por número', (await e.valor(alto)) === '40', `${alto}: ${a0} → ${await e.valor(alto)}`)
+  // Con el dedo: se jala la pieza elegida desde el centro de su recuadro.
+  const cual = JSON.stringify((await e.diseno()).design.libres), c = await p.locator('.d3-escena canvas').boundingBox()
+  let movio = false
+  for (const [fx, fy] of [0.42, 0.45, 0.48, 0.5, 0.53, 0.56].flatMap((y) => [0.32, 0.36, 0.4, 0.44].map((x) => [x, y]))) { await p.mouse.move(c.x + c.width * fx, c.y + c.height * fy); await p.mouse.down(); await p.mouse.move(c.x + c.width * fx, c.y + c.height * fy - 30, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(300); if (JSON.stringify((await e.diseno()).design.libres) !== cual) { movio = true; break } }
+  rec('24 se mueve con el dedo', movio); await h.shot('24-escritorio-movida')
+  if (!(await p.locator('.pz-hoja').count())) await e.pieza('Tabla')
+  await p.locator('.pz-hoja').getByRole('button', { name: /^Quitar/ }).first().click(); await p.waitForTimeout(400); rec('24 se quita', (await hay()) === n0 - 1, `${n0} → ${await hay()}`)
+})
+await run('24-bano', async (h) => {
+  const { p } = h, e = ed(h)
+  await h.photo(foto('lavabo', { ancho: 800, alto: 800, fondo: 480 })); const antes = await h.price(); await al3D(h); await h.shot('24-bano')
+  await abiertas(h); await e.toca(0.42, 0.6); rec('24 baño: abierto se elige lo de adentro', !!(await e.hoja()), await e.hoja()); await h.shot('24-bano-abierto')
+  await p.getByRole('button', { name: 'Listo' }).click(); await e.pon('Ancho del mueble', 90); await h.shot('24-bano-90')
+  await p.locator('.d3-barra .btn.primary, .d3-barra .btn.sale').first().click(); await p.waitForTimeout(1500)
+  rec('24 baño: regresa al Cotizador con sus 90 y su precio', (await h.path()) === '/cotizador' && (await h.form())?.base?.values.ancho === 900, `${antes} → ${await h.price()}`); await h.shot('24-bano-regreso')
+})
+await run('24-foto', async (h) => {
+  const { p } = h, e = ed(h), avisos = []; p.on('dialog', (d) => { avisos.push(d.message()); void d.dismiss() })
+  const esp = (mide, lleva, cuantos, mas = {}) => ({ mide, lleva, cuantos, cajones: [], abre: 'normal', vidrio: false, adentro: 'no_se_ve', atras: 0, duda: '', ...mas })
+  const diseno = { acomodo: 'columnas', partes: [{ mide: 100, espacios: [esp(60, 'repisas', 3), esp(40, 'puertas', 2)] }], maletero: { mide: 0, puertas: 0 }, frente: { puertas: 0, corredizas: false }, base: { tipo: 'zoclo', mide: 4 }, cubierta: 'no', fondo: 'si' }
+  await h.photo({ ...foto('librero', { ancho: 900 }), clase: 'mueble', muebles: [{ ...mueble('librero', { ...dato('ancho', 900, 'mm'), origen: 'escrito' }), diseno }], cliente: {}, cambios: [], falta: [], avisos: [], ficha: { accion: 'nuevo', muebles: [{ ...mueble('librero', { ...dato('ancho', 900, 'mm'), origen: 'escrito' }), diseno }], cambios: [], falta: [], cliente: {} } })
+  rec('24 foto: el mueble llega ya en piezas', (await h.form())?.base?.key === 'disenador' && (await h.form()).base.design.revisa?.length > 0, JSON.stringify((await h.form())?.base?.design?.revisa)); await h.shot('24-foto')
+  await p.locator('a.btn.sale[aria-label="Enviar por WhatsApp"]').filter({ visible: true }).first().click(); await p.waitForTimeout(500)
+  rec('24 foto: antes de mandarla avisa lo que falta', /Falta confirmar/.test(avisos[0] ?? '') && (await quotes(h)).length === 0, avisos[0])
+  await al3D(h); rec('24 foto: el editor dice qué confirmar', (await p.locator('.d3-dudas li').count()) > 0, `${await p.locator('.d3-dudas li').count()}`); await h.shot('24-foto-3d')
+  await p.locator('.d3-dudas').scrollIntoViewIfNeeded(); await h.shot('24-foto-dudas')
+  await p.locator('.d3-dudas').getByRole('button', { name: /^Ver: No se ve/ }).first().click(); await p.waitForTimeout(1300); rec('24 foto: «Ver» lo elige', !!(await e.hoja()), await e.hoja()); await h.shot('24-foto-ver')
+  await p.getByRole('button', { name: 'Listo' }).click()
+  for (let i = 0; i < 9 && (await p.locator('.d3-dudas li').count()); i++) { await p.locator('.d3-dudas').getByRole('button', { name: /^Está bien/ }).first().click(); await p.waitForTimeout(250) }
+  rec('24 foto: confirmado, ya no pide nada', !(await p.locator('.d3-dudas').count()))
+  await p.locator('.d3-barra .btn.primary, .d3-barra .btn.sale').first().click(); await p.waitForTimeout(1500)
+  rec('24 foto: regresa sin pendientes', (await h.path()) === '/cotizador' && !(await h.form()).base.design.revisa, await h.price())
+})
+await run('24-crear', async (h) => {
+  const { p } = h
+  await h.photo(foto('buro', { ancho: 500 }))
+  // Una cotización de antes: el clóset solo por metro.
+  await p.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('houselite-cotizador-') && !/buzon|apartado/.test(x)), d = JSON.parse(localStorage.getItem(k)); d.f = { ...d.f, type: 'closet', q: '2', xmat: '0', xhrs: '0' }; d.byMed = false; delete d.med; delete d.base; delete d.form; delete d.tira; window.__d = [k, JSON.stringify(d)] })
+  await p.addInitScript(([k, d]) => { if (!sessionStorage.x) { sessionStorage.x = 1; localStorage.setItem(k, d) } }, await p.evaluate(() => window.__d))
+  await p.goto(`${BASE}/cotizador`); await p.waitForTimeout(2500); await h.shot('24-crear')
+  const b = p.getByRole('button', { name: 'Crear su 3D' }).filter({ visible: true }).first(); rec('24 lo cotizado por metro ofrece crear su 3D', (await b.count()) > 0, await h.what())
+  const antes = await h.price(); await b.click(); await p.getByRole('group', { name: 'Crear su 3D' }).scrollIntoViewIfNeeded(); await h.shot('24-crear-aviso')
+  rec('24 crear: primero avisa y no cambia nada', !(await h.form()).base && (await h.price()) === antes, await p.getByRole('group', { name: 'Crear su 3D' }).innerText().then((t) => t.replace(/\s+/g, ' ')))
+  await p.getByRole('button', { name: 'Ponerlo en 3D' }).click(); await p.waitForTimeout(900)
+  rec('24 crear: queda en piezas y al mismo precio por metro', (await h.form())?.base?.key === 'disenador' && (await h.price()) === antes, `${antes} → ${await h.price()} · ${await h.tira()}`); await h.shot('24-crear-listo')
+  await al3D(h); await h.shot('24-crear-3d')
+})
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })
   const t = await h.p.locator('main').innerText()

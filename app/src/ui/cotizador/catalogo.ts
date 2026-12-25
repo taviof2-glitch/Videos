@@ -97,7 +97,7 @@ export const extrasDeForm = (f: QuoterForm, business: Business) => { const suyo 
 /** El mismo mueble con otras medidas: su material y sus horas al día, con los extras que ya llevaba. */
 export const alDia = (de: QuoterForm, a: QuoterForm, business: Business): QuoterForm => { if (!a.base) return a; const extra = extrasDeForm(de, business), g = formDeBase(a.base, business); return { ...a, xmat: g.xmat + extra.mat, xhrs: g.xhrs + extra.hrs } }
 /** Pone en el otro cálculo lo que ya se había escogido: extras, tablero, grosor, veta y cierre. */
-function conLoMismo(de: QuoterForm, a: QuoterForm, business: Business, prefs?: { grosor: number; girar: boolean }): Pick<OtroCalculo, 'form' | 'prefs' | 'falta'> {
+export function conLoMismo(de: QuoterForm, a: QuoterForm, business: Business, prefs?: { grosor: number; girar: boolean }): Pick<OtroCalculo, 'form' | 'prefs' | 'falta'> {
   const { cfg, types, mats } = quoterSettings(business), extra = extrasDeForm(de, business), falta: string[] = [], con = (f: QuoterForm): QuoterForm => ({ ...f, km: de.km, xmat: f.xmat + extra.mat, xhrs: f.xhrs + extra.hrs })
   if (a.base) {
     const tablero = de.pint || /mdf|pintar|laca/i.test(de.mat ?? '') ? 'mdf' as const : /madera/i.test(de.mat ?? '') ? 'madera' as const : undefined
