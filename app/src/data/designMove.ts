@@ -7,6 +7,8 @@ import { alDia, type Holgura } from './designEdit'
 
 /** Qué se toma. `pieza`: un cajón, una repisa, un tubo o una pieza suelta (de una puerta, todas las de su espacio; con `sola`, nada más esa hoja); `cajones`: el grupo completo; `espacio`: todo lo que lleva; `parte`: la columna o el nivel con su medida; `cuerpo`: otra caja del mueble. */
 export type Toma = { t: 'pieza'; ref: BoxRef; sola?: true } | { t: 'cajones' | 'espacio' | 'parte'; id: string; cuerpo?: string } | { t: 'cuerpo'; id: string }
+  /** Algo que todavía no está en el mueble: los `lugar` del catálogo ('pared_v', 'cajon'…) o el id de un accesorio. */
+  | { t: 'nuevo'; que: string; cuerpo?: undefined; id?: undefined }
 export type Zona = { x: number; y: number; w: number; h: number }
 export type Caja3D = Zona & { z: number; d: number }
 export type LugarMover = {
@@ -15,6 +17,7 @@ export type LugarMover = {
   /** Dónde hay que tener el dedo para que sea este (ver `lugarEn`). */ zonas: Zona[]
   /** Va atrás de unas puertas. */ adentro?: true
   /** De qué altura a qué altura puede ir ahí (repisas: su cara de abajo): con `punto.y` en `mueve` queda fija a esa altura. */ rango?: [number, number]
+  /** Para qué lado corre su `rango`. Sin esto, 'y'. */ eje?: 'x'
   base: BaseState; avisos: string[]; /** Lo mismo que se tomó, ya en su lugar. */ sel: Toma
 }
 export type NoCabe = { id: string; label: string; zonas: Zona[]; adentro?: true; razon: string }
@@ -159,7 +162,7 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
   }
   const tablas = (L: DesignLayout) => L.boxes.filter((b) => b.ref?.part === 'repisa' || b.ref?.part === 'repisa_fija').length, tablas0 = tablas(L0), esRepisa = t.t === 'pieza' && /^repisa/.test(t.ref.part)
   const altosEn = (L: DesignLayout, deja: (b: Box) => boolean) => { const m = new Map<string, number[]>(); for (const b of L.boxes) if (b.ref?.part === 'cajon' && deja(b)) m.set(b.ref.node!, [...(m.get(b.ref.node!) ?? []), b.h]); return m }
-  const quedan0 = altosEn(L0, (b) => !suya(b, t)), mios0 = (() => { const n = 'id' in t ? nodo(b0, cuerpo, t.id) : undefined; return L0.boxes.filter((b) => b.ref?.part === 'cajon' && (suya(b, t) || (n && t.t === 'espacio' && b.ref.node === n.id && b.ref.cuerpo === cuerpo))).map((b) => b.h) })()
+  const quedan0 = altosEn(L0, (b) => !suya(b, t)), mios0 = (() => { const n = 'id' in t ? t.id == null ? undefined : nodo(b0, cuerpo, t.id) : undefined; return L0.boxes.filter((b) => b.ref?.part === 'cajon' && (suya(b, t) || (n && t.t === 'espacio' && b.ref.node === n.id && b.ref.cuerpo === cuerpo))).map((b) => b.h) })()
   /** Los cajones que tuvieron que crecer para llenar su espacio: se dice, porque cambia el precio. */
   const crecen = (L: DesignLayout, sel: Toma): string[] => {
     const es = (b: Box) => suya(b, sel) || (sel.t === 'espacio' && b.ref?.node === sel.id && b.ref.cuerpo === sel.cuerpo), pares = [...altosEn(L, (b) => !es(b))].map(([id, l]) => ({ l, l0: quedan0.get(id), fijos: findNode(raiz(b0, cuerpo) ?? leaf(), id) as Leaf | undefined }))
@@ -264,7 +267,7 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
     return fin()
   }
 
-  const id0 = t.t === 'pieza' ? t.ref.node ?? '' : t.id, i0 = t.t === 'pieza' ? t.ref.i ?? 0 : 0, n0 = nodo(b0, cuerpo, id0)
+  const id0 = t.t === 'pieza' ? t.ref.node ?? '' : t.id ?? '', i0 = t.t === 'pieza' ? t.ref.i ?? 0 : 0, n0 = nodo(b0, cuerpo, id0)
   // ── Todo lo que lleva un espacio: se cambia por lo que lleva el otro.
   const cambiaCon = (n: Leaf, solo?: (h: Hoja) => boolean, zona = (h: Hoja): Zona => h.r) => {
     const hs = hojas(b0, L0), yo = hs.find((h) => h.cuerpo === cuerpo && h.n.id === n.id)!

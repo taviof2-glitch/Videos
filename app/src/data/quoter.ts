@@ -20,6 +20,7 @@ import { formatMoney } from './money'
 import { stableKey } from './stableKey'
 import { cantidad, unitOne } from './quantity'
 import { createQuote, DEFAULT_VALIDITY_DAYS, getQuoteItems, quoteLineNet, updateQuote, type QuoteInput, type QuoteItemInput } from './quotes'
+import { ACC_PRECIOS, type AccPrecio } from './accesorios'
 import type { Business, Contact, Quote, QuoteItem, QuoterSnapshot } from './types'
 
 /** Lo que cuesta producir y lo que se quiere ganar. Las cantidades en pesos son pesos, no centavos. */
@@ -148,9 +149,14 @@ export type QuoterConfig = {
   golaC: number
   golaUnero: number
   shakerMarco: number
-}
+  /** Horas que lleva poner un accesorio (cada uno cuenta más o menos según `AccItem.hrs`). */
+  hAcc: number
+} & Record<AccPrecio, number>
+
+const deAcc = <T,>(fn: (p: { label: string; precio: number }) => T) => Object.fromEntries(Object.entries(ACC_PRECIOS).map(([k, p]) => [k, fn(p)])) as Record<AccPrecio, T>
 
 export const DEFAULT_CONFIG: QuoterConfig = {
+  ...deAcc((p) => p.precio), hAcc: 0.5,
   hoja: 1100, fondo: 380, bisS: 32, bisN: 12, corr: 220, jal: 40, pintM2: 220, hPint: 0.8, cubML: 950, desp: 15,
   sueldo: 20000, gastos: 8000, dias: 24, hDia: 9, diasSurtir: 3, margen: 30, anticipo: 50, km: 3.5,
   deskHBase: 4, deskHCajon: 1.5, deskFaldon: 35, deskCajonM2: 0.45, deskExtra: 0, deskLista: 0,
@@ -161,6 +167,7 @@ export const DEFAULT_CONFIG: QuoterConfig = {
 }
 
 export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
+  ...deAcc((p) => `${p.label} ($)`), hAcc: 'Horas por accesorio',
   hoja: 'Hoja de melamina ($)', fondo: 'Hoja de fondo 3 mm ($)', bisS: 'Bisagra de cierre suave, c/u ($)', bisN: 'Bisagra normal, c/u ($)',
   corr: 'Par de correderas ($)', jal: 'Jaladera, c/u ($)', pintM2: 'Pintura y sellador por m² ($)', hPint: 'Horas de pintura por m²',
   cubML: 'Cubierta postformada por metro ($)', desp: 'Desperdicio de material (%)', sueldo: 'Sueldo que quieres ganar al mes ($)',
@@ -180,6 +187,9 @@ export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
   m2Precio: 'Tu precio por m² de tablero ($; 0 = cobrar por costo + ganancia)', m2Herr: 'Herrajes, cajones y puertas incluidos en ese precio (% del precio)', m2Min: 'Precio mínimo por mueble ($)',
   tor30: 'Tornillo 4×30 (correderas y jaladeras), c/u ($)', tor17: 'Tornillo 3.5×17 (bisagras y fondos de cajón), c/u ($)', angulo: 'Ángulo de plástico 40×20, c/u ($)', push: 'Push-open, c/u ($)', pataMadera: 'Pata de madera, c/u ($)', rueda: 'Rueda, c/u ($)', hojaMdf: 'Hoja de MDF para pintar ($)', hojaMadera: 'Tablero de madera ($ por hoja de 2.44 × 1.22)', barnizM2: 'Barniz o tinta para madera, por m² ($)', hBarniz: 'Horas de lijado y barniz por m² de madera', tablaPino: 'Tabla de picar de pino, por cm² ($)', tablaParota: 'Tabla de picar de parota, por cm² ($)', tablaCedro: 'Tabla de picar de cedro, por cm² ($)', tablaRedonda: 'Tabla de picar redonda: % que se suma', may1Q: 'Mayoreo 1: desde cuántas piezas', may1Pct: 'Mayoreo 1: % de descuento', may2Q: 'Mayoreo 2: desde cuántas piezas', may2Pct: 'Mayoreo 2: % de descuento', may3Q: 'Mayoreo 3: desde cuántas piezas', may3Pct: 'Mayoreo 3: % de descuento', ledML: 'Tira LED con perfil y difusor, por metro ($)', ledFuente: 'Fuente para tira LED, c/u ($)', hLed: 'Horas por metro de LED', lambrinM2: 'Lambrín (tablillas) por m² ($)', hLambrin: 'Horas por m² de lambrín', vidrioM2: 'Vidrio de 6 mm pulido, por m² ($)', espejoM2: 'Espejo de 3 mm, por m² ($)', golaML: 'Perfil gola de aluminio, por metro ($)', hGola: 'Horas por metro de perfil gola (saque y colocar)', corrOculta: 'Par de correderas ocultas ($)', golaLuz: 'Gola: cuánto se acorta el frente de arriba (mm)', golaC: 'Gola: cuánto quita cada perfil C entre cajones (mm)', golaUnero: 'Gola: cuánto baja la puerta de la alacena (mm)', shakerMarco: 'Shaker: ancho de las tiras del marco (mm)',
 }
+
+/** Los accesorios y jaladeras que se le agregan a un mueble en el 3D: empiezan con un precio de referencia. */
+export const ACC_COST_KEYS = [...(Object.keys(ACC_PRECIOS) as AccPrecio[]), 'hAcc'] as const satisfies readonly (keyof QuoterConfig)[]
 
 /** Los costos de los muebles que se cotizan por medidas. */
 export const MEASURED_COST_KEYS = ['closetMl', 'closetCaj', 'cocinaMl', 'corrAlto', 'corrAncho', 'corrRiel', 'medHBase', 'medHM2', 'medHPuerta', 'medHModulo', 'medModuloExtra', 'tuboML', 'rielML', 'cantoML'] as const satisfies readonly (keyof QuoterConfig)[]

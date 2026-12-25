@@ -2,9 +2,10 @@
 // Puro: cada función regresa un diseño o un mueble nuevo. Nunca se cambia una pieza de corte: se cambia el espacio, el cajón o el mueble y
 // de ahí salen juntos el 3D, el despiece y el precio (`layoutDesign`). Medidas en mm.
 import { acomodoDe, altosDe, conApoyo, conPatas, CUBIERTA_LABEL, CUERPO_MIN, patasDe, type BaseState, type CubiertaTipo, type Extra, type Taller } from './bases'
+import { jalaDe, type Jala } from './accesorios'
 import {
-  ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, disenoCuerpo, dragDivider, ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, parentOf, puertasDe,
-  RIEL_FONDO, seEnciman, setFill, split, tubosDe, type Ancla, type Box, type BoxRef, type Cubierta, type Cuerpo, type Design, type DesignLayout, type DNode, type Fill, type Leaf, type Parte, type PiezaLibre, type Split,
+  ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, disenoCuerpo, dragDivider, duenoAcc,  ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, parentOf, puertasDe,
+  LED, FUENTE, RIEL_FONDO, seEnciman, setFill, split, tubosDe, type Acc, type Ancla, type Box, type BoxRef, type Cubierta, type Cuerpo, type Design, type DesignLayout, type DNode, type Fill, type Leaf, type Parte, type PiezaLibre, type Split,
   trasDe,
 } from './design'
 
@@ -108,7 +109,6 @@ export const setCasco = (d: Design, x: { base?: boolean; arriba?: 'techo' | 'ama
 
 // ── LED y lo demás que no es tablero ────────────────────────────────────────────────────────────────────────────────
 type ExtraDe = NonNullable<Design['extras']>[number]
-const LED = 'Tira LED con perfil y difusor', FUENTE = 'Fuente para LED'
 /** Los extras de un mueble del catálogo para su diseño: crecen con el ancho (los que van por metro o por pieza de LED) o con el frente (m²). */
 export const extrasDe = (xs: Extra[] | undefined, W: number, H: number): ExtraDe[] => (xs ?? []).map((x) => ({ ...x, ...(x.unit === 'm²' ? { de: { area: W * H } } : x.unit === 'metros' || x.name === FUENTE ? { de: { ancho: W } } : {}) }))
 /** Metros de luz LED (0 = sin luz), con una fuente por cada 5 m. Al cambiar el ancho del mueble cambian en proporción. */
@@ -287,7 +287,7 @@ export function cambiaMedidas(s: BaseState, m: { ancho?: number; total?: number;
 // ── Tocar una pieza ─────────────────────────────────────────────────────────────────────────────────────────────────
 export type CampoK = 'ancho' | 'alto_total' | 'fondo' | 'patas' | 'zoclo' | 'respaldo' | 'cubierta' | 'cubierta_esp' | 'vuelo_f' | 'vuelo_i' | 'vuelo_d' | 'ancho_espacio' | 'alto_espacio' | 'alto_cajon' | 'cajones' | 'altura_repisa' | 'repisas' | 'puertas'
   | 'abre' | 'vidrio' | 'adentro' | 'altura_tubo' | 'tubos' | 'base' | 'arriba' | 'maletero' | 'traseras' | 'niveladoras' | 'led' | 'extra'
-  | 'libre_x' | 'libre_y' | 'libre_z' | 'libre_w' | 'libre_h' | 'libre_d' | 'libre_q' | 'libre_capas' | 'libre_canto'
+  | 'libre_x' | 'libre_y' | 'libre_z' | 'libre_w' | 'libre_h' | 'libre_d' | 'libre_q' | 'libre_capas' | 'libre_canto' | 'acc_x' | 'acc_y' | 'acc_w' | 'acc_h' | 'acc_n' | 'acc_lado'
 export type Campo = {
   k: CampoK; label: string
   /** mm = medida, cuenta = cuántos, si = lleva o no (0/1), opcion = una de `opciones`. */
@@ -303,7 +303,7 @@ export type Campo = {
 }
 export type Pieza = { ref: BoxRef; nombre: string; /** Lo que mide la pieza ahora (mm), para enseñarlo: no se edita. */ mide: { w: number; h: number; d: number }; campos: Campo[]; /** Qué más se mueve o por qué no se cambia. */ nota?: string }
 
-const NOMBRE: Record<Parte, string> = { lateral: 'Lateral', base: 'Base', techo: 'Techo', zoclo: 'Zoclo', amarre: 'Amarre de atrás', fondo: 'Fondo', cubierta: 'Cubierta', division: 'División', repisa_fija: 'Repisa fija', repisa: 'Repisa', tubo: 'Tubo', puerta: 'Puerta', cajon: 'Cajón', pata: 'Patas', trasera: 'Trasera para fijar a la pared', libre: 'Pieza suelta' }
+const NOMBRE: Record<Parte, string> = { lateral: 'Lateral', base: 'Base', techo: 'Techo', zoclo: 'Zoclo', amarre: 'Amarre de atrás', fondo: 'Fondo', cubierta: 'Cubierta', division: 'División', repisa_fija: 'Repisa fija', repisa: 'Repisa', tubo: 'Tubo', puerta: 'Puerta', cajon: 'Cajón', pata: 'Patas', trasera: 'Trasera para fijar a la pared', libre: 'Pieza suelta', accesorio: 'Accesorio' }
 const NOTA: Partial<Record<Parte, string>> = {
   division: 'Al arrastrarla, un lado crece y el otro se encoge.', repisa_fija: 'Al arrastrarla, un nivel crece y el otro se encoge.', cajon: 'Los demás cajones se reparten lo que queda.', puerta: 'La puerta mide lo de su espacio.',
   repisa: 'Las que no tienen medida se reparten.', pata: 'El alto total no cambia: el mueble se hace más chico o más alto.', tubo: 'Los que no tienen medida van donde siempre.', libre: 'Se mueve hasta topar con otra pieza.',
@@ -525,6 +525,7 @@ export function cambiaCampo(s: BaseState, c: Campo, valor: number | string | nul
     case 'cajones': r = revisa(con(setFill(d, c.node!, 'cajones', x)), [], holgCajon); break
     case 'repisas': r = revisa(con(setRepisas(d, c.node!, x)), [], holgCajon); break
     case 'puertas': r = revisa(con(setPuertas(d, c.node!, x)), [], holgCajon); break
+    default: return no('Eso todavía no se puede cambiar.')
   }
   // Un mueble que ya traía algo que no cabe se deja arreglar poco a poco.
   const cfg = taller(holgCajon), ya = r.ok ? 0 : acomodoDe(s, cfg).faltas.length
@@ -567,3 +568,14 @@ export function arrastraPieza(s: BaseState, ref: BoxRef, delta: number, holgCajo
   const r = cambiaCampo(s, c, v, holgCajon)
   return r.ok ? r.base : s
 }
+
+// ── Accesorios, jaladeras y empezar de cero ─────────────────────────────────────────────────────────────────────────
+export const ponAlMueble = (s: BaseState, _que: string, _holg?: Holgura): Cambio => ({ base: s, ok: true, avisos: [] })
+export const ponSuelta = (s: BaseState, que: 'tabla' | 'costado', holg?: Holgura): Cambio & { ref: BoxRef } => ponLibre(s, libreNueva(s, que), holg)
+export const setJala = (s: BaseState, _j: Jala | null, _ref?: BoxRef, _holg?: Holgura): Cambio => ({ base: s, ok: true, avisos: [] })
+export const jalaEn = (s: BaseState, _ref?: BoxRef): Jala => s.design?.jala ?? { k: jalaDe(s.opts.jaladera).id }
+export const setAcc = (s: BaseState, ref: BoxRef, _m: Partial<Omit<Acc, 'id' | 'k'>>, _holg?: Holgura): Cambio => ({ base: s, ok: !!duenoAcc(alDia(s), ref.node!), avisos: [] })
+export const quitaAcc = (s: BaseState, _ref: BoxRef, _holg?: Holgura): Cambio => ({ base: s, ok: true, avisos: [] })
+export const otroAcc = (_s: BaseState, _ref: BoxRef, _holg?: Holgura): (Cambio & { ref: BoxRef }) | undefined => undefined
+/** Una caja vacía de esa medida, lista para agregarle cosas. */
+export const desdeCero = (s: BaseState, m: { ancho: number; total: number; fondo: number }): BaseState => ({ ...s, key: DESIGN_KEY, values: { ...s.values, ancho: m.ancho, alto: m.total, fondo: m.fondo }, design: { root: leaf(), zoclo: 0, fondo: true, v: 2 } })

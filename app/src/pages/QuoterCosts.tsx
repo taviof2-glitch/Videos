@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { DEFAULT_SPECS, modulesSummary, type CutSpec } from '../data/cutlist'
 import { formatMoney } from '../data/money'
 import { readNumber } from '../data/number'
-import { PER_JOB_KEYS, SIMPLE_KEY, BOARD_KEY, BOARD_COST_KEYS, DEFAULT_BOARD, DEFAULT_SIMPLE, simpleSummary, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DESK_KEY, deskSummary, DEFAULT_TYPES, JOB_FIELDS, REQUIRED_COSTS, calcQuote, quoterSettings, saveQuoterSettings, badCosts, unitName, type JobOverrides, type JobType, type QuoterConfig, type QuoterForm } from '../data/quoter'
+import { PER_JOB_KEYS, SIMPLE_KEY, BOARD_KEY, BOARD_COST_KEYS, DEFAULT_BOARD, DEFAULT_SIMPLE, simpleSummary, ACC_COST_KEYS, BASE_COST_KEYS, CONFIG_LABELS, DEFAULT_CONFIG, DESK_COST_KEYS, BUILTIN_MEASURED, MEASURED_COST_KEYS, MEASURED_KIND, medSummary, DEFAULT_DESK, DESK_KEY, deskSummary, DEFAULT_TYPES, JOB_FIELDS, REQUIRED_COSTS, calcQuote, quoterSettings, saveQuoterSettings, badCosts, unitName, type JobOverrides, type JobType, type QuoterConfig, type QuoterForm } from '../data/quoter'
 import type { Business } from '../data/types'
 import { SHEET_PRESETS } from '../data/bases'
 import LiveNum from '../ui/LiveNum'
@@ -115,7 +115,7 @@ export default function Costs({ business }: { business: Business }) {
       <details className="card form fold-card" open>
         <summary><h2>Tus costos</h2></summary>
         <div className="two">
-          {(Object.keys(CONFIG_LABELS) as (keyof QuoterConfig)[]).filter((k) => !([...DESK_COST_KEYS, ...MEASURED_COST_KEYS, ...BASE_COST_KEYS, ...BOARD_COST_KEYS] as readonly string[]).includes(k)).map(costField)}
+          {(Object.keys(CONFIG_LABELS) as (keyof QuoterConfig)[]).filter((k) => !([...DESK_COST_KEYS, ...MEASURED_COST_KEYS, ...BASE_COST_KEYS, ...BOARD_COST_KEYS, ...ACC_COST_KEYS] as readonly string[]).includes(k)).map(costField)}
         </div>
       </details>
       <JobCosts types={types} cfg={liveCfg} own={own} setOwn={setOwn} job={ownJob} setJob={setOwnJob} currency={business.currency} />
@@ -132,6 +132,13 @@ export default function Costs({ business }: { business: Business }) {
         <p className="note-box" aria-live="polite">
           Con estos valores, un mueble de TV de {medSummary(DEFAULT_SPECS.tv)} se cobra en <strong>{formatMoney(tvPreview.priceCents, business.currency)}</strong> (no bajes de {formatMoney(tvPreview.costCents, business.currency)}; {Math.round(tvPreview.hours * 10) / 10} h de trabajo).
         </p>
+      </details>
+      <details className="card form fold-card">
+        <summary><h2>Accesorios y jaladeras</h2></summary>
+        <p className="muted">Lo que se le agrega a un mueble en el 3D. Son precios de referencia: confírmalos con tu proveedor.</p>
+        <div className="two">
+          {ACC_COST_KEYS.map(costField)}
+        </div>
       </details>
       <details className="card form fold-card">
         <summary><h2>Muebles con despiece exacto</h2></summary>

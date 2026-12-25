@@ -2,6 +2,7 @@
 // algo (repisas, tubo, puerta, cajones o nada). De ahí salen la vista 3D, el despiece, los herrajes y el precio (con el
 // mismo cálculo de Bases: el diseño vive en BaseState.design con la clave «disenador»). Medidas en mm.
 import type { BaseOpts, BPiece, Built, CubiertaTipo, Extra, FrontPart, Hardware } from './bases'
+import { accDe, type AccItem, type Jala, type Medida } from './accesorios'
 import { avisoHojaAncha, hojaCorrediza, reglaDe, type ReglaCorrediza } from './corredizas'
 
 export type Fill = 'abierto' | 'repisas' | 'tubo' | 'tubo2' | 'puerta' | 'puertas' | 'cajones'
@@ -26,6 +27,22 @@ export type Leaf = {
   vidrio?: true
   /** `cajones` que van atrás de una puerta: con su frente metido. Sin esto, atrás de una puerta no se arman. */
   interno?: true
+  /** Los accesorios de este espacio. Los de una puerta o un cajón dicen en cuál (`Acc.i`). */
+  acc?: Acc[]
+  /** La jaladera de cada puerta o cajón, en su orden; `null` = la del mueble. */
+  jalas?: (Jala | null)[]
+}
+/** Un accesorio puesto. `k` = su id del catálogo (`accesorios.ts`). Medidas y lugar en mm; lo que falta se acomoda solo. */
+export type Acc = {
+  id: string; k: string
+  /** Desde la esquina de abajo a la izquierda de su espacio (en la cubierta y en un frente, de ellos). Si ya no cabe ahí, se recorre. */
+  x?: number; y?: number
+  w?: number; h?: number; d?: number
+  n?: number
+  /** `frente` y `cajon`: en cuál puerta o cajón va (0 = el primero). */
+  i?: number
+  /** `lado`: en cuál costado. Sin esto, el izquierdo. */
+  lado?: 'd'
 }
 export type Split = { id: string; kind: 'split'; /** col = lado a lado; row = uno arriba de otro (el primero es el de arriba). */ dir: 'col' | 'row'; parts: DNode[]; /** Medida fija de cada parte (mm); null = se reparte. */ sizes: (number | null)[]; /** La tabla de arriba es la del maletero. */ maletero?: true; /** Se partió al soltar algo aquí (`designMove`): `id` = lo que se soltó; si se va, se vuelve a juntar. `tablas`: sus tablas eran las repisas del espacio. */ hecho?: { id: string; tablas?: true } }
 export type DNode = Leaf | Split
@@ -76,9 +93,15 @@ export type Design = {
   para?: { W: number; H: number; D: number }
   /** LED, lambrín y demás que no es tablero. `de` = la medida con que se contó: `ancho` crece con el ancho (mm) y `area` con el frente (mm²). */
   extras?: (Extra & { de?: { ancho: number } | { area: number } })[]
+  /** Los accesorios que van en la cubierta (tarja, parrilla). Solo en el diseño principal. */
+  acc?: Acc[]
+  /** La jaladera de todo el mueble cuando no es barra ni botón normal; también vale en sus `cuerpos`. */
+  jala?: Jala
 }
 
 export const DESIGN_KEY = 'disenador'
+/** Cómo se llaman la tira de luz y su fuente: mismo nombre = mismo renglón. */
+export const LED = 'Tira LED con perfil y difusor', FUENTE = 'Fuente para LED'
 const uid = () => Math.random().toString(36).slice(2, 10)
 export const leaf = (fill: Fill = 'abierto', n = 0): Leaf => ({ id: uid(), kind: 'leaf', fill, n })
 export const split = (dir: 'col' | 'row', parts: DNode[], sizes?: (number | null)[]): Split => ({ id: uid(), kind: 'split', dir, parts, sizes: sizes ?? parts.map(() => null) })
@@ -153,7 +176,7 @@ export function setSize(d: Design, id: string, mm: number | null): Design {
   return { ...d, root: mapNode(d.root, p.id, (x) => (x.kind === 'split' ? { ...x, sizes: x.sizes.map((s, k) => (k === i ? (mm && mm > 0 ? Math.round(mm) : null) : s)) } : x)) }
 }
 
-const reId = (n: DNode): DNode => (n.kind === 'leaf' ? { ...n, id: uid(), ...(n.dentro && { dentro: reId(n.dentro) }) } : { ...n, id: uid(), parts: n.parts.map(reId) })
+const reId = (n: DNode): DNode => (n.kind === 'leaf' ? { ...n, id: uid(), ...(n.dentro && { dentro: reId(n.dentro) }), ...(n.acc && { acc: n.acc.map((a) => ({ ...a, id: uid() })) }) } : { ...n, id: uid(), parts: n.parts.map(reId) })
 const cajonesDe = (n: DNode): number => (n.kind === 'split' ? n.parts.reduce((a, p) => a + cajonesDe(p), 0) : n.fill === 'cajones' ? Math.max(1, Math.round(n.n)) : 0)
 const firstLeaf = (n: DNode): Leaf => (n.kind === 'leaf' ? n : firstLeaf(n.parts[0]))
 
@@ -228,14 +251,16 @@ export function dragDivider(d: Design, grabId: string, sizes: number[], delta: n
 }
 
 // ── Acomodo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type Parte = 'lateral' | 'base' | 'techo' | 'zoclo' | 'amarre' | 'fondo' | 'cubierta' | 'division' | 'repisa_fija' | 'repisa' | 'tubo' | 'puerta' | 'cajon' | 'pata' | 'trasera' | 'libre'
-/** Qué pieza es una caja: `node` = el espacio (repisa, tubo, puerta, cajón) o el grupo (división, repisa fija); `i` = cuál, contando de abajo hacia arriba y de izquierda a derecha (las repisas fijas y los tubos, de arriba hacia abajo). `cuerpo` = de cuál de `Design.cuerpos` es; en una pieza suelta (`libre`), `node` es su id. */
+export type Parte = 'lateral' | 'base' | 'techo' | 'zoclo' | 'amarre' | 'fondo' | 'cubierta' | 'division' | 'repisa_fija' | 'repisa' | 'tubo' | 'puerta' | 'cajon' | 'pata' | 'trasera' | 'libre' | 'accesorio'
+/** Qué pieza es una caja: `node` = el espacio (repisa, tubo, puerta, cajón) o el grupo (división, repisa fija); `i` = cuál, contando de abajo hacia arriba y de izquierda a derecha (las repisas fijas y los tubos, de arriba hacia abajo). `cuerpo` = de cuál de `Design.cuerpos` es; en una pieza suelta (`libre`), `node` es su id; en un accesorio, el id del `Acc` (no el del espacio) e `i` cuál de sus cajas. */
 export type BoxRef = { node?: string; part: Parte; i?: number; cuerpo?: string }
 export const mismaRef = (a?: BoxRef, b?: BoxRef) => !!a && !!b && a.part === b.part && a.node === b.node && a.cuerpo === b.cuerpo && (a.i ?? 0) === (b.i ?? 0)
 /** Caja 3D: posición desde la esquina de atrás, abajo, izquierda (x a la derecha, y hacia arriba, z hacia el frente). */
-export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hoja corrediza: no gira, se recorre estos mm para abrir (negativo = a la izquierda). */ corre?: number; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x'; /** De qué parte del mueble es (ver `BoxRef`). */ ref?: BoxRef; /** Se puede arrastrar en el 3D: qué es (`id`), sobre qué eje se mueve y hacia dónde crece la medida. */ grab?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1 } }
+export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hoja corrediza: no gira, se recorre estos mm para abrir (negativo = a la izquierda). */ corre?: number; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x'; /** De qué parte del mueble es (ver `BoxRef`). */ ref?: BoxRef; /** Se puede arrastrar en el 3D: qué es (`id`), sobre qué eje se mueve y hacia dónde crece la medida. */ grab?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1 }; /** Es un accesorio: qué es, cuántos lleva y a qué frente va pegado (se abre con él). `tabla`: es de tablero, va al despiece. */ acc?: { k: string; n?: number; pega?: BoxRef; tabla?: true }; /** Solo en frentes con jaladera especial o propia; sin esto se dibuja la del mueble. */ jala?: Jala }
+/** Unas piezas con su jaladera: para barrenar y para la obra. `n`, `l` y `a` como salen en el despiece, con `l` el lado largo. */
+export type JalaPuesta = { n: string; l: number; a: number; q: number; j: Jala }
 export type Region = { id: string; x: number; y: number; w: number; h: number; fill: Fill; n: number; /** De cuál de los `cuerpos` es. */ cuerpo?: string }
-export type DesignLayout = { /** Medida real (mm) de cada parte de cada grupo, por id del grupo. */ splits: Record<string, number[]>; boxes: Box[]; regions: Region[]; /** Lo que va atrás de las puertas. */ adentro: Region[]; pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; ok: boolean; /** Lo que no cabe, en palabras (`x` = a lo ancho, `y` = a lo alto, `z` = a lo hondo). En un diseño de la versión 2 cualquiera deja `ok` en falso. */ faltas: Falta[]; /** LED, vidrio, patas sueltas… lo que no es tablero ni herraje. */ extras?: Extra[] }
+export type DesignLayout = { /** Medida real (mm) de cada parte de cada grupo, por id del grupo. */ splits: Record<string, number[]>; boxes: Box[]; regions: Region[]; /** Lo que va atrás de las puertas. */ adentro: Region[]; pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; ok: boolean; /** Lo que no cabe, en palabras (`x` = a lo ancho, `y` = a lo alto, `z` = a lo hondo). En un diseño de la versión 2 cualquiera deja `ok` en falso. */ faltas: Falta[]; /** LED, vidrio, patas sueltas… lo que no es tablero ni herraje. */ extras?: Extra[]; /** Todos los frentes con su jaladera, si alguna es especial o propia. */ jalas?: JalaPuesta[] }
 export type Falta = { eje: 'x' | 'y' | 'z'; texto: string }
 
 const noHw = (): Hardware => ({ bis: 0, corr: {}, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 })
@@ -607,6 +632,74 @@ function chocan(boxes: Box[], W: number, H: number, D: number, falta: (e: Falta[
     const a = bs[i], b = bs[j], sobra = EJES.map((k) => Math.min(a[k] + a[LARGO[k]], b[k] + b[LARGO[k]]) - Math.max(a[k], b[k]))
     falta(EJES[sobra.indexOf(Math.min(...sobra))], `${nombre(a)} se encima con ${nombre(b)}.`)
   }
+}
+
+// ── Accesorios y jaladeras ──────────────────────────────────────────────────────────────────────────────────────────
+/** Una puerta o un cajón con todo lo suyo. */
+export type Frente = { alto: number | null; jala: Jala | null; acc: Acc[] }
+/** Va en una puerta o en un cajón, no en el espacio. */
+export const enFrente = (a: Acc): boolean => { const v = accDe(a.k)?.va; return v ? v === 'frente' || v === 'cajon' : a.i != null }
+/** Cuántos frentes lleva un espacio: sus cajones o sus puertas. */
+export const cuantosFrentes = (n: Leaf): number => (n.fill === 'cajones' ? Math.max(1, Math.round(n.n)) : puertasDe(n))
+/** Las puertas o los cajones de un espacio, cada uno con su alto, su jaladera y sus accesorios. */
+export const frentesDe = (n: Leaf): Frente[] => Array.from({ length: cuantosFrentes(n) }, (_, i) => ({ alto: n.fill === 'cajones' ? n.altos?.[i] ?? null : null, jala: n.jalas?.[i] ?? null, acc: (n.acc ?? []).filter((a) => enFrente(a) && (a.i ?? 0) === i) }))
+/** El mismo espacio con esos frentes: su número, sus altos, sus jaladeras y sus accesorios. */
+export function conFrentes(n: Leaf, f: Frente[]): Leaf {
+  const { altos: _a, jalas: _j, acc: _c, ...x } = n, acc = [...(n.acc ?? []).filter((a) => !enFrente(a)), ...f.flatMap((q, i) => q.acc.map(({ i: _i, ...a }): Acc => ({ ...a, ...(i && { i }) })))]
+  const cuantos = n.fill === 'cajones' ? { n: f.length } : { fill: f.length === 1 ? 'puerta' as const : 'puertas' as const, n: f.length > 2 ? f.length : 0 }
+  return { ...x, ...cuantos, ...(n.fill === 'cajones' && f.some((q) => q.alto != null) && { altos: f.map((q) => q.alto) }), ...(f.some((q) => q.jala) && { jalas: f.map((q) => q.jala) }), ...(acc.length && { acc }) }
+}
+/** Todos los accesorios de un árbol, también atrás de las puertas. */
+export const accsDe = (n: DNode): Acc[] => (n.kind === 'split' ? n.parts.flatMap(accsDe) : [...(n.acc ?? []), ...(n.dentro ? accsDe(n.dentro) : [])])
+/** Los de todo el mueble: su árbol, su cubierta y sus otras cajas. */
+export const accsTodos = (d: Design): Acc[] => [...(d.sinCaja ? [] : accsDe(d.root)), ...(d.acc ?? []), ...(d.cuerpos ?? []).flatMap((c) => accsTodos(c.design))]
+/** El espacio (o el diseño, si va en la cubierta) que tiene ese accesorio. */
+export function duenoAcc(d: Design, id: string): { acc: Acc; leaf?: Leaf } | undefined {
+  const deck = d.acc?.find((a) => a.id === id)
+  if (deck) return { acc: deck }
+  const baja = (n: DNode): { acc: Acc; leaf: Leaf } | undefined => {
+    if (n.kind === 'split') { for (const p of n.parts) { const r = baja(p); if (r) return r } return undefined }
+    const acc = n.acc?.find((a) => a.id === id)
+    return acc ? { acc, leaf: n } : n.dentro && baja(n.dentro)
+  }
+  return baja(d.root)
+}
+/** El diseño sin jaladeras especiales ni propias: con push-open o gola no se ponen ni se cobran. */
+export const sinJalas = (d: Design): Design => {
+  const hoja = (n: DNode): DNode => { if (n.kind === 'split') return { ...n, parts: n.parts.map(hoja) }; const { jalas: _j, ...x } = n; return x.dentro ? { ...x, dentro: hoja(x.dentro) } : x }
+  const { jala: _j, ...x } = d
+  return { ...x, root: hoja(d.root), ...(d.cuerpos && { cuerpos: d.cuerpos.map((c) => ({ ...c, design: sinJalas(c.design) })) }) }
+}
+/** El diseño sin sus accesorios. */
+export const sinAcc = (d: Design): Design => {
+  const hoja = (n: DNode): DNode => { if (n.kind === 'split') return { ...n, parts: n.parts.map(hoja) }; const { acc: _a, ...x } = n; return x.dentro ? { ...x, dentro: hoja(x.dentro) } : x }
+  const { acc: _a, ...x } = d
+  return { ...x, root: hoja(d.root), ...(d.cuerpos && { cuerpos: d.cuerpos.map((c) => ({ ...c, design: sinAcc(c.design) })) }) }
+}
+/** Un hueco o una caja, sin nombre (mm). */
+export type Hueco = { x: number; y: number; z: number; w: number; h: number; d: number }
+const minimaDe = (m: Medida) => (typeof m === 'number' ? m : m.min), maximaDe = (m: Medida) => (typeof m === 'number' ? m : m.max)
+/** Cuántos lleva (ganchos, tablas, filas). */
+export const cuantosAcc = (a: Acc, it: AccItem): number | undefined => it.n && Math.max(it.n.min, Math.min(it.n.max, Math.round(a.n ?? it.n.ini)))
+/** Lo menos que pide de ancho, alto y fondo con lo que él le puso. */
+export const pideAcc = (a: Acc, it: AccItem): { w: number; h: number; d: number } => ({ w: Math.max(minimaDe(it.w), it.paso ? it.paso * cuantosAcc(a, it)! : 0), h: minimaDe(it.h), d: minimaDe(it.d) })
+/** Lo que mide y dónde queda en ese lugar, o por qué no cabe. La usan el despiece, el 3D y los lugares: una sola cuenta. En un frente, `z` es el hueco de adelante o de atrás de esa puerta. */
+export function cajaAcc(a: Acc, it: AccItem, z: Hueco): Hueco | { no: string; eje: 'x' | 'y' | 'z' } {
+  const min = pideAcc(a, it), out = { w: 0, h: 0, d: 0 }
+  // Lo que sale jalando se queda 2 cm atrás del frente, si el fondo alcanza.
+  const frente = it.z === 'frente' && it.va !== 'cajon' && it.va !== 'frente' && z.d - 20 >= min.d ? 20 : 0
+  for (const [k, eje, que] of [['w', 'x', 'ancho'], ['h', 'y', 'alto'], ['d', 'z', 'fondo']] as const) {
+    const hay = z[k] - (k === 'd' ? frente : 0)
+    if (hay < min[k] - 0.01) return { no: `${it.nombre}: necesita ${cmT(min[k])} de ${que} y hay ${cmT(Math.max(0, hay))}.`, eje }
+    // El espejo deja libre donde va la jaladera.
+    const cabe = it.id === 'espejo' && k === 'w' ? Math.max(min.w, hay - 120) : hay
+    out[k] = Math.min(cabe, Math.max(min[k], Math.min(maximaDe(it[k]), a[k] ?? Infinity)))
+  }
+  const en = (v: number, libre: number) => Math.max(0, Math.min(libre, v)), lx = z.w - out.w, ly = z.h - out.h
+  const x = it.va === 'lado' ? (a.lado === 'd' ? lx : 0) : it.va === 'llena' ? lx / 2 : a.x != null ? en(a.x, lx) : lx / 2
+  const y = it.va === 'llena' || it.va === 'cubierta' ? 0 : a.y != null ? en(a.y, ly) : it.va === 'piso' || it.va === 'cajon' ? 0 : it.va === 'cuelga' || it.va === 'lado' ? ly : ly / 2
+  const atras = it.va === 'frente' ? it.cara === 'dentro' : it.z === 'frente'
+  return { x: z.x + x, y: z.y + y, z: z.z + (atras ? z.d - frente - out.d : it.z === 'centro' ? (z.d - out.d) / 2 : 0), ...out }
 }
 
 /** Cuántas puertas lleva un espacio (0 = no lleva). Solo cuenta en la versión 2: un diseño viejo con «2 puertas» siempre lleva 2. */

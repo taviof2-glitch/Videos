@@ -99,7 +99,7 @@ export function soltarEn(base: BaseState, t: Toma, d: Destino | undefined, holg?
 export function elegidoDe(base: BaseState, t: Toma, L: DesignLayout): Elegido | undefined {
   if (t.t === 'pieza') return { t: 'pieza', ref: t.ref }
   if (t.t === 'cuerpo') { const ref = cajasDe(base, t, L).find((b) => b.ref?.part === 'lateral')?.ref; return ref && { t: 'pieza', ref } }
-  return [...L.regions, ...L.adentro].some((r) => r.id === t.id && r.cuerpo === t.cuerpo) ? { t: 'espacio', id: t.id, ...(t.cuerpo && { cuerpo: t.cuerpo }) } : undefined
+  return [...L.regions, ...L.adentro].some((r) => r.id === t.id && r.cuerpo === t.cuerpo) ? { t: 'espacio', id: t.id!, ...(t.cuerpo && { cuerpo: t.cuerpo }) } : undefined
 }
 
 // La pista de que las piezas se pueden llevar sale hasta que se lleve una, o en tres visitas.

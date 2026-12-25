@@ -1,5 +1,6 @@
 // Bases: muebles con despiece automático en milímetros (piezas con cantos, herrajes, horas, acomodo en hojas y precio).
 // Las fórmulas son reglas de taller redactadas con nuestras palabras; las medidas de los modelos son guía y se verifican en obra.
+import type { AccPrecio } from './accesorios'
 import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
 import { cmTexto, notaCm } from './medida'
 import { avisoHojaAncha, hojaCorrediza, reglaDe, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
@@ -124,10 +125,10 @@ export const fieldMm = (fd: Field) => !fd.choices && !/^(puertas|repisas|cajones
 /** Sus opciones son largas: en el teléfono necesita todo el ancho para leerse. */
 export const fieldWide = (fd: Pick<Field, 'choices'>) => !!fd.choices?.some(([, l]) => l.length > 9)
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
-export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2' | 'vidrioM2' | 'espejoM2' | 'golaML' | 'pintM2' | 'push' | 'pataMadera'; hours?: 'hLed' | 'hLambrin' | 'hGola' | 'hPint' }
+export type Extra = { name: string; qty: number; unit: string; /** Sin precio no se compra (el hueco del horno): solo cuenta sus horas. */ price?: 'ledML' | 'ledFuente' | 'lambrinM2' | 'vidrioM2' | 'espejoM2' | 'golaML' | 'pintM2' | 'push' | 'pataMadera' | AccPrecio; hours?: 'hLed' | 'hLambrin' | 'hGola' | 'hPint'; /** Es de un accesorio o de una jaladera especial (sale en la obra y en el armado). */ acc?: true; /** Horas que cuenta en total, por `cfg.hAcc`. */ hrs?: number; /** Cuántas jaladeras normales sustituye. */ quita?: number }
 /** Una parte del frente para el dibujo (mm, desde la esquina de arriba a la izquierda). `open` = hueco abierto; `dim` = acotar su alto. */
 export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string; /** Huecos abiertos: cuántas repisas se ven adentro. */ shelves?: number; /** Sin jaladera (se abre por el canto). */ liso?: boolean; /** Frente shaker: se dibuja con su marco. */ marco?: boolean }
-export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[]; /** Frente real del mueble para el plano y el 3D; sin esto se dibuja el frente genérico (cajones apilados y puertas). */ front?: FrontPart[]; /** Alto de las patas de madera (mm): el frente es solo el cuerpo y las patas van abajo de él. Falta si no se dijo su alto. */ patas?: number }
+export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[]; /** Frente real del mueble para el plano y el 3D; sin esto se dibuja el frente genérico (cajones apilados y puertas). */ front?: FrontPart[]; /** Alto de las patas de madera (mm): el frente es solo el cuerpo y las patas van abajo de él. Falta si no se dijo su alto. */ patas?: number; /** Qué jaladera lleva cada frente, si alguna es especial o propia. */ jalas?: JalaPuesta[] }
 export type Preset = { name: string; v: Record<string, number> }
 
 export type Template = {
@@ -160,7 +161,7 @@ export type Template = {
 
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
-import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinVidrio, type Design, type DesignLayout } from './design'
+import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinVidrio, type Design, type DesignLayout, type JalaPuesta } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
 import { stableKey } from './stableKey'
 import { readNumber } from './number'
@@ -3364,7 +3365,7 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
     ['Tapa tornillos', tapas * cfg.tapa],
     ['Clavos para fondos', clavos * cfg.clavo],
     ['Deslizadores', deslizadores * cfg.deslz],
-    ...(built.extras ?? []).map((x): [string, number] => [x.name, x.qty * cfg[x.price]]),
+    ...(built.extras ?? []).map((x): [string, number] => [x.name, x.price ? x.qty * cfg[x.price] : 0]),
     // La comprada de un diseño sale de su `cubierta` y de ningún otro lado: se cobra una vez, con lo que vuela.
     ['Cubierta', s.key === DESIGN_KEY ? cubiertaMl(s) * cubPrice(cfg, s.design?.cubierta?.mat as CubiertaTipo) * n : t.cubierta && s.opts.cubierta ? (s.key === 'cocina' ? counterMeters(modulesOf(s.kitchen ?? DEFAULT_KITCHEN)) : W / 1000) * cubPrice(cfg, s.opts.cubiertaTipo) * n : 0],
   ]
