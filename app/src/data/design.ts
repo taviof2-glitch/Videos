@@ -27,7 +27,7 @@ export type Leaf = {
   /** `cajones` que van atrás de una puerta: con su frente metido. Sin esto, atrás de una puerta no se arman. */
   interno?: true
 }
-export type Split = { id: string; kind: 'split'; /** col = lado a lado; row = uno arriba de otro (el primero es el de arriba). */ dir: 'col' | 'row'; parts: DNode[]; /** Medida fija de cada parte (mm); null = se reparte. */ sizes: (number | null)[]; /** La tabla de arriba es la del maletero. */ maletero?: true }
+export type Split = { id: string; kind: 'split'; /** col = lado a lado; row = uno arriba de otro (el primero es el de arriba). */ dir: 'col' | 'row'; parts: DNode[]; /** Medida fija de cada parte (mm); null = se reparte. */ sizes: (number | null)[]; /** La tabla de arriba es la del maletero. */ maletero?: true; /** Se partió al soltar algo aquí (`designMove`): `id` = lo que se soltó; si se va, se vuelve a juntar. `tablas`: sus tablas eran las repisas del espacio. */ hecho?: { id: string; tablas?: true } }
 export type DNode = Leaf | Split
 /** `tablero`: del mismo tablero, encima de los laterales (en lugar del techo). Los demás son comprados, van sobre el techo y se cobran por metro. */
 export type Cubierta = { mat: 'tablero' | CubiertaTipo; /** Grueso (mm); de tablero va en capas del grueso del mueble. */ esp: number; /** Lo que vuela al frente, a la izquierda y a la derecha (mm). */ vuelo: { f: number; i: number; d: number } }
