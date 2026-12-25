@@ -22,3 +22,47 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
 /* Medida con − y + (Diseñar en 3D): el aviso de tope baja a su propio renglón en vez de empujar el botón «+». */
 .size-step > span { flex-wrap: wrap; }
 .size-step > span > .num-note { order: 1; flex-basis: 100%; }
+/* Editor 3D (pages/Designer): el mueble se queda arriba mientras se cambian medidas y la hoja de la pieza sube desde abajo sin taparlo. */
+.d3-edita { display: grid; gap: var(--sp-4); --d3-alto: min(34dvh, 100vw); }
+.d3-escena { gap: var(--sp-2); padding: var(--sp-2); }
+.d3-escena .chip { flex: 1 0 auto; justify-content: center; }
+.d3-escena .design-3d { aspect-ratio: auto; height: var(--d3-alto); }
+.d3-hueco { cursor: pointer; }
+.pz-campo { display: grid; gap: var(--sp-1); min-width: 0; }
+.pz-tit { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 1.5rem; font-weight: 600; font-size: var(--fs-md); }
+.pz-tit > small { flex: none; }
+.pz-mide { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); gap: var(--sp-2); align-items: start; }
+.pz-mide > .btn { width: var(--tap); padding: 0; font-size: var(--fs-lg); }
+.pz-mide > label { min-width: 0; margin: 0; }
+.pz-pasos { display: flex; gap: var(--sp-1); flex: none; }
+.pz-pasos > .btn { width: var(--tap); padding: 0; }
+.pz-cabeza { display: flex; align-items: center; gap: var(--sp-2); }
+.pz-cabeza > .grow { display: grid; min-width: 0; line-height: 1.25; }
+.pz-cabeza > .btn { flex: none; }
+.pz-cuerpo { display: grid; gap: var(--sp-3); align-content: start; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.pz-cuerpo > * { min-width: 0; }
+.pz-lista { list-style: none; margin: 0; padding: 0; }
+.pz-lista button { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: 100%; min-height: var(--tap); padding: var(--sp-1) 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pz-lista small { flex: none; font-variant-numeric: tabular-nums; }
+.d3-barra { flex-wrap: wrap; gap: var(--sp-2); }
+.d3-barra > .error { flex: 1 0 100%; margin: 0; }
+.d3-precio { display: grid; justify-items: end; text-align: right; flex: 1 1 0; min-width: 0; line-height: 1.2; }
+.d3-precios { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 0; }
+.d3-pasar > p { margin: 0; }
+.d3-cambios { margin: 0; padding-left: 1.1rem; display: grid; gap: var(--sp-1); }
+.d3-revisar { max-height: calc(100dvh - var(--topbar-h)); overflow-y: auto; }
+@media (max-width: 1023px) {
+  /* Acostado o con pantalla muy chica no se fija: no quedaría lugar para los campos. */
+  @media (min-height: 420px) {
+    .d3-escena { position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); z-index: var(--z-sticky); scroll-margin-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); }
+    .d3-edita > :not(.d3-escena) :is(button, input, select, label, summary, svg) { scroll-margin-top: calc(var(--topbar-h) + var(--d3-alto) + var(--tap) + var(--sp-8)); }
+  }
+  .pz-hoja { position: fixed; inset: auto 0 0; z-index: var(--z-sheet); margin-inline: auto; grid-template-rows: auto minmax(0, 1fr); max-height: max(9rem, calc(100dvh - var(--topbar-h) - min(34dvh, 100vw) - var(--tap) - var(--sp-6))); padding-top: var(--sp-3); box-shadow: var(--sh-2); }
+}
+@media (min-width: 1024px) {
+  /* A lo ancho, la hoja va en la columna de los controles, arriba de los demás. */
+  .d3-edita { display: contents; }
+  .d3-edita > * { grid-column: 1; margin-bottom: 1rem; }
+  .d3-edita > .split-stage { grid-column: 2; grid-row: 1 / span 40; margin-bottom: 0; position: sticky; top: calc(var(--topbar-h) + 1rem); --d3-alto: min(70dvh, 560px); }
+  .pz-hoja { grid-row: 1; position: sticky; top: calc(var(--topbar-h) + 1rem); z-index: var(--z-sticky); border-radius: var(--r-xl); max-width: none; max-height: calc(100dvh - var(--topbar-h) - 7rem); grid-template-rows: auto minmax(0, 1fr); box-shadow: var(--sh-2); }
+}
