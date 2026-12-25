@@ -501,7 +501,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
         const c = cajaAcc({ ...lugar, ...a }, it, zf)
         if ('no' in c) { falta(c.eje, c.no); continue }
         const nueva = caja(c, b.ref, b.hinge)
-        if (it.id !== 'cerradura') choca(nueva, fuera ? boxes.filter((q) => q.acc?.pega && mismaRef(q.acc.pega, b.ref)) : boxes.slice(desde))
+        choca(nueva, fuera ? boxes.filter((q) => q.acc?.pega && mismaRef(q.acc.pega, b.ref)) : boxes.slice(desde))
         boxes.push(nueva); compra(a, it, c)
         continue
       }

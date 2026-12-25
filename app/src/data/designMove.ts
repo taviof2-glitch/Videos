@@ -1,8 +1,9 @@
 // Tomar algo del mueble y soltarlo en otro lado: un cajón o todos, las puertas, una repisa, un tubo, lo que lleva un espacio, una columna o un
 // nivel, una pieza suelta. Puro: cada lugar trae el mueble como quedaría, ya probado con `acomodoDe`; lo que no cabe no se ofrece y dice por
 // qué. Las medidas van en mm y en las coordenadas del acomodo (con patas).
+import { accDe, type AccItem } from './accesorios'
 import { acomodoDe, altosDe, type BaseState } from './bases'
-import { ALTO_TUBO, alturasRepisa, alturasTubo, ESPACIO_MIN, findNode, gruesoRepisa, internos, leaf, parentOf, puertasDe, seEnciman, split, tubosDe, type Box, type BoxRef, type Design, type DesignLayout, type DNode, type Leaf, type Region, type Split } from './design'
+import { accsDe, accsTodos, ALTO_TUBO, cajaAcc, conFrentes, conLoDe, enFrente, frentesDe, pideAcc, alturasRepisa, alturasTubo, ESPACIO_MIN, findNode, gruesoRepisa, internos, leaf, parentOf, puertasDe, seEnciman, split, tubosDe, type Acc, type Box, type BoxRef, type Design, type DesignLayout, type DNode, type Leaf, type Region, type Split } from './design'
 import { alDia, type Holgura } from './designEdit'
 
 /** Qué se toma. `pieza`: un cajón, una repisa, un tubo o una pieza suelta (de una puerta, todas las de su espacio; con `sola`, nada más esa hoja); `cajones`: el grupo completo; `espacio`: todo lo que lleva; `parte`: la columna o el nivel con su medida; `cuerpo`: otra caja del mueble. */
@@ -31,7 +32,11 @@ type Bosque = Raiz[]
 type Hoja = { cuerpo?: string; n: Leaf; r: Region; adentro: boolean }
 const cuantos = (n: Leaf) => Math.max(1, Math.round(n.n)), r1 = (x: number) => Math.round(x * 10) / 10, cm = (mm: number) => `${Math.round(mm) / 10} cm`
 const lista = (l: (number | null)[] | undefined, k: number) => Array.from({ length: k }, (_, i) => l?.[i] ?? null)
-const vacio = (n: DNode): boolean => n.kind === 'leaf' && n.fill === 'abierto' && !n.dentro
+const vacio = (n: DNode): boolean => n.kind === 'leaf' && n.fill === 'abierto' && !n.dentro && !n.acc?.length
+/** El espacio con esos accesorios en lugar de los suyos. */
+const conAcc = ({ acc: _a, ...n }: Leaf, acc: Acc[]): Leaf => ({ ...n, ...(acc.length && { acc }) })
+/** Los accesorios, contados desde otro piso: el que tiene su altura fija no se mueve. */
+const subeAcc = (l: Acc[], dy: number): Acc[] => l.map((a) => (a.y != null && !enFrente(a) ? { ...a, y: Math.max(0, r1(a.y + dy)) } : a))
 const cambia = (n: DNode, id: string, fn: (x: DNode) => DNode): DNode => (n.id === id ? fn(n) : n.kind === 'split' ? { ...n, parts: n.parts.map((p) => cambia(p, id, fn)) } : n.dentro ? { ...n, dentro: cambia(n.dentro, id, fn) } : n)
 const en = (b: Bosque, cuerpo: string | undefined, id: string, fn: (x: DNode) => DNode): Bosque => b.map((r) => (r.cuerpo === cuerpo ? { ...r, root: cambia(r.root, id, fn) } : r))
 const raiz = (b: Bosque, cuerpo?: string): DNode | undefined => b.find((r) => r.cuerpo === cuerpo)?.root
@@ -42,11 +47,11 @@ const con = <T extends { pos?: (number | null)[]; altos?: (number | null)[] }>({
 const externos = (n: DNode): DNode => { if (n.kind === 'split') return { ...n, parts: n.parts.map(externos) }; const { interno: _i, ...x } = n; return x }
 const segun = (n: DNode, adentro: boolean) => (adentro ? internos(n) : externos(n))
 const conPuertas = (n: DNode): boolean => (n.kind === 'split' ? n.parts.some(conPuertas) : puertasDe(n) > 0)
-const idsDe = (n: DNode): string[] => [n.id, ...(n.kind === 'split' ? n.parts.flatMap(idsDe) : n.dentro ? idsDe(n.dentro) : [])]
+const idsDe = (n: DNode): string[] => [n.id, ...(n.kind === 'split' ? n.parts.flatMap(idsDe) : [...(n.acc ?? []).map((a) => a.id), ...(n.dentro ? idsDe(n.dentro) : [])])]
 /** Con otros ids: para entrar a un árbol donde ya hay uno igual. */
 const renombra = (n: DNode, m = new Map(idsDe(n).map((id) => [id, leaf().id]))): DNode => {
   const id = m.get(n.id)!
-  return n.kind === 'split' ? { ...n, id, parts: n.parts.map((p) => renombra(p, m)), ...(n.hecho && { hecho: { ...n.hecho, id: m.get(n.hecho.id) ?? n.hecho.id } }) } : { ...n, id, ...(n.dentro && { dentro: renombra(n.dentro, m) }) }
+  return n.kind === 'split' ? { ...n, id, parts: n.parts.map((p) => renombra(p, m)), ...(n.hecho && { hecho: { ...n.hecho, id: m.get(n.hecho.id) ?? n.hecho.id } }) } : { ...n, id, ...(n.acc && { acc: n.acc.map((a) => ({ ...a, id: m.get(a.id)! })) }), ...(n.dentro && { dentro: renombra(n.dentro, m) }) }
 }
 /** Todo listo para mover: sin lo que un diseño viejo guardaba y no se armaba, y con un espacio vacío atrás de las puertas que no llevan nada. */
 const prepara = (n: DNode, v2: boolean, tapado = false, ids = new Set(idsDe(n))): DNode => {
@@ -91,7 +96,7 @@ const zonaDe = (hs: Hoja[], cuerpo: string | undefined, n: DNode): Zona | undefi
 
 // ── Quitar y juntar ─────────────────────────────────────────────────────────────────────────────────────────────────
 /** Sube o baja lo que tiene su altura fija, para que no se mueva cuando cambia el piso de su espacio. */
-const corre = (n: DNode, dy: number): DNode => (n.kind === 'leaf' && n.pos ? { ...n, pos: n.pos.map((p) => (p == null ? null : r1(p + dy))) } : n)
+const corre = (n: DNode, dy: number): DNode => (n.kind === 'leaf' && (n.pos || n.acc) ? { ...n, ...(n.pos && { pos: n.pos.map((p) => (p == null ? null : r1(p + dy))) }), ...(n.acc && { acc: subeAcc(n.acc, dy) }) } : n)
 /** El grupo ya sin ese espacio, que estaba vacío: lo de junto crece. */
 function sinParte(p: Split, i: number, sz: number[], esp: number): DNode {
   const hueco = sz[i] + esp, crece = i > 0 && (p.sizes[i - 1] == null || p.sizes[i + 1] !== null || i === p.parts.length - 1) ? i - 1 : i + 1, f = lista(p.sizes, p.parts.length)
@@ -100,24 +105,24 @@ function sinParte(p: Split, i: number, sz: number[], esp: number): DNode {
   const sizes = f.map((x, k) => (k === crece ? (x == null || f[i] == null ? null : r1(x + hueco)) : x)).filter((_, k) => k !== i), { hecho: _h, ...r } = p
   return { ...r, parts, sizes }
 }
-/** Se fue lo que llevaba ese espacio: queda abierto y, si se había partido solo para eso, se vuelve a juntar como estaba. */
-function vacia(b: Bosque, cuerpo: string | undefined, id: string, L: DesignLayout, esp: number): Bosque {
-  const p = padre(b, cuerpo, id), v = en(b, cuerpo, id, () => ({ ...leaf(), id })), sz = p && L.splits[p.id]
-  if (p?.hecho?.id !== id || !sz) return v
+/** Se fue lo que llevaba ese espacio: queda abierto (con sus accesorios, salvo que también se vayan: `todo`) y, si se había partido solo para eso, se vuelve a juntar como estaba. */
+function vacia(b: Bosque, cuerpo: string | undefined, id: string, L: DesignLayout, esp: number, todo = false): Bosque {
+  const p = padre(b, cuerpo, id), v = en(b, cuerpo, id, (x) => (todo || x.kind !== 'leaf' ? { ...leaf(), id } : conLoDe(x, { ...leaf(), id }))), sz = p && L.splits[p.id]
+  if (p?.hecho?.id !== id || !sz || !vacio(nodo(v, cuerpo, id)!)) return v
   const i = p.parts.findIndex((x) => x.id === id), otras = p.parts.filter((_, k) => k !== i)
   if (p.hecho.tablas) {
     if (!otras.every((x) => vacio(x) || (x.kind === 'leaf' && x.fill === 'repisas' && !x.vidrio))) return v
     // Sus tablas vuelven a ser repisas, a la altura donde están; si quedaron parejas, se reparten solas.
-    const pos: number[] = []
+    const pos: number[] = [], acc: Acc[] = []
     let y = 0
-    for (let k = p.parts.length - 1; k >= 0; k--) { const x = p.parts[k] as Leaf; if (k !== i && x.fill === 'repisas') pos.push(...alturasRepisa(x, sz[k], esp).map((q) => r1(y + q))); y += sz[k]; if (k) { pos.push(r1(y)); y += esp } }
-    const nueva: Leaf = { ...leaf('repisas', pos.length), id: otras[0].id }, parejas = alturasRepisa(nueva, y, esp).every((q, k) => Math.abs(q - pos[k]) < 1)
+    for (let k = p.parts.length - 1; k >= 0; k--) { const x = p.parts[k] as Leaf; if (k !== i) acc.push(...subeAcc(x.acc ?? [], y)); if (k !== i && x.fill === 'repisas') pos.push(...alturasRepisa(x, sz[k], esp).map((q) => r1(y + q))); y += sz[k]; if (k) { pos.push(r1(y)); y += esp } }
+    const nueva: Leaf = conAcc({ ...leaf('repisas', pos.length), id: otras[0].id }, acc), parejas = alturasRepisa(nueva, y, esp).every((q, k) => Math.abs(q - pos[k]) < 1)
     return en(b, cuerpo, p.id, () => (parejas ? nueva : { ...nueva, pos }))
   }
   const [a, c] = otras
   if (otras.length === 2 && a.kind === 'leaf' && c.kind === 'leaf' && a.fill === 'repisas' && c.fill === 'repisas' && !a.vidrio === !c.vidrio) {
     const dy = sz[1] + sz[2] + 2 * esp
-    return en(b, cuerpo, p.id, () => con({ ...a, n: cuantos(a) + cuantos(c) }, { pos: [...lista(c.pos, cuantos(c)), ...lista(a.pos, cuantos(a)).map((x) => (x == null ? null : r1(x + dy)))] }))
+    return en(b, cuerpo, p.id, () => con({ ...conAcc(a, [...(c.acc ?? []), ...subeAcc(a.acc ?? [], dy)]), n: cuantos(a) + cuantos(c) }, { pos: [...lista(c.pos, cuantos(c)), ...lista(a.pos, cuantos(a)).map((x) => (x == null ? null : r1(x + dy)))] }))
   }
   return en(b, cuerpo, p.id, () => sinParte(p, i, sz, esp))
 }
@@ -132,7 +137,7 @@ const estiraHecho = (b: Bosque, cuerpo: string | undefined, id: string, dif: num
 
 // ── Calcular los lugares ────────────────────────────────────────────────────────────────────────────────────────────
 type Queda = { b: Bosque; sel: Toma; avisos?: string[] } | { s: BaseState; sel: Toma; avisos?: string[]; /** Por qué no cabe, con nombres. */ porque?: () => string } | { no: string }
-type Cand = { id: string; label: string; zonas: Zona[]; adentro?: boolean; rango?: [number, number]; /** Se ofrece aunque se vea igual. */ siempre?: true; /** Se prueban en orden: el primero que cabe. */ intentos: ((p?: Punto) => Queda)[] }
+type Cand = { id: string; label: string; zonas: Zona[]; adentro?: boolean; rango?: [number, number]; eje?: 'x'; /** Se ofrece aunque se vea igual. */ siempre?: true; /** Se prueban en orden: el primero que cabe. */ intentos: ((p?: Punto) => Queda)[] }
 type Cuenta = { lugares: LugarMover[]; no: NoCabe[]; cands: Cand[]; razon?: string; prueba: (c: Cand, p?: Punto) => { q: LugarMover } | { razon: string } }
 const NOMBRE_NO = 'Esa pieza va fija en el mueble: tócala para cambiar sus medidas.'
 const IGUAL = 'Queda igual que como está.'
@@ -140,7 +145,7 @@ const IGUAL = 'Queda igual que como está.'
 const muyAlto = (h: number, antes: number) => h > Math.max(400, 1.5 * antes)
 const pieza = (cuerpo: string | undefined, node: string, part: BoxRef['part'], i = 0): Toma => ({ t: 'pieza', ref: { node, part, i, ...(cuerpo && { cuerpo }) } })
 const conCuerpo = (cuerpo?: string) => (cuerpo ? { cuerpo } : {})
-const suya = (b: Box, t: Toma): boolean => (t.t === 'cuerpo' ? b.ref?.cuerpo === t.id : t.t === 'pieza' ? b.ref?.part === t.ref.part && b.ref.node === t.ref.node && b.ref.cuerpo === t.ref.cuerpo && (t.ref.part === 'libre' || (t.ref.part === 'puerta' && !t.sola) || (b.ref.i ?? 0) === (t.ref.i ?? 0)) : t.t === 'cajones' && b.ref?.part === 'cajon' && b.ref.node === t.id && b.ref.cuerpo === t.cuerpo)
+const suya = (b: Pick<Box, 'ref'>, t: Toma): boolean => (t.t === 'cuerpo' ? b.ref?.cuerpo === t.id : t.t === 'pieza' ? b.ref?.part === t.ref.part && b.ref.node === t.ref.node && b.ref.cuerpo === t.ref.cuerpo && (t.ref.part === 'libre' || t.ref.part === 'accesorio' || (t.ref.part === 'puerta' && !t.sola) || (b.ref.i ?? 0) === (t.ref.i ?? 0)) : t.t === 'cajones' && b.ref?.part === 'cajon' && b.ref.node === t.id && b.ref.cuerpo === t.cuerpo)
 /** Los grupos que se partieron solo para unos cajones: sus tablas van y vienen con ellos. */
 const hechos = (n: DNode): string[] => (n.kind === 'split' ? [...(n.hecho && !n.hecho.tablas ? [n.id] : []), ...n.parts.flatMap(hechos)] : n.dentro ? hechos(n.dentro) : [])
 /** Cuántos cajones, puertas, tubos y repisas (también las fijas) lleva: al mover no se pierde nada. */
@@ -148,19 +153,31 @@ export function cuantasPiezas(s: BaseState, L: DesignLayout = acomodoDe(s)): { c
   const suyos = new Set(bosque(alDia(s)).flatMap((r) => hechos(r.root))), n = (...p: BoxRef['part'][]) => L.boxes.filter((b) => p.includes(b.ref!.part) && !(b.ref!.part === 'repisa_fija' && suyos.has(b.ref!.node!))).length
   return { cajones: n('cajon'), puertas: n('puerta'), tubos: n('tubo'), repisas: n('repisa', 'repisa_fija') }
 }
-const huella = (L: DesignLayout) => JSON.stringify(L.boxes.map((b) => [b.name, b.hinge ?? '', ...[b.x, b.y, b.z, b.w, b.h, b.d].map((v) => Math.round(v))].join(' ')).sort())
+/** Lo que debe haber de más. Todo en cero al mover. */
+const masDe = (que?: string): ReturnType<typeof cuantasPiezas> => ({ cajones: que === 'cajon' ? 1 : que === 'cajones' ? 3 : 0, puertas: que === 'puertas' || que === 'corredizas' ? 2 : que === 'puerta' || que === 'abatible' || que === 'puerta_vidrio' ? 1 : 0, tubos: que === 'tubo' ? 1 : que === 'tubo2' ? 2 : 0, repisas: que === 'repisa' || que === 'repisa_vidrio' || que === 'pared_h' ? 1 : 0 })
+/** De qué alto empieza el frente de un cajón nuevo (mm). */
+const ALTO_NUEVO = 180
+const cerca = (v: number, min: number, max: number) => Math.max(min, Math.min(max, Math.round(v / 10) * 10))
+/** De un lado al otro, de 5 en 5 cm, con la orilla. */
+const pasos = (de: number, a: number, cada = 50): number[] => [...new Set([...Array.from({ length: Math.max(0, Math.floor((a - de) / cada)) + 1 }, (_, i) => Math.round(de + i * cada)), Math.floor(a)])]
+/** El espacio que lleva ese accesorio. */
+const duenoDe = (b: Bosque, cuerpo: string | undefined, id: string): { n: Leaf; acc: Acc } | undefined => {
+  const baja = (n: DNode): { n: Leaf; acc: Acc } | undefined => { if (n.kind === 'split') { for (const p of n.parts) { const r = baja(p); if (r) return r } return undefined } const acc = n.acc?.find((a) => a.id === id); return acc ? { n, acc } : n.dentro && baja(n.dentro) }, r = raiz(b, cuerpo)
+  return r && baja(r)
+}
+const huella = (L: DesignLayout) => JSON.stringify([...L.boxes, ...(L.enCajon ?? [])].map((b) => [b.name, b.hinge ?? '', b.jala ? JSON.stringify(b.jala) : '', ...[b.x, b.y, b.z, b.w, b.h, b.d].map((v) => Math.round(v))].join(' ')).sort())
 
 function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
   const cfg = typeof holg === 'number' ? { holgCajon: holg } : holg, e = s.opts.esp || 15, L0 = acomodoDe(s, cfg), d = alDia(s), b0 = bosque(d), D = s.values.fondo || 500
-  const cuenta0 = cuantasPiezas(s, L0), huella0 = huella(L0), cands: Cand[] = []
+  const cuenta0 = cuantasPiezas(s, L0), huella0 = huella(L0), cands: Cand[] = [], nuevo = t.t === 'nuevo' ? t.que : undefined, mas = masDe(nuevo), accs0 = [...accsTodos(d).map((a) => a.k), ...(nuevo && accDe(nuevo) ? [nuevo] : [])].sort()
   const cuerpo = t.t === 'pieza' ? t.ref.cuerpo : t.t === 'cuerpo' ? t.id : t.cuerpo, varios = !d.sinCaja && !!d.cuerpos?.length || (d.cuerpos?.length ?? 0) > 1
   const cajaDe = (L: DesignLayout, b: Bosque | undefined, sel: Toma): Caja3D | undefined => {
-    const bs = L.boxes.filter((x) => suya(x, sel))
+    const bs = [...L.boxes, ...(L.enCajon ?? [])].filter((x) => suya(x, sel))
     if (bs.length) { const z = Math.min(...bs.map((x) => x.z)); return { ...junta(bs), z, d: Math.max(...bs.map((x) => x.z + x.d)) - z } }
     const n = b && (sel.t === 'espacio' || sel.t === 'parte') ? nodo(b, sel.cuerpo, sel.id) : undefined, z = n && zonaDe(hojas(b!, L), (sel as { cuerpo?: string }).cuerpo, n), c = d.cuerpos?.find((x) => x.id === (sel as { cuerpo?: string }).cuerpo)
     return z && { ...z, z: c?.z ?? 0, d: c?.d ?? D }
   }
-  const tablas = (L: DesignLayout) => L.boxes.filter((b) => b.ref?.part === 'repisa' || b.ref?.part === 'repisa_fija').length, tablas0 = tablas(L0), esRepisa = t.t === 'pieza' && /^repisa/.test(t.ref.part)
+  const tablas = (L: DesignLayout) => L.boxes.filter((b) => b.ref?.part === 'repisa' || b.ref?.part === 'repisa_fija').length, tablas0 = tablas(L0), esRepisa = (t.t === 'pieza' && /^repisa/.test(t.ref.part)) || mas.repisas > 0
   const altosEn = (L: DesignLayout, deja: (b: Box) => boolean) => { const m = new Map<string, number[]>(); for (const b of L.boxes) if (b.ref?.part === 'cajon' && deja(b)) m.set(b.ref.node!, [...(m.get(b.ref.node!) ?? []), b.h]); return m }
   const quedan0 = altosEn(L0, (b) => !suya(b, t)), mios0 = (() => { const n = 'id' in t ? t.id == null ? undefined : nodo(b0, cuerpo, t.id) : undefined; return L0.boxes.filter((b) => b.ref?.part === 'cajon' && (suya(b, t) || (n && t.t === 'espacio' && b.ref.node === n.id && b.ref.cuerpo === cuerpo))).map((b) => b.h) })()
   /** Los cajones que tuvieron que crecer para llenar su espacio: se dice, porque cambia el precio. */
@@ -178,9 +195,11 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
       const base = 'b' in q ? arma(s, q.b) : q.s, L = acomodoDe(base, cfg)
       if (L.faltas.length ? !(L0.faltas.length >= L.faltas.length) : !L.ok && L0.ok) { razon ||= ('porque' in q && q.porque?.()) || L.faltas[0]?.texto || 'Así no se puede armar.'; continue }
       const n = cuantasPiezas(base, L), caja = cajaDe(L, 'b' in q ? q.b : undefined, q.sel)
-      if (n.cajones !== cuenta0.cajones || n.puertas !== cuenta0.puertas || n.tubos !== cuenta0.tubos || n.repisas < cuenta0.repisas || (esRepisa && tablas(L) !== tablas0) || !caja) { razon ||= 'Ahí se perdería una pieza.'; continue }
-      if (!c.rango && !c.siempre && huella(L) === huella0) return { razon: IGUAL }
-      return { q: { id: c.id, label: c.label, caja, zonas: c.zonas, ...(c.adentro && { adentro: true as const }), ...(c.rango && { rango: c.rango }), base, avisos: [...(('avisos' in q && q.avisos) || []), ...crecen(L, q.sel)], sel: q.sel } }
+      const accs = accsTodos(base.design!).map((a) => a.k).sort(), falta = accs.join() === accs0.join() ? undefined : accs0.find((k, i) => accs[i] !== k)
+      if (falta) { razon ||= falta === 'cerradura' ? 'Atrás de una puerta no se alcanza la cerradura: quítala primero.' : `Ahí no cabe con ${(accDe(falta)?.nombre ?? 'un accesorio').toLowerCase()}: quítalo o muévelo primero.`; continue }
+      if (n.cajones !== cuenta0.cajones + mas.cajones || n.puertas !== cuenta0.puertas + mas.puertas || n.tubos !== cuenta0.tubos + mas.tubos || n.repisas < cuenta0.repisas + mas.repisas || (esRepisa && tablas(L) !== tablas0 + mas.repisas) || !caja) { razon ||= 'Ahí se perdería una pieza.'; continue }
+      if ((!c.rango || (t.t === 'pieza' && t.ref.part === 'accesorio' && !p && c.rango[1] - c.rango[0] < 10)) && !c.siempre && huella(L) === huella0) return { razon: IGUAL }
+      return { q: { id: c.id, label: c.label, caja, zonas: c.zonas, ...(c.adentro && { adentro: true as const }), ...(c.rango && { rango: c.rango }), ...(c.eje && { eje: c.eje }), base, avisos: [...(('avisos' in q && q.avisos) || []), ...crecen(L, q.sel)], sel: q.sel } }
     }
     return { razon }
   }
@@ -197,9 +216,23 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
     return [que, k >= 0 && `columna ${k + 1}`, varios && (h.cuerpo ? d.cuerpos!.find((c) => c.id === h.cuerpo)?.n ?? 'otra caja' : 'la principal'), h.adentro && 'atrás de la puerta'].filter(Boolean).join(' · ')
   }
   const clave = (h: Hoja, x: string | number) => `${h.cuerpo ?? ''}|${h.n.id}|${x}`
-  const pon = (h: Hoja, x: string | number, que: string, zonas: Zona[], intentos: Cand['intentos'], rango?: [number, number]) => { cands.push({ id: clave(h, x), label: donde(que, { cuerpo: h.cuerpo, id: h.n.id, adentro: h.adentro }), zonas, intentos, ...(h.adentro && { adentro: true }), ...(rango && rango[1] >= rango[0] && { rango }) }) }
+  const pon = (h: Hoja, x: string | number, que: string, zonas: Zona[], intentos: Cand['intentos'], rango?: [number, number], eje?: 'x') => { cands.push({ id: clave(h, x), label: donde(que, { cuerpo: h.cuerpo, id: h.n.id, adentro: h.adentro }), zonas, intentos, ...(h.adentro && { adentro: true }), ...(rango && rango[1] >= rango[0] && { rango, ...(eje && { eje }) }) }) }
   const noVa = (h: Hoja, razon: string) => pon(h, 'no', 'Aquí no', [h.r], [() => ({ no: razon })])
   const pisos = (r: Zona, de: number, a: number): Zona => ({ x: r.x, w: r.w, y: r.y + de, h: a - de })
+
+  /** Sin punto, y solo si algo estorba donde iría: las alturas que quedan, para dar con una libre. */
+  const busca = (n: Leaf, mete: (p?: Punto) => Queda, de: number, a: number) => (n.acc?.length ? pasos(0, a - de).map((v) => (p?: Punto): Queda => (p ? { no: '' } : mete({ y: de + v }))) : [])
+  /** Los accesorios de un espacio según de qué lado de esos cortes está cada uno (mm desde su esquina). */
+  const repartidos = (h: Hoja, cortes: number[], L: DesignLayout, eje: 'x' | 'y' = 'y'): Acc[][] => {
+    const out: Acc[][] = Array.from({ length: cortes.length + 1 }, () => [])
+    for (const a of h.n.acc ?? []) { const b = L.boxes.find((x) => x.ref?.part === 'accesorio' && x.ref.node === a.id && x.ref.cuerpo === h.cuerpo), v = b ? (eje === 'x' ? b.x + b.w / 2 - h.r.x : b.y + b.h / 2 - h.r.y) : 0; if (!enFrente(a)) out[cortes.filter((c) => v > c).length].push(a) }
+    return out
+  }
+  /** Los de los frentes van con sus cajones. */
+  const frentesAcc = (n: Leaf, x: Leaf) => (x.fill === 'cajones' ? (n.acc ?? []).filter(enFrente) : [])
+  const tubos = (n: number, id: string, pos: (number | null)[]): Leaf => con({ ...leaf(n < 2 ? 'tubo' : 'tubo2', n > 2 ? n : 0), id }, { pos })
+  /** Con todos los altos fijos y lugar de sobra, el de arriba lo llena: que se guarde así y no con un alto que ya no es. */
+  const afloja = (l: (number | null)[], hueco: number) => (l.length && !l.includes(null) && hueco - l.reduce<number>((a, x) => a + x! + 3, 0) > 40 ? [...l.slice(0, -1), null] : l)
 
   // ── Lo suelto: se corre hasta topar con lo que tiene junto, de un lado a otro y de abajo hacia arriba.
   if (t.t === 'cuerpo' || (t.t === 'pieza' && t.ref.part === 'libre')) {
@@ -287,7 +320,7 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
         const avisos = suelta ? ['Se soltaron sus medidas fijas para que cupiera.'] : []
         const hueco = '?'
         // El espacio que deja estrena id: el suyo se va con lo que lleva.
-        if (vacio(h.n)) return { b: en(en(vacia(b0, cuerpo, n.id, L0, e), cuerpo, n.id, () => leaf()), h.cuerpo, h.n.id, () => va), sel, avisos }
+        if (vacio(h.n)) return { b: en(en(vacia(b0, cuerpo, n.id, L0, e, true), cuerpo, n.id, () => leaf()), h.cuerpo, h.n.id, () => va), sel, avisos }
         return { b: en(en(en(b0, cuerpo, n.id, () => ({ ...leaf(), id: hueco })), h.cuerpo, h.n.id, () => va), cuerpo, hueco, () => segun(cabeId(limpia(h.n), cuerpo), yo.adentro)), sel, avisos }
       }
       pon(h, 'todo', vacio(h.n) ? 'Todo aquí' : 'Cambiar uno por otro', [zona(h)], [hace(false), hace(true)])
@@ -302,9 +335,13 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
   // ── Las puertas: se van a tapar otro espacio (o un grupo completo) y lo de atrás se queda en su lugar.
   if (t.t === 'pieza' && t.ref.part === 'puerta') {
     if (n0?.kind !== 'leaf' || !puertasDe(n0)) return fin('Esa puerta ya no está en el mueble.')
-    const k0 = puertasDe(n0), una = k0 < 2 || !!t.sola, deja = (n: Leaf): DNode => externos({ ...(n.dentro ?? leaf()), id: n.id }), hojasDe = (n: Leaf, k: number): Leaf => ({ ...n, fill: k < 2 ? 'puerta' : 'puertas', n: k > 2 ? k : 0 })
+    const k0 = puertasDe(n0), f0 = frentesDe(n0), deja = (n: Leaf): DNode => externos({ ...(n.dentro ?? leaf()), id: n.id })
     if (t.sola && n0.corrediza && k0 < 3) return fin('Las dos hojas corredizas van juntas: con una sola no se tapa el hueco.')
-    const { dentro: _d, ...hoja0 } = t.sola ? hojasDe(n0, 1) : n0, b1 = en(b0, cuerpo, id0, (x) => (t.sola && k0 > 1 ? hojasDe(x as Leaf, k0 - 1) : deja(x as Leaf))), L1 = acomodoDe(arma(s, b1), cfg), hs = hojas(b1, L1), quien = (c: string | undefined, id: string, i = 0): Toma => ({ ...pieza(c, id, 'puerta', i), ...(t.sola && { sola: true as const }) }) as Toma
+    const { dentro: _d, ...hoja0 } = t.sola ? conFrentes(n0, [f0[i0] ?? f0[0]]) : n0
+    return ramaPuerta(en(b0, cuerpo, id0, (x) => (t.sola && k0 > 1 ? conFrentes(x as Leaf, f0.filter((_, i) => i !== i0)) : deja(x as Leaf))), hoja0, { sola: !!t.sola })
+  }
+  function ramaPuerta(b1: Bosque, hoja0: Omit<Leaf, 'dentro'>, { sola }: { sola: boolean }): Cuenta {
+    const una = sola || puertasDe(hoja0 as Leaf) < 2, nuevas = frentesDe(hoja0 as Leaf), L1 = acomodoDe(arma(s, b1), cfg), hs = hojas(b1, L1), quien = (c: string | undefined, id: string, i = 0): Toma => ({ ...pieza(c, id, 'puerta', i), ...(sola && { sola: true as const }) }) as Toma
     const tapa = (n: DNode, con: Omit<Leaf, 'dentro'>): Leaf => ({ ...con, id: n.id, ...(!vacio(n) && { dentro: internos({ ...n, id: leaf().id }) }) })
     const anchas = (b: Bosque): string[] => { const w = Math.max(...acomodoDe(arma(s, b), cfg).boxes.filter((x) => x.ref?.part === 'puerta' && x.corre == null).map((x) => x.w), 0), w0 = Math.max(...L0.boxes.filter((x) => x.ref?.part === 'puerta').map((x) => x.w)); return w > 600 && w > w0 + 50 ? [`Queda una puerta de ${cm(w)} de ancho: es muy ancha.`] : [] }
     const ve = (n: DNode, c?: string, franjas: Zona[] = []) => {
@@ -314,16 +351,17 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
       const cd = (que: string, f: () => Queda, x = 'puertas', zs: Zona[] = [z]) => cands.push({ id: `${c ?? ''}|${n.id}|${x}`, label: donde(que, { cuerpo: c, id: n.id }), zonas: libre2(zs), intentos: [f] })
       if (n.kind === 'leaf' && puertasDe(n)) {
         if (propia) return
-        const { dentro, ...suyas } = n, igual = !n.corrediza === !hoja0.corrediza && !n.abatible === !hoja0.abatible && !n.vidrio === !hoja0.vidrio, k = puertasDe(n), media = una && !t.sola && igual
-        if (!t.sola) cd('Cambiar unas por otras', () => ({ b: en(en(b1, c, n.id, () => ({ ...hoja0, id: n.id, ...(dentro && { dentro }) })), cuerpo, id0, (x) => tapa(x, suyas)), sel: pieza(c, n.id, 'puerta') }), 'puertas', [media ? { ...z, w: z.w / 2 } : z])
+        const { dentro, ...suyas } = n, igual = !n.corrediza === !hoja0.corrediza && !n.abatible === !hoja0.abatible && !n.vidrio === !hoja0.vidrio, k = puertasDe(n), media = una && !sola && !nuevo && igual
+        if (nuevo && !una) cd('Aquí no', () => ({ no: 'Ahí ya hay puertas.' }))
+        else if (!sola && !nuevo) cd('Cambiar unas por otras', () => ({ b: en(en(b1, c, n.id, () => ({ ...hoja0, id: n.id, ...(dentro && { dentro }) })), cuerpo, id0, (x) => tapa(x, suyas)), sel: pieza(c, n.id, 'puerta') }), 'puertas', [media ? { ...z, w: z.w / 2 } : z])
         // Una sola hoja también cabe junto a las que ya hay.
-        if (una && (igual || t.sola)) cd('Una puerta más aquí', () => { if (!igual) return { no: 'Esas puertas abren de otra forma o son de otro material: no van juntas.' }; const b = en(b1, c, n.id, (x) => hojasDe(x as Leaf, k + 1)); return { b, sel: { ...pieza(c, n.id, 'puerta', k), sola: true }, avisos: anchas(b) } }, 'una', [media ? { ...z, x: z.x + z.w / 2, w: z.w / 2 } : z])
+        if (una && (igual || sola || nuevo)) cd('Una puerta más aquí', () => { if (!igual) return { no: 'Esas puertas abren de otra forma o son de otro material: no van juntas.' }; const b = en(b1, c, n.id, (x) => conFrentes(x as Leaf, [...frentesDe(x as Leaf), ...nuevas])); return { b, sel: { ...pieza(c, n.id, 'puerta', k), sola: true }, avisos: anchas(b) } }, 'una', [media ? { ...z, x: z.x + z.w / 2, w: z.w / 2 } : z])
         return
       }
       // El grupo completo se toca en una franja a la mitad (y donde estaba la puerta); cada espacio, en lo demás.
       const cabe = !propia && !conPuertas(n), fw = Math.min(300, z.w * 0.3), fh = Math.min(300, z.h * 0.3), franja: Zona | undefined = cabe && n.kind === 'split' ? (n.dir === 'col' ? { ...z, x: z.x + (z.w - fw) / 2, w: fw } : { ...z, y: z.y + (z.h - fh) / 2, h: fh }) : undefined
       const suyas2 = franja && n.kind === 'split' ? [franja, ...n.parts.filter(esPropia).flatMap((p) => recorta(zonaDe(hs, c, p) ?? franja, franja))] : [z]
-      if (cabe) cd(n.kind === 'split' ? 'Tapar todo el grupo' : 'Tapar este espacio', () => { if (hoja0.corrediza && t.sola) return { no: 'Una hoja corrediza sola no tapa: van de dos en dos.' }; const b = en(b1, c, n.id, (x) => tapa(x, hoja0)); return { b, sel: quien(c, n.id), avisos: t.sola ? anchas(b) : [] } }, 'puertas', suyas2)
+      if (cabe) cd(n.kind === 'split' ? 'Tapar todo el grupo' : 'Tapar este espacio', () => { if (hoja0.corrediza && sola) return { no: 'Una hoja corrediza sola no tapa: van de dos en dos.' }; const b = en(b1, c, n.id, (x) => tapa(x, hoja0)); return { b, sel: quien(c, n.id), avisos: sola || nuevo ? anchas(b) : [] } }, 'puertas', suyas2)
       if (n.kind === 'split') n.parts.forEach((p) => ve(p, c, franja ? [...franjas, franja] : franjas))
     }
     b1.forEach((r) => ve(r.root, r.cuerpo))
@@ -343,9 +381,10 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
       const quieta = (x: DNode, h: number): DNode => (x.kind === 'leaf' && x.fill === 'repisas' ? { ...x, pos: alturasRepisa(x, h, gruesoRepisa(x, e)).map(r1) } : x), une = (): DNode | undefined => {
         if (k >= 0) return k === i0 ? quieta(c, sz[i0 + 1]) : corre(quieta(a, sz[i0]), piso)
         if (a.kind !== 'leaf' || c.kind !== 'leaf') return undefined
-        if (a.fill === 'repisas' && c.fill === 'repisas' && !a.vidrio === !c.vidrio) { const p = [c, a].map((x, q) => (quieta(x, sz[i0 + 1 - q]) as Leaf).pos!); return { ...a, n: cuantos(a) + cuantos(c), pos: [...p[0], ...p[1].map((y) => r1(y! + piso))] } }
-        if (tubosDe(a) && tubosDe(c)) { const q = tubosDe(a) + tubosDe(c); return { ...leaf('tubo2', q > 2 ? q : 0), id: a.id, pos: [...alturasTubo(a, sz[i0]).map((y) => r1(y + piso)), ...alturasTubo(c, sz[i0 + 1]).map(r1)] } }
-        if (cajones(a) && cajones(c)) { const l = [...lista(c.altos, cuantos(c)), ...lista(a.altos, cuantos(a))]; if (!l.includes(null)) l[l.length - 1] = null; return con({ ...a, n: cuantos(a) + cuantos(c) }, { altos: l }) }
+        const juntos = [...(c.acc ?? []), ...subeAcc(a.acc ?? [], piso)]
+        if (a.fill === 'repisas' && c.fill === 'repisas' && !a.vidrio === !c.vidrio) { const p = [c, a].map((x, q) => (quieta(x, sz[i0 + 1 - q]) as Leaf).pos!); return { ...conAcc(a, juntos), n: cuantos(a) + cuantos(c), pos: [...p[0], ...p[1].map((y) => r1(y! + piso))] } }
+        if (tubosDe(a) && tubosDe(c)) { const q = tubosDe(a) + tubosDe(c); return { ...conAcc({ ...leaf('tubo2', q > 2 ? q : 0), id: a.id }, juntos), pos: [...alturasTubo(a, sz[i0]).map((y) => r1(y + piso)), ...alturasTubo(c, sz[i0 + 1]).map(r1)] } }
+        if (cajones(a) && cajones(c)) { const l = [...lista(c.altos, cuantos(c)), ...lista(a.altos, cuantos(a))]; if (!l.includes(null)) l[l.length - 1] = null; return conFrentes(a, [...frentesDe(c), ...frentesDe(a)].map((x, i) => ({ ...x, alto: l[i] }))) }
         return undefined
       }, x = une()
       if (!x) return fin('Esa tabla divide dos espacios con cosas distintas: arrástrala para subirla o bajarla.')
@@ -358,8 +397,11 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
     } else if (n0?.kind === 'leaf' && n0.fill === 'repisas') {
       const k = cuantos(n0), l = lista(n0.pos, k)
       vidrio = !!n0.vidrio; fija = l[i0]
-      b1 = k < 2 ? en(b0, cuerpo, id0, () => ({ ...leaf(), id: id0 })) : en(b0, cuerpo, id0, () => con({ ...n0, n: k - 1 }, { pos: l.filter((_, q) => q !== i0) }))
+      b1 = k < 2 ? en(b0, cuerpo, id0, () => conLoDe(n0, { ...leaf(), id: id0 })) : en(b0, cuerpo, id0, () => con({ ...n0, n: k - 1 }, { pos: l.filter((_, q) => q !== i0) }))
     } else return fin(NOMBRE_NO)
+    return ramaRepisa(b1, { vidrio, fija, dice })
+  }
+  function ramaRepisa(b1: Bosque, { vidrio, fija, dice }: { vidrio: boolean; fija: number | null; dice: string[] }): Cuenta {
     const g = vidrio ? gruesoRepisa({ ...leaf(), vidrio }, e) : e, L1 = acomodoDe(arma(s, b1), cfg)
     for (const h of hojas(b1, L1)) {
       const { n, r } = h
@@ -385,8 +427,8 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
         // Las que no tienen medida se corren para dejarla: solo topa con las fijas y con lo que ocupan las que quedan en medio.
         const pos = lista(n.pos, hay), a = pos.slice(0, j).reduce<number>((q, p, i) => (p != null ? i : q), -1), k = pos.findIndex((p, q) => q >= j && p != null), c = k < 0 ? hay : k, m = g + 1
         const min = Math.ceil(Math.min(j ? ys[j - 1] + g : 0, (a < 0 ? 0 : pos[a]! + g) + (j - 1 - a) * m)), max = Math.floor(Math.max((ys[j] ?? r.h) - g, (k < 0 ? r.h : pos[k]!) - g - (c - j) * m))
-        const mete = (p?: Punto): Queda => { const y = p?.y != null ? Math.max(min, Math.min(max, Math.round((p.y - r.y) / 10) * 10)) : fija != null && fija >= min && fija <= max ? fija : null; return { b: en(b1, h.cuerpo, n.id, () => ({ ...con({ ...leaf('repisas', hay + 1), id: n.id }, { pos: [...pos.slice(0, j), y, ...pos.slice(j)] }), ...(vidrio && { vidrio: true as const }) })), sel: pieza(h.cuerpo, n.id, 'repisa', j), avisos: dice } }
-        pon(h, j, hay ? `Repisa ${j + 1} de ${hay + 1}` : 'Repisa aquí', [pisos(r, j ? ys[j - 1] : 0, ys[j] ?? r.h)], [mete], [r.y + min, r.y + max])
+        const mete = (p?: Punto): Queda => { const y = p?.y != null ? Math.max(min, Math.min(max, Math.round((p.y - r.y) / 10) * 10)) : fija != null && fija >= min && fija <= max ? fija : null; return { b: en(b1, h.cuerpo, n.id, () => conLoDe(n, { ...con({ ...leaf('repisas', hay + 1), id: n.id }, { pos: [...pos.slice(0, j), y, ...pos.slice(j)] }), ...(vidrio && { vidrio: true as const }) })), sel: pieza(h.cuerpo, n.id, 'repisa', j), avisos: dice } }
+        pon(h, j, hay ? `Repisa ${j + 1} de ${hay + 1}` : 'Repisa aquí', [pisos(r, j ? ys[j - 1] : 0, ys[j] ?? r.h)], [mete, ...busca(n, mete, r.y + min, r.y + max)], [r.y + min, r.y + max])
       }
     }
     return fin()
@@ -395,13 +437,22 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
   // ── Un tubo: a otra altura, a un espacio abierto, con otros tubos o entre dos repisas.
   if (t.t === 'pieza' && t.ref.part === 'tubo') {
     if (n0?.kind !== 'leaf' || !tubosDe(n0)) return fin('Ese tubo ya no está en el mueble.')
-    const k = tubosDe(n0), l = lista(n0.pos, k), fija = l[i0], tubos = (n: number, id: string, pos: (number | null)[]): Leaf => con({ ...leaf(n < 2 ? 'tubo' : 'tubo2', n > 2 ? n : 0), id }, { pos })
-    const b1 = k < 2 ? vacia(b0, cuerpo, id0, L0, e) : en(b0, cuerpo, id0, () => tubos(k - 1, id0, l.filter((_, q) => q !== i0))), L1 = acomodoDe(arma(s, b1), cfg)
+    const k = tubosDe(n0), l = lista(n0.pos, k), fija = l[i0]
+    return ramaTubo(k < 2 ? vacia(b0, cuerpo, id0, L0, e) : en(b0, cuerpo, id0, () => conLoDe(n0, tubos(k - 1, id0, l.filter((_, q) => q !== i0)))), fija)
+  }
+  function ramaTubo(b1: Bosque, fija: number | null, q = 1): Cuenta {
+    const L1 = acomodoDe(arma(s, b1), cfg)
     for (const h of hojas(b1, L1)) {
       const { n, r } = h
       if (puertasDe(n)) continue
       if (n.fill === 'cajones') { noVa(h, 'Ahí van cajones: pon el tubo en otro espacio.'); continue }
       if (r.h < 120) { noVa(h, `En ${cm(r.h)} de alto no cabe el tubo.`); continue }
+      if (q > 1) {
+        if (n.fill === 'repisas' || tubosDe(n)) { noVa(h, n.fill === 'repisas' ? 'Ahí van repisas: pon el doble tubo en un espacio abierto.' : 'Ahí ya hay tubo: agrega solo otro tubo.'); continue }
+        if (r.h < 1800) { noVa(h, `El doble tubo necesita 1.80 m de alto y hay ${cm(r.h)}.`); continue }
+        pon(h, 'doble', 'Doble tubo aquí', [r], [() => ({ b: en(b1, h.cuerpo, n.id, () => conLoDe(n, tubos(2, n.id, []))), sel: pieza(h.cuerpo, n.id, 'tubo') })])
+        continue
+      }
       if (n.fill === 'repisas') {
         if (n.vidrio) { noVa(h, 'El tubo no va entre repisas de vidrio.'); continue }
         const q = cuantos(n), ys = alturasRepisa(n, r.h, e)
@@ -409,7 +460,7 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
           const y0 = j ? ys[j - 1] + e : 0, y1 = ys[j] ?? r.h, pos = lista(n.pos, q), x = leaf('tubo')
           // Las dos repisas de junto quedan fijas y el tubo va en medio.
           const otras = (de: number, a: number, dy: number, id: string): Leaf => (a > de ? con({ ...leaf('repisas', a - de), id }, { pos: pos.slice(de, a).map((p) => (p == null ? null : r1(p - dy))) }) : { ...leaf(), id })
-          const partes: DNode[] = [...(j < q ? [otras(j + 1, q, y1 + e, n.id)] : []), x, ...(j ? [otras(0, j - 1, 0, j < q ? leaf().id : n.id)] : [])], sizes = [...(j < q ? [null] : []), j < q ? r1(y1 - y0) : null, ...(j ? [r1(ys[j - 1])] : [])]
+          const de = repartidos(h, [y0, y1], L1), partes: DNode[] = [...(j < q ? [conAcc(otras(j + 1, q, y1 + e, n.id), subeAcc(de[2], -y1 - e))] : []), conAcc(x, subeAcc(de[1], -y0)), ...(j ? [conAcc(otras(0, j - 1, 0, j < q ? leaf().id : n.id), de[0])] : [])], sizes = [...(j < q ? [null] : []), j < q ? r1(y1 - y0) : null, ...(j ? [r1(ys[j - 1])] : [])]
           pon(h, j, j === 0 ? 'Abajo de las repisas' : j === q ? 'Arriba de las repisas' : 'Entre repisas', [pisos(r, y0, y1)], [() => (y1 - y0 < 200 ? { no: `Entre repisas quedan ${cm(y1 - y0)}: no hay lugar para colgar.` } : { b: en(b1, h.cuerpo, n.id, () => ({ ...split('row', partes, sizes), hecho: { id: x.id, tablas: true } })), sel: pieza(h.cuerpo, x.id, 'tubo') })])
         }
         continue
@@ -417,8 +468,8 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
       const hay = tubosDe(n), ys = alturasTubo(n, r.h), pos = lista(n.pos, hay)
       for (let j = 0; j <= hay; j++) {
         const max = Math.floor((j ? ys[j - 1] : r.h) - ALTO_TUBO), min = Math.ceil(ys[j] == null ? 0 : ys[j] + ALTO_TUBO)
-        const mete = (p?: Punto): Queda => { const y = p?.y != null ? Math.max(min, Math.min(max, Math.round((p.y - r.y) / 10) * 10)) : fija != null && fija >= min && fija <= max ? fija : null; return { b: en(b1, h.cuerpo, n.id, () => tubos(hay + 1, n.id, [...pos.slice(0, j), y, ...pos.slice(j)])), sel: pieza(h.cuerpo, n.id, 'tubo', j) } }
-        pon(h, j, hay ? `Tubo ${j + 1} de ${hay + 1}` : 'Tubo aquí', [pisos(r, ys[j] ?? 0, j ? ys[j - 1] : r.h)], [mete], [r.y + min, r.y + max])
+        const mete = (p?: Punto): Queda => { const y = p?.y != null ? Math.max(min, Math.min(max, Math.round((p.y - r.y) / 10) * 10)) : fija != null && fija >= min && fija <= max ? fija : null; return { b: en(b1, h.cuerpo, n.id, () => conLoDe(n, tubos(hay + 1, n.id, [...pos.slice(0, j), y, ...pos.slice(j)]))), sel: pieza(h.cuerpo, n.id, 'tubo', j) } }
+        pon(h, j, hay ? `Tubo ${j + 1} de ${hay + 1}` : 'Tubo aquí', [pisos(r, ys[j] ?? 0, j ? ys[j - 1] : r.h)], [mete, ...busca(n, mete, r.y + min, r.y + max)], [r.y + min, r.y + max])
       }
     }
     return fin()
@@ -431,24 +482,27 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
     const k0 = cuantos(n0), l0 = lista(n0.altos, k0), uno = todos ? undefined : frentes.find((x) => (x.ref!.i ?? 0) === i0)
     if (!todos && !uno) return fin('Ese cajón ya no está en el mueble.')
     const alto = todos ? junta(frentes).h : uno!.h, solo = todos || k0 < 2, q = todos ? k0 : 1, cada = Math.max(...(todos ? frentes : [uno!]).map((x) => x.h))
-    /** Con todos los altos fijos y lugar de sobra, el de arriba lo llena: que se guarde así y no con un alto que ya no es. */
-    const afloja = (l: (number | null)[], hueco: number) => (l.length && !l.includes(null) && hueco - l.reduce<number>((a, x) => a + x! + 3, 0) > 40 ? [...l.slice(0, -1), null] : l)
     // Lo que se lleva: su alto si estaba fijo, para volver a ponérselo en otro grupo.
-    const X = (): Leaf => con({ ...leaf('cajones', q) }, { altos: todos ? l0 : [l0[i0]] })
-    let b1 = solo ? vacia(b0, cuerpo, id0, L0, e) : en(b0, cuerpo, id0, () => con({ ...n0, n: k0 - 1 }, { altos: l0.filter((_, j) => j !== i0) }))
+    const f0 = frentesDe(n0), lleva = todos ? f0 : [f0[i0]], X = (): Leaf => conFrentes(leaf('cajones', q), lleva)
+    let b1 = solo ? vacia(b0, cuerpo, id0, L0, e) : en(b0, cuerpo, id0, () => conFrentes(n0, f0.filter((_, j) => j !== i0)))
     if (!solo) b1 = estiraHecho(b1, cuerpo, id0, -(alto + 3)) ?? en(b1, cuerpo, id0, (x) => con(x as Leaf, { altos: afloja(lista((x as Leaf).altos, k0 - 1), hojas(b0, L0).find((h) => h.cuerpo === cuerpo && h.n.id === id0)!.r.h) }))
-    const L1 = acomodoDe(arma(s, b1), cfg), hs = hojas(b1, L1), sel = (h: Hoja, id: string, i = 0): Toma => (todos ? { t: esp ? 'espacio' : 'cajones', id, ...conCuerpo(h.cuerpo) } : pieza(h.cuerpo, id, 'cajon', i)), que = todos && q > 1 ? 'Los cajones' : 'El cajón'
+    return ramaCajon(b1, X, { q, alto, cada, todos, fijos: lleva.map((x) => x.alto), propio: { l: l0.filter((_, j) => j !== i0) }, sel: esp ? 'espacio' : 'cajones', ...(todos && { mas: () => cambiaCon(n0, (h) => (esp ? !vacio(h.n) : h.n.fill === 'cajones'), esp ? undefined : (h) => pisos(h.r, h.r.h / 3, (h.r.h * 2) / 3)) }) })
+  }
+  /** `fijos`: el alto de cada uno si lo tenía fijo. `propio`: los altos de los que se quedan en su mismo espacio, para regresar a él. */
+  function ramaCajon(b1: Bosque, X: () => Leaf, { q, alto, cada, todos, fijos: fijos0, propio, sel: que0, mas: otras }: { q: number; alto: number; cada: number; todos: boolean; fijos: (number | null)[]; propio?: { l: (number | null)[] }; sel: 'cajones' | 'espacio'; /** Lo demás que se ofrece. */ mas?: () => void }): Cuenta {
+    const suyos = frentesDe(X()), junta2 = (n: Leaf, j: number, altos: (number | null)[]): Leaf => { const f = frentesDe(n); return conFrentes(n, [...f.slice(0, j), ...suyos, ...f.slice(j)].map((x, i) => ({ ...x, alto: altos[i] ?? null }))) }
+    const L1 = acomodoDe(arma(s, b1), cfg), hs = hojas(b1, L1), sel = (h: Hoja, id: string, i = 0): Toma => (todos ? { t: que0, id, ...conCuerpo(h.cuerpo) } : pieza(h.cuerpo, id, 'cajon', i)), que = todos && q > 1 ? 'Los cajones' : 'El cajón'
     /** Parte el espacio para ellos: del alto que traen (`H`, su frente) y lo demás sigue como estaba. `j` = cuántas repisas quedan abajo; en lo abierto y con tubo, 0 = abajo y 1 = arriba. */
     const parte = (h: Hoja, j: number, H: number) => (): Queda => {
       const x = segun(X(), h.adentro) as Leaf, { n, r } = h, reps = n.fill === 'repisas' ? cuantos(n) : 0, medio = reps > 0 && j > 0 && j < reps, arriba = reps ? j === reps : j === 1
-      const pos = lista(n.pos, reps), arma1 = (a: number): DNode | string => {
+      const pos = lista(n.pos, reps), ysR = medio ? alturasRepisa(n, r.h, gruesoRepisa(n, e)) : [], de = medio ? repartidos(h, [(ysR[j - 1] + ysR[j]) / 2], L1) : [], arma1 = (a: number): DNode | string => {
         const resto = r.h - a - (medio ? 2 : 1) * e
         if (resto < (tubosDe(n) ? 200 : medio ? 2 * ESPACIO_MIN : ESPACIO_MIN)) return tubosDe(n) ? `Con ${que.toLowerCase()} ya no queda lugar para colgar en el tubo.` : `${que} de ${cm(H)} no ${todos && q > 1 ? 'caben' : 'cabe'}: ese espacio mide ${cm(r.h)} de alto.`
         const hecho = { id: x.id }
         if (!medio) return { ...split('row', arriba ? [x, n] : [corre(n, -(a + e)), x], arriba ? [a, null] : [null, a]), hecho }
         // Entre dos repisas: lo que queda se parte según cuántas van abajo y cuántas arriba, sin mover las que tienen su altura fija.
         const g = gruesoRepisa(n, e), min = pos[j - 1] != null ? pos[j - 1]! + g : 0, max = pos[j] != null ? pos[j]! - a - 2 * e : Infinity, abajo = Math.round(Math.max(min, Math.min(max, (resto * (j + 1)) / (reps + 2))))
-        return { ...split('row', [con({ ...n, n: reps - j }, { pos: pos.slice(j).map((p) => (p == null ? null : r1(p - abajo - a - 2 * e))) }), x, con({ ...n, id: leaf().id, n: j }, { pos: pos.slice(0, j) })], [null, a, abajo]), hecho }
+        return { ...split('row', [con({ ...conAcc(n, subeAcc(de[1], -abajo - a - 2 * e)), n: reps - j }, { pos: pos.slice(j).map((p) => (p == null ? null : r1(p - abajo - a - 2 * e))) }), x, con({ ...conAcc(n, de[0]), id: leaf().id, n: j }, { pos: pos.slice(0, j) })], [null, a, abajo]), hecho }
       }
       const pone = (nd: DNode) => en(b1, h.cuerpo, n.id, () => nd)
       // Lo que tapa el frente depende de qué tiene arriba y abajo: se arma una vez, se mide y se corrige.
@@ -462,25 +516,25 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
     const lleno = (h: Hoja, suelta = false) => (): Queda => (suelta && !X().altos ? { no: '' } : { b: en(b1, h.cuerpo, h.n.id, () => ({ ...(segun(suelta ? con(X(), {}) : con(X(), { altos: afloja(lista(X().altos, q), h.r.h) }), h.adentro) as Leaf), id: h.n.id })), sel: sel(h, h.n.id), avisos: suelta ? ['Se soltaron sus medidas fijas para que cupiera.'] : [] })
     const menos = todos ? [] : [200, 150].filter((x) => x < alto - 5)
     for (const h of hs) {
-      const { n, r } = h, propio = h.cuerpo === cuerpo && n.id === id0
-      if (puertasDe(n) || (esp && !vacio(n))) continue
+      const { n, r } = h, suyo = !!propio && h.cuerpo === cuerpo && n.id === id0
+      if (puertasDe(n) || (que0 === 'espacio' && todos && !vacio(n))) continue
       if (n.fill === 'cajones') {
         if (todos) {
           // Con los de otro grupo se juntan arriba o abajo de ellos; en medio, se cambian unos por otros.
           const k = cuantos(n), l = lista(n.altos, k), crece = !!estiraHecho(b1, h.cuerpo, n.id, 0), mete = (abajo: boolean, fijos: boolean, mas: boolean) => (): Queda => {
-            const m = fijos ? l0 : l0.map(() => null), altos = abajo ? [...m, ...l] : [...l, ...m], b = en(b1, h.cuerpo, n.id, () => con({ ...n, n: k + q }, { altos: mas ? altos : afloja(altos, r.h) }))
-            return { b: mas ? estiraHecho(b, h.cuerpo, n.id, alto + 3)! : b, sel: sel(h, n.id), avisos: [`Quedan ${k + q} cajones juntos.`, ...(fijos || !l0.some((v) => v != null) ? [] : ['Se soltaron sus medidas fijas para que cupiera.'])] }
+            const m = fijos ? fijos0 : fijos0.map(() => null), altos = abajo ? [...m, ...l] : [...l, ...m], b = en(b1, h.cuerpo, n.id, () => junta2(n, abajo ? 0 : k, mas ? altos : afloja(altos, r.h)))
+            return { b: mas ? estiraHecho(b, h.cuerpo, n.id, alto + 3)! : b, sel: sel(h, n.id), avisos: [`Quedan ${k + q} cajones juntos.`, ...(fijos || !fijos0.some((v) => v != null) ? [] : ['Se soltaron sus medidas fijas para que cupiera.'])] }
           }
           for (const abajo of [true, false]) pon(h, abajo ? 'junto0' : 'junto1', abajo ? 'Juntarlos, abajo de estos' : 'Juntarlos, arriba de estos', [abajo ? pisos(r, 0, r.h / 3) : pisos(r, (r.h * 2) / 3, r.h)], [...(crece ? [mete(abajo, true, true)] : []), mete(abajo, true, false), mete(abajo, false, false)])
           continue
         }
-        const k = cuantos(n), l = propio ? l0.filter((_, j) => j !== i0) : lista(n.altos, k), nuevos = L1.boxes.filter((x) => x.ref?.part === 'cajon' && x.ref.node === n.id && x.ref.cuerpo === h.cuerpo), medio = nuevos.reduce((a, x) => a + x.h, 0) / k, p = padre(b1, h.cuerpo, n.id), crece = !!estiraHecho(b1, h.cuerpo, n.id, 0)
+        const k = cuantos(n), l = suyo ? propio.l : lista(n.altos, k), nuevos = L1.boxes.filter((x) => x.ref?.part === 'cajon' && x.ref.node === n.id && x.ref.cuerpo === h.cuerpo), medio = nuevos.reduce((a, x) => a + x.h, 0) / k, p = padre(b1, h.cuerpo, n.id), crece = !!estiraHecho(b1, h.cuerpo, n.id, 0)
         const mete = (j: number, v: number | null, mas: number) => (): Queda => {
-          const b = en(b1, h.cuerpo, n.id, () => con({ ...n, n: k + 1 }, { altos: mas ? [...l.slice(0, j), v, ...l.slice(j)] : afloja([...l.slice(0, j), v, ...l.slice(j)], r.h) }))
-          return { b: mas ? estiraHecho(b, h.cuerpo, n.id, mas)! : b, sel: sel(h, n.id, j), avisos: v == null && l0[i0] != null ? ['Se soltó su alto fijo para que cupiera.'] : [] }
+          const b = en(b1, h.cuerpo, n.id, () => junta2(n, j, mas ? [...l.slice(0, j), v, ...l.slice(j)] : afloja([...l.slice(0, j), v, ...l.slice(j)], r.h)))
+          return { b: mas ? estiraHecho(b, h.cuerpo, n.id, mas)! : b, sel: sel(h, n.id, j), avisos: v == null && fijos0[0] != null ? ['Se soltó su alto fijo para que cupiera.'] : [] }
         }
         for (let j = 0; j <= k; j++) {
-          const v = l0[i0], zonas = [pisos(r, (r.h * j) / (k + 1), (r.h * (j + 1)) / (k + 1))]
+          const v = fijos0[0], zonas = [pisos(r, (r.h * j) / (k + 1), (r.h * (j + 1)) / (k + 1))]
           // Lo vacío que quedó junto a ellos es su lugar para crecer: soltarlo ahí es ponerlo en el grupo.
           if (crece) { const i = p!.parts.findIndex((x) => x.id === n.id), junto = j === k ? p!.parts[i - 1] : j === 0 ? p!.parts[i + 1] : undefined, z = junto && vacio(junto) && hs.find((x) => x.cuerpo === h.cuerpo && x.n.id === junto.id)?.r; if (z) zonas.push(j ? pisos(z, 0, z.h / 2) : pisos(z, z.h / 2, z.h)) }
           pon(h, j, `Cajón ${j + 1} de ${k + 1}`, zonas, [...(crece ? [mete(j, v ?? (Math.abs(alto - medio) > 1 ? r1(alto) : null), alto + 3)] : []), mete(j, v, 0), ...(v != null ? [mete(j, null, 0)] : [])])
@@ -491,7 +545,7 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
       if (!reps && !tubosDe(n)) {
         const cabe = r.h - alto >= 100, vec = padre(b1, h.cuerpo, n.id), i = vec?.parts.findIndex((x) => x.id === n.id) ?? -1, de = (k: number) => !todos && vec?.dir === 'row' && !!vec.hecho && vec.parts[k]?.id === vec.hecho.id && (vec.parts[k] as Leaf).fill === 'cajones'
         if (!cabe) { pon(h, 'todo', 'Todo este espacio', [r], [lleno(h), lleno(h, true)]); continue }
-        const l = X().altos ?? [], llena = (todos || propio || r.h <= 600) && !muyAlto((r.h - l.reduce<number>((a, x) => a + (x ?? 0), 0)) / Math.max(1, q - l.filter((x) => x != null).length), cada), corte = llena ? r.h / 3 : r.h / 2
+        const l = X().altos ?? [], llena = (todos || suyo || r.h <= 600) && !muyAlto((r.h - l.reduce<number>((a, x) => a + (x ?? 0), 0)) / Math.max(1, q - l.filter((x) => x != null).length), cada), corte = llena ? r.h / 3 : r.h / 2
         if (!de(i + 1)) pon(h, 0, 'Abajo', [pisos(r, 0, corte)], [parte(h, 0, alto)])
         if (!de(i - 1)) pon(h, 1, 'Arriba', [pisos(r, r.h - corte, r.h)], [parte(h, 1, alto)])
         if (llena) pon(h, 'todo', 'Todo este espacio', [pisos(r, corte, r.h - corte)], [lleno(h), lleno(h, true)])
@@ -500,8 +554,146 @@ function calcula(s: BaseState, t: Toma, holg?: Holgura): Cuenta {
       const ys = reps ? alturasRepisa(n, r.h, gruesoRepisa(n, e)) : [r.h / 2], ult = reps || 1
       for (let j = 0; j <= ult; j++) pon(h, j, j === 0 ? 'Abajo' : j === ult ? 'Arriba' : 'Entre repisas', [pisos(r, j ? ys[j - 1] : 0, ys[j] ?? r.h)], [alto, ...menos].map((H) => parte(h, j, H)))
     }
-    if (todos) cambiaCon(n0, (h) => (esp ? !vacio(h.n) : h.n.fill === 'cajones'), esp ? undefined : (h) => pisos(h.r, h.r.h / 3, (h.r.h * 2) / 3))
+    otras?.()
     return fin()
+  }
+
+  // ── Una pared nueva: parte el espacio donde está el dedo. Va anidada ahí, así nada más se mueve.
+  function ramaPared(b1: Bosque, dir: 'col' | 'row'): Cuenta {
+    const L1 = acomodoDe(arma(s, b1), cfg), col = dir === 'col'
+    for (const h of hojas(b1, L1)) {
+      const { n, r } = h, largo = col ? r.w : r.h, de = col ? r.x : r.y
+      if (puertasDe(n)) continue
+      if (!col && n.fill === 'cajones') { noVa(h, 'Ahí van cajones: pon la pared en otro espacio.'); continue }
+      if (largo < 2 * ESPACIO_MIN + e) { noVa(h, `En ${cm(largo)} no caben dos espacios.`); continue }
+      const rango: [number, number] = [de + ESPACIO_MIN, de + largo - ESPACIO_MIN - e], reps = n.fill === 'repisas' ? cuantos(n) : 0
+      /** `a` = lo que mide el lado izquierdo (o el de abajo). Lo que hay se queda en el lado más grande; con `cada`, los accesorios se quedan del lado donde están. */
+      const parte = (otro: boolean, cada: boolean) => (p?: Punto): Queda => {
+        const v = col ? p?.x : p?.y, a = r1((v == null ? de + (largo - e) / 2 : Math.max(rango[0], Math.min(rango[1], Math.round(v / 10) * 10))) - de), c = r1(largo - e - a), menor = a >= c !== otro, sube = a + e
+        // Lo que tenía su altura y ahí ya no cabe se vuelve a acomodar solo.
+        const pone = (x: Leaf, dy: number, alto: number): Leaf => (col ? x : con(x, { pos: lista(x.pos, x.pos?.length ?? 0).map((q) => (q == null || q - dy < 0 || q - dy > alto - ALTO_TUBO ? null : r1(q - dy))) }))
+        const mueve2 = (l: Acc[], dif: number) => (col ? l.map((q) => (q.x != null && !enFrente(q) ? { ...q, x: Math.max(0, r1(q.x - dif)) } : q)) : subeAcc(l, -dif))
+        const [ac0, ac1] = cada ? repartidos(h, [a + e / 2], L1, col ? 'x' : 'y') : menor ? [n.acc ?? [], []] : [[], n.acc ?? []]
+        let x0: Leaf, x1: Leaf
+        if (!col && reps) {
+          const ys = alturasRepisa(n, r.h, gruesoRepisa(n, e)), k = ys.filter((y) => y + gruesoRepisa(n, e) / 2 < a + e / 2).length, pos = lista(n.pos, reps), hoja = (i: number, j: number, dy: number, alto: number): Leaf => (j > i ? pone(con({ ...conAcc(n, []), n: j - i }, { pos: pos.slice(i, j) }), dy, alto) : leaf())
+          x0 = hoja(0, k, 0, a); x1 = hoja(k, reps, sube, c)
+          // El espacio de siempre es el más grande de los que llevan repisas.
+          const suyo0 = k > 0 && (k === reps || a >= c)
+          x0 = { ...x0, id: suyo0 ? n.id : leaf().id }; x1 = { ...x1, id: suyo0 ? leaf().id : n.id }
+        } else { const lleno = conAcc(n, []); x0 = menor ? pone(lleno, 0, a) : leaf(); x1 = menor ? leaf() : pone(lleno, sube, c) }
+        const izq = conAcc(x0, [...frentesAcc(n, x0), ...mueve2(ac0, 0)]), der = conAcc(x1, [...frentesAcc(n, x1), ...mueve2(ac1, sube)]), x = col ? split('col', [izq, der], [a, null]) : split('row', [der, izq], [c, null])
+        return { b: en(b1, h.cuerpo, n.id, () => x), sel: pieza(h.cuerpo, x.id, col ? 'division' : 'repisa_fija') }
+      }
+      // Con accesorios, primero cada quien de su lado; si así no cabe, todo junto del más grande y luego del otro.
+      const sueltos = n.acc?.some((a) => !enFrente(a))
+      pon(h, 'pared', col ? 'Pared aquí' : 'Pared acostada aquí', [r], [...(sueltos ? [parte(false, true)] : []), parte(false, false), ...(vacio(n) ? [] : [parte(true, false)])], rango, col ? 'x' : undefined)
+    }
+    return fin()
+  }
+
+  // ── Un accesorio, nuevo o de los que ya lleva: cada lugar donde puede ir según qué es.
+  function ramaAcc(b1: Bosque, a: Acc, it: AccItem): Cuenta {
+    const L1 = acomodoDe(arma(s, b1), cfg), pide = pideAcc(a, it), sel = (c?: string): Toma => pieza(c, a.id, 'accesorio'), nom = it.nombre
+    if (it.va === 'cubierta') {
+      if (!d.cubierta) return fin(`${nom} necesita cubierta: agrégala primero.`)
+      const tapa = L0.boxes.find((x) => x.ref?.part === 'cubierta')!, tina = it.rol === 'tarja', techo = tina && !d.sinCaja && !d.arriba && d.cubierta.mat !== 'tablero', otros = (d.acc ?? []).filter((x) => x.id !== a.id), x0 = tina && !d.sinCaja ? e : 0, W = s.values.ancho, lx = Math.max(0, W - 2 * x0 - pide.w)
+      const mete = (v?: number) => (p?: Punto): Queda => (v != null && p ? { no: '' } : { s: { ...s, design: { ...d, v: 2, ...(techo && { arriba: 'amarres' as const }), acc: [...otros, { ...a, ...((p?.x ?? v) != null && { x: p?.x != null ? cerca(p.x - x0, 0, lx) : v }) }] } }, sel: sel(), avisos: techo ? ['El techo se cambió por dos amarres para que quepa la tarja.'] : [] })
+      cands.push({ id: '|cubierta', label: 'En la cubierta', zonas: [{ x: 0, y: Math.max(0, tapa.y - 100), w: W, h: 160 }], intentos: [mete(), ...pasos(0, lx).map(mete)], rango: [x0, x0 + lx], eje: 'x' })
+      return fin()
+    }
+    const mete = (h: Hoja, m: Partial<Acc>) => en(b1, h.cuerpo, h.n.id, (n) => (n.kind === 'leaf' ? { ...n, acc: [...(n.acc ?? []), { ...a, ...m }] } : n))
+    for (const h of hojas(b1, L1)) {
+      const { n, r } = h, k = frentesDe(n), tipo = n.fill === 'cajones' ? 'cajon' as const : puertasDe(n) ? 'puerta' as const : undefined
+      if (it.va === 'cajon' || it.va === 'frente') {
+        if (!tipo || !(it.va === 'cajon' ? tipo === 'cajon' : it.en?.includes(tipo))) continue
+        for (const [i, f] of k.entries()) {
+          const b = L1.boxes.find((x) => x.ref?.part === tipo && x.ref.node === n.id && x.ref.cuerpo === h.cuerpo && (x.ref.i ?? 0) === i)
+          if (!b) continue
+          const donde1 = `${tipo === 'cajon' ? 'Cajón' : 'Puerta'}${k.length > 1 ? ` ${i + 1} de ${k.length}` : ''}`, zona = [{ x: b.x, y: b.y, w: b.w, h: b.h }], va = i ? { i } : {}
+          if (it.va === 'cajon') { pon(h, `cajon${i}`, donde1, zona, [() => (f.acc.some((x) => accDe(x.k)?.va === 'cajon') ? { no: 'Ese cajón ya lleva uno.' } : { b: mete(h, va), sel: sel(h.cuerpo) })]); continue }
+          const y0 = it.cara === 'dentro' ? Math.max(b.y, r.y) : b.y, y1 = it.cara === 'dentro' ? Math.min(b.y + b.h, r.y + r.h) : b.y + b.h, c = cajaAcc(a, it, { x: b.x, y: y0, z: 0, w: b.w, h: y1 - y0, d: 9999 }), ly = Math.max(0, y1 - y0 - ('no' in c ? pide.h : c.h))
+          const pone = (v?: number) => (p?: Punto): Queda => (v != null && p ? { no: '' } : { b: mete(h, { ...va, ...((p?.y ?? v) != null && { y: p?.y != null ? cerca(p.y - y0, 0, ly) : v }) }), sel: sel(h.cuerpo) })
+          pon(h, `frente${i}`, donde1, zona, [pone(), ...(it.cara === 'dentro' || f.acc.length ? pasos(0, ly).reverse().map(pone) : [])], [y0, y0 + ly])
+        }
+        continue
+      }
+      if (tipo === 'puerta') continue
+      if (tipo === 'cajon') { noVa(h, 'Ahí van cajones: ponlo en otro espacio.'); continue }
+      if (it.va === 'llena') {
+        if (!vacio(n)) { noVa(h, `${nom} usa todo el espacio: ponlo en uno vacío.`); continue }
+        const tope = typeof it.h === 'number' ? it.h : it.h.max, H = Math.max(pide.h, Math.min(tope, a.h ?? tope)), todo = (): Queda => ({ b: mete(h, {}), sel: sel(h.cuerpo) })
+        if (r.h - H - e < ESPACIO_MIN) { pon(h, 'todo', 'Todo este espacio', [r], [todo]); continue }
+        // Más alto que él: se parte, y si se va se vuelve a juntar.
+        const parte = (arriba: boolean) => (): Queda => { const x: Leaf = { ...leaf(), acc: [a] }; return { b: en(b1, h.cuerpo, n.id, () => ({ ...split('row', arriba ? [x, n] : [n, x], arriba ? [H, null] : [null, H]), hecho: { id: x.id } })), sel: sel(h.cuerpo) } }
+        pon(h, 0, 'Abajo', [pisos(r, 0, r.h / 2)], [parte(false)])
+        pon(h, 1, 'Arriba', [pisos(r, r.h / 2, r.h)], [parte(true)])
+        continue
+      }
+      const reps = n.fill === 'repisas' ? cuantos(n) : 0, g = gruesoRepisa(n, e), ys = reps ? alturasRepisa(n, r.h, g) : [], cuerpoZ = 9999
+      if (it.va === 'lado') {
+        for (const der of [false, true]) {
+          const c = cajaAcc(a, it, { x: 0, y: 0, z: 0, w: r.w, h: r.h, d: cuerpoZ }), ly = Math.max(0, r.h - ('no' in c ? pide.h : c.h)), pone = (v?: number) => (p?: Punto): Queda => (v != null && p ? { no: '' } : { b: mete(h, { ...(der && { lado: 'd' as const }), ...((p?.y ?? v) != null && { y: p?.y != null ? cerca(p.y - r.y, 0, ly) : v }) }), sel: sel(h.cuerpo) })
+          pon(h, der ? 'der' : 'izq', der ? 'En el lado derecho' : 'En el lado izquierdo', [{ ...r, x: r.x + (der ? r.w / 2 : 0), w: r.w / 2 }], [pone(), ...pasos(0, ly).reverse().map(pone)], [r.y, r.y + ly])
+        }
+        continue
+      }
+      const chico = it.edita?.includes('w') ? { w: pide.w } : {}
+      /** De lado a lado, a esa altura. Sin punto: a la mitad y, si algo estorba, en el primer lugar libre. */
+      const aLoAncho = (x: string | number, que: string, zona: Zona, y: number | undefined, alto: number) => {
+        const c = cajaAcc(a, it, { x: 0, y: 0, z: 0, w: r.w, h: alto, d: cuerpoZ }), lx = 'no' in c ? 0 : Math.max(0, r.w - c.w), m = y == null ? {} : { y }
+        if ('no' in c) { pon(h, x, que, [zona], [() => ({ no: c.no })]); return }
+        const pone = (v?: number) => (p?: Punto): Queda => (v != null && p ? { no: '' } : { b: mete(h, { ...m, ...(v != null && chico), ...((p?.x ?? v) != null && { x: p?.x != null ? cerca(p.x - r.x, 0, lx) : v }) }), sel: sel(h.cuerpo) })
+        pon(h, x, que, [zona], [pone(), ...(n.acc?.length ? pasos(0, Math.max(0, r.w - (chico.w ?? c.w))).map(pone) : [])], [r.x, r.x + lx], 'x')
+      }
+      if (it.va === 'piso' || it.va === 'cuelga') {
+        const piso = it.va === 'piso'
+        for (let j = 0; j <= reps; j++) {
+          const y0 = j ? ys[j - 1] + g : 0, y1 = ys[j] ?? r.h, propia = piso ? j === 0 : j === reps
+          aLoAncho(j, piso ? (j ? `Arriba de la repisa ${j}` : 'En el piso') : j === reps ? 'Arriba' : `Abajo de la repisa ${j + 1}`, pisos(r, y0, y1), propia ? undefined : Math.round(piso ? y0 : Math.max(0, y1 - pide.h)), y1 - y0)
+        }
+        continue
+      }
+      // Al fondo: a lo ancho y a lo alto.
+      const c = cajaAcc(a, it, { x: 0, y: 0, z: 0, w: r.w, h: r.h, d: cuerpoZ })
+      if ('no' in c) { noVa(h, c.no); continue }
+      const lx = r.w - c.w, ly = r.h - c.h, pone = (x?: number, y?: number) => (p?: Punto): Queda => (y != null && p ? { no: '' } : { b: mete(h, { ...(y != null && chico), ...((p?.x ?? x) != null && { x: p?.x != null ? cerca(p.x - r.x, 0, lx) : x }), ...((p?.y ?? y) != null && { y: p?.y != null ? cerca(p.y - r.y, 0, ly) : y }) }), sel: sel(h.cuerpo) })
+      pon(h, 'fondo', 'Al fondo', [r], [pone(), ...pasos(0, ly, 100).reverse().flatMap((y) => [pone(undefined, y), ...(n.acc?.length ? pasos(0, Math.max(0, r.w - (chico.w ?? c.w)), 100).map((x) => pone(x, y)) : [])])], [r.y, r.y + ly])
+    }
+    return fin(cands.length ? undefined : it.va === 'cajon' ? 'No hay cajones donde ponerlo: agrega uno primero.' : it.va === 'frente' ? `No hay ${it.en?.includes('cajon') ? 'puertas ni cajones' : 'puertas'} donde ponerlo: agrega ${it.en?.includes('cajon') ? 'algo de eso' : 'una'} primero.` : 'No hay un espacio donde ponerlo.')
+  }
+
+  // ── Un accesorio que ya está: se toma y va por lo mismo que uno nuevo.
+  if (t.t === 'pieza' && t.ref.part === 'accesorio') {
+    const o = duenoDe(b0, cuerpo, id0), a = o?.acc ?? (cuerpo ? undefined : d.acc?.find((x) => x.id === id0)), it = a && accDe(a.k)
+    if (!a || !it) return fin(a ? 'Trae un accesorio que esta versión no conoce: actualiza la app.' : 'Ese accesorio ya no está en el mueble.')
+    const { x: _x, y: _y, i: _i, lado: _l, ...suyo } = a
+    if (!o) return ramaAcc(b0, suyo, it)
+    const sin = en(b0, cuerpo, o.n.id, (x) => conAcc(x as Leaf, o.n.acc!.filter((q) => q.id !== id0)))
+    return ramaAcc(vacio(nodo(sin, cuerpo, o.n.id)!) ? vacia(sin, cuerpo, o.n.id, L0, e) : sin, suyo, it)
+  }
+
+  // ── Algo nuevo: no se quita nada, y va por lo mismo que uno de los que ya están.
+  if (nuevo) {
+    const it = accDe(nuevo), ls = (k: number): (number | null)[] => Array.from({ length: k }, () => null)
+    if (it) return ramaAcc(b0, { id: leaf().id, k: it.id }, it)
+    if (!b0.length) return fin('Primero agrega una caja.')
+    const caj = (q: number) => ramaCajon(b0, () => leaf('cajones', q), { q, alto: ALTO_NUEVO * q + 3 * (q - 1), cada: ALTO_NUEVO, todos: q > 1, fijos: ls(q), sel: 'cajones' }), pta = (n: Leaf) => ramaPuerta(b0, n, { sola: false })
+    switch (nuevo) {
+      case 'pared_v': return ramaPared(b0, 'col')
+      case 'pared_h': return ramaPared(b0, 'row')
+      case 'repisa': case 'repisa_vidrio': return ramaRepisa(b0, { vidrio: nuevo === 'repisa_vidrio', fija: null, dice: [] })
+      case 'cajon': return caj(1)
+      case 'cajones': return caj(3)
+      case 'puerta': return pta(leaf('puerta'))
+      case 'puertas': return pta(leaf('puertas'))
+      case 'corredizas': return pta({ ...leaf('puertas'), corrediza: true })
+      case 'abatible': return pta({ ...leaf('puerta'), abatible: true })
+      case 'puerta_vidrio': return pta({ ...leaf('puerta'), vidrio: true })
+      case 'tubo': return ramaTubo(b0, null)
+      case 'tubo2': return ramaTubo(b0, null, 2)
+    }
+    return fin('Eso todavía no se puede agregar.')
   }
   return fin(NOMBRE_NO)
 }
@@ -543,8 +735,8 @@ const dueno = (n: DNode, id: string): string | undefined => (n.kind === 'split' 
 /** Todo lo que se puede tomar desde una pieza o un espacio, de lo más chico a lo más grande: el cajón, los cajones, el espacio, el nivel, la columna. */
 export function tomasDe(base: BaseState, x: { ref: BoxRef } | { id: string; cuerpo?: string }): { t: Toma; label: string }[] {
   const ref = 'ref' in x ? x.ref : undefined, cuerpo = ref ? ref.cuerpo : (x as { cuerpo?: string }).cuerpo, id = ref ? ref.node : (x as { id: string }).id, b = bosque(alDia(base)), c = conCuerpo(cuerpo), out: { t: Toma; label: string }[] = []
-  const n = id ? nodo(b, cuerpo, id) : undefined, LABEL: Partial<Record<BoxRef['part'], string>> = { cajon: 'Este cajón', repisa: 'Esta repisa', repisa_fija: 'Esta tabla', tubo: 'Este tubo', puerta: n?.kind === 'leaf' && puertasDe(n) > 1 ? 'Las puertas' : 'La puerta', libre: 'Esta pieza' }
-  if (ref && LABEL[ref.part]) out.push({ t: { t: 'pieza', ref }, label: LABEL[ref.part]! })
+  const n = !id ? undefined : ref?.part === 'accesorio' ? duenoDe(b, cuerpo, id)?.n : nodo(b, cuerpo, id), LABEL: Partial<Record<BoxRef['part'], string>> = { cajon: 'Este cajón', repisa: 'Esta repisa', repisa_fija: 'Esta tabla', tubo: 'Este tubo', puerta: n?.kind === 'leaf' && puertasDe(n) > 1 ? 'Las puertas' : 'La puerta', libre: 'Esta pieza', accesorio: 'Este accesorio' }
+  if (ref && LABEL[ref.part]) out.push({ t: { t: 'pieza', ref: ref.part === 'accesorio' ? { ...ref, i: 0 } : ref }, label: LABEL[ref.part]! })
   if (ref?.part === 'puerta' && n?.kind === 'leaf' && puertasDe(n) > 1) out.push({ t: { t: 'pieza', ref, sola: true }, label: 'Solo esta puerta' })
   if (n?.kind === 'leaf' && !vacio(n)) {
     if (n.fill === 'cajones') { if (cuantos(n) > 1 || !ref) out.push({ t: { t: 'cajones', id: n.id, ...c }, label: cuantos(n) > 1 ? `Los ${cuantos(n)} cajones` : 'El cajón' }) }
@@ -560,7 +752,9 @@ export function tomasDe(base: BaseState, x: { ref: BoxRef } | { id: string; cuer
 /** Las cajas de lo que se tomó: lo que se levanta y se ve seguir al dedo. */
 export function cajasDe(base: BaseState, t: Toma, L: DesignLayout): Box[] {
   const n = t.t === 'espacio' || t.t === 'parte' ? nodo(bosque(alDia(base)), t.cuerpo, t.id) : undefined
-  return L.boxes.filter((b) => (n ? b.ref?.cuerpo === (t as { cuerpo?: string }).cuerpo && !!b.ref?.node && !!findNode(n, b.ref.node) : suya(b, t)))
+  const suyos = n && new Set(accsDe(n).map((a) => a.id)), es = (b: Pick<Box, 'ref'>) => (n ? b.ref?.cuerpo === (t as { cuerpo?: string }).cuerpo && !!b.ref?.node && (suyos!.has(b.ref.node) || !!findNode(n, b.ref.node)) : suya(b, t))
+  // Lo que va pegado a una puerta o a un cajón se levanta con él.
+  return [...L.boxes, ...(t.t === 'pieza' && t.ref.part === 'accesorio' ? L.enCajon ?? [] : [])].filter((b) => es(b) || (!!b.acc?.pega && es({ ref: b.acc.pega })))
 }
 
 /** Qué pasó de un lado a otro, en palabras: «Cajón: pasó de la columna 1 a la columna 3». Compara los dos muebles, así lo que se regresa no cuenta. */
@@ -577,11 +771,19 @@ export function movidos(antes: BaseState, ahora: BaseState, holg?: Holgura): str
       const i = q.kind === 'split' && q.dir === 'col' ? q.parts.findIndex((p) => findNode(p, r.node!)) : -1, caja = r.cuerpo ? d.cuerpos!.find((c) => c.id === r.cuerpo)?.n ?? 'otra caja' : ''
       return [{ que: que!, y: x.y, donde: [i >= 0 && `la columna ${i + 1}`, caja && `${i >= 0 ? 'de ' : ''}${caja}`].filter(Boolean).join(' ') || 'la caja principal', tapado: tapados.has(`${r.cuerpo} ${r.node}`) }]
     })
-    return { d, lista, cols: JSON.stringify(bs.map((r) => [r.cuerpo, cols(r.root)])), mide: JSON.stringify([s.values, altosDe(s).total]) }
+    const accs = [...L.boxes, ...(L.enCajon ?? [])].flatMap((x) => {
+      const r = x.ref!, root = raiz(bs, r.cuerpo), id = r.part === 'accesorio' && !r.i ? duenoDe(bs, r.cuerpo, r.node!)?.n.id : undefined
+      if (!root || !id) return []
+      let q = root
+      while (q.kind === 'leaf' && q.dentro) q = q.dentro
+      const i = q.kind === 'split' && q.dir === 'col' ? q.parts.findIndex((p) => findNode(p, id)) : -1, caja = r.cuerpo ? d.cuerpos!.find((c) => c.id === r.cuerpo)?.n ?? 'otra caja' : '', nombre = (x.acc && accDe(x.acc.k)?.nombre) || x.name
+      return [{ que: nombre, y: x.y, donde: [i >= 0 && `la columna ${i + 1}`, caja && `${i >= 0 ? 'de ' : ''}${caja}`].filter(Boolean).join(' ') || 'la caja principal', tapado: false }]
+    })
+    return { d, lista, accs, cols: JSON.stringify(bs.map((r) => [r.cuerpo, cols(r.root)])), mide: JSON.stringify([s.values, altosDe(s).total]) }
   }), out: string[] = []
   // Con otras columnas los números ya no dicen lo mismo: de eso avisan las piezas que cambian.
-  if (a.cols === b.cols) for (const [que, uno, varios] of [['cajon', 'Cajón', 'cajones'], ['puerta', 'Puerta', 'puertas'], ['repisa', 'Repisa', 'repisas'], ['tubo', 'Tubo', 'tubos']] as const) {
-    const n = (l: typeof a.lista) => l.filter((x) => x.que === que).reduce((m, x) => { const k = `${x.donde}${x.tapado ? ', atrás de la puerta' : ''}`; return m.set(k, (m.get(k) ?? 0) + 1) }, new Map<string, number>()), p = n(a.lista), q = n(b.lista)
+  if (a.cols === b.cols) for (const [que, uno, varios] of [['cajon', 'Cajón', 'cajones'], ['puerta', 'Puerta', 'puertas'], ['repisa', 'Repisa', 'repisas'], ['tubo', 'Tubo', 'tubos'], ...[...new Set(a.accs.map((x) => x.que))].map((q) => [q, q, `de ${q.toLowerCase()}`] as const)] as [string, string, string][]) {
+    const n = (l: { que: string; donde: string; tapado: boolean }[]) => l.filter((x) => x.que === que).reduce((m, x) => { const k = `${x.donde}${x.tapado ? ', atrás de la puerta' : ''}`; return m.set(k, (m.get(k) ?? 0) + 1) }, new Map<string, number>()), p = n([...a.lista, ...a.accs]), q = n([...b.lista, ...b.accs])
     const dif = (x: Map<string, number>, y: Map<string, number>) => [...x].map(([k, c]) => ({ k, n: c - (y.get(k) ?? 0) })).filter((z) => z.n > 0), salen = dif(p, q), llegan = dif(q, p), suma = (l: { n: number }[]) => l.reduce((t, x) => t + x.n, 0)
     if (suma(salen) !== suma(llegan)) continue
     for (const l of llegan) for (const s of salen) { const c = Math.min(l.n, s.n); if (!c) continue; l.n -= c; s.n -= c; out.push(`${c > 1 ? `${c} ${varios}: pasaron` : `${uno}: pasó`} de ${s.k} a ${l.k}`) }

@@ -16,7 +16,7 @@ const CAJA = /^(Lateral de cajón|Frente y contrafrente de cajón|Fondo de cajó
 export function revisa(s: BaseState, que = '') {
   const L = acomodoDe(s, cfg), { W, total } = medidas(s), e = s.opts.esp
   expect(L.ok, `${que} ${L.faltas.map((f) => f.texto).join(' ')}`).toBe(true)
-  const tabla = L.boxes.filter((b) => !['tubo', 'madera', 'cubierta', 'vidrio', 'aparato'].includes(b.role))
+  const tabla = L.boxes.filter((b) => !['tubo', 'madera', 'cubierta', 'vidrio', 'aparato'].includes(b.role) && !(b.acc && !b.acc.tabla))
   const clave = (a: number, b: number) => [Math.round(a), Math.round(b)].sort((x, y) => y - x).join('x')
   const deCaja = (b: Box) => clave(...([b.w, b.h, b.d].sort((x, y) => y - x).slice(0, 2) as [number, number]))
   const dePieza = (p: BPiece) => Array.from({ length: p.q }, () => clave(p.l, p.a))
@@ -37,7 +37,7 @@ export function revisa(s: BaseState, que = '') {
   if (s.design!.sinCaja) return L
   const lat = alto('lateral')[0].h, cub = alto('cubierta').reduce((a, b) => a + b.h, 0), pata = alto('pata')[0]?.h ?? 0
   expect(pata + lat + cub, que).toBeCloseTo(total, 3)
-  expect(Math.max(...L.boxes.map((b) => b.y + b.h)), que).toBeCloseTo(total, 3)
+  expect(Math.max(...L.boxes.filter((b) => b.role !== 'parrilla').map((b) => b.y + b.h)), que).toBeCloseTo(total, 3)
   for (const b of L.boxes) { expect(b.w > 0 && b.h > 0 && b.d > 0, `${que} ${b.name}`).toBe(true); if (b.ref?.part !== 'cubierta' && b.role !== 'cubierta') { expect(b.x, que).toBeGreaterThan(-0.2); expect(b.x + b.w, que).toBeLessThan(W + 0.2) } }
   // Las partes de cada grupo más sus divisiones dan el espacio completo.
   const suma = (n: DNode, w: number, h: number) => {

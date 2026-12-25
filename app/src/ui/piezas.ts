@@ -1,14 +1,14 @@
 // Lo que el editor 3D hace con la pieza elegida, además de sus medidas (data/designEdit): la lista para escogerla, otra igual y quitarla.
 import { acomodoDe, altosDe, type BaseState } from '../data/bases'
-import { DEFAULT_DESIGN, DESIGN_KEY, duplicatePart, findNode, mismaRef, parentOf, removePart, setFill, setSize, tubosDe, unsplit, type Box, type BoxRef, type Design, type DesignLayout, type DNode, type Leaf } from '../data/design'
-import { alDia, cambiaPatas, camposMueble, muebleDe, otraLibre, piezaDe, quitaSuelto, setCasco, setCubierta, setPuertas, setRepisas, setZoclo, type Cambio, type Campo, type Holgura } from '../data/designEdit'
+import { conFrentes, DEFAULT_DESIGN, DESIGN_KEY, duplicatePart, findNode, frentesDe, mismaRef, parentOf, removePart, setFill, setSize, tubosDe, unsplit, type Box, type BoxRef, type Design, type DesignLayout, type DNode, type Leaf } from '../data/design'
+import { alDia, cambiaPatas, camposMueble, muebleDe, otraLibre, otroAcc, perdidos, piezaDe, quitaAcc, quitaSuelto, setCasco, setCubierta, setPuertas, setRepisas, setZoclo, type Cambio, type Campo, type Holgura } from '../data/designEdit'
 
 const diseno = (s: BaseState): Design => s.design ?? DEFAULT_DESIGN
 /** Cómo queda el mueble; si algo que cabía ya no cabe, se queda como estaba y dice por qué. */
-export function prueba(s: BaseState, r: BaseState, holgCajon?: Holgura): Cambio {
+export function prueba(s: BaseState, r: BaseState, holgCajon?: Holgura, extra: string[] = perdidos(s, r)): Cambio {
   const cfg = typeof holgCajon === 'number' ? { holgCajon } : holgCajon, L = acomodoDe(r, cfg), antes = acomodoDe(s, cfg)
   const ok = L.faltas.length ? L.faltas.length <= antes.faltas.length && antes.faltas.length > 0 : L.ok || !antes.ok
-  return ok ? { base: r, ok, avisos: L.faltas.map((f) => f.texto) } : { base: s, ok, avisos: L.faltas.length ? L.faltas.map((f) => f.texto) : ['Así no se puede armar.'] }
+  return ok ? { base: r, ok, avisos: [...L.faltas.map((f) => f.texto), ...extra] } : { base: s, ok, avisos: L.faltas.length ? L.faltas.map((f) => f.texto) : ['Así no se puede armar.'] }
 }
 const con = (s: BaseState, design: Design): BaseState => ({ ...s, key: DESIGN_KEY, design })
 /** El mismo cambio, en otra caja del mueble (`cuerpos`): se hace como si fuera un mueble y se prueba con todo junto. */
@@ -39,6 +39,7 @@ const sin = (l: (number | null)[] | undefined, n: number, i: number) => { const 
 /** Otra igual junto a la pieza: un cajón, repisa o puerta más, u otro espacio como el que divide. Nada si de esa solo lleva una. */
 export function otraIgual(s: BaseState, ref: BoxRef, holgCajon?: Holgura): (Cambio & { ref: BoxRef }) | undefined {
   if (ref.part === 'libre') return otraLibre(s, ref.node!, holgCajon)
+  if (ref.part === 'accesorio') return otroAcc(s, ref, holgCajon) ?? { base: s, ok: false, avisos: ['Ya no cabe otro igual.'], ref }
   if (ref.cuerpo) { const { cuerpo, ...r } = ref, x = enCuerpo(s, cuerpo, holgCajon, (sub) => otraIgual(sub, r, holgCajon)); return x && { ...x, ref: { ...x.ref, cuerpo } } }
   const d = diseno(s), n = ref.node ? findNode(d.root, ref.node) : undefined
   if (n?.kind === 'split') { const p = n.parts[(ref.i ?? 0) + 1]; return p && { ...otroEspacio(s, p.id, holgCajon), ref: { ...ref, i: (ref.i ?? 0) + 1 } } }
@@ -53,6 +54,7 @@ export function otraIgual(s: BaseState, ref: BoxRef, holgCajon?: Holgura): (Camb
 /** Quita la pieza. Lo que ocupaba se reparte entre las demás. Nada si el mueble no se puede armar sin ella. */
 export function quitaPieza(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Cambio | undefined {
   if (ref.part === 'libre') return quitaSuelto(s, ref, holgCajon)
+  if (ref.part === 'accesorio') return quitaAcc(s, ref, holgCajon)
   if (ref.cuerpo) { const { cuerpo, ...r } = ref; return enCuerpo(s, cuerpo, holgCajon, (sub) => quitaPieza(sub, r, holgCajon)) }
   const d = diseno(s), n = ref.node ? findNode(d.root, ref.node) : undefined, i = ref.i ?? 0, va = (x: Design) => prueba(s, con(s, x), holgCajon)
   if (n?.kind === 'split') {
@@ -62,9 +64,13 @@ export function quitaPieza(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Camb
   }
   if (n?.kind === 'leaf') {
     const k = Math.max(1, Math.round(n.n)), vacio = () => va(setFill(d, n.id, 'abierto'))
-    if (ref.part === 'cajon') { if (k < 2) return vacio(); return va({ ...d, root: enHoja(d.root, n.id, ({ altos, ...x }) => { const l = sin(altos, k, i); if (l && !l.includes(null)) l[l.length - 1] = null; return { ...x, n: k - 1, ...(l?.some((v) => v != null) && { altos: l }) } }) }) }
+    if (ref.part === 'cajon') { if (k < 2) return vacio(); return va({ ...d, root: enHoja(d.root, n.id, (x) => { const f = frentesDe(x).filter((_, j) => j !== i); if (f.every((y) => y.alto != null)) f[f.length - 1] = { ...f[f.length - 1], alto: null }; return conFrentes(x, f) }) }) }
     if (ref.part === 'repisa') { if (k < 2) return atrasDePuerta(d.root, n.id) ? va(setRepisas(d, atrasDePuerta(d.root, n.id)!, 0)) : vacio(); return va({ ...d, root: enHoja(d.root, n.id, ({ pos, ...x }) => { const l = sin(pos, k, i); return { ...x, n: k - 1, ...(l && { pos: l }) } }) }) }
-    if (ref.part === 'puerta') return va(setPuertas(d, n.id, n.fill === 'puerta' ? 0 : Math.max(2, k) - 1))
+    if (ref.part === 'puerta') {
+      const f = frentesDe(n), q = f.length - 1
+      // Se va esa puerta con lo suyo; las demás se quedan con su jaladera y sus accesorios.
+      return va(setPuertas(q ? { ...d, root: enHoja(d.root, n.id, (x) => conFrentes({ ...x, fill: 'puertas', n: q + 1 }, [...f.filter((_, j) => j !== i), { alto: null, jala: null, acc: [] }])) } : d, n.id, q))
+    }
     if (ref.part === 'tubo') {
       const t = tubosDe(n)
       return t < 2 ? vacio() : t === 2 ? va(setFill(d, n.id, 'tubo')) : va({ ...d, root: enHoja(d.root, n.id, ({ pos, ...x }) => { const l = sin(pos, t, i); return { ...x, n: t > 3 ? t - 1 : 0, ...(l && { pos: l }) } }) })
@@ -104,15 +110,15 @@ export function camposEspacio(s: BaseState, id: string, holgCajon?: Holgura, cue
 export const juntaEspacio = (s: BaseState, id: string, holgCajon?: Holgura, cuerpo?: string): Cambio => cambiaAcomodo(s, cuerpo, (d) => unsplit(d, id), holgCajon)
 
 export type EnLista = { ref: BoxRef; nombre: string; mide: string }
-const GRUPO: [string, BoxRef['part'][]][] = [['Cajones', ['cajon']], ['Puertas', ['puerta']], ['Repisas y tubos', ['repisa', 'repisa_fija', 'tubo']], ['Divisiones', ['division']], ['Cuerpo', ['cubierta', 'techo', 'lateral', 'base', 'fondo', 'zoclo', 'amarre', 'trasera', 'pata']], ['Piezas sueltas', ['libre']]]
+const GRUPO: [string, BoxRef['part'][]][] = [['Cajones', ['cajon']], ['Puertas', ['puerta']], ['Repisas y tubos', ['repisa', 'repisa_fija', 'tubo']], ['Divisiones', ['division']], ['Cuerpo', ['cubierta', 'techo', 'lateral', 'base', 'fondo', 'zoclo', 'amarre', 'trasera', 'pata']], ['Accesorios', ['accesorio']], ['Piezas sueltas', ['libre']]]
 /** Todas las piezas, por tipo, para escoger las que con el dedo no se alcanzan. Una entrada por pieza (las capas o mitades de una van juntas). */
 export function listaPiezas(s: BaseState, L: DesignLayout, holgCajon?: Holgura): { grupo: string; piezas: EnLista[] }[] {
   const root = diseno(s).root, cajas = new Map((s.design?.cuerpos ?? []).map((c) => [c.id, c.n ?? 'otra caja'])), columna = (id?: string) => { if (!id || root.kind !== 'split' || root.dir !== 'col' || root.id === id) return ''; const i = root.parts.findIndex((p) => findNode(p, id)); return i < 0 ? '' : `columna ${i + 1}` }
   return GRUPO.map(([grupo, partes]) => {
     const vistas: BoxRef[] = [], piezas: EnLista[] = []
-    for (const b of L.boxes) {
+    for (const b of partes.includes('accesorio') ? [...L.boxes, ...(L.enCajon ?? [])] : L.boxes) {
       const ref = b.ref
-      if (!ref || !partes.includes(ref.part) || vistas.some((x) => mismaRef(x, ref) || (x.part === ref.part && x.cuerpo === ref.cuerpo && (['cubierta', 'fondo', 'pata'].includes(ref.part) || (ref.part === 'libre' && x.node === ref.node))))) continue
+      if (!ref || !partes.includes(ref.part) || vistas.some((x) => mismaRef(x, ref) || (x.part === ref.part && x.cuerpo === ref.cuerpo && (['cubierta', 'fondo', 'pata'].includes(ref.part) || ((ref.part === 'libre' || ref.part === 'accesorio') && x.node === ref.node))))) continue
       vistas.push(ref)
       const p = piezaDe(s, ref, holgCajon)
       if (!p) continue
