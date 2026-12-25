@@ -160,7 +160,7 @@ export type Template = {
 
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
-import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign } from './design'
+import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, type DesignLayout } from './design'
 import { readNumber } from './number'
 
 // ——— Reglas generales ———
@@ -2701,6 +2701,11 @@ export function cuerpoMin(s: ConOpts): number {
   return Math.max(CUERPO_MIN, Math.ceil(pide / 10) * 10)
 }
 
+/** El acomodo en 3D de un mueble con diseño, con sus patas y la holgura de «Mis costos»: las mismas cajas y piezas que cotiza `buildBase`. */
+export function acomodoDe(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Pick<QuoterConfig, 'holgCajon'>): DesignLayout {
+  return layoutDesign(s.design ?? DEFAULT_DESIGN, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s))
+}
+
 export type FieldIssue = { level: 'error' | 'warn'; text: string }
 const cm = (mm: number) => `${Math.round(mm) / 10} cm`
 /**
@@ -2739,6 +2744,8 @@ export function fieldIssues(s: Pick<BaseState, 'key' | 'values'> & Partial<Pick<
     else if (bajo) out[fd.k] = { level: 'error', text: bajo }
     else if (issue) out[fd.k] = issue
   }
+  // Editado en 3D: si algo ya no cabe, no se cotiza ni se corta.
+  if (s.key === DESIGN_KEY && s.design?.v === 2 && s.opts && !out.ancho && !out.alto && !out.fondo) for (const f of acomodoDe({ ...s, values: v, opts: s.opts }).faltas) out[({ x: 'ancho', y: 'alto', z: 'fondo' } as const)[f.eje]] ??= { level: 'error', text: f.texto }
   if (raw.patas !== undefined && s.opts?.apoyo === 'madera' && CON_PATAS.includes(s.key) && !((readNumber(raw.patas) ?? 0) > 0)) out.patas = { level: 'error', text: raw.patas.trim() && readNumber(raw.patas) === null ? 'Solo números en: Patas' : 'Falta: Patas' }
   return out
 }
@@ -3248,7 +3255,7 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
   // (no en los fondos de cajón) y 4 deslizadores por mueble que va al piso sin patas.
   const apoyo = s.opts.apoyo ?? 'normal'
   const especiales = apoyo !== 'normal' ? 4 * n : 0
-  const deslizadores = apoyo === 'normal' && t.piso && hw.pata === 0 ? 4 * n : 0
+  const deslizadores = apoyo === 'normal' && t.piso && hw.pata === 0 && !(s.key === DESIGN_KEY && s.design?.armado?.soportes) ? 4 * n : 0
   const patas = apoyo === 'normal' ? hw.pata : 0
   // El tablero se cobra por lo que se gasta (m² de piezas + desperdicio), no por hojas enteras: el retazo se queda en el taller.
   const waste = 1 + cfg.desp / 100
@@ -3283,7 +3290,8 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
     ['Clavos para fondos', clavos * cfg.clavo],
     ['Deslizadores', deslizadores * cfg.deslz],
     ...(built.extras ?? []).map((x): [string, number] => [x.name, x.qty * cfg[x.price]]),
-    ['Cubierta', t.cubierta && s.opts.cubierta ? (s.key === 'cocina' ? counterMeters(modulesOf(s.kitchen ?? DEFAULT_KITCHEN)) : W / 1000) * cubPrice(cfg, s.opts.cubiertaTipo) * n : 0],
+    // La comprada de un diseño sale de su `cubierta` y de ningún otro lado: se cobra una vez, con lo que vuela.
+    ['Cubierta', s.key === DESIGN_KEY ? cubiertaMl(s) * cubPrice(cfg, s.design?.cubierta?.mat as CubiertaTipo) * n : t.cubierta && s.opts.cubierta ? (s.key === 'cocina' ? counterMeters(modulesOf(s.kitchen ?? DEFAULT_KITCHEN)) : W / 1000) * cubPrice(cfg, s.opts.cubiertaTipo) * n : 0],
   ]
   const material = parts.reduce((a, [, v]) => a + v, 0)
   // Instalación: una vez por mueble; en la cocina, una por módulo.
@@ -3311,6 +3319,11 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
   return { built, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales, ...(built.patas && { alto: built.patas }) }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours, m2, ...(precio != null && { precio }) }
 }
 
+/** Metros de cubierta comprada de un mueble editado en 3D, con lo que vuela a los lados; 0 si no lleva o es de tablero. */
+export function cubiertaMl(s: Pick<BaseState, 'key' | 'values' | 'design'>): number {
+  const c = s.key === DESIGN_KEY ? s.design?.cubierta : undefined
+  return c && c.mat !== 'tablero' ? ((s.values.ancho || 1000) + c.vuelo.i + c.vuelo.d) / 1000 : 0
+}
 /** Precio por metro de la cubierta según su tipo. */
 export const cubPrice = (cfg: Pick<QuoterConfig, 'cubML' | 'cubPiedra' | 'cubSolido'>, tipo: CubiertaTipo = 'post') => (tipo === 'piedra' ? cfg.cubPiedra : tipo === 'solido' ? cfg.cubSolido : cfg.cubML)
 
@@ -3321,10 +3334,10 @@ export const baseTitleMm = (s: BaseState): string => titulo(s, 'mm')
 function titulo(s: BaseState, u: 'cm' | 'mm'): string {
   if (s.key === 'cocina') return kitchenTitle(s.kitchen ?? DEFAULT_KITCHEN, u)
   const t = templateOf(s.key)
-  const { W: w, total: h, D: d } = medidas(s)
+  const { W: w, total: h, D: d } = medidas(s), nombre = s.key === DESIGN_KEY && s.design?.origen ? templateOf(s.design.origen.key).name : t.name
   const n = Math.max(1, int(s.opts.iguales))
   const mat = s.opts.tablero === 'mdf' ? ' en MDF' : s.opts.tablero === 'madera' ? ' en madera' : ''
-  return `${t.name}${mat} ${[w, h, d].filter((x) => x > 0).map((x) => (u === 'cm' ? cmTexto(x) : rd(x))).join('×')} ${u}${n > 1 ? ` (×${n})` : ''}`
+  return `${nombre}${mat} ${[w, h, d].filter((x) => x > 0).map((x) => (u === 'cm' ? cmTexto(x) : rd(x))).join('×')} ${u}${n > 1 ? ` (×${n})` : ''}`
 }
 
 /** «1 largo», «2 largos y 1 ancho», «4 lados grueso»… */
