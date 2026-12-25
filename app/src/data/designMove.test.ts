@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { acomodoDe, calcBase, type BaseState } from './bases'
 import { sellarBase } from './carpentry'
-import { ESPACIO_MIN, findNode, leaf, split, type Box, type Design, type DNode, type Leaf, type Split } from './design'
+import { DESIGN_PRESETS, ESPACIO_MIN, findNode, leaf, split, type Box, type Design, type DNode, type Leaf, type Split } from './design'
 import { cuantasPiezas, lugarEn, lugares, mueve, noCaben, noSeToma, razonNoCabe, tomasDe, type LugarMover, type Toma } from './designMove'
 import { DEFAULT_CONFIG as cfg } from './quoter'
 import { A_DISENO, toDesign } from './toDesign'
@@ -16,7 +16,7 @@ const hoja = (n: Leaf, id: string, x: Partial<Leaf> = {}): Leaf => ({ ...n, id, 
 const pieza = (node: string, part: 'cajon' | 'puerta' | 'repisa' | 'repisa_fija' | 'tubo' | 'libre' | 'lateral', i = 0, cuerpo?: string): Toma => ({ t: 'pieza', ref: { node, part, i, ...(cuerpo && { cuerpo }) } })
 const en = (s: BaseState, t: Toma, fin: string): LugarMover => { const l = lugares(s, t, cfg).find((x) => x.id.endsWith(fin)); if (!l) throw new Error(`${fin}: ${JSON.stringify(noCaben(s, t, cfg))} ${lugares(s, t, cfg).map((x) => x.id)}`); return l }
 /** Las cajas de lo que se tomó. */
-const suyas = (s: BaseState, t: Toma): Box[] => acomodoDe(s, cfg).boxes.filter(({ ref }) => (t.t === 'pieza' ? ref!.node === t.ref.node && ref!.part === t.ref.part && ref!.cuerpo === t.ref.cuerpo && (t.ref.part === 'puerta' || t.ref.part === 'libre' || (ref!.i ?? 0) === (t.ref.i ?? 0)) : t.t === 'cuerpo' ? ref!.cuerpo === t.id : t.t === 'cajones' && ref!.part === 'cajon' && ref!.node === t.id && ref!.cuerpo === t.cuerpo))
+const suyas = (s: BaseState, t: Toma): Box[] => acomodoDe(s, cfg).boxes.filter(({ ref }) => (t.t === 'pieza' ? ref!.node === t.ref.node && ref!.part === t.ref.part && ref!.cuerpo === t.ref.cuerpo && ((t.ref.part === 'puerta' && !t.sola) || t.ref.part === 'libre' || (ref!.i ?? 0) === (t.ref.i ?? 0)) : t.t === 'cuerpo' ? ref!.cuerpo === t.id : t.t === 'cajones' && ref!.part === 'cajon' && ref!.node === t.id && ref!.cuerpo === t.cuerpo))
 /** Se ve igual: las mismas cajas en el mismo lugar (una repisa suelta es 1 mm más angosta por lado que una fija y, en lo que no es del catálogo, 2 cm menos honda). */
 const igual = (a: BaseState, b: BaseState, T: number): boolean => {
   const pon = (s: BaseState) => acomodoDe(s, cfg).boxes.map((x) => ({ n: x.name.replace('Repisa fija', 'Repisa'), m: [x.x, x.y, x.z, x.w, x.h, x.d] })), q = pon(b)
@@ -28,6 +28,8 @@ const tomas = (s: BaseState): Toma[] => {
   for (const x of [...L.boxes.flatMap((b) => tomasDe(s, { ref: b.ref! })), ...[...L.regions, ...L.adentro].flatMap((r) => tomasDe(s, r))]) out.set(JSON.stringify(x.t), x.t)
   return [...out.values()]
 }
+/** Los altos de los cajones que se mueven con esa toma. */
+const altosCaj = (s: BaseState, t: Toma): number[] => (t.t === 'espacio' ? suyas(s, { ...t, t: 'cajones' }) : suyas(s, t)).filter((b) => b.drawer).map((b) => b.h)
 const suelta = (t: Toma) => t.t === 'cuerpo' || (t.t === 'pieza' && t.ref.part === 'libre')
 /** Cada lugar que se ofrece se arma, no pierde nada, deja elegido lo mismo y tiene regreso. Regresa cuántos probó. */
 function prueba(s: BaseState, que: string, toca: () => boolean = () => true): number {
@@ -50,8 +52,8 @@ function prueba(s: BaseState, que: string, toca: () => boolean = () => true): nu
       if (t.t === 'parte' || t.t === 'cuerpo' || (t.t === 'pieza' && t.ref.part !== 'cajon')) expect(n1.repisas, di).toBe(n0.repisas)
       expect(!!l.label && l.caja.w > 0 && l.caja.h > 0 && l.caja.d > 0 && l.zonas.every((z) => z.w > 0 && z.h > 0), di).toBe(true)
       // Sigue elegido lo que se movió y está donde se dijo.
-      const b = suyas(m.base, m.sel)
-      expect(b.length, di).toBe(suyas(s, t).length)
+      const b = suyas(m.base, m.sel), juntos = /\|junto\d$/.test(l.id)
+      if (juntos) expect(b.length, di).toBeGreaterThan(suyas(s, t).length); else expect(b.length, di).toBe(suyas(s, t).length)
       if (b.length) { expect(Math.min(...b.map((x) => x.x)), di).toBeCloseTo(l.caja.x, 3); expect(Math.min(...b.map((x) => x.y)), di).toBeCloseTo(l.caja.y, 3) }
       if (l.rango) for (const y of [l.rango[0], (l.rango[0] + l.rango[1]) / 2, l.rango[1]]) {
         const f = mueve(s, t, l.id, cfg, { y })
@@ -62,8 +64,8 @@ function prueba(s: BaseState, que: string, toca: () => boolean = () => true): nu
         expect(Math.abs(suyas(f.base, f.sel)[0].y - y), `${di} y=${y}`).toBeLessThan(11)
       }
       // De regreso: algún lugar deja el mueble como se veía. Si algo tuvo que cambiar de medida para caber, se avisó.
-      // Un cajón que era él solo de más de 60 cm no se vuelve a hacer así: se queda del alto que ya tiene.
-      if (l.avisos.length || (t.t === 'pieza' && t.ref.part === 'cajon' && suyas(s, t)[0].h > 600)) continue
+      // Unos cajones de más de 40 cm no se vuelven a hacer así: se quedan del alto que ya tienen.
+      if (l.avisos.some((a) => !/caj.* crece/.test(a)) || (l.avisos.length && JSON.stringify(s.design).includes('altos')) || (t.t !== 'parte' && t.t !== 'cuerpo' && altosCaj(s, t).some((h) => h > 400))) continue
       const yo = suyas(s, t), x = Math.min(...yo.map((q) => q.x)), y = Math.min(...yo.map((q) => q.y)), vuelve = lugares(m.base, m.sel, cfg)
       const quedan = function* () { yield* vuelve.map((v) => v.base); for (const v of vuelve) if (v.rango) yield mueve(m.base, m.sel, v.id, cfg, { y }).base; if (suelta(t)) yield mueve(m.base, m.sel, 'punto', cfg, { x, y }).base }
       let hay = false
@@ -108,7 +110,7 @@ const nodo = (s: BaseState, id: string) => findNode(s.design!.root, id)
 describe('mover un cajón', () => {
   it('sale de su grupo, los otros se reparten y entra abajo o arriba del espacio abierto con su alto', () => {
     const s = closet(), t = pieza('A', 'cajon', 1), alto = suyas(s, t)[0].h, l = en(s, t, 'B|0'), a = suyas(l.base, l.sel)[0]
-    expect(l).toMatchObject({ label: 'Abajo · columna 2', avisos: [] })
+    expect(l).toMatchObject({ label: 'Abajo · columna 2', avisos: ['Hay cajones que crecen de 66.4 a 99.7 cm de alto para llenar su espacio.'] })
     expect(nodo(l.base, 'A')).toMatchObject({ fill: 'cajones', n: 2 })
     expect(a.h).toBeCloseTo(alto, 0)
     expect(a.y).toBeLessThan(5)
@@ -221,6 +223,98 @@ describe('mover puertas, repisas, tubos y espacios', () => {
     expect(m.base.design!.libres![0]).toMatchObject({ x: 400, y: 450 })
     expect(mueve(s, t, 'punto', cfg, { x: 100, y: 452 })).toMatchObject({ ok: false, base: s })
     expect(prueba(s, 'burós')).toBeGreaterThan(12)
+  })
+})
+
+describe('lo que salió en la revisión', () => {
+  it('lo de atrás de unas puertas se va con su id y ahí se arma otro: nunca hay dos iguales ni repisas de más', () => {
+    const s = libre(dis(split('col', [hoja(leaf('puertas'), 'A'), hoja(leaf(), 'B'), hoja(leaf('repisas', 3), 'C')])), 1800, 1800, 500), p = precio(s)
+    let x = en(s, pieza('C', 'repisa'), 'A~|0')
+    x = en(x.base, { t: 'espacio', id: 'A~' }, 'B|todo')
+    for (const a of ['A~~|0', 'A~|0', 'A~|1']) { const l = lugares(x.base, pieza('C', 'repisa'), cfg).find((y) => y.id.endsWith(a)); if (l) { expect(cuantasPiezas(revisa(l.base) && l.base).repisas, a).toBe(3); expect(precio(l.base) / p, a).toBeLessThan(1.03) } }
+    expect(lugares(x.base, pieza('C', 'repisa'), cfg).length).toBeGreaterThan(3)
+    // Con cajones igual: sí hay dónde.
+    const c = libre(dis(split('col', [hoja(leaf('puertas'), 'A'), hoja(leaf(), 'B'), hoja(leaf('cajones', 6), 'C')])), 1800, 1800, 500), y = en(en(c, pieza('C', 'cajon'), 'A~|0').base, pieza('C', 'cajon'), 'B|0')
+    expect(noCaben(y.base, pieza('C', 'cajon'), cfg).filter((q) => /perdería/.test(q.razon))).toEqual([])
+  })
+  it('entre dos cajas con espacios del mismo id tampoco se revuelve', () => {
+    const caja = (id: string, x: number, root: DNode) => ({ id, n: id, x, y: 0, z: 0, w: 600, h: 1800, d: 500, design: dis(root) })
+    const s = libre({ root: leaf(), zoclo: 0, fondo: false, v: 2, sinCaja: true, para: { W: 1200, H: 1800, D: 500 }, cuerpos: [caja('Torre 1', 0, hoja(leaf('repisas', 2), 'A')), caja('Torre 2', 600, split('row', [hoja(leaf('repisas', 3), 'A'), hoja(leaf('tubo'), 'B')]))] }, 1200, 1800, 500), l = en(s, { t: 'espacio', id: 'A', cuerpo: 'Torre 1' }, 'Torre 2|B|todo')
+    revisa(l.base)
+    expect(cuantasPiezas(l.base)).toEqual(cuantasPiezas(s))
+    expect((l.sel as { id: string }).id).not.toBe('A')
+  })
+  it('en un hueco alto los cajones no se hacen enormes; si algo crece, se dice', () => {
+    const s = libre(dis(split('col', [split('row', [hoja(leaf(), 'V'), hoja(leaf('cajones', 3), 'A')], [null, 640]), hoja(leaf(), 'B'), hoja(leaf('repisas', 2), 'C')])), 1800, 2000, 500)
+    for (const t of [{ t: 'cajones', id: 'A' }, { t: 'espacio', id: 'A' }] as Toma[]) {
+      expect(lugares(s, t, cfg).filter((l) => l.id.includes('|B|')).map((l) => [l.label, l.avisos])).toEqual([['Abajo · columna 2', []], ['Arriba · columna 2', []]])
+      expect(Math.max(...acomodoDe(en(s, t, 'B|0').base, cfg).boxes.filter((b) => b.drawer).map((b) => b.h))).toBeLessThan(230)
+    }
+    expect(en(s, { t: 'espacio', id: 'A' }, 'C|todo').avisos.join()).toMatch(/Hay cajones que crecen de 2\d(\.\d)? a 6\d(\.\d)? cm/)
+    const dos = libre(dis(split('col', [hoja(leaf('cajones', 2), 'A'), hoja(leaf(), 'B')])), 1200, 500, 500)
+    expect(en(dos, pieza('A', 'cajon'), 'B|0').avisos).toEqual([expect.stringMatching(/^Un cajón crece de 2\d.* a 4\d/)])
+  })
+  it('al sacar el que se repartía, el de arriba llena el espacio y así se guarda', () => {
+    const s = libre(dis(split('col', [hoja(leaf('cajones', 3), 'A', { altos: [150, null, 150] }), hoja(leaf(), 'B')])), 1200, 600, 500), l = en(s, pieza('A', 'cajon', 1), 'B|0')
+    expect(nodo(l.base, 'A')).toMatchObject({ n: 2, altos: [150, null] })
+    expect(l.avisos.join()).toMatch(/Un cajón crece de 15 a 4\d/)
+  })
+  it('una torre se cambia por otra y lo de en medio se recorre', () => {
+    const caja = (id: string, x: number, w: number, k: number) => ({ id, n: id, x, y: 0, z: 0, w, h: 1800, d: 500, ancla: { x: 'p' as const, y: 'e' as const }, design: dis(leaf('repisas', k)) })
+    const s = libre({ root: leaf(), zoclo: 0, fondo: false, v: 2, sinCaja: true, para: { W: 1700, H: 1800, D: 500 }, cuerpos: [caja('Torre 1', 0, 500, 1), caja('Torre 2', 500, 400, 2), caja('Torre 3', 900, 800, 3)] }, 1700, 1800, 500), t: Toma = { t: 'cuerpo', id: 'Torre 1' }
+    expect(lugares(s, t, cfg).map((l) => l.label)).toEqual(['Cambiar por Torre 2', 'Cambiar por Torre 3'])
+    const l = en(s, t, 'Torre 3')
+    expect(l.base.design!.cuerpos!.map((c) => c.x)).toEqual([1200, 800, 0])
+    revisa(l.base)
+    expect(en(l.base, l.sel, 'Torre 3').base.design!.cuerpos).toEqual(s.design!.cuerpos)
+    expect(prueba(s, 'torres')).toBeGreaterThan(10)
+    expect(mueve(s, t, 'punto', cfg, { x: 300 }).avisos).toEqual(['Ahí se encima con Torre 2.'])
+    // En el clóset del catálogo, recién abierto, también se puede aunque sean iguales.
+    const c = toDesign(de('closet'), cfg)
+    if ('no' in c) throw new Error(c.no)
+    expect(lugares(c.base, { t: 'cuerpo', id: 'torre1' }, cfg)[0]).toMatchObject({ label: 'Cambiar por Torre 2', avisos: [expect.stringContaining('iguales')] })
+    expect(tomasDe(c.base, { ref: { part: 'lateral', cuerpo: 'torre1' } })).toEqual([{ t: { t: 'cuerpo', id: 'torre1' }, label: 'Torre 1, con todo' }])
+  })
+  it('una sola puerta de un par, o una corrediza de tres, se va a otro lado y regresa', () => {
+    const s = libre(dis(split('col', [hoja(leaf('puertas'), 'A'), hoja(leaf('repisas', 2), 'B'), hoja(leaf('puerta'), 'C')])), 1500, 1200, 500), t = { ...pieza('A', 'puerta', 1), sola: true } as Toma
+    expect(tomasDe(s, { ref: { node: 'A', part: 'puerta', i: 1 } }).map((x) => x.label).slice(0, 2)).toEqual(['Las puertas', 'Solo esta puerta'])
+    const l = en(s, t, 'B|puertas'), m = en(s, t, 'C|una')
+    expect([nodo(l.base, 'A'), nodo(l.base, 'B')]).toMatchObject([{ fill: 'puerta' }, { fill: 'puerta', dentro: { fill: 'repisas', n: 2 } }])
+    expect([nodo(m.base, 'A'), nodo(m.base, 'C')]).toMatchObject([{ fill: 'puerta' }, { fill: 'puertas' }])
+    revisa(l.base); revisa(m.base)
+    expect(en(m.base, m.sel, 'A|una').base.design!.root).toEqual(s.design!.root)
+    // La única de un espacio también se junta con otras.
+    expect(nodo(en(s, pieza('C', 'puerta'), 'A|una').base, 'A')).toMatchObject({ fill: 'puertas', n: 3 })
+    const k = libre(dis(split('col', [hoja(leaf('puertas', 3), 'A', { corrediza: true }), hoja(leaf('puertas'), 'B', { corrediza: true }), hoja(leaf(), 'C')])), 3000, 1800, 600), u = { ...pieza('A', 'puerta'), sola: true } as Toma
+    expect(nodo(en(k, u, 'B|una').base, 'B')).toMatchObject({ n: 3, corrediza: true })
+    expect(razonNoCabe(k, u, '|C|puertas', cfg)).toMatch(/de dos en dos/)
+    expect(noSeToma(k, { ...pieza('B', 'puerta'), sola: true } as Toma, cfg)).toMatch(/van juntas/)
+  })
+  it('cada lugar de unas puertas se puede tocar, y el del grupo a la mitad', () => {
+    for (const n of ['Mueble de TV', 'Ropero con puertas', 'Closet de 3 torres con puertas', 'Centro de entretenimiento']) {
+      const p = DESIGN_PRESETS.find((x) => x.name === n)!, s = libre(p.make(), p.v.ancho, p.v.alto, p.v.fondo), b = acomodoDe(s, cfg).boxes.find((x) => x.ref?.part === 'puerta')!, ls = lugares(s, { t: 'pieza', ref: b.ref! }, cfg)
+      expect(ls.some((l) => l.label.startsWith('Tapar')), n).toBe(true)
+      for (const l of ls) for (const z of l.zonas) expect(lugarEn(ls, { x: z.x + z.w / 2, y: z.y + z.h / 2 }, { mide: { w: b.w, h: b.h } })?.id, `${n} ${l.label}`).toBe(l.id)
+    }
+  })
+  it('los cajones de un grupo se juntan con los de otro, o se cambian', () => {
+    const s = libre(dis(split('col', [hoja(leaf('cajones', 2), 'A'), hoja(leaf('cajones', 3), 'B')])), 1200, 1200, 500), t: Toma = { t: 'cajones', id: 'A' }, l = en(s, t, 'B|junto1')
+    expect(l.avisos).toEqual(['Quedan 5 cajones juntos.'])
+    expect([nodo(l.base, 'A'), nodo(l.base, 'B')]).toMatchObject([{ fill: 'abierto' }, { n: 5 }])
+    revisa(l.base)
+    const z = acomodoDe(s, cfg).regions.find((r) => r.id === 'B')!, a = (y: number) => lugarEn(lugares(s, t, cfg), { x: z.x + z.w / 2, y: z.y + z.h * y })!.label
+    expect([a(0.1), a(0.5), a(0.9)].map((x) => x.split(' · ')[0])).toEqual(['Juntarlos, abajo de estos', 'Cambiar uno por otro', 'Juntarlos, arriba de estos'])
+  })
+  it('la tabla entre dos espacios con lo mismo, y la del maletero vacío, se llevan a otro lado', () => {
+    const arma = (a: DNode, b: DNode, x: Partial<Split> = {}) => libre(dis(split('col', [{ ...split('row', [a, b], [500, null]), id: 'G', ...x }, hoja(leaf(), 'Z')])), 1500, 2000, 550), t = pieza('G', 'repisa_fija')
+    const dos = arma(hoja(leaf('repisas', 1), 'A'), hoja(leaf('repisas', 2), 'B')), alt = (q: BaseState) => acomodoDe(q, cfg).boxes.filter((b) => b.ref!.part === 'repisa' && b.x < 700).map((b) => Math.round(b.y)).sort(), l = en(dos, t, 'Z|0')
+    expect(alt(l.base)).toEqual(alt(dos))
+    for (const [a, b, fill] of [[leaf('tubo'), leaf('tubo'), 'tubo2'], [leaf('cajones', 2), leaf('cajones', 3), 'cajones']] as const) { const x = arma(a, b), y = en(x, t, 'Z|0'); revisa(y.base); expect(cuantasPiezas(y.base)).toEqual(cuantasPiezas(x)); expect((y.base.design!.root as Split).parts[0]).toMatchObject({ fill }) }
+    const m = arma(leaf(), split('col', [leaf('tubo'), leaf('repisas', 2)]), { maletero: true }), n = en(m, t, 'Z|0')
+    revisa(n.base)
+    expect((n.base.design!.root as Split).parts[0]).toMatchObject({ kind: 'split', dir: 'col' })
+    expect(n.avisos.join()).toContain('maletero')
+    expect(noSeToma(arma(leaf('tubo'), leaf('cajones', 2)), t, cfg)).toMatch(/cosas distintas/)
   })
 })
 

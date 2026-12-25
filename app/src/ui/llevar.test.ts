@@ -1,12 +1,13 @@
 // Llevar con el dedo: a qué lugar le atina, qué dice y que al guardar se cuente lo que pasó de un lado a otro.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { acomodoDe, type BaseState } from '../data/bases'
 import { leaf, split, type DNode } from '../data/design'
 import { cajasDe, movidos, type Toma } from '../data/designMove'
 import { DEFAULT_CONFIG as cfg } from '../data/quoter'
-import { libre } from '../data/toDesign/revisa.testutil'
+import { toDesign } from '../data/toDesign'
+import { de, libre } from '../data/toDesign/revisa.testutil'
 import type { Apunta } from './Design3D'
-import { destino, elegidoDe, lleva, loQueSube, queSeToma, soltarEn } from './llevar'
+import { destino, elegidoDe, faltaPista, levantaDe, lleva, loQueSube, queSeToma, soltarEn, vioPista } from './llevar'
 
 const hoja = (n: DNode, id: string): DNode => ({ ...n, id } as DNode)
 const mueble = (x: object = {}): BaseState => libre({ root: split('col', [hoja(leaf('cajones', 3), 'c'), hoja(leaf('abierto'), 'v'), hoja(leaf('puerta'), 'p')]), zoclo: 0, fondo: true, v: 2, armado: { fondo: 'embutido' }, ...x }, 1800, 900, 500)
@@ -49,5 +50,42 @@ describe('llevar', () => {
     const d = destino(q, x, frente(500, 1010), D, cfg)
     expect(d.l!.caja).toMatchObject({ x: 400, y: x.caja.y })
     expect(movidos(q, d.l!.base, cfg)[0]).toContain('cambió de lugar')
+  })
+  it('un buró jalado de lado no se levanta del piso; si no cabe, dice con qué se encima', () => {
+    const r = toDesign(de('cabecera_buros'), cfg)
+    if ('no' in r) throw new Error(r.no)
+    const q = r.base, t: Toma = { t: 'cuerpo', id: 'buro_izq' }, x = toma(q, t, frente(300, 300)), d = destino(q, x, frente(800, 330), D, cfg)
+    expect(d.l?.caja.y ?? x.caja.y).toBe(x.caja.y)
+    const c = toDesign(de('closet'), cfg)
+    if ('no' in c) throw new Error(c.no)
+    const u: Toma = { t: 'cuerpo', id: 'torre1' }, y = toma(c.base, u, frente(300, 900))
+    expect(destino(c.base, y, frente(560, 900), D, cfg)).toEqual({ no: 'Ahí se encima con Torre 2.' })
+    // Encima de la otra torre se cambia por ella, con el dedo o tocándola.
+    expect(destino(c.base, y, frente(900, 900), D, cfg).l?.label).toBe('Cambiar por Torre 2')
+    expect(destino(c.base, toma(c.base, u), frente(900, 900), D, cfg).l?.label).toBe('Cambiar por Torre 2')
+    expect(soltarEn(c.base, u, undefined, cfg).zonas.length).toBeGreaterThan(0)
+  })
+  it('por la cara de adentro de un costado o una división se toma lo del espacio; por su canto, no', () => {
+    const L = acomodoDe(s, cfg), hueco = (q: { x: number; y: number }) => L.regions.find((r) => q.x >= r.x - 8 && q.x <= r.x + r.w + 8 && q.y >= r.y && q.y <= r.y + r.h), va = (part: 'lateral' | 'division', adentro: boolean) => { const b = L.boxes.find((x) => x.ref?.part === part)!; return levantaDe(s, [{ p: { x: b.x + b.w, y: b.y + b.h / 2, z: adentro ? 200 : b.z + b.d }, ref: b.ref }], L, hueco, cfg) }
+    expect(va('lateral', true)).toMatchObject({ t: { t: 'cajones', id: 'c' } })
+    expect(va('lateral', false)).toEqual({ no: expect.stringContaining('va fija') })
+    expect(va('division', true)).toMatchObject({ t: { t: 'parte', id: 'v' } })
+    expect(va('division', false)).toEqual({ no: 'Las divisiones se arrastran de lado, sin esperar.' })
+    // Lo de junto al dedo va primero; si no se puede levantar, lo que de verdad se tocó.
+    expect(levantaDe(s, [{ p: { x: 0, y: 0, z: D }, ref: cajon.ref }, { p: { x: v.x + 50, y: 300, z: 10 }, ref: { part: 'fondo' } }], L, hueco, cfg)).toMatchObject({ t: cajon })
+  })
+  it('lo que no tiene a dónde ir no se levanta y dice por qué', () => {
+    const q = mueble({ libres: [{ id: 't', n: 'Tapa', x: 0, y: 900, z: 0, w: 1800, h: 18, d: 500 }] }), b = libre(q.design!, 1800, 918, 500)
+    expect(levantaDe(b, [{ p: { x: 900, y: 918, z: 100 }, ref: { node: 't', part: 'libre', i: 0 } }], acomodoDe(b, cfg), () => undefined, cfg)).toEqual({ no: expect.any(String) })
+  })
+  it('la pista vuelve a salir hasta que se lleve una pieza o en tres visitas', () => {
+    const m = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, x: string) => { m.set(k, x) } })
+    const ve: boolean[] = []
+    for (let i = 0; i < 4; i++) { ve.push(faltaPista()); vioPista() }
+    expect(ve).toEqual([true, true, true, false])
+    m.clear(); vioPista(true)
+    expect(faltaPista()).toBe(false)
+    vi.unstubAllGlobals()
   })
 })

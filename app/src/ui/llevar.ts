@@ -1,10 +1,10 @@
 // Llevar algo de un lado a otro en el editor 3D: qué se levanta, sobre qué lugar está el dedo y cómo se dice. Las reglas de dónde cabe están en data/designMove.
 import { acomodoDe, type BaseState } from '../data/bases'
-import type { BoxRef, DesignLayout } from '../data/design'
+import { mismaRef, type BoxRef, type DesignLayout } from '../data/design'
 import type { Holgura } from '../data/designEdit'
-import { cajasDe, lugarEn, lugares, mueve, noCaben, tomasDe, type Caja3D, type LugarMover, type Toma, type Zona } from '../data/designMove'
+import { cajasDe, lugarEn, lugares, mueve, noCaben, noSeToma, tomasDe, type Caja3D, type LugarMover, type NoCabe, type Toma, type Zona } from '../data/designMove'
 import { cmTexto } from '../data/medida'
-import type { Apunta, Soltar } from './Design3D'
+import type { Apunta, Soltar, Toque } from './Design3D'
 import type { Elegido } from './PiezaSheet'
 
 /** Lo que se trae y desde dónde se levantó (mm, en su propia profundidad). */
@@ -27,6 +27,21 @@ export function loQueSube(base: BaseState, t: Toma, L: DesignLayout, D: number):
   return r ? [{ x: r.x, y: r.y, w: r.w, h: r.h, z: 0, d: D }] : []
 }
 
+const LLEVABLES = ['cajon', 'repisa', 'repisa_fija', 'tubo', 'puerta', 'libre']
+/** De lo tocado (lo de junto al dedo va primero), lo que se levanta; si no se puede, por qué. Por la cara de adentro de un costado o una división se toma lo que hay en ese espacio. */
+export function levantaDe(base: BaseState, toques: Toque[], L: DesignLayout, hueco: (p: Toque['p'], ref?: BoxRef) => { id: string; cuerpo?: string } | undefined, holg?: Holgura): { t: Toma; label: string } | { no: string } | undefined {
+  let no: string | undefined
+  for (const { p, ref } of toques) {
+    const caja = ref && L.boxes.find((b) => mismaRef(b.ref, ref) && p.x > b.x - 2 && p.x < b.x + b.w + 2 && p.y > b.y - 2 && p.y < b.y + b.h + 2), pieza = !!ref && LLEVABLES.includes(ref.part)
+    const g = pieza || (ref && ref.part !== 'fondo' && !(caja && p.z < caja.z + caja.d - 2)) ? undefined : hueco(p, ref), x = (g && queSeToma(base, g)) ?? (ref && ref.part !== 'fondo' && ref.part !== 'division' ? queSeToma(base, { ref }) : undefined)
+    if (!x) { no ??= ref?.part === 'division' && !g ? 'Las divisiones se arrastran de lado, sin esperar.' : ref || g ? 'Esa pieza va fija en el mueble: tócala para cambiar sus medidas.' : undefined; continue }
+    const r = noSeToma(base, x.t, holg)
+    if (!r) return x
+    no ??= r
+  }
+  return no ? { no } : undefined
+}
+
 const lejos = (z: Zona, p: { x: number; y: number }) => Math.hypot(Math.max(z.x - p.x, 0, p.x - z.x - z.w), Math.max(z.y - p.y, 0, p.y - z.y - z.h))
 /** Los lugares vistos desde el dedo: cada uno a la profundidad de su frente, así en tres cuartos se le atina a lo que se ve. */
 const vistos = (ls: LugarMover[], a: Apunta, D: number, p: { x: number; y: number }): LugarMover[] => ls.map((l) => { const q = a.en(l.caja.z + l.caja.d) ?? a.en(D); return q ? { ...l, zonas: l.zonas.map((z) => ({ ...z, x: z.x + p.x - q.x, y: z.y + p.y - q.y })) } : l })
@@ -36,13 +51,17 @@ export function destino(base: BaseState, { t, caja, desde }: Lleva, a: Apunta, D
   const p = a.en(D)
   if (!p) return {}
   if (vaSuelto(t)) {
-    const q = a.en(caja.z + caja.d)
-    if (!q || !desde) return {}
+    // Encima de otra caja se cambia por ella.
+    const otra = (xs: { id: string }[]) => xs.filter((l) => l.id.startsWith('cambia|')), aqui = lugarEn(vistos(otra(lugares(base, t, holg)) as LugarMover[], a, D, p), p)
+    if (aqui) return { l: lugares(base, t, holg).find((l) => l.id === aqui.id) }
+    const q = a.en(caja.z + caja.d), nada = lugarEn(otra(noCaben(base, t, holg)) as NoCabe[], p)?.razon
+    if (!q || !desde) return nada ? { no: nada } : {}
     // Un movimiento chico de lado no la levanta del piso ni la corre: solo cuenta hacia donde se jala.
-    const dx = q.x - desde.x, dy = q.y - desde.y, x = caja.x + (Math.abs(dx) < 3 * a.mmPx + 20 ? 0 : dx), y = caja.y + (Math.abs(dy) < 6 * a.mmPx + 20 ? 0 : dy)
+    const jx = q.x - desde.x, jy = q.y - desde.y, lado = Math.abs(jx) >= Math.abs(jy), dx = !lado && Math.abs(jx) < Math.abs(jy) / 2 ? 0 : jx, dy = lado && Math.abs(jy) < Math.abs(jx) / 2 ? 0 : jy, x = caja.x + (Math.abs(dx) < 3 * a.mmPx + 20 ? 0 : dx), y = caja.y + (Math.abs(dy) < 6 * a.mmPx + 20 ? 0 : dy)
     if (Math.abs(x - caja.x) < 5 && Math.abs(y - caja.y) < 5) return {}
-    let no = ''
-    for (const punto of [{ x, y }, { x, y: caja.y }, { x: caja.x, y }]) {
+    let no = nada ?? ''
+    for (const punto of [{ x, y }, lado ? { x, y: caja.y } : { x: caja.x, y }]) {
+      if (Math.abs(punto.x - caja.x) < 5 && Math.abs(punto.y - caja.y) < 5) continue
       const r = mueve(base, t, 'punto', holg, punto)
       if (r.ok && r.base !== base) { const c = cajaEn(r.base, r.sel, holg); return c ? { l: { id: 'punto', label: Math.abs(c.x - caja.x) >= Math.abs(c.y - caja.y) ? `A ${cmTexto(Math.round(c.x))} cm de la izquierda` : `A ${cmTexto(Math.round(c.y))} cm del piso`, caja: c, zonas: [], base: r.base, avisos: r.avisos, sel: r.sel } } : {} }
       no ||= r.avisos[0] ?? ''
@@ -72,7 +91,7 @@ const cajaEn = (base: BaseState, t: Toma, holg?: Holgura): Caja3D | undefined =>
 export const lleva = (t: Toma, label: string, cajas: Caja3D[], a?: Apunta): Lleva => { const caja = junta(cajas); return { t, label, caja, desde: a?.en(caja.z + caja.d) } }
 /** Lo que se pinta en verde. */
 export function soltarEn(base: BaseState, t: Toma, d: Destino | undefined, holg?: Holgura): Soltar {
-  const ls = vaSuelto(t) ? [] : lugares(base, t, holg)
+  const ls = lugares(base, t, holg).filter((l) => !vaSuelto(t) || l.id.startsWith('cambia|'))
   // De frente y sin tocarse, para que se cuenten de un vistazo.
   return { zonas: ls.flatMap((l) => l.zonas.map((z) => ({ x: z.x + 8, y: z.y + 8, w: Math.max(4, z.w - 16), h: Math.max(4, z.h - 16), z: l.caja.z + l.caja.d - 2, d: 4 }))), on: d?.l?.caja, puertas: ls.some((l) => l.adentro) }
 }
@@ -83,7 +102,8 @@ export function elegidoDe(base: BaseState, t: Toma, L: DesignLayout): Elegido | 
   return [...L.regions, ...L.adentro].some((r) => r.id === t.id && r.cuerpo === t.cuerpo) ? { t: 'espacio', id: t.id, ...(t.cuerpo && { cuerpo: t.cuerpo }) } : undefined
 }
 
-// La pista de que las piezas se pueden llevar sale una sola vez en este teléfono.
+// La pista de que las piezas se pueden llevar sale hasta que se lleve una, o en tres visitas.
 const PISTA = 'houselite-pista-llevar3d'
-export const faltaPista = (): boolean => { try { return !localStorage.getItem(PISTA) } catch { return false } }
-export const vioPista = (): void => { try { localStorage.setItem(PISTA, '1') } catch { /* sin acceso */ } }
+export const faltaPista = (): boolean => { try { return !/^(1|v3)$/.test(localStorage.getItem(PISTA) ?? '') } catch { return false } }
+/** `lleva`: ya llevó una pieza de verdad. Si no, cuenta como una visita. */
+export const vioPista = (lleva = false): void => { try { localStorage.setItem(PISTA, lleva ? '1' : `v${Number((localStorage.getItem(PISTA) ?? 'v0').slice(1)) + 1}`) } catch { /* sin acceso */ } }

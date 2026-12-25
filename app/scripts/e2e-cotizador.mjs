@@ -825,7 +825,7 @@ const dedo = async (h) => {
     /** Deja presionado por el mueble hasta levantar lo que se busca. */
     toma: async (re, xs = [0.2, 0.9], ys = [0.15, 0.9]) => { for (let y = ys[1]; y > ys[0]; y -= 0.06) for (let x = xs[0]; x < xs[1]; x += 0.07) { await d.baja(x, y); for (let i = 0; i < 6 && !(await hud()); i++) await p.waitForTimeout(60); if (re.test(await hud())) return [x, y]; await manda('touchCancel'); await p.waitForTimeout(60) } throw new Error(`no se levantó ${re}`) },
     /** Lleva lo levantado hasta que el letrero diga ese lugar. */
-    hasta: async (re, xs = [0.1, 0.95], ys = [0.08, 0.92]) => { for (let y = ys[0]; y < ys[1]; y += 0.06) for (let x = xs[0]; x < xs[1]; x += 0.06) { await d.va(x, y); if (re.test(await hud())) return hud() } throw new Error(`no hay lugar ${re}`) },
+    hasta: async (re, xs = [0.1, 0.95], ys = [0.08, 0.92]) => { for (let y = ys[0]; y < ys[1]; y += 0.06) for (let x = xs[0]; x < xs[1]; x += 0.06) { await d.va(x, y); if (!re.test(await hud())) continue; await p.waitForTimeout(250); if (re.test(await hud())) return hud() } throw new Error(`no hay lugar ${re}`) },
   }
   return d
 }
@@ -880,6 +880,16 @@ await run('25-puertas', async (h) => {
   // La columna completa: se escoge en la hoja y se arrastra o se toca su lugar verde.
   await e.pieza('Puerta'); await p.getByRole('button', { name: 'Mover a otro lado' }).click(); await p.getByRole('button', { name: 'Toda la columna' }).click(); await p.waitForTimeout(300); await h.shot('25-columna')
   await d.toma(/^Suelta en/, [0.24, 0.3], [0.5, 0.75]); const lc = await d.hasta(/^Lugar \d/); await h.shot('25-columna-lleva'); await d.suelta(); rec('25 la columna cambia de lugar', (await ve()) !== c0 && (await ve()).split(' | ').sort().join() === c0.split(' | ').sort().join(), `${lc} · ${c0} → ${await ve()}`)
+}, TACTIL)
+// Un clóset de dos torres: la torre completa se cambia por la otra; por la cara de adentro se toma lo de su espacio.
+await run('25-torres', async (h) => {
+  const { p } = h, e = ed(h), d = await dedo(h), xs = async () => (await e.diseno()).design.cuerpos.map((c) => c.x).join()
+  await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200)
+  await p.evaluate(async () => { const t = await import('/src/data/toDesign.ts'), b = await import('/src/data/bases.ts'), T = b.templateOf('closet'), o = b.defaultOpts({ esp: 15 }, T), r = t.toDesign({ key: 'closet', values: b.defaultValues(T), opts: o }), k = Object.keys(localStorage).find((x) => x.startsWith('houselite-diseno-')); localStorage.setItem(k, JSON.stringify({ state: r.base, color: 'Blanco' })) })
+  await p.reload(); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500); const x0 = await xs()
+  await d.toma(/^Torre 1, con todo/, [0.2, 0.9], [0.05, 0.95]); await h.shot('25-torre'); const l = await d.hasta(/Cambiar por Torre 2/); await h.shot('25-torre-lleva'); await d.suelta()
+  rec('25 una torre se cambia por la otra', (await xs()) === x0.split(',').reverse().join(), `${x0} → ${await xs()} · ${l}`)
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300); rec('25 y se deshace en un paso', (await xs()) === x0, await xs())
 }, TACTIL)
 await run('25-cotizacion', async (h) => {
   const { p } = h, e = ed(h), d = await dedo(h)

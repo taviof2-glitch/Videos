@@ -23,7 +23,7 @@ import type { Business, Quote } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import { threeViews } from '../ui/threeViews'
 import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
-import type { Api3D, Apunta } from '../ui/Design3D'
+import type { Api3D, Apunta, Toque } from '../ui/Design3D'
 import { PreguntaPatas } from '../ui/AltoPatas'
 import { conModelo } from '../ui/patas'
 import BackLink from '../ui/BackLink'
@@ -31,7 +31,7 @@ import { useBack } from '../ui/from'
 import { explicar } from '../ui/forms'
 import NumField from '../ui/NumField'
 import { haptic } from '../ui/celebrate'
-import { destino, elegidoDe, faltaPista, lleva, loQueSube, queSeToma, soltarEn, vaSuelto, vioPista, type Destino, type Lleva } from '../ui/llevar'
+import { destino, elegidoDe, faltaPista, levantaDe, lleva, loQueSube, soltarEn, vaSuelto, vioPista, type Destino, type Lleva } from '../ui/llevar'
 import PiezaSheet, { CamposPieza, PasosBtns, type Elegido } from '../ui/PiezaSheet'
 import { acomodoEn, cajasDuda, cambiaAcomodo, dudasDe, dudasTexto, guardarEdicion, juntaEspacio, leerEdicion, otroEspacio, prueba, sinDuda, trasCorrediza, type Duda } from '../ui/piezas'
 import { useOverlay } from '../ui/useOverlay'
@@ -308,8 +308,10 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   // Llevar algo a otro lado: se deja presionado (`carga`) o se escoge por nombre en la hoja (`mover`). El mueble cambia hasta soltarlo, en un solo paso.
   const [carga, setCarga] = useState<{ x: Lleva; d?: Destino }>(), cargando = useRef<{ x: Lleva; base: BaseState; d?: Destino }>(undefined)
   const [porNombre, setMover] = useState<{ t: Toma; de: BaseState }>(), mover = elegido && porNombre?.de === state ? porNombre.t : undefined
-  const [pista, setPista] = useState(faltaPista)
-  useEffect(() => { if (!pista) return; const t = setTimeout(() => { vioPista(); setPista(false) }, 9000); return () => clearTimeout(t) }, [pista])
+  const [pista, setPista] = useState(faltaPista), [listo, setListo] = useState(false)
+  const quitaPista = () => { if (pista) { vioPista(); setPista(false) } }
+  // El tiempo corre desde que el mueble ya se ve.
+  useEffect(() => { if (!pista || !listo) return; const t = setTimeout(() => { vioPista(); setPista(false) }, 9000); return () => clearTimeout(t) }, [pista, listo])
   const soltar = useMemo(() => (carga ? soltarEn(state, carga.x.t, carga.d, holg) : mover ? soltarEn(state, mover, undefined, holg) : undefined), [carga, mover, state, holg])
   /** Lo deja en ese lugar y queda elegido ahí. */
   const ponEn = (l: LugarMover) => {
@@ -319,17 +321,14 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
     const e = elegidoDe(l.base, l.sel, acomodoDe(l.base, cfg))
     if (e) elige(e); else setSel(undefined)
   }
-  const onHold = (p: { x: number; y: number }, ref: BoxRef | undefined, a: Apunta) => {
-    if (pista) { vioPista(); setPista(false) }
-    // Las divisiones se arrastran de lado: no se levantan.
-    if (ref?.part === 'division') return undefined
+  const onHold = (toques: Toque[], a: Apunta) => {
+    quitaPista()
     // Con la hoja en «Mover a otro lado», lo que se escogió ahí (la columna, todos los cajones) se levanta de donde se vea.
-    const g = ref && ref.part !== 'fondo' ? undefined : huecoEn(p, ref), sube = mover ? loQueSube(state, mover, layout, D) : [], c = mover && sube.length ? lleva(mover, '', sube).caja : undefined, q = c && a.en(c.z + c.d)
+    const { ref } = toques[0], sube = mover ? loQueSube(state, mover, layout, D) : [], c = mover && sube.length ? lleva(mover, '', sube).caja : undefined, q = c && a.en(c.z + c.d)
     const es = !!c && ((!!ref && sube.some((b) => mismaRef(b.ref, ref))) || (!!q && q.x >= c.x && q.x <= c.x + c.w && q.y >= c.y && q.y <= c.y + c.h))
-    const x = es ? { t: mover!, label: '' } : ref && ref.part !== 'fondo' ? queSeToma(state, { ref }) : g && queSeToma(state, g)
-    if (!x && !ref && !g) return undefined
-    const no = !x ? 'Esa pieza va fija en el mueble: tócala para cambiar sus medidas.' : vaSuelto(x.t) ? undefined : noSeToma(state, x.t, holg)
-    if (no || !x) { say(no ?? ''); return undefined }
+    const no = es && noSeToma(state, mover!, holg), x = no ? { no } : es ? { t: mover!, label: '' } : levantaDe(state, toques, layout, huecoEn, holg)
+    if (!x) return undefined
+    if ('no' in x) { say(x.no); return undefined }
     const cajas = loQueSube(state, x.t, layout, D)
     if (!cajas.length) return undefined
     haptic(18); say(''); setMover(undefined)
@@ -346,7 +345,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
     if (fase === 'move') return undefined
     cargando.current = undefined; setCarga(undefined)
     if (fase === 'cancel' || c.base !== state) return undefined
-    if (c.d?.l) { ponEn(c.d.l); return c.d.l.caja }
+    if (c.d?.l) { vioPista(true); ponEn(c.d.l); return c.d.l.caja }
     if (c.d?.no && !/^Queda igual/.test(c.d.no)) say(c.d.no)
     return undefined
   }
@@ -368,9 +367,9 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   }, [open, layout])
   /** Un toque elige la pieza; en un hueco (se toca el fondo), el espacio. */
   const onTap = (p: { x: number; y: number }, ref?: BoxRef, a?: Apunta) => {
-    if (pista) { vioPista(); setPista(false) }
+    quitaPista()
     // Escogiendo a dónde moverla: tocar un lugar verde la deja ahí.
-    if (mover && a && !vaSuelto(mover)) { const d = destino(state, lleva(mover, '', loQueSube(state, mover, layout, D)), a, D, holg); if (d.l) { ponEn(d.l); return } }
+    if (mover && a) { const d = destino(state, lleva(mover, '', loQueSube(state, mover, layout, D)), a, D, holg); if (d.l) { ponEn(d.l); return } }
     if (ref && ref.part !== 'fondo') { elige({ t: 'pieza', ref }); return }
     const g = huecoEn(p, ref)
     if (g) elige({ t: 'espacio', id: g.id, cuerpo: g.cuerpo })
@@ -548,7 +547,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       <section ref={escena} className="card form split-stage d3-escena">
         <h2 className="sr-only">En 3D</h2>
         <Suspense fallback={<div className="design-3d"><p className="loading">Cargando el 3D…</p></div>}>
-          <Design3D boxes={dibujo} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open || soltar ? undefined : knobs} onHold={onHold} onCarry={onCarry} soltar={soltar} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} agarraEje={agarraEje} huecos dudas={rojos} />
+          <Design3D boxes={dibujo} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c; setListo(true) }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open || soltar ? undefined : knobs} onHold={onHold} onCarry={onCarry} soltar={soltar} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} agarraEje={agarraEje} huecos dudas={rojos} />
         </Suspense>
         <div className="chips scroll-x" role="group" aria-label="Ver el mueble">
           <button type="button" className={`chip ${elegido?.t === 'lista' ? 'on' : ''}`} aria-pressed={elegido?.t === 'lista'} onClick={() => (elegido?.t === 'lista' ? setSel(undefined) : elige({ t: 'lista' }))}><LayoutList size={16} aria-hidden /> Piezas</button>
