@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { acomodoDe, buildBase } from '../../data/bases'
-import { DESIGN_KEY } from '../../data/design'
+import { acomodoDe, buildBase, calcBase, cubiertaDe } from '../../data/bases'
+import { DESIGN_KEY, gruesoCubierta } from '../../data/design'
+import { cambiaCampo, piezaDe } from '../../data/designEdit'
+import { azar, revisa } from '../../data/toDesign/revisa.testutil'
 import { calcQuote, DEFAULT_DESK, DEFAULT_FORM, DEFAULT_SIMPLE, DESK_KEY, NIDO_KEY, quoterSettings, SIMPLE_KEY, type QuoterForm } from '../../data/quoter'
-import { DEFAULT_SPECS } from '../../data/cutlist'
+import { cutList, DEFAULT_SPECS, type CutSpec } from '../../data/cutlist'
 import { DEFAULT_NIDO } from '../../data/nido'
 import type { Business } from '../../data/types'
 import { crear3D, sinPiezas } from './crear3D'
@@ -39,9 +41,43 @@ describe('crear el 3D de lo que se cotizó sin piezas', () => {
     const x = crear3D({ ...casos[2][1], q: 2, xmat: 500, km: 30 }, undefined, b)!; if ('no' in x) throw new Error(x.no)
     expect(x.form.base!.opts.iguales).toBe(2); expect(x.form.km).toBe(30); expect(x.form.xmat).toBeGreaterThanOrEqual(500)
   })
-  it('lo que ya tiene piezas no lo ofrece y la cocina por metro dice que todavía no', () => {
+  it('lo que ya tiene piezas no lo ofrece', () => {
     const x = crear3D(casos[2][1], undefined, b)!; if ('no' in x) throw new Error(x.no)
     expect(crear3D(x.form, undefined, b)).toBeUndefined()
-    const coc = f({ type: 'cocina_inf', q: 2 }), y = crear3D(coc, undefined, b); expect(y === undefined || 'no' in y).toBe(true)
+  })
+  const kinds = [['cocina_inf', 'bajo'], ['cocina_sup', 'alacena'], ['tv', 'tv'], ['librero', 'librero'], ['bano', 'bano'], ['barra', 'barra']] as const
+  it.each(kinds)('%s por medidas: mide lo mismo y lleva sus mismas puertas y cajones a cualquier medida, o dice por qué no', (type, kind) => {
+    const r = azar(17), n = (a: number, c: number) => Math.round(a + r() * (c - a))
+    let bien = 0
+    for (let q = 0; q < 60; q++) {
+      const m = DEFAULT_SPECS[kind], med = { ...m, tv: 3 as const, ...(q && { largo: n(50, 300), alto: Math.round(m.alto * (0.9 + r() / 2)), fondo: n(28, 60), puertas: n(0, 4), cajones: r() < 0.5 ? 0 : n(1, 4), entrepanos: n(0, 4), divisiones: n(0, 2) }) }
+      const form = f({ type, q: 1, med, cub: r() < 0.5 }), x = crear3D(form, med, b)!, que = JSON.stringify([med, form.cub])
+      if ('no' in x) { expect(q, x.no).toBeGreaterThan(0); expect(x.no.length, que).toBeGreaterThan(20); continue }
+      bien++
+      const base = x.form.base!, van = (re: RegExp) => cutList(med).filter((p) => re.test(p.name)).reduce((a, p) => a + p.qty, 0), L = revisa(base, que)
+      expect([base.values.ancho, base.values.fondo], que).toEqual([med.largo * 10, med.fondo * 10])
+      expect(base.values.alto - gruesoCubierta(base.design!.cubierta, 15), que).toBe(med.alto * 10)
+      expect([L.puertas, L.cajones], que).toEqual([van(/^Puerta/), van(/^Frente de cajón/)])
+      expect(!!cubiertaDe(base), que).toBe(form.cub && (type === 'cocina_inf' || type === 'barra'))
+    }
+    expect(bien).toBeGreaterThan(35)
+  })
+  it('los bajos de cocina siguen valiendo por metro y un cajón o una puerta de más los mueve', () => {
+    for (const cub of [false, true]) for (const q of [1, 1.8, 3]) {
+      const x = crear3D(f({ type: 'cocina_inf', q, cub }), undefined, b)!; if ('no' in x) throw new Error(x.no)
+      expect(Math.abs(x.ahoraCents / x.antesCents - 1), `${q} ${cub} ${x.antesCents} ${x.ahoraCents}`).toBeLessThan(0.01)
+    }
+    const con = (med: Partial<CutSpec>) => { const m = { ...DEFAULT_SPECS.bajo, tv: 3 as const, ...med }, x = crear3D(f({ type: 'cocina_inf', q: 1, med: m }), m, b)!; if ('no' in x) throw new Error(x.no); return x }
+    const solo = con({}), caj = con({ cajones: 3 })
+    expect(caj.ahoraCents).toBeGreaterThan(solo.ahoraCents)
+    expect(Math.abs(caj.ahoraCents / caj.antesCents - 1), `${caj.antesCents} ${caj.ahoraCents}`).toBeLessThan(0.12)
+    // Editado: con una repisa menos baja y no se vuelve de precio por hoja.
+    const rep = acomodoDe(solo.form.base!).boxes.find((y) => y.ref?.part === 'repisa')!, c = piezaDe(solo.form.base!, rep.ref!)!.campos.find((y) => y.k === 'repisas')!, sin = cambiaCampo(solo.form.base!, c, 0).base
+    expect(calcBase(sin, cfg).porMetro).toBe(true)
+    expect(calcBase(sin, cfg).precio!).toBeLessThan(calcBase(solo.form.base!, cfg).precio!)
+  })
+  it('dos clósets por medidas iguales siguen siendo dos', () => {
+    const med = { ...DEFAULT_SPECS.closet, tv: 3 as const }, x = crear3D(f({ type: 'closet', q: 2, med }), med, b)!; if ('no' in x) throw new Error(x.no)
+    expect(x.form.base!.opts.iguales).toBe(2); expect(Math.abs(x.ahoraCents - x.antesCents)).toBeLessThanOrEqual(5000)
   })
 })

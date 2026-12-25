@@ -1,7 +1,7 @@
 // Clósets, roperos, zapateras, lockers y gabinetes altos. Los clósets y roperos se siguen cobrando por metro (ver `closetDe`).
 import { patasDe } from '../bases'
 import { leaf, split, type Cuerpo, type Design, type DNode, type Leaf, type PiezaLibre } from '../design'
-import { espacio, int, juntos, paraCajones, paraFrente, reparte, TAPA, type Arma, type Familia } from './comun'
+import { conPuertas, espacio, int, juntos, paraCajones, paraFrente, reparte, TAPA, type Arma, type Familia } from './comun'
 
 /** Techo encima de los laterales, sin volar. */
 const TECHO = { cubierta: { ...TAPA, vuelo: { f: 0, i: 0, d: 0 } } }
@@ -11,8 +11,6 @@ const REPISAS_METRO = 4
 /** Las repisas fijas no se cuentan en el metro: solo se toman de las que lleva si eso no mueve el precio. */
 export const presta = (repisas: number, ancho: number): boolean => repisas <= (REPISAS_METRO * ancho) / 600
 
-/** Puertas al frente de lo que ya está armado; con `corrediza`, hojas en su riel. */
-export const conPuertas = (k: number, dentro: DNode, corrediza = false): DNode => (!k ? dentro : { ...leaf(k === 1 ? 'puerta' : 'puertas', k > 2 ? k : 0), ...(corrediza && { corrediza: true as const }), dentro })
 /** Alto por dentro para `n` cajones con tapa de 20 cm: atrás de una puerta llevan su frente metido. */
 const altoCajones = (n: number, e: number, tapado: boolean): number => (tapado ? 200 * n + 3 * (n - 1) + 4 : paraCajones(n, 200, e, true))
 /** Un zoclo de menos de 2 cm no se puede cortar ni atornillar. */

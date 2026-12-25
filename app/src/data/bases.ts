@@ -161,6 +161,7 @@ export type Template = {
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
 import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinVidrio, type Design, type DesignLayout } from './design'
+import { bajoDeSiempre } from './toDesign/medidos'
 import { readNumber } from './number'
 
 // ——— Reglas generales ———
@@ -3194,6 +3195,15 @@ export function precioAlacena(cfg: QuoterConfig, v: { ancho: number; alto?: numb
   return calcListed(s, cfg).precio ?? costoRaw(s, cfg) * (1 + cfg.margen / 100)
 }
 
+/** Lo que se cobra: de $50 en $50, para arriba. */
+const a50 = (x: number) => Math.ceil(x / 50 - 1e-9) * 50
+/** La alacena suelta vale lo que da su despiece: la de un metro de fábrica, redondeada como se cobra. */
+export const alacenaPorMetro = (cfg: QuoterConfig) => a50(precioAlacena(cfg, { ancho: 1000 }))
+/** Lo que se cobra por metro de los muebles de abajo de una cocina, ya sin las alacenas ni la cubierta (que van aparte). */
+export const bajoPorMetro = (cfg: QuoterConfig): number | undefined => (cfg.cocinaMl > 0 ? Math.max(cfg.cocinaMl / 3, cfg.cocinaMl - alacenaPorMetro(cfg) - (1 + cfg.margen / 100) * cfg.cubML) : undefined)
+/** `origen.key` de los bajos de cocina cotizados por medidas o por metro que se editan en 3D: siguen cobrándose por metro. */
+export const BAJO_POR_METRO = 'cot_bajo'
+
 /** Un clóset sin lo que no va en el metro: LED, vidrio, cubierta comprada y las piezas que él le agregó. Eso se cobra aparte. */
 function soloCloset({ extras: _e, cubierta, ...d }: Design): Design {
   const libres = d.libres?.filter((p) => !p.nueva)
@@ -3211,6 +3221,13 @@ function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
     // Tablero, frentes, correderas o patas distintas de las normales: lo que cuesten de más, con su ganancia.
     const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }, ...(s.key === DESIGN_KEY && s.design && { design: soloCloset(s.design) }) }
     return n * precio + gana * Math.max(0, costoRaw(s, cfg) - costoRaw(normal, cfg))
+  }
+  if (s.key === DESIGN_KEY && s.design?.origen?.key === BAJO_POR_METRO && cfg.cocinaMl > 0) {
+    // Los bajos por medidas que ya se editan en 3D: el de siempre de ese largo vale su metro y este, en proporción a lo que cuesta. La cubierta,
+    // el vidrio, la luz, otro tablero y lo que él agregó van aparte, a su costo con su ganancia.
+    const d = s.design, cub = cubiertaMl(s) * cubPrice(cfg, d.cubierta?.mat as CubiertaTipo) * n, opts: BaseOpts = { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }
+    const solo = costoRaw({ ...s, opts, design: { ...soloCloset(d), ...(d.cubierta && { cubierta: d.cubierta }) } }, cfg), ref = costoRaw(bajoDeSiempre(s.values.ancho, opts), cfg)
+    return ref > 0 ? (bajoPorMetro(cfg)! * s.values.ancho * n * (solo - cub)) / ref / 1000 + gana * (cub + Math.max(0, costoRaw(s, cfg) - solo)) : undefined
   }
   if (s.key !== 'cocina' || !(cfg.cocinaMl > 0)) return undefined
   const k = s.kitchen ?? DEFAULT_KITCHEN, metros = metrosCocina(k)

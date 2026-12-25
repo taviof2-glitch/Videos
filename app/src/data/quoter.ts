@@ -9,7 +9,7 @@ import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, 
 import { PRECIO_NUEVO, sellarBase, sellarSpec, sinTv, sinTvSpec, usableSheet } from './carpentry'
 import { createContact, findContactByPhone, getContact, listContacts, updateContact } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, deFabrica, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
-import { baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
+import { alacenaPorMetro, bajoPorMetro, baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
 import { reglaDe, RIEL_DOBLE_J } from './corredizas'
 import { precioCloset, type Closet } from './precioMetro'
 import { serviceTitle } from './services'
@@ -625,14 +625,7 @@ export function closetDeMedidas(s: CutSpec): Closet {
   return { ancho: s.largo * 10, alto: s.alto * 10, fondo: s.fondo * 10, puertas: Math.max(0, Math.round(s.puertas || 0)), corrediza: s.puertaTipo === 'corrediza', cajones: n * Math.max(0, Math.round(s.cajones || 0)), repisas: n * Math.max(0, Math.round(s.entrepanos || 0)), tubos: s.tubos ?? 0, sinFondo: s.sinFondo }
 }
 
-/** Lo que se cobra por metro de los muebles de abajo de una cocina, ya sin las alacenas ni la cubierta (que van aparte). */
-function bajoPorMetro(cfg: QuoterConfig): number | undefined {
-  if (!(cfg.cocinaMl > 0)) return undefined
-  return Math.max(cfg.cocinaMl / 3, cfg.cocinaMl - alacenaPorMetro(cfg) - (1 + cfg.margen / 100) * cfg.cubML)
-}
 const a50 = (x: number) => Math.ceil(x / 50 - 1e-9) * 50
-/** La alacena suelta vale lo que da su despiece: la de un metro de fábrica, redondeada como se cobra. */
-const alacenaPorMetro = (cfg: QuoterConfig) => a50(precioAlacena(cfg, { ancho: 1000 }))
 /** Una alacena suelta de ese largo (cm), de una pieza y con su despiece: el mismo precio por medidas, por metro y con despiece exacto. */
 function alacenaSuelta(cfg: QuoterConfig, s: Pick<CutSpec, 'largo' | 'alto' | 'fondo' | 'puertas' | 'entrepanos'>): number {
   return precioAlacena(cfg, { ancho: s.largo * 10, alto: s.alto * 10, fondo: s.fondo * 10, puertas: s.puertas, repisas: s.entrepanos })

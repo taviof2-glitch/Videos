@@ -9,8 +9,8 @@ import { cmTexto } from '../medida'
 import { closetCompleto, precioCloset, type Closet } from '../precioMetro'
 import { closetDeMedidas, simpleState, type QuoterConfig, type SimpleCloset } from '../quoter'
 import { armaDiseno, toDesign } from '../toDesign'
-import { conPuertas, presta, seccion } from './closets'
-import { int, juntos, reparte } from './comun'
+import { presta, seccion } from './closets'
+import { conPuertas, int, juntos, reparte } from './comun'
 
 export type Creado3D = { base: BaseState; /** Lo que hay que decirle al dueño antes de guardarlo; la primera línea dice que es nuevo. */ avisos: string[] } | { no: string }
 type Opts = Partial<Pick<BaseState['opts'], 'suave' | 'veta' | 'esp'>>

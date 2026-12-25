@@ -9,6 +9,8 @@ export function espacio(k: number, r: number): Leaf {
   if (!k) return r ? leaf('repisas', r) : leaf()
   return { ...leaf(k === 1 ? 'puerta' : 'puertas', k > 2 ? k : 0), ...(r > 0 && { dentro: leaf('repisas', r) }) }
 }
+/** Puertas al frente de lo que ya está armado; con `corrediza`, hojas en su riel. */
+export const conPuertas = (k: number, dentro: DNode, corrediza = false): DNode => (!k ? dentro : { ...leaf(k === 1 ? 'puerta' : 'puertas', k > 2 ? k : 0), ...(corrediza && { corrediza: true as const }), dentro })
 export const juntos = (dir: 'col' | 'row', parts: DNode[], sizes?: (number | null)[]): DNode => (parts.length === 1 ? parts[0] : split(dir, parts, sizes))
 /** Puertas repartidas en `sec` secciones: de las orillas al centro, y las que sobran otra vez igual. */
 export function reparte(n: number, sec: number): number[] {
