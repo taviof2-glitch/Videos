@@ -126,3 +126,28 @@ describe('frentes de atrás de una puerta', () => {
     const b = cajones('buro'); expect(b.length).toBeGreaterThan(0); expect(b).not.toContain(true)
   })
 })
+
+describe('accesorios en la lista y al quitar o repetir piezas', () => {
+  const acc = (id: string, k: string, i?: number) => ({ id, k, ...(i != null && { i }) })
+  const con = (): BaseState => { const s = mueble({ kind: 'split', id: 'g', dir: 'col', sizes: [null, null], parts: [hoja('a', 'cajones', 3, { jalas: [{ k: 'concha' }, null, { k: 'arco' }], acc: [acc('cu', 'cubiertero', 2)] }), hoja('b', 'abierto', 1, { acc: [acc('bo', 'bote')] })] }); return { ...s, values: { ...s.values, fondo: 550 } } }
+  it('salen en su grupo, una vez cada uno, aunque vayan dentro de un cajón', () => {
+    const s = con(), L = acomodoDe(s, DEFAULT_CONFIG)
+    expect(L.faltas).toEqual([])
+    const g = listaPiezas(s, L, DEFAULT_CONFIG).find((x) => x.grupo === 'Accesorios')!
+    expect(g.piezas.map((p) => p.ref.node).sort()).toEqual(['bo', 'cu'])
+    expect(listaPiezas(dos(), acomodoDe(dos()), DEFAULT_CONFIG).some((x) => x.grupo === 'Accesorios')).toBe(false)
+  })
+  it('quitar un cajón deja a los demás con su jaladera y lo que llevan', () => {
+    const r = quitaPieza(con(), { node: 'a', part: 'cajon', i: 0 }, DEFAULT_CONFIG)!, h = n(r.base, 'a')
+    expect(r.ok).toBe(true)
+    expect(h.n).toBe(2); expect(h.jalas?.[1]).toMatchObject({ k: 'arco' }); expect(h.jalas?.[0] ?? null).toBeNull()
+    expect(h.acc).toMatchObject([{ k: 'cubiertero', i: 1 }])
+  })
+  it('se quita solo ese accesorio, y otro igual se pone solo si cabe', () => {
+    const s = con(), ref = { node: 'bo', part: 'accesorio' as const, i: 0 }, q = quitaPieza(s, ref, DEFAULT_CONFIG)!
+    expect(q.ok).toBe(true); expect(n(q.base, 'b').acc ?? []).toHaveLength(0); expect(n(q.base, 'a').acc).toHaveLength(1)
+    let x = otraIgual(s, ref, DEFAULT_CONFIG)!, veces = 0
+    while (x.ok && veces++ < 12) { expect(acomodoDe(x.base, DEFAULT_CONFIG).ok).toBe(true); x = otraIgual(x.base, x.ref, DEFAULT_CONFIG)! }
+    expect(veces).toBeLessThan(12); expect(x.avisos).toEqual(['Ya no cabe otro igual.'])
+  })
+})
