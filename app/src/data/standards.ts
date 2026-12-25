@@ -20,6 +20,8 @@ const ROLES: [RegExp, string, string][] = [
   [/^Frente abatible/i, 'Frente del mueble, gira por abajo', 'Lleva su canasta atornillada por dentro y el herraje de giro abajo.'],
   [/^Puerta/i, 'Frente del mueble, colgada de un lateral o división', 'Cazoletas del lado que cuelga y jaladera del lado contrario; 3 mm de luz pareja.'],
   [/^Marco shaker/i, 'Pegado sobre la puerta o la tapa', 'Largueros a todo el alto y travesaños entre ellos; se pega, se resana y se pinta.'],
+  [/^Marco de (lado|arriba)/i, 'Marco del clóset empotrado, de canto y pegado al muro', 'Canto al frente. Va con taquete y tornillo, a plomo; ahí se cuelgan las puertas.'],
+  [/^Costado contra el muro/i, 'Atrás del marco, pegado al muro, donde van los cajones', 'Al ras del marco por dentro; ahí se atornillan las correderas.'],
   [/^Costado de canasta/i, 'Costado de la canasta, por dentro del frente abatible', 'Va atornillado al frente por dentro; corte en diagonal por atrás.'],
   [/^(Charola|Piso) de canasta/i, 'Piso de la canasta, entre sus dos costados', 'Atornillado a los costados de la canasta.'],
   [/^(Lateral|Costado)/i, 'Costado del mueble, de pie (uno izquierdo y uno derecho)', 'Canto al frente. Son espejo: marca cuál es izquierdo y cuál derecho antes de perforar.'],

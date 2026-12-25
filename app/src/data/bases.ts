@@ -3204,12 +3204,14 @@ export const CLOSET_POR_METRO = ['closet', 'ropero', 'closet_corredizo', 'cot_cl
 export function closetDe(s: BaseState): Closet | undefined {
   if (s.key === DESIGN_KEY) {
     const key = s.design?.origen?.key ?? ''
-    if (!CLOSET_POR_METRO.includes(key)) return undefined
+    // El empotrado siempre es un clóset: va por metro igual que los demás, aunque lleve menos madera.
+    const emp = s.design?.empotrado
+    if (!emp && !CLOSET_POR_METRO.includes(key)) return undefined
     const L = acomodoDe(s), de = (part: string) => L.boxes.filter((b) => b.ref?.part === part)
     return {
-      ancho: s.values.ancho, alto: s.values.alto, fondo: s.values.fondo, sinFondo: !s.design!.fondo, puertas: de('puerta').length, corrediza: de('puerta').some((b) => b.corre != null), cajones: L.cajones,
+      ancho: s.values.ancho, alto: s.values.alto, fondo: s.values.fondo, sinFondo: !(emp ? emp.antes.fondo : s.design!.fondo), puertas: de('puerta').length, corrediza: de('puerta').some((b) => b.corre != null), cajones: L.cajones,
       // En las torres y el ropero las repisas ya van en el metro; en el corredizo cuentan las que pasan de lo normal.
-      repisas: key === 'closet_corredizo' || key === 'cot_closet' ? de('repisa').length : 0, tubos: de('tubo').length,
+      repisas: key === 'closet_corredizo' || key === 'cot_closet' || !key ? de('repisa').length : 0, tubos: de('tubo').length,
     }
   }
   const t = templateOf(s.key)

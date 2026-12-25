@@ -973,6 +973,18 @@ await run('26-closet', async (h) => {
   await h.go(`/taller/${q0.id}`); await p.waitForTimeout(1200); await p.getByRole('tab', { name: 'Armado' }).or(p.getByRole('button', { name: 'Armado', exact: true })).first().tap(); await p.waitForTimeout(600); await p.getByText('Accesorios', { exact: true }).first().scrollIntoViewIfNeeded().catch(() => undefined); const ta = await p.locator('main').evaluate((x) => x.textContent); rec('26 el armado dice qué accesorios lleva', /Accesorios/.test(ta) && /Contacto/.test(ta) && /electricista/.test(ta)); await h.shot('26-armado')
   await h.go('/material-necesario'); await p.waitForTimeout(2500); const m = await p.locator('main').innerText(); rec('26 «Qué comprar» lleva los accesorios', /Contacto/.test(m) && /Corbatero/.test(m) && /Gancho para colgar/.test(m) && /LED/.test(m), m.replace(/\s+/g, ' ').slice(0, 700)); await h.shot('26-comprar')
 }, TACTIL)
+await run('27-empotrado', async (h) => {
+  const { p } = h, a = await armar(h), { e } = a, L = () => p.evaluate(async () => { const b = await import('/src/data/bases.ts'), s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('houselite-diseno-')))).state; return b.acomodoDe(s).pieces.map((x) => x.n) })
+  await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200); await p.getByRole('button', { name: 'Empezar de cero' }).tap()
+  const c = p.getByRole('dialog', { name: 'Empezar de cero' }); await c.getByLabel('Es un clóset empotrado en la pared').check(); await p.waitForTimeout(200); await h.shot('27-cero'); await c.getByRole('button', { name: 'Crear el marco' }).tap(); await p.waitForTimeout(900)
+  rec('27 de cero sale solo el marco', (await L()).join() === 'Marco de lado,Marco de arriba', (await L()).join()); await h.shot('27-marco')
+  await a.toca('Clóset', 'Maletero'); await a.toca('General', 'Pared vertical'); await a.en(0.5, 0.6); await a.toca('Clóset', 'Tubo'); await a.lista(/columna 1/); await a.toca('General', '3 cajones'); await a.lista(/columna 2/); await a.listo(); await h.shot('27-lleno')
+  const pz = await L(); rec('27 lleva costado donde van los cajones y nada de laterales', pz.includes('Costado contra el muro') && !pz.some((n) => /^(Lateral|Techo|Base|Fondo)(?! de caj)/.test(n)), pz.join())
+  await p.locator('.d3-medidas').scrollIntoViewIfNeeded(); await h.shot('27-medidas'); const chicos = await e.chicos(); rec('27 todo se alcanza con el dedo', !chicos, chicos)
+  const p1 = await a.precio(); await p.getByRole('textbox', { name: /^Ancho del marco/ }).fill('10'); await p.getByRole('textbox', { name: /^Ancho del marco/ }).press('Enter'); await p.waitForTimeout(600); rec('27 el ancho del marco se cambia y vale lo mismo', (await e.diseno()).design.empotrado.marco === 100 && (await a.precio()) === p1, `${p1} → ${await a.precio()}`)
+  await p.getByLabel(/^Clóset empotrado/).uncheck(); await p.waitForTimeout(700); rec('27 se quita y regresa la caja', (await L()).includes('Lateral'), (await L()).join()); await p.getByLabel(/^Clóset empotrado/).check(); await p.waitForTimeout(700)
+  await a.toca('Clóset', 'Puertas corredizas'); await h.shot('27-corr-donde'); await p.locator('.pz-hoja .pz-cuerpo > button').first().tap(); await p.waitForTimeout(900); await a.listo(); await h.shot('27-corredizas'); rec('27 con corredizas', (await L()).includes('Hoja corrediza'), (await L()).join())
+}, TACTIL)
 await run('26-cocina', async (h) => {
   const { p } = h, a = await armar(h), { e, d } = a, ve = async () => cols(await e.diseno())
   await a.cero(120, 90, 60)

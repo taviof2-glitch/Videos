@@ -1,7 +1,7 @@
 // Editar un mueble tocando sus piezas en el 3D: qué se le puede cambiar a cada una, entre qué medidas, y cómo queda.
 // Puro: cada función regresa un diseño o un mueble nuevo. Nunca se cambia una pieza de corte: se cambia el espacio, el cajón o el mueble y
 // de ahí salen juntos el 3D, el despiece y el precio (`layoutDesign`). Medidas en mm.
-import { acomodoDe, altosDe, conApoyo, conPatas, CUBIERTA_LABEL, CUERPO_MIN, patasDe, type BaseState, type CubiertaTipo, type Extra, type Taller } from './bases'
+import { acomodoDe, altosDe, CLOSET_POR_METRO, conApoyo, conPatas, CUBIERTA_LABEL, CUERPO_MIN, patasDe, type BaseState, type CubiertaTipo, type Extra, type Taller } from './bases'
 import { accDe, FUENTE, jalaDe, JALADERAS, LED, type Jala } from './accesorios'
 import {
   ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, accsTodos, cambiaAcc, conLoDe, cuantosAcc, cuantosFrentes, disenoCuerpo, dragDivider, duenoAcc, enFrente, frentesDe, conFrentes, jaladeraDe, mismaRef, pideAcc,  ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, parentOf, puertasDe,
@@ -110,6 +110,22 @@ export const setCasco = (d: Design, x: { base?: boolean; arriba?: 'techo' | 'ama
   return { ...r, v: 2, ...(!(x.base ?? !sinBase) && { sinBase: true as const }), ...(arr !== 'techo' && { arriba: arr }), ...((armado || t || n) && { armado: { ...a, ...(t > 0 && { traseras: (t > 1 ? 2 : 1) as 1 | 2 }), ...(n > 0 && { niveladoras: Math.round(n) }) } }) }
 }
 
+/** Lo normal del marco de un clóset empotrado: de canto y pegado al muro (mm). */
+export const MARCO = 70
+/** Va por metro como clóset sin contar si va empotrado. */
+const esCloset = (d?: Design) => CLOSET_POR_METRO.includes(d?.origen?.key ?? '')
+/** Se puede empotrar: los clósets y lo que él arma desde cero de buen alto. */
+export const cabeEmpotrar = (s: BaseState): boolean => { const d = s.design ?? DEFAULT_DESIGN; return !d.sinCaja && (!!d.empotrado || esCloset(d) || (!d.origen && altosDe(s).total >= 1500)) }
+/** Lo hace empotrado (solo su marco; las paredes son las de la casa) o le regresa su caja como estaba. Mide lo mismo por fuera. */
+export function setEmpotrado(s: BaseState, si: boolean): BaseState {
+  const d = s.design ?? DEFAULT_DESIGN
+  if (!!d.empotrado === si) return s
+  if (!si) { const { empotrado, sinBase: _b, arriba: _a, armado: _r, cubierta: _c, ...r } = d; return { ...s, design: { ...r, ...empotrado!.antes } } }
+  const { sinBase, arriba, armado, cubierta, zoclo, fondo, ...r } = d
+  const antes = { zoclo, fondo, ...(sinBase && { sinBase }), ...(arriba && { arriba }), ...(armado && { armado }), ...(cubierta && { cubierta }) }
+  return { ...(s.opts.apoyo && s.opts.apoyo !== 'normal' ? conApoyo(s, 'normal') : s), key: DESIGN_KEY, design: { ...r, v: 2, zoclo: 0, fondo: false, sinBase: true, empotrado: { marco: MARCO, antes } } }
+}
+
 // ── LED y lo demás que no es tablero ────────────────────────────────────────────────────────────────────────────────
 type ExtraDe = NonNullable<Design['extras']>[number]
 /** Los extras de un mueble del catálogo para su diseño: crecen con el ancho (los que van por metro o por pieza de LED) o con el frente (m²). */
@@ -183,7 +199,7 @@ export function minimos(s: BaseState, holgCajon?: Holgura): { ancho: number; cue
   const bajo = patasDe(s) ? CUERPO_MIN : ALTO_MIN
   const m = d.sinCaja ? { ancho: ANCHO_MIN, cuerpo: bajo, fondo: 20 } : {
     ancho: Math.max(ANCHO_MIN, Math.ceil(minimoDe(d.root, 'col', e) + 2 * e)), cuerpo: Math.max(bajo, Math.ceil(Math.max(tras, minimoDe(d.root, 'row', e)) + base + techo + z + gruesoCubierta(d.cubierta, e))),
-    fondo: Math.max(fondoDe(d.root, d, e), d.arriba === 'amarres' ? 90 : 0),
+    fondo: Math.max(fondoDe(d.root, d, e), d.arriba === 'amarres' ? 90 : 0, d.empotrado ? d.empotrado.marco + 150 : 0),
   }
   for (const a of d.acc ?? []) { const it = accDe(a.k), p = it && pideAcc(a, it); if (p) { m.ancho = Math.max(m.ancho, p.w + (a.k === 'tarja' && !d.sinCaja ? 2 * e : 0)); m.fondo = Math.max(m.fondo, it.abajo?.fondo ?? p.d) } }
   if (!suelto(d)) return m
@@ -302,7 +318,7 @@ export function cambiaMedidas(s: BaseState, m: { ancho?: number; total?: number;
 
 // ── Tocar una pieza ─────────────────────────────────────────────────────────────────────────────────────────────────
 export type CampoK = 'ancho' | 'alto_total' | 'fondo' | 'patas' | 'zoclo' | 'respaldo' | 'cubierta' | 'cubierta_esp' | 'vuelo_f' | 'vuelo_i' | 'vuelo_d' | 'ancho_espacio' | 'alto_espacio' | 'alto_cajon' | 'cajones' | 'altura_repisa' | 'repisas' | 'puertas'
-  | 'abre' | 'vidrio' | 'adentro' | 'altura_tubo' | 'tubos' | 'base' | 'arriba' | 'maletero' | 'traseras' | 'niveladoras' | 'led' | 'extra'
+  | 'abre' | 'vidrio' | 'adentro' | 'altura_tubo' | 'tubos' | 'base' | 'arriba' | 'maletero' | 'traseras' | 'niveladoras' | 'led' | 'extra' | 'empotrado' | 'marco'
   | 'libre_x' | 'libre_y' | 'libre_z' | 'libre_w' | 'libre_h' | 'libre_d' | 'libre_q' | 'libre_capas' | 'libre_canto' | 'acc_x' | 'acc_y' | 'acc_w' | 'acc_h' | 'acc_n' | 'acc_lado'
 export type Campo = {
   k: CampoK; label: string
@@ -351,7 +367,7 @@ const cuenta = (k: CampoK, label: string, valor: number, min: number, max: numbe
 
 /** Con accesorios o jaladeras escogidas, lo menos y lo más de cada dato se prueba: uno junto a otro, el de adentro de un cajón o una jaladera larga piden más de lo que dice la pura cuenta. */
 function afina(s: BaseState, campos: Campo[], holg?: Holgura): Campo[] {
-  if (!s.design || !/"(acc|jalas?)":/.test(JSON.stringify(s.design))) return campos
+  if (!s.design || !/"(acc|jalas?|empotrado)":/.test(JSON.stringify(s.design))) return campos
   return campos.map((c) => {
     if ((c.tipo !== 'mm' && c.tipo !== 'cuenta') || typeof c.valor !== 'number' || c.max <= c.min) return c
     const cabe = (v: number) => cambiaCampo(s, c, v, holg).ok, v = Math.round(c.valor), bien = Math.max(c.min, Math.min(c.max, v))
@@ -386,10 +402,14 @@ export function camposCasco(s: BaseState, holgCajon?: Holgura): Campo[] {
   const d = s.design ?? DEFAULT_DESIGN, si = (k: CampoK, label: string, v: boolean): Campo => ({ k, label, tipo: 'si', valor: v ? 1 : 0, min: 0, max: 1, fijo: true, auto: false })
   if (d.sinCaja) return []
   const va = (x: Design) => { const L = acomodoDe({ ...s, design: x }, taller(holgCajon)); return L.ok && !L.faltas.length }, hay = !!maleteroDe(d.root), arr = d.arriba ?? 'techo', t = d.armado?.traseras ?? 0
+  const maletero = hay || (s.values.alto >= 1500 && va(setMaletero(d, true))) ? [si('maletero', 'Lleva maletero', hay)] : []
+  const emp: Campo[] = cabeEmpotrar(s) ? [si('empotrado', 'Clóset empotrado (usa tus paredes, solo lleva marco)', !!d.empotrado)] : []
+  if (d.empotrado) return [...emp, { k: 'marco', label: 'Ancho del marco (hacia adentro)', tipo: 'mm', valor: d.empotrado.marco, min: 30, max: Math.max(d.empotrado.marco, Math.min(200, s.values.fondo - 150)), fijo: true, auto: false }, ...maletero]
   return [
+    ...emp,
     ...(d.sinBase || va(setCasco(d, { base: false })) ? [si('base', 'Lleva base', !d.sinBase)] : []),
     ...(d.cubierta?.mat === 'tablero' ? [] : [{ k: 'arriba' as const, label: 'Arriba lleva', tipo: 'opcion' as const, valor: arr, min: 0, max: 0, fijo: true, auto: false, opciones: ([['techo', 'Techo completo'], ['amarres', 'Dos amarres de 10 cm'], ['abierto', 'Nada']] as const).filter(([v]) => v === arr || va(setCasco(d, { arriba: v }))).map(([v, label]) => ({ v, label })) }]),
-    ...(hay || (s.values.alto >= 1500 && va(setMaletero(d, true))) ? [si('maletero', 'Lleva maletero', hay)] : []),
+    ...maletero,
     ...(d.armado ? [cuenta('traseras', d.armado.faldon ? 'Tablas de atrás (faldón y amarre)' : 'Traseras para fijar a la pared', t, 0, [2, 1].find((k) => va(setCasco(d, { traseras: k }))) ?? 0), ...(patasDe(s) || (s.opts.apoyo ?? 'normal') !== 'normal' ? [] : [cuenta('niveladoras', 'Patas niveladoras', d.armado.niveladoras ?? 0, 0, 12)])] : []),
   ]
 }
@@ -439,7 +459,7 @@ function piezaBase(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza | unde
     const c = alDia(s).cuerpos!.find((x) => x.id === ref.cuerpo)!, { cuerpo: _c, ...r } = ref, p = piezaBase(muebleDe(s, c), r, holgCajon), otras = L.boxes.filter((b) => b.ref?.cuerpo !== c.id), y = c.y + patasDe(s)
     const mias = [{ x: c.x, y, z: c.z, w: c.w, h: c.h, d: c.d }, ...L.boxes.filter((b) => b.ref?.cuerpo === c.id && b.z + b.d > c.z + c.d + 0.4)], que = c.n ? `de «${c.n}»` : 'de esta caja'
     return p && { ...p, ref, campos: p.campos.flatMap((f): Campo[] => {
-      if (/^(patas|cubierta|vuelo|maletero|niveladoras)/.test(f.k)) return []
+      if (/^(patas|cubierta|vuelo|maletero|niveladoras|empotrado|marco)/.test(f.k)) return []
       const k = EJES.find((q) => f.k === (q === 'y' ? 'alto_total' : MIDE[q]))
       if (!k) return [{ ...f, cuerpo: c.id }]
       const propias = k === 'z' ? mias.map((m) => (m.z + m.d > s.values.fondo ? { ...m, d: s.values.fondo - m.z } : m)) : mias
@@ -449,7 +469,7 @@ function piezaBase(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza | unde
   if (ref.part === 'accesorio') return piezaAcc(s, L, ref)
   const mueble = medidasMueble(s, holgCajon), del = (...k: CampoK[]) => mueble.filter((c) => k.includes(c.k)), i = ref.i ?? 0
   const n = ref.node ? findNode(d.root, ref.node) : undefined, campos: Campo[] = []
-  let nombre = ref.part === 'trasera' ? caja.name : NOMBRE[ref.part], nota = NOTA[ref.part]
+  let nombre = ref.part === 'trasera' || (d.empotrado && (ref.part === 'lateral' || ref.part === 'techo')) ? caja.name : NOMBRE[ref.part], nota = NOTA[ref.part]
   const vidrio = (label: string): Campo => ({ k: 'vidrio', label, tipo: 'si', valor: (n as Leaf).vidrio ? 1 : 0, min: 0, max: 1, fijo: true, auto: false, node: n!.id })
   // El ancho y el alto del espacio donde está; si no está partido en esa dirección, los del mueble.
   const respaldo: Campo = { k: 'respaldo', label: 'Lleva fondo', tipo: 'si', valor: d.fondo ? 1 : 0, min: 0, max: 1, fijo: true, auto: false }
@@ -496,8 +516,8 @@ function piezaBase(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza | unde
     }
     campos.push(...espacio(n.id))
   } else if (ref.part === 'cubierta') campos.push(...camposCubierta(s), ...del('ancho', 'fondo'))
-  else if (ref.part === 'techo') campos.push(...del('alto_total', 'ancho'), ...camposCasco(s, holgCajon).filter((c) => c.k === 'arriba' || c.k === 'maletero'), ...camposCubierta(s))
-  else if (ref.part === 'lateral') campos.push(...del('alto_total', 'fondo', 'ancho'), ...camposCasco(s, holgCajon), ...(d.fondo ? [] : [respaldo]))
+  else if (ref.part === 'techo') campos.push(...del('alto_total', 'ancho'), ...camposCasco(s, holgCajon).filter((c) => c.k === 'arriba' || c.k === 'maletero' || c.k === 'marco' || (d.empotrado && c.k === 'empotrado')), ...(d.empotrado ? [] : camposCubierta(s)))
+  else if (ref.part === 'lateral') campos.push(...del('alto_total', 'fondo', 'ancho'), ...camposCasco(s, holgCajon), ...(d.fondo || d.empotrado ? [] : [respaldo]))
   else if (ref.part === 'pata') campos.push(...del('patas', 'alto_total'))
   else if (ref.part === 'fondo') campos.push(respaldo, ...del('ancho', 'alto_total'))
   else if (ref.part === 'amarre' && i > 0) campos.push(...camposCasco(s, holgCajon).filter((c) => c.k === 'arriba'), ...del('ancho', 'fondo'))
@@ -555,6 +575,12 @@ export function cambiaCampo(s: BaseState, c: Campo, valor: number | string | nul
     case 'base': r = revisa(con(setCasco(d, { base: !!Number(valor) })), [], holgCajon); break
     case 'arriba': r = revisa(con(setCasco(d, { arriba: valor as 'techo' })), [], holgCajon); break
     case 'traseras': case 'niveladoras': r = revisa(con(setCasco(d, { [c.k]: x })), [], holgCajon); break
+    case 'empotrado': {
+      r = revisa(setEmpotrado(s, !!Number(valor)), [], holgCajon)
+      if (r.ok && !esCloset(d)) r.avisos.push(Number(valor) ? 'Ahora se cobra por metro, como los demás clósets.' : 'Ya no se cobra por metro: vuelve a cobrarse por material.')
+      break
+    }
+    case 'marco': r = revisa(con({ ...d, empotrado: { ...d.empotrado!, marco: Math.round(x) } }), [], holgCajon); break
     case 'maletero': r = revisa(con(setMaletero(d, !!Number(valor))), [], holgCajon); break
     case 'led': r = revisa(con(setLed(d, x, s.values.ancho)), [], holgCajon); break
     case 'extra': { const { extras, ...q } = d, l = extras?.filter((_, i) => i !== c.i || !!Number(valor)); r = revisa(con({ ...q, ...(l?.length && { extras: l }) }), [], holgCajon); break }
@@ -639,6 +665,7 @@ const noEs = (s: BaseState, t: string): Cambio => ({ base: s, ok: false, avisos:
 export function ponAlMueble(s: BaseState, que: string, holg?: Holgura): Cambio {
   const d = alDia(s), e = s.opts.esp, con = (design: Design, r: BaseState = s): BaseState => ({ ...r, key: DESIGN_KEY, design: { ...design, v: 2 } }), op = (o: Partial<BaseState['opts']>): BaseState => ({ ...con(d), opts: { ...s.opts, ...o } })
   const usa = (r: BaseState) => revisaCon(s, r, holg)
+  if (d.empotrado && ['cubierta', 'zoclo', 'patas', 'ruedas'].includes(que)) return noEs(s, 'Va empotrado: no lleva cubierta, zoclo ni patas.')
   switch (que) {
     case 'cubierta': {
       if (d.cubierta) return noEs(s, 'Ya lleva cubierta: tócala para cambiarla.')
@@ -716,7 +743,7 @@ export function otroAcc(s: BaseState, ref: BoxRef, holg?: Holgura): (Cambio & { 
   return undefined
 }
 /** Una caja vacía de esa medida (`total` = del piso hasta arriba), lista para agregarle cosas. Se queda el tablero que ya tenía elegido. */
-export function desdeCero(s: BaseState, m: { ancho: number; total: number; fondo: number }): BaseState {
+export function desdeCero(s: BaseState, m: { ancho: number; total: number; fondo: number; /** Clóset empotrado: solo su marco. */ empotrado?: boolean }): BaseState {
   const { patas: _p, apoyo: _a, pushOpen: _u, gola: _g, jaladera: _j, ...opts } = s.opts, { kitchen: _k, ...r } = s
-  return { ...r, key: DESIGN_KEY, values: { ancho: Math.round(m.ancho), alto: Math.round(m.total), fondo: Math.round(m.fondo) }, opts: { ...opts, cubierta: false }, design: { v: 2, root: leaf(), zoclo: 0, fondo: true } }
+  return setEmpotrado({ ...r, key: DESIGN_KEY, values: { ancho: Math.round(m.ancho), alto: Math.round(m.total), fondo: Math.round(m.fondo) }, opts: { ...opts, cubierta: false }, design: { v: 2, root: leaf(), zoclo: 0, fondo: true } }, !!m.empotrado)
 }

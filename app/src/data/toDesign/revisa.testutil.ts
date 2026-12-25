@@ -29,6 +29,8 @@ export function revisa(s: BaseState, que = '') {
   const cuerpos = L.boxes.filter((b) => b.role !== 'fondo'), T = 0.35 // cada parte se redondea a décimas
   for (let i = 0; i < cuerpos.length; i++) for (let j = i + 1; j < cuerpos.length; j++) {
     const a = cuerpos[i], b = cuerpos[j]
+    // Empotrado: la tabla que llega al frente lleva un saque donde topa con el marco (viene dicho en su pieza).
+    if (/^Marco de/.test(a.name) !== /^Marco de/.test(b.name) && [a, b].some((x) => x.ref?.part === 'division' || x.ref?.part === 'repisa_fija')) continue
     if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > T && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > T && Math.min(a.z + a.d, b.z + b.d) - Math.max(a.z, b.z) > T) throw new Error(`${que}: «${a.name}» se encima con «${b.name}»`)
   }
   // Patas + caja + cubierta = total, y no sobresale nada más que lo que vuela la cubierta.

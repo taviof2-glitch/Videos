@@ -751,6 +751,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       mesh.receiveShadow = b.role !== 'vidrio'
       mesh.castShadow = b.role !== 'pared' && b.role !== 'piso' && b.role !== 'vidrio'
       if (b.role !== 'pared' && b.role !== 'piso' && b.role !== 'vidrio') mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
+      // Los muros de un clóset empotrado solo se ven: el dedo pasa a lo de adentro.
+      if (b.role === 'pared' && view !== 'cocina') mesh.raycast = () => {}
       mesh.userData.grab = b.grab; mesh.userData.ref = b.ref
       mesh.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
       s.group.add(mesh); objs.push(mesh)

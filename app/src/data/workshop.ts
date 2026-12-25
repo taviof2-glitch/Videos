@@ -1329,10 +1329,13 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
   const pieces = todas.map((p) => (p.a > p.l ? { ...p, l: p.a, a: p.l } : p))
   // La que sube lleva sus bisagras en el canto de arriba, no en los costados.
   const doorHeights = [...new Set(pieces.filter((p) => /^Puerta/i.test(p.n) && !/corrediza|abatible/i.test(p.n)).map((p) => p.l))]
+  // En un clóset empotrado la puerta queda a 5 mm del techo, no centrada en su costado.
+  const empotrado = pieces.some((p) => /^Marco de lado/i.test(p.n))
   for (const p of pieces) {
     if (p.mdf) continue
     const n = p.n
-    if (/^Puerta abatible/i.test(n)) {
+    if (/^Costado contra el muro/i.test(n)) out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [], notes: ['Va atrás del marco, al ras de él por dentro: las correderas empiezan en el frente del marco y siguen en este costado. Preséntalas ya puesto y marca ahí sus tornillos.'] })
+    else if (/^Puerta abatible/i.test(n)) {
       // La pieza no dice cuál de sus lados es el ancho: se explica dónde van en lugar de marcarlas en el canto equivocado.
       const jala = jalas?.length ? barrenoJala(p, jalas, true) : undefined
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [], notes: [`Abre hacia arriba: las cazoletas de 35 mm van en el canto de ARRIBA (el lado que queda acostado), nunca en los costados. La primera y la última a 100 mm de cada orilla, con el centro a ${CUP_CENTER} mm del canto y 12.5 mm de profundidad.`, 'Las bases de bisagra van en la tabla de arriba del mueble. Los pistones, uno por lado: presenta la puerta y sigue la plantilla del pistón antes de perforar.', jala ? jala.nota : sinJaladera ? 'Sin jaladera.' : 'Jaladera acostada, al centro de su ancho y a 60 mm de abajo.'] })
@@ -1344,12 +1347,12 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: jala ? jala.holes : sinJaladera ? [] : [{ x: p.l / 2 - 48, y: p.a / 2, d: 5, label: '' }, { x: p.l / 2 + 48, y: p.a / 2, d: 5, label: '' }], notes: [jala ? jala.nota : sinJaladera ? 'Sin jaladera: se abre por el canto, no la perfores al frente.' : 'Jaladera al centro: dos barrenos de 5 mm separados 96 mm (o lo que mida tu jaladera).', 'La tapa se fija desde dentro del cajón con 4 tornillos de 30 mm.'] })
     } else if (/^Lateral de caj[oó]n/i.test(n)) {
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [35, p.l / 2, p.l - 35].map((x) => ({ x, y: p.a / 2, d: 4, label: '' })), notes: ['Corredera al centro del alto, al ras del frente del lateral.', p.ranura ? 'Ranura de 4 × 8 mm a 18 mm del borde de abajo para el fondo.' : 'Fondo clavado por abajo.'] })
-    } else if (SIDE_RE.test(n) || /^Vertical|^Divisi[oó]n/i.test(n)) {
+    } else if (SIDE_RE.test(n) || /^Marco de lado/i.test(n) || /^Vertical|^Divisi[oó]n/i.test(n)) {
       const holes: Hole[] = []
       const notes = [`Línea de herrajes a ${LINE_37} mm del canto del frente (bases de bisagra y correderas).`]
       const h = doorHeights.find((d) => Math.abs(d - p.l) <= 160)
       if (h) {
-        const off = Math.round((p.l - h) / 2)
+        const off = empotrado ? 5 : Math.round((p.l - h) / 2)
         for (const y of hingePositions(h)) holes.push({ x: y + off, y: LINE_37, d: 5, label: `${y + off}` })
         notes.push(`Bases de bisagra a la misma altura que las cazoletas de la puerta (${holes.map((x) => x.label).join(', ')} mm desde arriba).`)
       }
@@ -1384,14 +1387,16 @@ export function assemblySteps(d: ShopData): AssemblyStep[] {
   const steps: AssemblyStep[] = []
   const add = (title: string, text: string, pieces: string[] = [], hardware: string[] = [], always = false) => { if (always || pieces.length || hardware.length) steps.push({ title, text, pieces, hardware }) }
   const pares = Object.entries(d.hw.corr)
-  const box = [...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero|Trasera|Fald[oó]n)/i)]
+  const emp = d.pieces.some((p) => /^Marco de lado/i.test(p.n))
+  const box = [...group(/^Marco de (lado|arriba)/i), ...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero|Trasera|Fald[oó]n)/i)]
   const zoclo = group(/^(Zoclo|Pata)/i), otros = d.apoyo?.otros ?? [], niveladoras = d.apoyo ? d.apoyo.niveladoras : d.hw.pata
   const apoyos = otros.map((a) => `${a.n} ${apoyoNombre(a).toLowerCase()}`)
   // Las palomitas van por número de paso: un mueble de antes (sin el alto de sus patas) no gana un paso, su apoyo va con la caja.
   const suyo = zoclo.length > 0 || d.hw.pata > 0 || otros.some((a) => a.alto)
   add('Revisa y separa', 'Junta las piezas por etiqueta y revisa que no falte ninguna. Marca cuál es el frente de cada lateral.', [], [], true)
   add('Perfora antes de armar', 'Haz cazoletas, bases de bisagra, línea de correderas y barrenos de repisas con las piezas todavía sueltas (ve el plano de perforaciones).', [], d.hw.bis ? [`${d.hw.bis} bisagras`] : [], d.hw.bis > 0 || pares.length > 0)
-  add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.', box, ['Tornillos 4 × 50', ...(suyo ? [] : apoyos)])
+  if (emp) add('Pon el marco', 'Fija las tablas del marco al muro y al techo con taquete y tornillo, de canto y al ras del frente. Revísalas a plomo y a nivel: si el muro está chueco, calza atrás de la tabla. Los costados contra el muro van atrás del marco, al ras de él.', box, ['Taquetes y tornillos para muro', ...(suyo ? [] : apoyos)])
+  else add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.', box, ['Tornillos 4 × 50', ...(suyo ? [] : apoyos)])
   add('Zoclo y apoyos', suyo && otros.length ? `Fija ${zoclo.length ? 'el zoclo y ' : ''}${otros.map((a) => (a.tipo === 'ruedas' ? 'las ruedas' : `las ${apoyoNombre(a).toLowerCase()}`)).join(' y ')} con el mueble acostado, bien firmes. Páralo entre dos: no lo arrastres sobre ${otros.some((a) => a.tipo !== 'ruedas') ? 'las patas' : 'las ruedas'}.` : 'Fija el zoclo o las patas con el mueble acostado.', zoclo, suyo ? [...(niveladoras ? [`${niveladoras} patas niveladoras`] : []), ...apoyos] : [])
   add('Divisiones y repisas fijas', 'Mide desde abajo en los dos lados para que queden a nivel.', group(/^(Divisi[oó]n|Vertical|Repisa|Entrepa[ñn]o|Maletero)/i), d.hw.sop ? [`${d.hw.sop} soportes`] : [])
   add('Fondo', 'Antes de clavar, mide las dos diagonales: si miden igual, el mueble está a escuadra. Clavo o grapa cada 12 cm.', group(/^(Fondo(?! de caj)|Respaldo|Panel trasero)/i), ['Clavos o grapas'])

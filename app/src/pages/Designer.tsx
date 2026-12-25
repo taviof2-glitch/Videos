@@ -7,7 +7,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState,
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
 import { acomodoDe, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
-import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conRuedas, findNode, jaladeraDe, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type DNode, type Region } from '../data/design'
+import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conMuros, conRuedas, findNode, jaladeraDe, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type DNode, type Region } from '../data/design'
 import { arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, desdeCero, jalaEn, libreNueva, ponAlMueble, ponLibre, ponSuelta, setDentro, setJala, type Cambio, type Campo } from '../data/designEdit'
 import { lugares, mueve as mueveA3, noSeToma, type Caja3D, type LugarMover, type Toma } from '../data/designMove'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
@@ -200,18 +200,19 @@ function Revisar({ v, dudas, nombre, money, busy, err, yaQuedo, onGuardar, onClo
 }
 
 /** Las medidas de la caja vacía con que se empieza. */
-function DesdeCero({ onCrear, onClose }: { onCrear: (m: { ancho: number; total: number; fondo: number }) => void; onClose: () => void }) {
-  const box = useRef<HTMLDivElement>(null), [m, setM] = useState({ ancho: 1000, total: 1000, fondo: 500 })
+function DesdeCero({ onCrear, onClose }: { onCrear: (m: { ancho: number; total: number; fondo: number; empotrado: boolean }) => void; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null), [m, setM] = useState({ ancho: 1000, total: 1000, fondo: 500 }), [emp, setEmp] = useState(false)
   useOverlay(true, onClose, box); useAtras(true, onClose)
   const campo = (k: keyof typeof m, l: string, [min, max]: readonly [number, number]) => <CampoCm label={l} mm={m[k]} rango={[min, max]} normal={m[k]} error={m[k] < min || m[k] > max} aviso={m[k] < min || m[k] > max ? `De ${min / 10} a ${max / 10} cm.` : undefined} onChange={(v) => setM((x) => ({ ...x, [k]: v }))} />
   const ok = m.ancho >= LIMITS.ancho[0] && m.ancho <= LIMITS.ancho[1] && m.total >= LIMITS.alto[0] && m.total <= LIMITS.alto[1] && m.fondo >= LIMITS.fondo[0] && m.fondo <= LIMITS.fondo[1]
   return (
     <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Empezar de cero" onClick={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div ref={box} className="sheet"><form className="d3-cero" onSubmit={(e) => { e.preventDefault(); if (ok) onCrear(m) }}>
+      <div ref={box} className="sheet"><form className="d3-cero" onSubmit={(e) => { e.preventDefault(); if (ok) onCrear({ ...m, empotrado: emp }) }}>
         <h2>Empezar de cero</h2>
-        <p className="muted">¿De qué medida es por fuera? Sale una caja vacía y tú le pones todo.</p>
+        <label className="check"><input type="checkbox" checked={emp} onChange={(e) => { setEmp(e.target.checked); if (e.target.checked && m.ancho === 1000 && m.total === 1000 && m.fondo === 500) setM({ ancho: 1800, total: 2400, fondo: 600 }) }} /><span>Es un clóset empotrado en la pared</span></label>
+        <p className="muted">{emp ? '¿Cuánto mide el hueco, de pared a pared? Sale solo su marco y tú le pones lo de adentro.' : '¿De qué medida es por fuera? Sale una caja vacía y tú le pones todo.'}</p>
         <div className="d3-tres">{campo('ancho', 'Ancho', LIMITS.ancho)}{campo('total', 'Alto', LIMITS.alto)}{campo('fondo', 'Fondo', LIMITS.fondo)}</div>
-        <button type="submit" className="btn primary" disabled={!ok}>Crear la caja</button>
+        <button type="submit" className="btn primary" disabled={!ok}>{emp ? 'Crear el marco' : 'Crear la caja'}</button>
         <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
       </form></div>
     </div>
@@ -298,7 +299,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const selCaja = sel?.t === 'pieza' ? [...layout.boxes, ...(layout.enCajon ?? [])].find((b) => mismaRef(b.ref, sel.ref)) : undefined
   // Si al deshacer la pieza ya no está, la hoja se cierra.
   const elegido = sel?.t === 'lista' || (sel?.t === 'pieza' && selCaja) || (sel?.t === 'espacio' && selRegion) ? sel : undefined
-  const handle = jaladeraDe(state), dibujo = useMemo(() => conRuedas(layout.boxes, ver.opts.apoyo, W, D), [layout, ver.opts.apoyo, W, D])
+  const handle = jaladeraDe(state), dibujo = useMemo(() => conMuros(conRuedas(layout.boxes, ver.opts.apoyo, W, D), ver.design, W, total, D), [layout, ver.opts.apoyo, ver.design, W, total, D])
   const [allModels, setAllModels] = useState(false)
 
   useEffect(() => {
@@ -564,7 +565,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const deReferencia = veCostos && [...CATALOGO.flatMap((c) => (c.tipo === 'acc' && c.compra && c.seccion.includes(secc) ? [c.compra.precio] : [])), ...(secc === 'jaladeras' ? Object.keys(ACC_PRECIOS).filter((k) => k.startsWith('jal')) : [])].some((k) => k in ACC_PRECIOS && costo(k) === ACC_PRECIOS[k as AccPrecio].precio)
   const jalaVe = jalaEn(state, conSolo ? refFrente : undefined), nomJala = (j: Jala) => (j.k === 'ninguna' ? (state.opts.pushOpen ? 'se abre empujando' : state.opts.gola ? 'gola' : 'sin jaladera') : `${jalaDe(j.k).nombre.toLowerCase()}${j.c ? ` de ${cmTexto(j.c)} cm` : ''}`)
   const abreArriba = !!refFrente && (() => { const x = acomodoEn(state, refFrente.cuerpo), n = x && findNode(x.root, refFrente.node!); return n?.kind === 'leaf' && !!n.abatible })()
-  const enCero = (m: { ancho: number; total: number; fondo: number }) => { change(desdeCero(state, m)); setCero(false); setSel(undefined); setOpen(false); setEncuadre((n) => n + 1); abreCat('general') }
+  const enCero = (m: Parameters<typeof desdeCero>[1]) => { change(desdeCero(state, m)); setCero(false); setSel(undefined); setOpen(false); setEncuadre((n) => n + 1); abreCat('general') }
 
   // Mueble de una cotización: qué pasaría al guardar. Se calcula cuando deja de moverle.
   const [vista, setVista] = useState<{ de: BaseState; v: VistaPrevia }>(), [revisa, setRevisa] = useState(false), [guardando, setGuardando] = useState(false)
@@ -696,7 +697,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const vuelo = design.cubierta?.vuelo, k = 300 / Math.max(W, total), fw = W * k, fh = total * k
   const sy = (y: number, h: number) => fh - (y + h) * k
   const faltas = [...new Set([...layout.faltas.map((f) => f.texto), ...layout.notes])]
-  const cubierta = camposCubierta(state), medidas = useMemo(() => camposMueble(state, holg), [state, holg])
+  const emp = !!design.empotrado, casco = useMemo(() => camposCasco(state, holg), [state, holg]), cubierta = camposCubierta(state), medidas = useMemo(() => camposMueble(state, holg), [state, holg])
 
   return (
     <>
@@ -752,18 +753,20 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
 
       <section ref={medidasEl} className="card form d3-medidas">
         <h2>Medidas del mueble</h2>
-        <CamposPieza base={state} campos={medidas} holg={holg} onCambio={(r) => aplica(r)} />
+        <CamposPieza base={state} campos={casco.filter((c) => c.k === 'empotrado')} holg={holg} onCambio={(r) => aplica(r)} />
+        {emp && <small className="muted">Pon la medida del hueco, de pared a pared.</small>}
+        <CamposPieza base={state} campos={[...medidas, ...casco.filter((c) => c.k === 'marco')]} holg={holg} onCambio={(r) => aplica(r)} />
         {patas > 0 && <small className="muted">Sin las patas, el mueble mide {cmTexto(H)} cm de alto.</small>}
-        <label>Apoyo en el piso<select value={state.opts.apoyo ?? 'normal'} onChange={(e) => change(conApoyo(state, e.target.value as Apoyo))}>{(Object.keys(APOYO_LABEL) as Apoyo[]).map((a) => <option key={a} value={a}>{APOYO_LABEL[a]}</option>)}</select></label>
+        {!emp && <><label>Apoyo en el piso<select value={state.opts.apoyo ?? 'normal'} onChange={(e) => change(conApoyo(state, e.target.value as Apoyo))}>{(Object.keys(APOYO_LABEL) as Apoyo[]).map((a) => <option key={a} value={a}>{APOYO_LABEL[a]}</option>)}</select></label>
         <PreguntaPatas st={state} onChange={change} />
         <CamposPieza base={state} campos={cubierta.slice(0, 1)} holg={holg} onCambio={(r) => aplica(r)} />
-        {cubierta.length > 1 && <details className="mini-fold"><summary>Grueso y vuelo de la cubierta</summary><CamposPieza base={state} campos={cubierta.slice(1)} holg={holg} onCambio={(r) => aplica(r)} /></details>}
+        {cubierta.length > 1 && <details className="mini-fold"><summary>Grueso y vuelo de la cubierta</summary><CamposPieza base={state} campos={cubierta.slice(1)} holg={holg} onCambio={(r) => aplica(r)} /></details>}</>}
         <div className="two">
           <label>Grosor (mm)<NumField value={state.opts.esp} min={9} max={40} unit="mm" onCommit={(n) => change({ ...state, opts: { ...state.opts, esp: n } })} /></label>
           <label>Tablero<select value={state.opts.tablero ?? 'melamina'} onChange={(e) => setTablero(e.target.value as Tablero)}>{(Object.keys(TABLERO_LABEL) as Tablero[]).map((t) => <option key={t} value={t}>{t === 'melamina' ? 'Melamina' : t === 'mdf' ? 'MDF' : 'Madera'}</option>)}</select></label>
         </div>
         <div className="row-between">
-          {!design.sinCaja && <label className="check"><input type="checkbox" checked={design.fondo} onChange={(e) => setDesign({ ...design, fondo: e.target.checked })} /><span>Con fondo</span></label>}
+          {!design.sinCaja && !emp && <label className="check"><input type="checkbox" checked={design.fondo} onChange={(e) => setDesign({ ...design, fondo: e.target.checked })} /><span>Con fondo</span></label>}
           <label className="check"><input type="checkbox" checked={state.opts.suave} onChange={(e) => change({ ...state, opts: { ...state.opts, suave: e.target.checked } })} /><span>Cierre suave</span></label>
         </div>
         <Pliegue titulo="Agregar una pieza suelta">{() => (
@@ -772,7 +775,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
             <div className="chips wrap" role="group" aria-label="Qué pieza">{SUELTAS.map(([que, l]) => <button key={que} type="button" className="chip" onClick={() => agrega(que)}><Plus size={14} aria-hidden /> {l}</button>)}</div>
           </div>
         )}</Pliegue>
-        <Pliegue titulo={design.sinCaja ? 'Luz LED y extras' : 'Base, techo, maletero y luz'}>{() => <div className="pz-cuerpo"><CamposPieza base={state} campos={[...camposCasco(state, holg), ...camposExtras(state)]} holg={holg} onCambio={(r) => aplica(r)} /></div>}</Pliegue>
+        <Pliegue titulo={design.sinCaja ? 'Luz LED y extras' : emp ? 'Maletero y luz' : 'Base, techo, maletero y luz'}>{() => <div className="pz-cuerpo"><CamposPieza base={state} campos={[...casco.filter((c) => c.k !== 'empotrado' && c.k !== 'marco'), ...camposExtras(state)]} holg={holg} onCambio={(r) => aplica(r)} /></div>}</Pliegue>
       </section>
 
       <section className="card form">

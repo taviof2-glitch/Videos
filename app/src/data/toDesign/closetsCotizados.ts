@@ -2,6 +2,7 @@
 // Del clóset solo se saben sus medidas y sus conteos, así que se arma uno NUEVO que se puede editar: mide lo mismo por fuera, lleva las
 // mismas puertas, cajones, repisas y tubos, y vale lo mismo por metro. Siempre se dice que es nuevo. No guarda nada.
 import { acomodoDe, calcBase, closetDe, defaultOpts, fieldIssues, templateOf, type BaseState } from '../bases'
+import { setEmpotrado } from '../designEdit'
 import { sellarBase } from '../carpentry'
 import { closetLayout, hasMaletero, MALETERO, outerSides, type CutSpec } from '../cutlist'
 import { DESIGN_KEY, leaf, split, type DNode } from '../design'
@@ -20,14 +21,14 @@ const nuevo = (por: 'medidas' | 'metro') => `Se cotizó por ${por}, así que est
 type Columna = { ancho: number | null; cajones: number; repisas: number; tubos: number }
 
 /** Arma el clóset y revisa que quepa, que lleve lo mismo y que valga lo mismo. */
-function crea(x: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, o: Opts, nombre: string, por: 'medidas' | 'metro'): Creado3D {
+function crea(x: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, o: Opts, nombre: string, por: 'medidas' | 'metro', empotrado = false): Creado3D {
   // Son las opciones de siempre: con otras, el precio por metro subiría por algo que no se cotizó.
   const opts: BaseState['opts'] = { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), ...o, fondo: x.sinFondo ? 'ninguno' : 'sobrepuesto' }, e = opts.esp
   const corr = x.corrediza && x.puertas > 0, k = corr ? Math.max(2, x.puertas) : x.puertas, arriba = maletero ? maletero - e : 0, alto = x.alto - 2 * e - (arriba ? arriba + e : 0)
   const abajo = juntos('col', cols.map((c) => seccion({ alto, e, tubos: c.tubos, repisas: c.repisas, cajones: c.cajones, tapado: k > 0, presta: presta(x.repisas, x.ancho) })), cols.map((c) => c.ancho))
   const dentro: DNode = !arriba ? abajo : { ...(abajo.kind === 'split' && abajo.dir === 'row' ? split('row', [leaf(), ...abajo.parts], [arriba, ...abajo.sizes]) : split('row', [leaf(), abajo], [arriba, null])), maletero: true }
   const values = { ancho: x.ancho, alto: x.alto, fondo: x.fondo }
-  const base = armaDiseno({ zoclo: 0, root: conPuertas(k, dentro, corr) }, { key: 'cot_closet', nombre, values, opts, mide: values }), L = acomodoDe(base, cfg)
+  const caja = armaDiseno({ zoclo: 0, root: conPuertas(k, dentro, corr) }, { key: 'cot_closet', nombre, values, opts, mide: values }), base = empotrado ? setEmpotrado(caja, true) : caja, L = acomodoDe(base, cfg)
   const mal = [...new Set([...Object.values(fieldIssues(base, {}, cfg)).filter((i) => i.level === 'error').map((i) => i.text), ...L.faltas.map((f) => f.texto)])]
   if (!L.ok || mal.length) return { no: `Con lo que se cotizó no se puede armar un clóset pieza por pieza. ${mal.join(' ')}`.trim() }
   const y = closetDe(base)!, precio = calcBase(sellarBase(base, 3), cfg).precio, antes = precioCloset({ ...x, puertas: k }, cfg)
@@ -46,9 +47,11 @@ export function closetPorMedidas(s: CutSpec, cfg: QuoterConfig, o: Opts = {}, no
     cols.push({ ancho: libres ? 600 - 2 * e : null, cajones: c, repisas: r, tubos: libres ? 0 : ts[i] })
     if (i < libres) cols.push({ ancho: null, cajones: 0, repisas: 0, tubos: ts[i] })
   }
-  const d = crea({ ...x, tubos: t }, cols, hasMaletero(s) ? MALETERO * 10 : 0, cfg, { ...o, esp: e }, nombre, 'medidas')
+  // Se cotizó empotrado: sale solo con su marco. Si así no cabe, con sus laterales, y se avisa.
+  const arma = (emp: boolean) => crea({ ...x, tubos: t }, cols, hasMaletero(s) ? MALETERO * 10 : 0, cfg, { ...o, esp: e }, nombre, 'medidas', emp)
+  const emp = outerSides(s) === 0 ? arma(true) : undefined, va = !!emp && !('no' in emp), d = va ? emp! : arma(false)
   if ('no' in d) return d
-  return { ...d, avisos: [...d.avisos, ...(outerSides(s) < 2 ? ['Se cotizó empotrado entre muros; en el 3D lleva sus dos laterales.'] : []), ...(t && !libres ? ['No queda espacio libre para colgar: los tubos van dentro de las torres.'] : [])] }
+  return { ...d, avisos: [...d.avisos, ...(va ? ['Va empotrado entre muros: solo lleva su marco. Si no, quítale «Clóset empotrado».'] : outerSides(s) < 2 ? ['En el 3D lleva sus dos laterales.'] : []), ...(t && !libres ? ['No queda espacio libre para colgar: los tubos van dentro de las torres.'] : [])] }
 }
 
 /** El 3D de un clóset cotizado solo por metro: el clóset completo de ese largo, de 2.40 de alto y 60 de fondo. */
