@@ -8,17 +8,17 @@ import { toDesign } from '../data/toDesign'
 import type { Quote } from '../data/types'
 
 type Cfg = { holgCajon: number }
-export type Mueble3D = { nombre: string; /** Su lugar en la cotización: con él se abre el editor. */ slot: Slot } | { nombre: string; no: string }
+export type Mueble3D = { nombre: string; /** Su lugar en la cotización: con él se abre el editor. */ slot: Slot; /** La pantalla que lo edita, si no es la de muebles (`/disenar`). */ ruta?: '/cocina-3d' } | { nombre: string; no: string }
 
 const POR_MEDIDAS = 'está cotizado por medidas; ese todavía no se edita en 3D.'
-/** Los muebles de una cotización, cada uno con su lugar o con la razón. `abierta`: todavía se puede cambiar en el Cotizador. */
-export function muebles3D(q: Pick<Quote, 'quoter' | 'title'>, cfg: Cfg, abierta: boolean): Mueble3D[] {
+/** Los muebles de una cotización, cada uno con su lugar o con la razón. Da igual si ya es obra: al guardar, el precio acordado no se mueve. */
+export function muebles3D(q: Pick<Quote, 'quoter' | 'title'>, cfg: Cfg, _abierta?: boolean): Mueble3D[] {
   const s = q.quoter
   if (!s) return []
   const f = s as unknown as QuoterForm, medido = (x: QuoterForm) => !x.base && !x.parts?.length && !!(x.med || x.simple)
   return [
     ...mueblesDe(q).map(({ slot, nombre, base }): Mueble3D => {
-      if (base.key === 'cocina') return { nombre, no: abierta ? 'se mueve en 3D desde el Cotizador.' : 'ya está acordada; todavía no se cambia en 3D.' }
+      if (base.key === 'cocina') return { nombre, slot, ruta: '/cocina-3d' }
       const x = toDesign(base, cfg)
       return 'no' in x ? { nombre, no: razon(x.no) } : { nombre, slot }
     }),

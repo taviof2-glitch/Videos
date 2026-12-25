@@ -3,27 +3,32 @@ import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Copy, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
-import { calcBase, conVetaDeMadera, CUBIERTA_LABEL, edgeText, piezasDe, type BaseState, type CubiertaTipo } from '../data/bases'
+import { calcBase, nombreBase, conVetaDeMadera, CUBIERTA_LABEL, edgeText, piezasDe, type BaseState, type CubiertaTipo } from '../data/bases'
 import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, MAX_WALL, MIN_WALL, modDoors, modDrawers, modHeight, safeKitchen, STD, wallLen, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
 import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, releaseModule, resizeWall, setModuleWidth, wallFit, withExtras } from '../data/kitchen3d'
 import { droppedNote, removeDoc, restoreDoc, saveDoc } from '../data/docs'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
 import { deliveryNow } from '../data/deliveryNow'
+import type { Slot, VistaPrevia } from '../data/furnitureEdit'
 import { putQuoteInbox } from '../data/quoteInbox'
 import { listSwatches } from '../data/swatches'
 import { attachView, makeView } from '../data/view3d'
-import type { Business } from '../data/types'
+import type { Business, Quote } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import { threeViews } from '../ui/threeViews'
 import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
 import type { Api3D } from '../ui/Design3D'
+import BackLink from '../ui/BackLink'
+import { explicar } from '../ui/forms'
+import { useBack } from '../ui/from'
 import NumField from '../ui/NumField'
 import SavedDocs from '../ui/SavedDocs'
 import { useToast } from '../ui/Toast'
 import { useDocs } from '../ui/useDocs'
+import { useOverlay } from '../ui/useOverlay'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
 type Saved = { id: string; name: string; state: BaseState; color: string }
@@ -56,13 +61,99 @@ function ModIcon({ p }: { p: Preset }) {
 
 const DRAFT = (b: Business) => `houselite-cocina3d-${b.id}`
 
-/** Diseñador de cocinas en 3D: forma y paredes, módulo por módulo, y el 3D con cubierta, alacenas y aparatos. */
+// ── Cocina de una cotización o de una obra ──────────────────────────────────────────────────────────────────────────
+
+/** Una cocina ya cotizada, abierta para cambiarla. */
+type Cotizada = { quote: Quote; slot: Slot; nombre: string; huella: string; /** Como está hoy. */ inicial: BaseState; state: BaseState; aviso?: string; api: typeof import('../data/furnitureEdit') }
+
+// Lo que queda a medias se guarda solo en este teléfono: la cotización no cambia hasta «Guardar».
+const llave = (id: string, slot: string) => `houselite-cocina3d-${id}-${slot}`
+function leerMedias(id: string, slot: string, huella: string): { state?: BaseState; viejo?: true } {
+  try {
+    const x = JSON.parse(localStorage.getItem(llave(id, slot)) ?? 'null') as { huella: string; state: BaseState } | null
+    return !x?.state?.kitchen ? {} : x.huella === huella ? { state: x.state } : { viejo: true }
+  } catch { return {} }
+}
+function guardarMedias(de: Cotizada, state: BaseState | undefined) {
+  try { if (state) localStorage.setItem(llave(de.quote.id, de.slot), JSON.stringify({ huella: de.huella, state })); else localStorage.removeItem(llave(de.quote.id, de.slot)) } catch { /* sin espacio: se sigue en pantalla */ }
+}
+
+/** Diseñador de cocinas en 3D: el de siempre o, con `?q=…&pieza=…`, el de una cocina que ya está en una cotización o en una obra. */
 export default function KitchenDesigner({ business }: { business: Business }) {
-  const navigate = useNavigate()
+  const [params] = useSearchParams(), q = params.get('q'), pieza = (params.get('pieza') ?? 'main') as Slot
+  return q ? <DeCotizacion key={`${q} ${pieza}`} business={business} id={q} slot={pieza} /> : <Editor business={business} />
+}
+
+/** Abre la cocina de la cotización. Aquí no se guarda nada. */
+function DeCotizacion({ business, id, slot }: { business: Business; id: string; slot: Slot }) {
+  const { to } = useBack(`/cotizaciones/${id}`), navigate = useNavigate(), [x, setX] = useState<{ no: string } | Cotizada>(), [vez, setVez] = useState(0)
+  useEffect(() => {
+    let vivo = true
+    const abre = async (): Promise<{ no: string } | Cotizada> => {
+      const [api, { getQuote }] = await Promise.all([import('../data/furnitureEdit'), import('../data/quotes')])
+      const quote = await getQuote(id), m = quote && api.leerMueble(quote, slot)
+      if (!quote) return { no: 'Esa cotización ya no existe.' }
+      if (!m) return { no: 'Esa cocina ya no está en la cotización.' }
+      if (m.base.key !== 'cocina') return { no: 'Ese mueble no es una cocina: ábrelo desde su cotización.' }
+      const antes = leerMedias(id, slot, m.huella)
+      return { quote, slot, nombre: api.mueblesDe(quote).find((y) => y.slot === slot)?.nombre ?? nombreBase(m.base), huella: m.huella, inicial: m.base, state: antes.state ?? m.base, api, ...((antes.state || antes.viejo) && { aviso: antes.state ? 'Sigues con lo que tenías a medias. Todavía no se guarda.' : 'Lo que tenías a medias ya no sirve: la cocina cambió en la cotización.' }) }
+    }
+    abre().then((y) => { if (vivo) setX(y) }, (e) => { if (vivo) setX({ no: explicar(e, 'abrir la cocina') }) })
+    return () => { vivo = false }
+  }, [id, slot, vez])
+  if (!x) return <p className="loading">Abriendo la cocina…</p>
+  if ('no' in x) return <><div className="page-head"><BackLink fallback={`/cotizaciones/${id}`} /><h1>Editar en 3D</h1></div><section className="card form"><p className="notice warn" role="status">{x.no}</p><button type="button" className="btn ghost" onClick={() => navigate(to)}>Regresar</button></section></>
+  return <Editor key={vez} business={business} de={x} otraVez={() => { setX(undefined); setVez(vez + 1) }} />
+}
+
+/** Precio de antes y de ahora (o el acordado y lo que vale el cambio), lo que hay que saber y las piezas que cambian. */
+function QueCambia({ v, money }: { v: VistaPrevia; money: (c: number) => string }) {
+  const d = v.diferenciaCents, n = v.cambios.length
+  return (
+    <>
+      <div className="fixed-totals d3-precios">
+        <div><small className="muted">{v.precioFijo ? 'Precio acordado' : 'Antes'}</small><strong>{money(v.antesCents)}</strong></div>
+        <div><small className="muted">{v.precioFijo ? 'El cambio vale' : 'Ahora'}</small><strong>{v.precioFijo ? `${d > 0 ? '+' : d < 0 ? '−' : ''}${money(Math.abs(d))}` : money(v.ahoraCents)}</strong></div>
+      </div>
+      {v.precioFijo && <small className="muted">{v.precioFijo}{d ? ' Lo que vale el cambio va sin IVA y no se cobra solo.' : ''}</small>}
+      {v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
+      {v.mide.length > 0 && <ul className="d3-cambios d3-mide">{v.mide.map((t) => <li key={t}>{t}</li>)}</ul>}
+      {n > 0 ? <details className="mini-fold"><summary>Piezas y herrajes que cambian ({n})</summary><ul className="d3-cambios">{v.cambios.map((t) => <li key={t}>{t}</li>)}</ul></details> : !v.error && <p className="muted">Las piezas que se cortan no cambian.</p>}
+    </>
+  )
+}
+
+/** Lo último antes de guardar. `yaQuedo`: la cocina se guardó, pero falta algo que hacer a mano. */
+function Revisar({ v, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClose, onSalir }: { v: VistaPrevia; nombre: string; money: (c: number) => string; busy: boolean; err: string; obra: boolean; yaQuedo: string; onGuardar: (cobrar: boolean) => void; onClose: () => void; onSalir: () => void }) {
+  const box = useRef<HTMLDivElement>(null), [cobrar, setCobrar] = useState(false), cierra = yaQuedo ? onSalir : onClose
+  useOverlay(true, cierra, box)
+  return (
+    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Guardar el cambio" onClick={(e) => { if (e.target === e.currentTarget && !busy) cierra() }}>
+      <div ref={box} className="sheet d3-revisar">
+        <div className="d3-rev-cuerpo">
+          <h2>{nombre}: así queda</h2>
+          <QueCambia v={v} money={money} />
+          {!yaQuedo && obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
+        </div>
+        <div className="d3-rev-pie">
+          {err && <p className="error" role="alert">{err}</p>}
+          {yaQuedo ? <><p className="notice warn" role="alert">{yaQuedo}</p><button type="button" className="btn primary" onClick={onSalir}>Regresar</button></> : <>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => onGuardar(cobrar)}>{busy ? 'Guardando…' : 'Guardar el cambio'}</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Seguir editando</button>
+          </>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** El editor: forma y paredes, módulo por módulo, y el 3D con cubierta, alacenas y aparatos. Con `de`, la de una cotización: no se guarda hasta que él diga. */
+function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; otraVez?: () => void }) {
+  const navigate = useNavigate(), { to } = useBack(de ? `/cotizaciones/${de.quote.id}` : '/')
   const { cfg } = quoterSettings(business)
-  const draft = (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string } | null } catch { return null } })()
-  const [state, setState] = useState<BaseState>(draft?.state ? { ...conVetaDeMadera(draft.state), ...(draft.state.kitchen && { kitchen: safeKitchen(draft.state.kitchen) }) } : { key: 'cocina', values: {}, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: true, cubiertaTipo: 'post', iguales: 1, fondo: 'embutido', estilo: 'A' }, kitchen: DEFAULT_KITCHEN })
-  const [color, setColor] = useState(draft?.color ?? 'Blanco')
+  const draft = de ? null : (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string } | null } catch { return null } })()
+  const [state, setState] = useState<BaseState>(de ? de.state : draft?.state ? { ...conVetaDeMadera(draft.state), ...(draft.state.kitchen && { kitchen: safeKitchen(draft.state.kitchen) }) } : { key: 'cocina', values: {}, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: true, cubiertaTipo: 'post', iguales: 1, fondo: 'embutido', estilo: 'A' }, kitchen: DEFAULT_KITCHEN })
+  const [color, setColor] = useState(de ? de.quote.color ?? 'Blanco' : draft?.color ?? 'Blanco')
   // Lo último que se pasó al Cotizador: si no se ha movido nada, se puede cambiar por otro sin preguntar.
   const [enviado] = useState(draft?.enviado && draft.enviado === huella3D(draft.state, draft.color) ? huella3D(state, color) : draft?.enviado)
   const [sel, setSel] = useState<string>()
@@ -83,7 +174,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const saved = useDocs<Saved>(business.id, 'design').filter((x) => x.state.kitchen)
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
-  const r = useMemo(() => calcBase(sellarBase(state, 3), cfg), [state, cfg])
+  const r = useMemo(() => calcBase(de ? state : sellarBase(state, 3), cfg), [state, cfg, de])
   const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
@@ -98,7 +189,47 @@ export default function KitchenDesigner({ business }: { business: Business }) {
   const setWidth = (id: string, ancho: number) => setMods(setModuleWidth(k, mods, id, ancho))
   const add = (p: Preset) => { const r = addPreset(mods, p, toWall, sel); setMods(r.list); setSel(r.id) }
 
-  useEffect(() => { try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado })) } catch { /* sin espacio */ } }, [business, state, color, enviado])
+  useEffect(() => {
+    if (de) { guardarMedias(de, state === de.inicial ? undefined : state); return }
+    try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado })) } catch { /* sin espacio */ }
+  }, [business, de, state, color, enviado])
+
+  // Cocina de una cotización: qué pasaría al guardar. Se calcula cuando deja de moverle.
+  const [vista, setVista] = useState<{ de: BaseState; v: VistaPrevia }>(), [revisa, setRevisa] = useState(false), [guardando, setGuardando] = useState(false), [cambiado, setCambiado] = useState(''), [yaQuedo, setYaQuedo] = useState('')
+  useEffect(() => {
+    if (!de) return
+    let vivo = true
+    const t = setTimeout(() => void de.api.vistaPrevia(de.quote, business, de.slot, state).then((v) => { if (vivo) setVista({ de: state, v }) }), 250)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [de, business, state])
+  useEffect(() => { if (de?.aviso) say(de.aviso) }, [de, say])
+  const alDia = vista?.de === state ? vista.v : undefined
+  async function guardarCocina(cobrar: boolean) {
+    if (!de || !alDia) return
+    setGuardando(true); setErr('')
+    try {
+      const aviso = await de.api.cambiarMueble(business, de.quote.id, de.slot, state, { huella: de.huella })
+      guardarMedias(de, undefined)
+      if (aviso) (await import('../data/avisoSobrantes')).avisaSobrantes(aviso)
+      if (cobrar) {
+        // La cocina ya quedó guardada: si esto falla se dice que solo faltó anotar el cambio.
+        try {
+          const [{ findJob, listJobs }, { addChange }] = await Promise.all([import('../data/jobs'), import('../data/changes')])
+          const obras = await listJobs(business.id), obra = findJob(obras, de.quote.id) ?? findJob(obras, de.quote.transactionId)
+          if (!obra) throw new Error('sin obra')
+          await addChange(obra, `${de.nombre}: ${alDia.mide[0] ?? alDia.cambios[0] ?? 'cambio en la cocina'}`, alDia.diferenciaCents)
+        } catch { setGuardando(false); setYaQuedo(`La cocina ya se guardó, pero no se pudo anotar el cambio de ${money(alDia.diferenciaCents)}. Anótalo en la obra, en «Cambios».`); return }
+      }
+      navigate(to)
+    } catch (e) {
+      setGuardando(false)
+      if (e instanceof de.api.MuebleCambiado) { setRevisa(false); setCambiado(e.message) } else setErr(explicar(e, 'guardar la cocina'))
+    }
+  }
+  const dejar = () => {
+    if (!de || (state !== de.inicial && !window.confirm('¿Quitar tus cambios y dejar la cocina como estaba?'))) return
+    guardarMedias(de, undefined); navigate(to)
+  }
 
   const change = (next: BaseState) => { setHistory([...history.slice(-30), state]); setState(next) }
   const setK = (patch: Partial<KitchenState>) => change({ ...state, kitchen: { ...k, ...patch } })
@@ -190,7 +321,8 @@ export default function KitchenDesigner({ business }: { business: Business }) {
 
   return (
     <>
-      <h1>Diseñar cocina en 3D</h1>
+      {de ? <div className="page-head"><BackLink fallback={`/cotizaciones/${de.quote.id}`} /><h1>{de.nombre}</h1></div> : <h1>Diseñar cocina en 3D</h1>}
+      {cambiado && <section className="card form"><p className="notice warn" role="alert">{cambiado}</p><button type="button" className="btn ghost" onClick={otraVez}>Abrirla como está ahora</button></section>}
       <div className="split-view">
       <section className="card form">
         <div className="chips wrap" role="group" aria-label="Forma">{FORMAS.map(([f, l]) => <button key={f} type="button" className={`chip ${k.forma === f ? 'on' : ''}`} aria-pressed={k.forma === f} onClick={() => setShape({ forma: f })}>{l}</button>)}</div>
@@ -260,7 +392,7 @@ export default function KitchenDesigner({ business }: { business: Business }) {
               {[false, true].map((up) => (
                 <div key={String(up)} className="chips wrap kitchen-row">
                   <small className="muted">{up ? 'Arriba' : 'Abajo'}</small>
-                  {mods.filter((m) => m.pared === w && isUpper(m) === up).map((m) => <button key={m.id} type="button" className={`chip ${sel === m.id ? 'on' : ''}`} aria-pressed={sel === m.id} onClick={() => { if (!k.modules) setMods(mods); setSel(m.id) }}>{KIND_NAME[m.kind]} {Math.round(m.ancho / 10)}</button>)}
+                  {mods.filter((m) => m.pared === w && isUpper(m) === up).map((m) => <button key={m.id} type="button" className={`chip ${sel === m.id ? 'on' : ''}`} aria-pressed={sel === m.id} onClick={() => { if (!k.modules && !de) setMods(mods); setSel(m.id) }}>{KIND_NAME[m.kind]} {Math.round(m.ancho / 10)}</button>)}
                   <button type="button" className="chip" aria-label={`Agregar ${up ? 'alacena' : 'módulo'} en la pared ${w}`} onClick={() => { const nm = newModule(w, up ? 'alacena' : 'bajo', 600); setMods([...mods, nm]); setSel(nm.id) }}><Plus size={14} aria-hidden /></button>
                 </div>
               ))}
@@ -303,16 +435,21 @@ export default function KitchenDesigner({ business }: { business: Business }) {
       </section>
 
       <section className="card form">
-        <h2>Precio y despiece</h2>
-        <div className="fixed-totals">
-          <div><small className="muted">Precio</small><strong>{money(price.priceCents)}</strong></div>
-          <div><small className="muted">Hojas</small><strong>{r.board.sheets.length + r.board.tooBig.length}</strong></div>
-          <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
-        </div>
+        <h2>{de ? 'Qué cambia' : 'Precio y despiece'}</h2>
+        {de ? !alDia ? <p className="muted" role="status">Calculando…</p> : alDia.igual ? <p className="muted">Está como en la cotización. Toca un módulo o cambia una medida.</p> : <QueCambia v={alDia} money={money} />
+          : <div className="fixed-totals">
+            <div><small className="muted">Precio</small><strong>{money(price.priceCents)}</strong></div>
+            <div><small className="muted">Hojas</small><strong>{r.board.sheets.length + r.board.tooBig.length}</strong></div>
+            <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
+          </div>}
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))}{state.opts.cubierta ? ' con cubierta' : ''} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {r.built.puertas} puertas · {r.built.cajones} cajones.</small></details>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
         <ToCutsButton pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={kitchenTitle(k)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
+        {de ? <>
+          <button type="button" className="btn ghost" onClick={dejar}>Dejar como estaba</button>
+          <small className="muted">La cotización no cambia hasta que toques «Guardar».</small>
+        </> : <>
         <div className="two">
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
@@ -320,10 +457,11 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         <button type="button" className="btn primary" onClick={toCotizador}>Pasar al Cotizador</button>
         <button type="button" className="btn ghost" onClick={() => void toQuote()}>Guardar directo como cotización</button>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">En el Cotizador le pones flete, IVA o más muebles y la mandas. Lleva su despiece por módulo para el taller y el material. Si la guardas directo, también lleva el 3D para que el cliente lo gire. <Link to="/disenar">Diseñar otro mueble</Link></small></details>
-        {err && <p className="error" role="alert">{err}</p>}
+        </>}
+        {err && !de && <p className="error" role="alert">{err}</p>}
       </section>
 
-      <section className="card form">
+      {!de && <section className="card form">
         <h2>Cocinas guardadas</h2>
         <div className="fav-row">
           <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void saveKitchen() }} placeholder="Ej. Cocina de la Sra. Lupita" aria-label="Nombre de la cocina" />
@@ -331,8 +469,16 @@ export default function KitchenDesigner({ business }: { business: Business }) {
         </div>
         {saved.length === 0 && <p className="empty-line">Ponle nombre y guárdala para abrirla otro día.</p>}
         <SavedDocs items={saved} detail={(x) => kitchenTitle(x.state.kitchen ?? DEFAULT_KITCHEN)} onOpen={openSaved} onRemove={(x) => void removeSaved(x)} />
-      </section>
+      </section>}
       </div>
+      {de && (
+        <div className="sticky-total d3-barra">
+          {alDia?.error && <small className="error" role="alert">{alDia.error}</small>}
+          <span className="d3-precio" role="status" aria-label="Precio"><small className="muted">{alDia?.precioFijo ? 'Precio acordado' : !alDia || alDia.igual ? 'Precio' : `Antes ${money(alDia.antesCents)}`}</small><strong>{alDia ? money(alDia.ahoraCents) : '…'}</strong></span>
+          <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); setRevisa(true) }}>Guardar</button>
+        </div>
+      )}
+      {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarCocina(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
       {toast}
     </>
   )
