@@ -1,6 +1,7 @@
 // Llevar algo de un lado a otro en el editor 3D: qué se levanta, sobre qué lugar está el dedo y cómo se dice. Las reglas de dónde cabe están en data/designMove.
 import { acomodoDe, type BaseState } from '../data/bases'
-import { mismaRef, type BoxRef, type DesignLayout } from '../data/design'
+import { accDe } from '../data/accesorios'
+import { accsTodos, mismaRef, type BoxRef, type DesignLayout } from '../data/design'
 import type { Holgura } from '../data/designEdit'
 import { cajasDe, lugarEn, lugares, mueve, noCaben, noSeToma, tomasDe, type Caja3D, type LugarMover, type NoCabe, type Toma, type Zona } from '../data/designMove'
 import { cmTexto } from '../data/medida'
@@ -27,7 +28,7 @@ export function loQueSube(base: BaseState, t: Toma, L: DesignLayout, D: number):
   return r ? [{ x: r.x, y: r.y, w: r.w, h: r.h, z: 0, d: D }] : []
 }
 
-const LLEVABLES = ['cajon', 'repisa', 'repisa_fija', 'tubo', 'puerta', 'libre']
+const LLEVABLES = ['cajon', 'repisa', 'repisa_fija', 'tubo', 'puerta', 'libre', 'accesorio']
 /** De lo tocado (lo de junto al dedo va primero), lo que se levanta; si no se puede, por qué. Por la cara de adentro de un costado o una división se toma lo que hay en ese espacio. */
 export function levantaDe(base: BaseState, toques: Toque[], L: DesignLayout, hueco: (p: Toque['p'], ref?: BoxRef) => { id: string; cuerpo?: string } | undefined, holg?: Holgura): { t: Toma; label: string } | { no: string } | undefined {
   let no: string | undefined
@@ -46,8 +47,13 @@ const lejos = (z: Zona, p: { x: number; y: number }) => Math.hypot(Math.max(z.x 
 /** Los lugares vistos desde el dedo: cada uno a la profundidad de su frente, así en tres cuartos se le atina a lo que se ve. */
 const vistos = (ls: LugarMover[], a: Apunta, D: number, p: { x: number; y: number }): LugarMover[] => ls.map((l) => { const q = a.en(l.caja.z + l.caja.d) ?? a.en(D); return q ? { ...l, zonas: l.zonas.map((z) => ({ ...z, x: z.x + p.x - q.x, y: z.y + p.y - q.y })) } : l })
 
-/** Qué hay bajo el dedo. Si no cae justo, se va al lugar más cercano (unos 36 px; menos si está sobre uno donde no cabe). */
-export function destino(base: BaseState, { t, caja, desde }: Lleva, a: Apunta, D: number, holg?: Holgura, abierto = true): Destino {
+/** Lo que mide de un lado y del otro una pared recién puesta. */
+const lados = (base: BaseState, t: Toma, acostada: boolean, holg?: Holgura): string => {
+  const ref = t.t === 'pieza' ? t.ref : undefined, sz = ref?.node ? acomodoDe(base, typeof holg === 'number' ? { holgCajon: holg } : holg).splits[ref.node] : undefined, cm = (v: number) => cmTexto(Math.round(v))
+  return !sz ? '' : acostada ? `Arriba ${cm(sz[0])} cm · abajo ${cm(sz[1])} cm` : `Izquierda ${cm(sz[0])} cm · derecha ${cm(sz[1])} cm`
+}
+/** Qué hay bajo el dedo. Si no cae justo, se va al lugar más cercano (unos 36 px; menos si está sobre uno donde no cabe). `toque`: solo se tocó el lugar, así que un tubo o un accesorio queda donde va mejor; una pared, siempre donde está el dedo. */
+export function destino(base: BaseState, { t, caja, desde }: Lleva, a: Apunta, D: number, holg?: Holgura, abierto = true, toque = false): Destino {
   const p = a.en(D)
   if (!p) return {}
   if (vaSuelto(t)) {
@@ -76,10 +82,17 @@ export function destino(base: BaseState, { t, caja, desde }: Lleva, a: Apunta, D
     if (cerca && cerca.d <= (no ? 14 : 36) * a.mmPx) l = cerca.x
   }
   if (!l) return { no }
-  const l0 = lugares(base, t, holg).find((x) => x.id === l.id)!, parte = t.t === 'pieza' && t.ref.part
+  const l0 = lugares(base, t, holg).find((x) => x.id === l.id)!, parte = t.t === 'pieza' && t.ref.part, nuevo = t.t === 'nuevo' ? t.que : undefined, pared = nuevo === 'pared_v' || nuevo === 'pared_h'
+  const it = accDe(nuevo ?? (t.t === 'pieza' && parte === 'accesorio' && base.design ? accsTodos(base.design).find((x) => x.id === t.ref.node)?.k ?? '' : '')), q0 = a.en(l0.caja.z + l0.caja.d)
+  // Una pared y un accesorio van justo donde está el dedo, por su centro.
+  if (l0.rango && q0 && (pared || (it && justo && !toque))) {
+    const x = q0.x - l0.caja.w / 2, y0 = q0.y - l0.caja.h / 2, r = mueve(base, t, l0.id, holg, l0.eje === 'x' ? { x } : it?.va === 'fondo' ? { x, y: y0 } : { y: y0 }), c = r.ok ? cajaEn(r.base, r.sel, holg) : undefined
+    if (c) return { l: { ...l0, label: pared ? lados(r.base, r.sel, nuevo === 'pared_h', holg) : `${l0.label} · ${l0.eje === 'x' ? `a ${cmTexto(Math.round(c.x - l0.rango[0]))} cm de su orilla izquierda` : `a ${cmTexto(Math.round(c.y))} cm del piso`}`, caja: c, base: r.base, avisos: r.avisos, sel: r.sel } }
+    if (pared) return { no: r.avisos[0] }
+  }
   // Una repisa queda a la altura del dedo, salvo cerca de donde queda pareja. Un tubo solo en su mismo espacio: en otro va arriba, donde se cuelga.
   const mismo = t.t === 'pieza' && l0.sel.t === 'pieza' && l0.sel.ref.node === t.ref.node && l0.sel.ref.cuerpo === t.ref.cuerpo, y = a.en(l0.caja.z + l0.caja.d)?.y
-  if (justo && l0.rango && y != null && (parte === 'repisa' || parte === 'repisa_fija' || mismo) && Math.abs(y - l0.caja.y) > Math.max(30, 5 * a.mmPx)) {
+  if (justo && l0.rango && y != null && !it && !pared && (parte === 'repisa' || parte === 'repisa_fija' || mismo || nuevo?.startsWith('repisa') || (nuevo && !toque)) && Math.abs(y - l0.caja.y) > Math.max(30, 5 * a.mmPx)) {
     // Pegada a la tabla de arriba o de abajo no sirve de nada: se deja al menos un palmo chico.
     const [y0, y1] = l0.rango, r = mueve(base, t, l0.id, holg, { y: y1 - y0 > 200 ? Math.min(y1 - 80, Math.max(y0 + 80, y)) : y }), c = r.ok ? cajaEn(r.base, r.sel, holg) : undefined
     if (c) return { l: { ...l0, label: `${l0.label} · a ${cmTexto(Math.round(c.y))} cm del piso`, caja: c, base: r.base, avisos: r.avisos, sel: r.sel } }
@@ -88,6 +101,8 @@ export function destino(base: BaseState, { t, caja, desde }: Lleva, a: Apunta, D
 }
 const cajaEn = (base: BaseState, t: Toma, holg?: Holgura): Caja3D | undefined => { const cs = cajasDe(base, t, acomodoDe(base, typeof holg === 'number' ? { holgCajon: holg } : holg)); return cs.length ? junta(cs) : undefined }
 
+/** Algo nuevo del catálogo: todavía no tiene cajas, así que mide lo que mediría en su primer lugar. */
+export const traeNuevo = (base: BaseState, que: string, label: string, holg?: Holgura): Lleva => { const t: Toma = { t: 'nuevo', que }; return { t, label, caja: lugares(base, t, holg)[0]?.caja ?? { x: 0, y: 0, z: 0, w: 300, h: 300, d: 300 } } }
 export const lleva = (t: Toma, label: string, cajas: Caja3D[], a?: Apunta): Lleva => { const caja = junta(cajas); return { t, label, caja, desde: a?.en(caja.z + caja.d) } }
 /** Lo que se pinta en verde. */
 export function soltarEn(base: BaseState, t: Toma, d: Destino | undefined, holg?: Holgura): Soltar {

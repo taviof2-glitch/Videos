@@ -25,7 +25,7 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
 /* Editor 3D (pages/Designer): el mueble se queda arriba mientras se cambian medidas y la hoja de la pieza sube desde abajo sin taparlo. */
 .d3-edita { display: grid; gap: var(--sp-4); --d3-alto: min(34dvh, 100vw); }
 .d3-escena { gap: var(--sp-2); padding: var(--sp-2); }
-.d3-escena .chip { flex: 1 0 auto; justify-content: center; }
+.d3-escena .chip { flex: 1 0 auto; justify-content: center; min-width: var(--tap); padding-inline: .55rem; }
 .d3-escena .design-3d { aspect-ratio: auto; height: var(--d3-alto); }
 .d3-hueco { cursor: pointer; }
 /* Llevar una pieza con el dedo: el teléfono no abre su menú ni selecciona nada, y el letrero no queda abajo del dedo. */
@@ -69,6 +69,27 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
 .d3-rev-cuerpo { overflow-y: auto; overscroll-behavior: contain; }
 .d3-rev-pie > p { margin: 0; }
 .pz-pasos > .btn, .pz-mide > .btn, .pz-cabeza > .btn, .d3-barra > .btn, .pz-cuerpo > .link { min-height: var(--tap); }
+/* «Agregar»: el catálogo va en la misma hoja; al llevar algo con el dedo se quita de enfrente (sigue ahí para no perder el toque). */
+.pz-hoja.ag-hoja { grid-template-rows: auto auto minmax(0, 1fr); }
+.ag-hoja > .chips { min-width: 0; }
+.ag-hoja > .pz-cabeza > input { flex: 1 1 0; min-width: 0; margin: 0; }
+.ag-hoja .chips > small { align-self: center; }
+.ag-lejos { opacity: .4; pointer-events: none; }
+@media (max-width: 1023px) { .ag-lejos { transform: translateY(100%); opacity: 0; } }
+.ag-rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.6rem, 1fr)); gap: var(--sp-2); }
+.ag-rejilla > .mod-card { width: auto; min-width: 0; align-content: start; cursor: pointer; font-family: inherit; }
+.ag-rejilla > .mod-card > span { overflow-wrap: anywhere; font-weight: 600; }
+.ag-no { opacity: .5; border-style: dashed; }
+.ag-fantasma { position: fixed; left: 0; top: 0; z-index: var(--z-toast); pointer-events: none; display: grid; justify-items: center; gap: var(--sp-half); max-width: 7rem; padding: var(--sp-2); border-radius: var(--r-md); background: var(--card); color: var(--ink); box-shadow: var(--sh-2); font-size: var(--fs-sm); font-weight: 600; text-align: center; will-change: transform; }
+.ag-fantasma.ag-dentro { opacity: .55; }
+.ag-fantasma.ag-dentro > span { display: none; }
+.pz-cabeza > .acc-icono { flex: none; }
+.d3-mas { margin: 0; }
+.d3-mas > .btn { min-width: 0; padding-inline: var(--sp-2); }
+.d3-mas > .btn:only-child { grid-column: 1 / -1; }
+.d3-tres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.d3-cero { display: grid; gap: var(--sp-3); }
+.d3-cero > * { margin: 0; }
 /* El aviso sale arriba de la barra del precio, para no tapar «Guardar». */
 body:has(.d3-barra) .toast { bottom: calc(var(--tabbar-h) + var(--tap) + var(--sp-8) + env(safe-area-inset-bottom, 0px)); }
 @media (max-width: 1023px) {
@@ -76,6 +97,8 @@ body:has(.d3-barra) .toast { bottom: calc(var(--tabbar-h) + var(--tap) + var(--s
   @media (min-height: 420px) {
     .d3-escena { position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); z-index: var(--z-sticky); scroll-margin-top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); }
     .d3-edita > :not(.d3-escena) :is(button, input, select, label, summary, svg) { scroll-margin-top: calc(var(--topbar-h) + var(--d3-alto) + var(--tap) + var(--sp-8)); }
+    /* La hoja recorre sola lo suyo: ahí no hay nada fijo arriba. */
+    .d3-edita > .pz-hoja :is(button, input, select, label, summary, svg) { scroll-margin-top: 0; }
   }
   .pz-hoja { position: fixed; inset: auto 0 0; z-index: var(--z-sheet); margin-inline: auto; grid-template-rows: auto minmax(0, 1fr); max-height: max(9rem, calc(100dvh - var(--topbar-h) - min(34dvh, 100vw) - var(--tap) - var(--sp-6))); padding-top: var(--sp-3); box-shadow: var(--sh-2); }
   /* Teléfono acostado: el mueble a la izquierda y la hoja a la derecha, para ver los dos. */

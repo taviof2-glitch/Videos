@@ -82,7 +82,7 @@ export const CATALOGO: CatItem[] = [
   a('patas', 'mueble', ['general'], 'Patas de madera', 'De 10 cm'), a('ruedas', 'mueble', ['general'], 'Ruedas', 'Las 4'),
   a('tabla', 'suelta', ['general'], 'Tabla suelta', 'Donde quieras'), a('costado', 'suelta', ['general'], 'Costado suelto', 'Tabla parada'),
   a('tubo', 'lugar', ['closet'], 'Tubo', 'Para colgar'), a('tubo2', 'lugar', ['closet'], 'Doble tubo', 'Arriba y abajo'), a('maletero', 'mueble', ['closet'], 'Maletero', 'Espacio hasta arriba'),
-  x('luz', ['closet', 'cocina'], 'Luz LED', 'Tira en este espacio', { va: 'cuelga', w: de(200, 3000), h: 12, d: 20, rol: 'vidrio', z: 'frente', compra: { precio: 'ledML', unidad: 'metros', por: 'ancho' }, hrs: 0 }),
+  x('luz', ['closet', 'cocina', 'mas'], 'Luz LED', 'Tira en este espacio', { va: 'cuelga', w: de(200, 3000), h: 12, d: 20, rol: 'vidrio', z: 'frente', compra: { precio: 'ledML', unidad: 'metros', por: 'ancho' }, hrs: 0 }),
   x('espejo', ['closet'], 'Espejo en puerta', 'Por fuera', { va: 'frente', en: ['puerta'], cara: 'fuera', w: de(150, 900), h: de(300, 2300), d: 3, rol: 'vidrio', z: 'frente', edita: ['w', 'h'], compra: { precio: 'espejoM2', unidad: 'm²', por: 'area' }, hrs: 1, nota: 'Pégalo con silicón neutro.' }),
   x('zapatera', ['closet'], 'Zapatera', 'Tablas para zapatos', { va: 'llena', w: de(250, 1200), h: de(300, 2400), d: de(250, 350), rol: 'madera', z: 'frente', n: { ini: 3, min: 1, max: 10, label: 'Tablas' }, tablas: 'zapatera', hrs: 0 }),
   x('zapatera_sale', ['closet'], 'Zapatera extraíble', 'De metal, sale', { va: 'piso', w: 664, h: 170, d: 460, rol: 'aparato', z: 'frente', compra: pza('accZapatera'), hrs: 1 }),

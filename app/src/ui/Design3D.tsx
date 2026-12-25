@@ -128,7 +128,7 @@ const sigueIgual = (a: Box[], b: Box[]) => a.length === b.length && b.every((x, 
 
 /** Desde dónde se toma cada vista para mandar. */
 export type Shot = 'tres' | 'frente' | 'lado'
-export type Api3D = { look: (v: Shot) => void }
+export type Api3D = { look: (v: Shot) => void; /** Lo que hay bajo ese punto de la pantalla; nada si cae afuera del dibujo. */ apunta: (clientX: number, clientY: number) => Apunta | undefined }
 
 type Caja = { x: number; y: number; z: number; w: number; h: number; d: number }
 /** Lo que se tocó: la pieza (o nada, si es puro aire) y dónde, en mm. */
@@ -148,6 +148,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; /** Lo elegido y las bolitas: aparte de las piezas, para no rearmarlas al elegir. */ marcas: THREE.Group; /** Qué objeto es cada caja del último armado; `extras`: ropa y medidas. */ hecho?: { boxes: Box[]; objs: THREE.Object3D[]; extras: THREE.Object3D[] }; raf: number; /** Pide que se vuelva a dibujar (solo se dibuja cuando algo cambió). */ invalidate: () => void; /** La foto de color que se cargó para este armado. */ photo?: THREE.Texture; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
   const cb = useRef({ onGrab, onTap, onHold, onCarry, W, D, agarra, agarraEje, huecos })
+  const bajo = useRef<Api3D['apunta']>(() => undefined)
   cb.current = { onGrab, onTap, onHold, onCarry, W, D, agarra, agarraEje, huecos }
   // Desde dónde se centró el mueble. En el editor no cambia al estirarlo: la orilla izquierda y la de atrás se quedan quietas y la otra sigue al dedo.
   const centro = useRef({ W, D })
@@ -245,6 +246,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       const en = (z: number) => { const q = rayo(x, y).intersectPlane(new THREE.Plane(AX.z, -((z - cb.current.D / 2) / 1000 + group.position.z)), new THREE.Vector3()); return q ? aMm(q) : undefined }
       return { en, mmPx: pxM(new THREE.Vector3(0, 0, cb.current.D / 2000).add(group.position)) * 1000 }
     }
+    bajo.current = (x, y) => { const q = dom.getBoundingClientRect(); return x >= q.left && x <= q.right && y >= q.top && y <= q.bottom ? apunta(x, y) : undefined }
     const sinVuelo = () => { cancelAnimationFrame(vuela); vuela = 0; empty(vuelo); regresa?.(); regresa = undefined; invalidate() }
     const quieto = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     /** Se acomoda suave en ese lugar y desaparece. */
@@ -281,7 +283,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       if (h0?.object.userData.knob) return
       const a = apunta(w.x, w.y), ref = h0 && refDe(h0.object), en = (h: typeof h0) => (h ? aMm(h.point) : { ...a.en(cb.current.D) ?? { x: -1e6, y: 0 }, z: 0 }), p = en(h0), toques: Toque[] = [{ p, ref }]
       // Un tubo o una tabla de canto miden pocos píxeles: con el dedo se busca alrededor, sin contar costados ni divisiones; una tabla fija, solo si está muy cerca.
-      if (w.dedo && (!ref || ref.part === 'fondo')) for (const [dx, dy] of [[-7, 0], [7, 0], [0, -7], [0, 7], [-14, 0], [14, 0], [0, -14], [0, 14]]) { const o = px(dx, dy), q = o && refDe(o.object); if (q && (['cajon', 'repisa', 'tubo', 'puerta', 'libre'].includes(q.part) || (q.part === 'repisa_fija' && Math.abs(dx + dy) < 8))) { toques.unshift({ p: en(o), ref: q }); break } }
+      if (w.dedo && (!ref || ref.part === 'fondo')) for (const [dx, dy] of [[-7, 0], [7, 0], [0, -7], [0, 7], [-14, 0], [14, 0], [0, -14], [0, 14]]) { const o = px(dx, dy), q = o && refDe(o.object); if (q && (['cajon', 'repisa', 'tubo', 'puerta', 'libre', 'accesorio'].includes(q.part) || (q.part === 'repisa_fija' && Math.abs(dx + dy) < 8))) { toques.unshift({ p: en(o), ref: q }); break } }
       const cajas = cb.current.onHold(toques, a)
       if (!cajas?.length) return
       if (drag) { const d = drag; drag = undefined; cb.current.onGrab?.(d.id, 0, 'end') }
@@ -514,7 +516,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     s.controls.maxDistance = dist * 3
     s.controls.update()
   }
-  useEffect(() => { onApi?.({ look: (v) => { frame.current(v); const s = st.current; if (s) { s.renderer.render(s.scene, s.camera); s.invalidate() } } }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onApi?.({ apunta: (x, y) => bajo.current(x, y), look: (v) => { frame.current(v); const s = st.current; if (s) { s.renderer.render(s.scene, s.camera); s.invalidate() } } }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Encuadre cuando cambian las medidas; en el editor (`encuadre`) solo la primera vez y cuando se pide.
   useEffect(() => {
@@ -686,7 +688,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         // Con jaladera especial o propia manda la del frente; las demás se dibujan como siempre.
         const jala = b.jala
         if (jala) {
-          const donde = sitioJala(jala, { w: fw, h: b.h, drawer: b.drawer, hinge }), dib = dibujaJala(THREE, { ...jala, o: donde.o }, donde.o === 'v' ? b.h : fw, mats)
+          const donde = sitioJala(jala, { w: fw, h: b.h, drawer: b.drawer, hinge, sube: b.sube }), dib = dibujaJala(THREE, { ...jala, o: donde.o }, donde.o === 'v' ? b.h : fw, mats)
           if (dib) { if (donde.voltea) dib.rotation.z += Math.PI; pull.add(dib) }
           // Sobre el marco shaker, encima de su tira.
           const marco = mesh.children.length > 1 && (Math.abs(donde.x) > fw / 2 - 75 || Math.abs(donde.y) > b.h / 2 - 75)

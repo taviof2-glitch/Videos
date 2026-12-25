@@ -58,25 +58,36 @@ export function PasosBtns({ undo, redo }: { undo?: () => void; redo?: () => void
   )
 }
 
+/** Los lugares por nombre y, plegado, dónde no cabe y por qué. */
+export function Lugares({ base, t, holg, onLugar }: { base: BaseState; t: Toma; holg?: Holgura; onLugar: (l: LugarMover) => void }) {
+  const ls = lugares(base, t, holg), nos = noCaben(base, t, holg).filter((x) => !/^Queda igual/.test(x.razon)), alturas = new Set(ls.map((l) => Math.round(l.caja.y))).size > 1
+  return (
+    <>
+      {ls.length > 0 && <ul className="pz-lista" aria-label="Lugares donde cabe">{ls.map((l) => <li key={l.id}><button type="button" onClick={() => onLugar(l)}><span>{l.label}</span>{alturas && <small className="muted">a {cmTexto(Math.round(l.caja.y))} cm del piso</small>}</button></li>)}</ul>}
+      {ls.length > 0 && nos.length > 0 && <details className="mini-fold"><summary>Dónde no cabe ({nos.length})</summary><ul className="warn-list">{nos.map((x) => <li key={x.id}>{x.label}: {x.razon}</li>)}</ul></details>}
+    </>
+  )
+}
+
 /** A dónde se puede mover, por nombre: lo mismo que dejar presionada la pieza, para lo que con el dedo no se alcanza. */
 function MoverA({ base, t, opciones, holg, onToma, onLugar, onNo }: { base: BaseState; t: Toma; /** Lo demás que se puede tomar desde ahí: el grupo, el espacio, la columna. */ opciones: { t: Toma; label: string }[]; holg?: Holgura; onToma: (t: Toma) => void; onLugar: (l: LugarMover) => void; onNo: () => void }) {
-  const ls = lugares(base, t, holg), no = ls.length ? undefined : noSeToma(base, t, holg), nos = noCaben(base, t, holg).filter((x) => !/^Queda igual/.test(x.razon)), es = JSON.stringify(t), alturas = new Set(ls.map((l) => Math.round(l.caja.y))).size > 1
+  const no = lugares(base, t, holg).length ? undefined : noSeToma(base, t, holg), es = JSON.stringify(t)
   return (
     <>
       <div className="quick"><button type="button" className="btn ghost small" autoFocus onClick={onNo}><Undo2 size={16} aria-hidden /> No mover</button></div>
       {opciones.length > 1 && <div className="chips wrap" role="group" aria-label="Qué mover">{opciones.map((o) => { const on = JSON.stringify(o.t) === es; return <button key={o.label + JSON.stringify(o.t)} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => onToma(o.t)}>{o.label}</button> })}</div>}
       {no ? <p className="notice warn" role="status">{no}</p> : <small className="muted">Escoge a dónde, o toca un lugar verde en el mueble.</small>}
-      {ls.length > 0 && <ul className="pz-lista" aria-label="Lugares donde cabe">{ls.map((l) => <li key={l.id}><button type="button" onClick={() => onLugar(l)}><span>{l.label}</span>{alturas && <small className="muted">a {cmTexto(Math.round(l.caja.y))} cm del piso</small>}</button></li>)}</ul>}
-      {!no && nos.length > 0 && <details className="mini-fold"><summary>Dónde no cabe ({nos.length})</summary><ul className="warn-list">{nos.map((x) => <li key={x.id}>{x.label}: {x.razon}</li>)}</ul></details>}
+      <Lugares base={base} t={t} holg={holg} onLugar={onLugar} />
     </>
   )
 }
 
 /** Hoja de abajo con lo que se tocó en el 3D. No tapa el mueble ni bloquea la pantalla: se cambia una medida y se ve ahí mismo. */
-export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, undo, redo, espacio, mover, onMover, onLugar }: {
+export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, undo, redo, espacio, mover, onMover, onLugar, agregar, sinOtra }: {
   base: BaseState; layout: DesignLayout; sel: Elegido; holg?: Holgura; onSel: (s: Elegido | undefined) => void; onCambio: (r: Cambio, sel?: Elegido) => void
   undo?: () => void; redo?: () => void; /** Qué lleva el espacio y cómo partirlo. */ espacio?: ReactNode
   /** Lo que se está moviendo por nombre. */ mover?: Toma; onMover: (t: Toma | undefined) => void; onLugar: (l: LugarMover) => void
+  /** Lo de «Agregar»: otro igual, algo más o su jaladera. */ agregar?: ReactNode; /** «Poner otro igual» ya está arriba. */ sinOtra?: boolean
 }) {
   const [dice, setDice] = useState<{ de: BaseState; texto: string }>(), cuerpo = useRef<HTMLDivElement>(null)
   useAtras(true, () => onSel(undefined))
@@ -109,6 +120,7 @@ export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, u
       <div className="pz-cuerpo" ref={cuerpo}>
         {dice?.de === base && <p className="notice warn" role="status">{dice.texto}</p>}
         {mover ? <MoverA base={base} t={mover} opciones={opciones} holg={holg} onToma={muevela} onLugar={onLugar} onNo={() => muevela(undefined)} /> : <>
+        {agregar}
         {lista.map((g) => (
           <div key={g.grupo} role="group" aria-label={g.grupo}>
             <small className="muted">{g.grupo}</small>
@@ -117,11 +129,11 @@ export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, u
         ))}
         <CamposPieza key={sel.t === 'pieza' ? `campos ${sel.ref.part} ${sel.ref.cuerpo} ${sel.ref.node} ${sel.ref.i}` : sel.t === 'espacio' ? `campos ${sel.id}` : 'campos lista'} base={base} campos={campos} holg={holg} onCambio={cambia} />
         {pieza?.nota && <small className="muted">{pieza.nota}</small>}
-        {(otra || quita || caja || opciones.length > 0) && (
+        {((otra && !sinOtra) || quita || caja || opciones.length > 0) && (
           <div className="quick">
             {opciones.length > 0 && <button type="button" className="btn ghost small" onClick={() => muevela(opciones[0].t)}><Move size={16} aria-hidden /> Mover a otro lado</button>}
             {grupo && <button type="button" className="btn ghost small" onClick={() => muevela(grupo.t)}><Move size={16} aria-hidden /> Mover {grupo.label.toLowerCase()}</button>}
-            {otra && <button type="button" className="btn ghost small" onClick={() => cambia(otra, { t: 'pieza', ref: otra.ref })}><Copy size={16} aria-hidden /> Otra igual</button>}
+            {otra && !sinOtra && <button type="button" className="btn ghost small" onClick={() => cambia(otra, { t: 'pieza', ref: otra.ref })}><Copy size={16} aria-hidden /> Otra igual</button>}
             {quita && <button type="button" className="btn ghost small danger-link" onClick={() => cambia(quita, quita.ok ? { t: 'lista' } : undefined)}><Trash2 size={16} aria-hidden /> Quitar</button>}
             {caja && <button type="button" className="btn ghost small danger-link" onClick={() => cambia(caja.r, caja.r.ok ? { t: 'lista' } : undefined)}><Trash2 size={16} aria-hidden /> Quitar {caja.nombre} completo</button>}
           </div>

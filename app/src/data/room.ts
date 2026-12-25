@@ -322,7 +322,7 @@ export function fromHouse(r: RoomState, lines: HouseLine[]): RoomState {
 /** Gira cajas 90° en planta dentro de un mueble de fondo D (x,z) → (D − z, x). */
 function rot90(boxes: Box[], D: number): Box[] {
   const f: Record<string, Box['face']> = { '+z': '-x', '-x': '-z', '-z': '+x', '+x': '+z' }
-  return boxes.map((b) => ({ ...b, x: D - (b.z + b.d), z: b.x, w: b.d, d: b.w, ...(b.role === 'frente' && { face: f[b.face ?? '+z'] }) }))
+  return boxes.map((b) => ({ ...b, x: D - (b.z + b.d), z: b.x, w: b.d, d: b.w, ...((b.role === 'frente' || b.acc) && { face: f[b.face ?? '+z'] }) }))
 }
 
 /** Un gabinete sencillo viendo hacia +z: casco, frentes y, si va, zoclo y cubierta. */

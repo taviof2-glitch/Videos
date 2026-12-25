@@ -7,7 +7,7 @@ import { DEFAULT_CONFIG as cfg } from '../data/quoter'
 import { toDesign } from '../data/toDesign'
 import { de, libre } from '../data/toDesign/revisa.testutil'
 import type { Apunta } from './Design3D'
-import { destino, elegidoDe, faltaPista, levantaDe, lleva, loQueSube, queSeToma, soltarEn, vioPista } from './llevar'
+import { destino, elegidoDe, faltaPista, levantaDe, lleva, loQueSube, queSeToma, soltarEn, traeNuevo, vioPista } from './llevar'
 
 const hoja = (n: DNode, id: string): DNode => ({ ...n, id } as DNode)
 const mueble = (x: object = {}): BaseState => libre({ root: split('col', [hoja(leaf('cajones', 3), 'c'), hoja(leaf('abierto'), 'v'), hoja(leaf('puerta'), 'p')]), zoclo: 0, fondo: true, v: 2, armado: { fondo: 'embutido' }, ...x }, 1800, 900, 500)
@@ -87,5 +87,30 @@ describe('llevar', () => {
     m.clear(); vioPista(true)
     expect(faltaPista()).toBe(false)
     vi.unstubAllGlobals()
+  })
+  it('algo nuevo: la pared queda justo donde está el dedo, aunque solo se toque', () => {
+    const r = mueble({ root: hoja(leaf('abierto'), 'u') }), w = traeNuevo(r, 'pared_v', 'Pared vertical', cfg)
+    for (const toque of [false, true]) {
+      const d = destino(r, w, frente(500, 400), D, cfg, true, toque)
+      expect(Math.abs(d.l!.caja.x + d.l!.caja.w / 2 - 500)).toBeLessThanOrEqual(5)
+      expect(d.l!.label).toMatch(/^Izquierda [\d.]+ cm · derecha [\d.]+ cm$/)
+    }
+    const h = destino(r, traeNuevo(r, 'pared_h', '', cfg), frente(500, 300), D, cfg)
+    expect(Math.abs(h.l!.caja.y + h.l!.caja.h / 2 - 300)).toBeLessThanOrEqual(5)
+    expect(h.l!.label).toMatch(/^Arriba .* abajo /)
+  })
+  it('un accesorio sigue al dedo de lado; si solo se toca, queda centrado', () => {
+    const r = mueble({ root: hoja(leaf('abierto'), 'u') }), w = traeNuevo(r, 'bote', 'Bote de basura', cfg), mitad = (x: { x: number; w: number }) => x.x + x.w / 2
+    expect(Math.abs(mitad(destino(r, w, frente(400, 100), D, cfg).l!.caja) - 400)).toBeLessThanOrEqual(5)
+    expect(Math.abs(mitad(destino(r, w, frente(400, 100), D, cfg, true, true).l!.caja) - 900)).toBeLessThanOrEqual(5)
+    const g = destino(r, traeNuevo(r, 'pasacables', '', cfg), frente(600, 500), D, cfg).l!.caja
+    expect([Math.abs(mitad(g) - 600) <= 5, Math.abs(g.y + g.h / 2 - 500) <= 5]).toEqual([true, true])
+    // Y ya puesto también se lleva así.
+    const p1 = destino(r, w, frente(400, 100), D, cfg).l!, t = p1.sel
+    expect(Math.abs(mitad(destino(p1.base, toma(p1.base, t, frente(400, 100)), frente(1200, 100), D, cfg).l!.caja) - 1200)).toBeLessThanOrEqual(5)
+  })
+  it('donde no cabe dice por qué', () => {
+    const d = destino(s, traeNuevo(s, 'bote', '', cfg), frente(p.x - 300 - v.w, 400), D, cfg)
+    expect(d.l ? '' : d.no).toContain('cajones')
   })
 })
