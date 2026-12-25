@@ -16,14 +16,14 @@ const listo = (key: string, v: Record<string, number> = {}): BaseState => (key =
 describe('clósets, roperos, zapateras, lockers y gabinetes altos al 3D', () => {
   it('con sus medidas de siempre y sus modelos: igual por fuera, mismas puertas y cajones, y se puede regresar', () => {
     for (const key of CLAVES) for (const v of [{}, ...(templateOf(key).presets ?? []).map((p) => p.v)]) {
-      const s = listo(key, v), { base, perdidas } = pasa(s), a = buildBase(s, cfg), b = buildBase(base, cfg), que = `${key} ${JSON.stringify(v)}`
+      const s = listo(key, v), { base } = pasa(s), a = buildBase(s, cfg), b = buildBase(base, cfg), que = `${key} ${JSON.stringify(v)}`
       revisa(base, que)
       expect([b.puertas, b.cajones, medidas(base), baseTitle(base), comoEstaba(base)], que).toEqual([a.puertas, a.cajones, medidas(s), baseTitle(s), s])
       expect(fieldIssues(base), que).toEqual({})
-      // El tubo se conserva siempre; lo que cobra por lista pasa a material y se dice.
+      // El tubo se conserva siempre; lo que cobra por lista guarda contra qué se compara.
       expect(Math.abs(b.hw.tubo - a.hw.tubo), que).toBeLessThan(0.1)
-      if (key === 'multiusos8') expect(perdidas[0]).toContain('precio de lista')
-      else if (closetDe(s)) expect(precio(base), que).toBeCloseTo(precio(s), 2)
+      expect(!!base.design!.origen!.lista, key).toBe(key === 'multiusos8')
+      if (closetDe(s)) expect(precio(base), que).toBeCloseTo(precio(s), 2)
       else expect(Math.abs(precio(base) / precio(s) - 1), que).toBeLessThan(0.05)
     }
   })

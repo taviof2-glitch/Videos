@@ -41,9 +41,9 @@ describe('cocina, baño y negocio al 3D editable', () => {
   it('se cobra casi igual que en el catálogo', () => {
     for (const key of CLAVES) {
       const s = normal(key), r = pasa(s), a = calcBase(sellarBase(s, 3), cfg), b = calcBase(sellarBase(r.base, 3), cfg)
-      const lista = r.perdidas.some((p) => p.includes('precio de lista'))
+      const lista = !!r.base.design!.origen!.lista
       expect(lista, key).toBe(key === 'barra')
-      if (!lista) expect(Math.abs(b.precio! / a.precio! - 1), `${key} ${a.precio} ${b.precio}`).toBeLessThan(0.07)
+      expect(Math.abs(b.precio! / a.precio! - 1), `${key} ${a.precio} ${b.precio}`).toBeLessThan(0.07)
     }
   })
   it('con cubierta comprada mide y cobra lo mismo de cubierta', () => {

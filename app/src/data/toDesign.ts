@@ -81,7 +81,20 @@ export function armaDiseno(a: Arma, o: { key: string; nombre?: string; values: R
   return { key: DESIGN_KEY, values: { ancho: m.ancho, alto: m.alto, fondo: m.fondo }, opts: o.opts, design }
 }
 
-/** El mismo mueble, editable en 3D: mismas medidas por fuera, patas, puertas, cajones, luz y materiales. Se cobra por el material que lleva; los clósets, por metro. No guarda nada. */
+/** Le apunta a un diseño con qué se compara su precio: el del catálogo con las medidas `de`, que en 3D quedó como `igual`. */
+function amarra(b: BaseState, de: Record<string, number>, igual: BaseState): BaseState {
+  const { origen: _o, ...design } = igual.design!
+  return { ...b, design: { ...b.design!, origen: { ...b.design!.origen!, lista: { de, mide: igual.values, design } } } }
+}
+/** Lo mismo para un diseño que no salió de `toDesign` (el de una foto), si el mueble `s` tiene precio de lista: contra ese mismo pasado al 3D o, si con sus medidas no se puede, contra el de fábrica. */
+export function conLista(b: BaseState, s: BaseState, cfg?: Taller & { holgCajon: number }): BaseState {
+  const t = templateOf(s.key)
+  if (!t.lista && !t.ref) return b
+  for (const values of [s.values, defaultValues(t)]) { const d = toDesign({ ...s, values }, cfg); if (!('no' in d)) return amarra(b, values, d.base) }
+  return b
+}
+
+/** El mismo mueble, editable en 3D: mismas medidas por fuera, patas, puertas, cajones, luz y materiales. Se cobra por el material que lleva; los clósets, por metro, y lo que tiene precio de lista, desde ese precio. No guarda nada. */
 export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { holgCajon: 20 }): AlDiseno {
   if (s.key === DESIGN_KEY) return { base: s, perdidas: [] }
   const arma = ARMA[s.key], t = templateOf(s.key)
@@ -99,7 +112,8 @@ export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { h
   const faltan = extrasDe(antes.extras?.filter((x) => SE_PASA.includes(x.price) && !ahora.extras?.some((y) => y.name === x.name)), base.values.ancho, base.values.alto)
   if (faltan.length) { base = { ...base, design: { ...base.design!, extras: [...(base.design!.extras ?? []), ...faltan] } }; ahora = uno(base) }
   if (antes.puertas !== ahora.puertas || antes.cajones !== ahora.cajones) return { no: `Con estas medidas no caben sus ${antes.puertas} puertas y ${antes.cajones} cajones: corrige las medidas y vuelve a intentar.` }
-  return { base, perdidas: [...(t.lista || t.ref ? ['Se cobra por el material que lleva, ya no por su precio de lista.'] : []), ...diferencias(antes, ahora)] }
+  if (t.lista || t.ref) base = amarra(base, s.values, base)
+  return { base, perdidas: diferencias(antes, ahora) }
 }
 /** Regresa al mueble del catálogo del que salió, como estaba antes de pasarlo al 3D. Nada si no era del catálogo. */
 export function comoEstaba(s: BaseState): BaseState | undefined {

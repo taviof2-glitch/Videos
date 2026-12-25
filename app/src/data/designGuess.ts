@@ -4,7 +4,7 @@
 import { acomodoDe, CLOSET_POR_METRO, conApoyo, medidas, PATA_NORMAL, patasDe, type BaseState, type Taller } from './bases'
 import { CAJON_MIN, DESIGN_KEY, ESPACIO_MIN, findNode, internos, leaf, puertasDe, split, tubosDe, type Design, type DNode, type Fill, type Leaf } from './design'
 import { CUBIERTA_ESP } from './designEdit'
-import { armaDiseno } from './toDesign'
+import { armaDiseno, conLista } from './toDesign'
 import { int, juntos, reparte, TAPA } from './toDesign/comun'
 
 const LLEVA = ['abierto', 'repisas', 'tubo', 'cajones', 'puertas'] as const, ADENTRO = ['no_se_ve', 'vacio', 'repisas', 'tubo', 'cajones'] as const
@@ -241,7 +241,7 @@ export function disenoDeFoto(f: DisenoFoto | undefined, b: BaseState, o: Lo, cfg
   for (const k of ['ancho', 'alto'] as const) if (o.sinMedida?.[k]) revisa.push({ id, que: `${SIN_MEDIDA[k]}: confírmalo.` })
   // Con las repisas dichas ya no hay qué preguntar.
   if (repisas === undefined) for (const v of vistos) revisa.push({ id: v, que: `${SIN_VER}: puse lo normal.` })
-  return { base: { ...base, design: limpia({ ...base.design!, revisa }) }, dudas: dudas.slice(0, 5), sinVer: repisas === undefined ? vistos.length : 0, cajones: L.cajones, puertas: L.puertas }
+  return { base: conLista({ ...base, design: limpia({ ...base.design!, revisa }) }, b, cfg), dudas: dudas.slice(0, 5), sinVer: repisas === undefined ? vistos.length : 0, cajones: L.cajones, puertas: L.puertas }
 }
 
 // ── Contestar lo que se preguntó ────────────────────────────────────────────────────────────────────────────────────

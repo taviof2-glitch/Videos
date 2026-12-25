@@ -1,7 +1,7 @@
 // La ficha: lo que el asistente entendió de una frase («clóset de 2.40 con 6 cajones»). El modelo solo dice qué mueble es y
 // qué se dijo; aquí se convierten las unidades, se reparten cajones y puertas, se revisan los rangos y sale el precio.
 import { nuevo, sellar } from './carpentry'
-import { altosDe, calcBase, clampCounts, CON_PATAS, conApoyo, conPatas, CUERPO_MIN, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, PATA_NORMAL, patasDe, TEMPLATES, templateOf, type BaseState } from './bases'
+import { altosDe, calcBase, clampCounts, CON_PATAS, conApoyo, conPatas, CUERPO_MIN, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, PATA_NORMAL, patasDe, precioRef, TEMPLATES, templateOf, type BaseState } from './bases'
 import { closetLayout, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
 import { camposDeFoto, contestaFoto, disenoDeFoto, esCaja, leerDiseno, type DeFoto, type DisenoFoto } from './designGuess'
 import { DEFAULT_KITCHEN, MAX_WALL, MIN_WALL, walls, type Forma, type KitchenState } from './kitchen'
@@ -279,7 +279,7 @@ type Altos = { patas: number; dicho: number; cuerpo: number }
 export function formDeBase(state: BaseState, business: Pick<Business, 'quoter'>, km = DEFAULT_FORM.km): QuoterForm {
   const { cfg } = quoterSettings(business)
   const br = calcBase(state, cfg)
-  return { type: 'otro', q: 1, km: templateOf(state.key).ref ? 0 : km, suave: state.opts.suave, pint: false, cub: false, xmat: br.material, xhrs: br.hours, base: state, ...(state.opts.tv && { tv: state.opts.tv }) }
+  return { type: 'otro', q: 1, km: precioRef(state) ? 0 : km, suave: state.opts.suave, pint: false, cub: false, xmat: br.material, xhrs: br.hours, base: state, ...(state.opts.tv && { tv: state.opts.tv }) }
 }
 
 /** Un servicio como trabajo del Cotizador. */
@@ -829,14 +829,13 @@ function enFoto(m: FichaMueble, p: Puesto, datos: FichaDato[], mueble: number, c
   // Si lo que se vio del clóset no se puede armar, va con lo normal adentro.
   const r: DeFoto | undefined = disenoDeFoto(m.diseno, b, lo, cfg) ?? (closet && m.diseno ? disenoDeFoto(undefined, b, lo, cfg) : undefined)
   if (!r) return undefined
-  const t = TEMPLATES.find((x) => x.key === b.key)
   p.form = nuevo(formDeBase(r.base, business, f.km))
   // Lo que la plantilla no aguantaba (8 cajones, repisas que no lleva) aquí sí salió.
   p.avisos = p.avisos.filter((a) => (a.campo ? !/caj|puert|hoja|repis|entrep|tub|column|divis|torre|secc/i.test(a.campo) : !/cajones|puertas/i.test(a.texto) || /no dan/.test(a.texto)))
   const contado = (k: 'cajones' | 'puertas') => { const d = datos.find((x) => x.origen === 'visto' && buscaCampo(p.campos, x.campo)?.k === k); if (d && Math.round(d.valor) !== r[k]) p.avisos.push({ mueble, campo: k, nivel: 'revisar', texto: `En la foto conté ${quita0(d.valor)} ${k} y en el 3D quedaron ${r[k]}. Revisa.` }) }
   contado('cajones'); contado('puertas')
   for (const texto of r.dudas) p.avisos.push({ mueble, nivel: 'revisar', texto })
-  if (t?.lista || t?.ref) p.avisos.push({ mueble, nivel: 'info', texto: 'Se cobra por el material que lleva, ya no por su precio de lista.' })
+  if (r.base.design?.origen?.lista) p.avisos.push({ mueble, nivel: 'info', texto: 'Parte de tu precio de lista y sube o baja según el material que lleva.' })
   p.valores = { ...p.valores, cajones: r.cajones, puertas: r.puertas }
   p.puestos = p.puestos.filter((k) => !/^(torres|columnas|secciones|divisiones|repisas|entrepanos|porColumna|puertasBajo|puertasArriba)$/.test(k) || dicho[k] !== undefined)
   // Lo que falta: el ancho, que mueve el precio, y lo que no se ve adentro.

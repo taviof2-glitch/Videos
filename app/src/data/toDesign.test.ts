@@ -47,7 +47,7 @@ describe('pasar un mueble del catálogo al 3D editable', () => {
     expect(bien).toBeGreaterThan(450)
     expect(no).toBeLessThan(150)
   })
-  it('dice cada diferencia y el precio sigue siendo por material', () => {
+  it('dice cada diferencia y el precio casi no se mueve', () => {
     const s = de('tv_piso'), { base, perdidas } = pasa(s)
     expect(perdidas).toMatchInlineSnapshot(`
       [
@@ -59,9 +59,9 @@ describe('pasar un mueble del catálogo al 3D editable', () => {
     // Toda pieza que cambia está dicha.
     for (const key of IGUALES) {
       const x = de(key), r = pasa(x), a = calcBase(sellarBase(x, 3), cfg), b = calcBase(sellarBase(r.base, 3), cfg)
-      const lista = r.perdidas.some((p) => p.includes('precio de lista'))
+      const lista = !!r.base.design!.origen!.lista
       expect(lista, key).toBe(key === 'tv' || key === 'multiusos8')
-      if (!lista) expect(Math.abs(b.precio! / a.precio! - 1), `${key} ${a.precio} ${b.precio}`).toBeLessThan(0.05)
+      expect(Math.abs(b.precio! / a.precio! - 1), `${key} ${a.precio} ${b.precio}`).toBeLessThan(0.05)
     }
     expect(calcBase(base, cfg).m2).toBeCloseTo(calcBase(s, cfg).m2, 0)
   })

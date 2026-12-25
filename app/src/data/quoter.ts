@@ -9,7 +9,7 @@ import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, 
 import { PRECIO_NUEVO, sellarBase, sellarSpec, sinTv, sinTvSpec, usableSheet } from './carpentry'
 import { createContact, findContactByPhone, getContact, listContacts, updateContact } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, deFabrica, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
-import { alacenaPorMetro, bajoPorMetro, baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
+import { alacenaPorMetro, bajoPorMetro, baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, precioRef, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
 import { reglaDe, RIEL_DOBLE_J } from './corredizas'
 import { precioCloset, type Closet } from './precioMetro'
 import { serviceTitle } from './services'
@@ -1507,7 +1507,7 @@ export function abrirGuardada(business: Pick<Business, 'quoter' | 'timezone'>, q
 export function kmSiguiente(s: { km: number; kmAntes?: number; base?: BaseState; soloLineas?: boolean }, lines: QLine[]): number | undefined {
   if (s.km > 0) return undefined
   if (s.kmAntes !== undefined) return s.kmAntes
-  const fijo = (b?: BaseState) => !!b && !!templateOf(b.key).ref
+  const fijo = (b?: BaseState) => !!b && !!precioRef(b)
   if (lines.some((l) => l.form.km > 0)) return undefined
   return (s.soloLineas ? lines.length > 0 && lines.every((l) => fijo(l.form.base)) : fijo(s.base)) ? DEFAULT_FORM.km : undefined
 }

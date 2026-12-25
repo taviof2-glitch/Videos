@@ -3126,12 +3126,34 @@ export function calcBaseOnce(s: BaseState, cfg: QuoterConfig): BaseResult {
 }
 
 const LISTA_NOTE = 'Precio amarrado a tu precio de lista'
+/** El precio de referencia del mueble (el carrito de $1,299, que va sin flete): el del catálogo y ese mismo ya pasado al 3D. */
+export const precioRef = (s: Pick<BaseState, 'key' | 'design'>) => templateOf(s.key === DESIGN_KEY && s.design?.origen?.lista ? s.design.origen.key : s.key).ref
+type EnLista = { /** Lo que vale en el catálogo ($). */ lista: number; /** Lo que da por m² recién pasado al 3D ($). */ igual: number }
+const listas = new WeakMap<QuoterConfig, WeakMap<object, Map<string, EnLista | undefined>>>()
+/** Contra qué se compara un diseño que salió de un mueble con precio de lista. No depende de lo que se le mueva: al arrastrar se saca una sola vez. */
+function listaEn3D(s: BaseState, cfg: QuoterConfig): EnLista | undefined {
+  const o = s.design!.origen!, l = o.lista!, opts: BaseOpts = { ...o.opts, tv: s.opts.tv, iguales: s.opts.iguales }, key = `${s.opts.tv} ${s.opts.iguales}`
+  let por = listas.get(cfg)
+  if (!por) listas.set(cfg, (por = new WeakMap()))
+  let m = por.get(o)
+  if (!m) por.set(o, (m = new Map()))
+  if (!m.has(key)) {
+    const lista = calcListed({ key: o.key, values: l.de, opts }, cfg).precio, igual = calcBaseRaw({ key: DESIGN_KEY, values: l.mide, opts, design: l.design }, cfg).precio
+    m.set(key, lista != null && igual! > 0 ? { lista, igual: igual! } : undefined)
+  }
+  return m.get(key)
+}
 /** Las piezas y el dinero, sin las hojas (el precio no depende del acomodo). */
 function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
   const tv = s.opts.tv ?? s.kitchen?.tv
   // Lo nuevo con precio de referencia (el carrito de $1,299) sale en su precio tal cual, sin redondearlo a 50.
-  const refer = templateOf(s.key).ref
-  if (tv === 3 && refer) { const r = calcListed(sellarBase(s, 2), cfg), p = refer.pesos * Math.max(1, int(s.opts.iguales)); return { ...r, ...(r.precio != null && Math.abs(r.precio - p) < 0.005 && { precio: p, exacto: true }) } }
+  const refer = precioRef(s)
+  if (tv === 3 && refer) {
+    const r = calcListed(sellarBase(s, 2), cfg), p = refer.pesos * Math.max(1, int(s.opts.iguales))
+    // En 3D, uno apenas más chico no sale más caro por el redondeo a $50.
+    const tope = s.key === DESIGN_KEY && r.precio != null && r.precio < p && a50(r.precio) >= p && Math.abs((listaEn3D(s, cfg)?.lista ?? 0) - p) < 0.005
+    return { ...r, ...(r.precio != null && (tope || Math.abs(r.precio - p) < 0.005) && { precio: p, exacto: true }) }
+  }
   const metro = tv === 3 ? porMetro(s, cfg) : undefined
   if (metro != null) return { ...calcBaseRaw(s, cfg), precio: metro, porMetro: true }
   if (tv && !PRECIO_NUEVO.has(s.key)) {
@@ -3142,6 +3164,12 @@ function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
     return { ...now, built: { ...now.built, notes: [...now.built.notes, ...lista] }, material: was.material, parts: was.parts, hours: was.hours, m2: was.m2, ...(was.precio != null && { precio: was.precio }) }
   }
   const r = calcBaseRaw(s, cfg)
+  if (s.key === DESIGN_KEY && s.design?.origen?.lista) {
+    const k = r.precio == null ? undefined : listaEn3D(s, cfg)
+    if (!k) return r
+    const o = s.design.origen, note = `${LISTA_NOTE}: $${Math.round(k.lista).toLocaleString('es-MX')} «${templateOf(o.key).name}» como estaba en el catálogo. Lo que le cambies sube o baja en proporción a su material; por m² (sin lista) este saldría en $${a50(r.precio!).toLocaleString('es-MX')}.`
+    return { ...r, precio: k.lista * (r.precio! / k.igual), built: { ...r.built, notes: [...r.built.notes, note] } }
+  }
   const t = templateOf(s.key)
   const anchor = t.ref ?? (t.lista ? { v: {}, pesos: t.lista } : undefined)
   if (!anchor || r.precio == null) return r

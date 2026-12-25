@@ -1,6 +1,6 @@
 // Borrador del Cotizador: lo que llevas se guarda en este teléfono para que no se pierda
 // al cambiar de pestaña, cerrar la app o que el teléfono la saque de memoria.
-import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, faltaPatas, patasDe, planesDe, sheetOf, tablaKey, tablerosDe, TEMPLATES, templateOf, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
+import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, faltaPatas, patasDe, planesDe, precioRef, sheetOf, tablaKey, tablerosDe, TEMPLATES, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
 import { CON_MODULOS, descDe, huella3D } from '../data/resumenMueble'
 import { nuevo as nuevoForm, sellar, sellarBase, sinTvBase } from '../data/carpentry'
 import { DEFAULT_SPECS, lectorPlan, planGuardado, type CutSpec, type LectorPlan } from '../data/cutlist'
@@ -124,7 +124,7 @@ export function draftDePlantilla(state: unknown, cfg: QuoterConfig, km: string, 
   const s = state as { form: QuoterForm; byMed?: boolean; propio?: Propio }
   const form = nuevoForm(s.form), hoy = propioDe(form, cfg, conf)
   const d = draftDeForm(form)
-  const f = { ...(d.f as QuoterF), km: form.base && templateOf(form.base.key).ref ? '0' : km, ...(form.base && hoy && conExtras(hoy, extrasDe({ xmat: String(form.xmat), xhrs: String(form.xhrs) }, s.propio ?? { mat: form.xmat, hrs: form.xhrs }))) }
+  const f = { ...(d.f as QuoterF), km: form.base && precioRef(form.base) ? '0' : km, ...(form.base && hoy && conExtras(hoy, extrasDe({ xmat: String(form.xmat), xhrs: String(form.xhrs) }, s.propio ?? { mat: form.xmat, hrs: form.xhrs }))) }
   return { ...d, f, propio: hoy, byMed: s.byMed ?? d.byMed }
 }
 
@@ -353,7 +353,7 @@ export function entrar(x: QuoteInbox, hoy: Hoy, business: Business, products: Pr
 /** «Agregar a la anterior»: lo que llegó se suma a lo que se había apartado. `todo` son los productos de la que está en pantalla. */
 export function juntarConAnterior(antes: QuoterDraft, todo: QLine[], business: Business): QuoterDraft {
   const { cfg, types, mats, over } = quoterSettings(business)
-  const conFlete = todo.map((l) => (l.form.km > 0 && !(l.form.base && templateOf(l.form.base.key).ref) ? { ...lineOf(cfg, types, { ...l.form, km: 0 }, mats, over), id: l.id, ...(l.grupo && { grupo: l.grupo }) } : l))
+  const conFlete = todo.map((l) => (l.form.km > 0 && !(l.form.base && precioRef(l.form.base)) ? { ...lineOf(cfg, types, { ...l.form, km: 0 }, mats, over), id: l.id, ...(l.grupo && { grupo: l.grupo }) } : l))
   return { ...antes, lines: [...(Array.isArray(antes.lines) ? (antes.lines as QLine[]) : []), ...conFlete], tab: 'cotizar' }
 }
 
@@ -678,7 +678,7 @@ export function copiaDe(l: QLine, { cfg, types, mats, over }: Conf): QLine {
   return { ...otra, ...(sin && { priceCents: sin.priceCents, costCents: sin.costCents, materialCents: sin.materialCents, hours: sin.hours, form: sin.form }), id: crypto.randomUUID() }
 }
 /** Un mueble de precio fijo (el carrito) va sin flete. */
-const esFijo = (b?: BaseState) => !!b && !!templateOf(b.key).ref
+const esFijo = (b?: BaseState) => !!b && !!precioRef(b)
 /** Quita un producto. Si era el que llevaba el flete, el flete pasa a lo que queda: la obra sigue igual de lejos. A uno de precio fijo no se le carga: la distancia espera al siguiente. */
 export function sinLinea(e: Estado, c: Cuentas, { cfg, types, mats, over }: Conf, i: number): Partial<Estado> {
   const lines = e.lines.filter((_, j) => j !== i), km = e.lines[i].form.km

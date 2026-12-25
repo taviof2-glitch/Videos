@@ -57,7 +57,9 @@ export type Design = {
   /** Armado como los muebles del catálogo: cómo va el fondo, si lleva amarre atrás del zoclo y soportes a la pared. Lo pone `toDesign`. */
   armado?: { fondo: 'sobrepuesto' | 'embutido'; amarre?: true; soportes?: number; /** Patas niveladoras. */ niveladoras?: number; /** Traseras de 12 cm para fijar a la pared: 1 arriba, 2 arriba y abajo. */ traseras?: 1 | 2; /** En mesas y escritorios la de arriba es su faldón (o amarre) y mide esto (mm); la de abajo, un amarre de 10 cm. */ faldon?: number }
   /** El mueble del catálogo de donde salió, para poder regresar a él. */
-  origen?: { key: string; values: Record<string, number>; opts: BaseOpts; /** Cómo se llama, si no es del catálogo (uno cotizado por medidas: `key` empieza con «cot_»). */ nombre?: string }
+  origen?: { key: string; values: Record<string, number>; opts: BaseOpts; /** Cómo se llama, si no es del catálogo (uno cotizado por medidas: `key` empieza con «cot_»). */ nombre?: string
+    /** Si el del catálogo tiene precio de lista: sus medidas (`de`) y cómo quedó recién pasado al 3D. Sin mover nada vale lo mismo y de ahí sube o baja en proporción. Los diseños guardados sin esto siguen por material. */
+    lista?: { de: Record<string, number>; mide: Record<string, number>; design: Design } }
   /** Lo que se supuso al leer una foto y hay que confirmar. */
   revisa?: { id: string; que: string }[]
   /** Sin caja: solo piezas sueltas, otros cuerpos y cubierta. */

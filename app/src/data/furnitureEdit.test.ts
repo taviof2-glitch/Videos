@@ -16,6 +16,7 @@ import { convertQuote, getQuoteItems } from './quotes'
 import { conId, DEFAULT_CONFIG as cfg, DEFAULT_FORM, displayName, lineOf, quoterSettings, saveQuoterQuote, type QuoterForm } from './quoter'
 import { quoteItems } from './materialNeeds'
 import { materialCount } from './standards'
+import { sellarBase } from './carpentry'
 import { toDesign } from './toDesign'
 import type { Business, JobStage, Quote } from './types'
 import { attachView, makeView, vistaAtrasada } from './view3d'
@@ -69,6 +70,12 @@ describe('leer y ver antes de guardar', () => {
     expect(await vistaPrevia(q, biz, 'main', m.base)).toMatchObject({ igual: true, cambios: [], avisos: [] })
     await cambiarMueble(biz, q.id, 'main', m.base, { huella: m.huella })
     expect(await todo()).toBe(antes)
+  })
+  it('el carrito ya cotizado sigue en $1,299 al pasarlo al 3D y, más grande, sube', async () => {
+    const q = await cotiza(sellarBase(st('carrito'), 3)), d = toDesign(leerMueble(q, 'main')!.base, cfg)
+    if ('no' in d) throw new Error(d.no)
+    expect(await vistaPrevia(q, biz, 'main', d.base)).toMatchObject({ antesCents: 129900, ahoraCents: 129900 })
+    expect((await vistaPrevia(q, biz, 'main', { ...d.base, values: { ...d.base.values, ancho: 700 } })).ahoraCents).toBeGreaterThan(129900)
   })
   it('lo que no cabe no se guarda y dice por qué', async () => {
     const q = await cotiza(dis()), m = leerMueble(q, 'main')!, d = m.base.design!, col = (d.root as { parts: { id: string }[] }).parts
