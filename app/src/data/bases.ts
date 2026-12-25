@@ -2,7 +2,7 @@
 // Las fórmulas son reglas de taller redactadas con nuestras palabras; las medidas de los modelos son guía y se verifican en obra.
 import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
 import { cmTexto, notaCm } from './medida'
-import { avisoHojaAncha, hojaCorrediza, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
+import { avisoHojaAncha, hojaCorrediza, reglaDe, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
 import { costoHora, precioCloset, type Closet } from './precioMetro'
 import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, sellarBase, slideOf, slidingLeaf, usoDe } from './carpentry'
 import { lectorPlan, planCm, type LectorPlan, type PackOpts, type Piece as CmPiece } from './cutlist'
@@ -124,7 +124,7 @@ export const fieldMm = (fd: Field) => !fd.choices && !/^(puertas|repisas|cajones
 /** Sus opciones son largas: en el teléfono necesita todo el ancho para leerse. */
 export const fieldWide = (fd: Pick<Field, 'choices'>) => !!fd.choices?.some(([, l]) => l.length > 9)
 /** Cosas que no son tablero ni herraje de siempre: tira LED, fuente, lambrín… con su precio y horas de Mis costos. */
-export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2' | 'vidrioM2' | 'espejoM2' | 'golaML' | 'pintM2' | 'push'; hours?: 'hLed' | 'hLambrin' | 'hGola' | 'hPint' }
+export type Extra = { name: string; qty: number; unit: string; price: 'ledML' | 'ledFuente' | 'lambrinM2' | 'vidrioM2' | 'espejoM2' | 'golaML' | 'pintM2' | 'push' | 'pataMadera'; hours?: 'hLed' | 'hLambrin' | 'hGola' | 'hPint' }
 /** Una parte del frente para el dibujo (mm, desde la esquina de arriba a la izquierda). `open` = hueco abierto; `dim` = acotar su alto. */
 export type FrontPart = { x: number; y: number; w: number; h: number; kind: 'drawer' | 'door' | 'open'; dim?: string; /** Huecos abiertos: cuántas repisas se ven adentro. */ shelves?: number; /** Sin jaladera (se abre por el canto). */ liso?: boolean; /** Frente shaker: se dibuja con su marco. */ marco?: boolean }
 export type Built = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; extras?: Extra[]; /** Frente real del mueble para el plano y el 3D; sin esto se dibuja el frente genérico (cajones apilados y puertas). */ front?: FrontPart[]; /** Alto de las patas de madera (mm): el frente es solo el cuerpo y las patas van abajo de él. Falta si no se dijo su alto. */ patas?: number }
@@ -160,7 +160,7 @@ export type Template = {
 
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
-import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, type DesignLayout } from './design'
+import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinVidrio, type Design, type DesignLayout } from './design'
 import { readNumber } from './number'
 
 // ——— Reglas generales ———
@@ -246,8 +246,6 @@ const slidingDoors = (out: BPiece[], hw: Hardware, W: number, H: number, nueva?:
 
 /** La regla de las corredizas de «Mis costos» (la pasa `buildBase` con las medidas). */
 const reglaV = (v: Record<string, number>): ReglaCorrediza => ({ alto: v.__corrAlto ?? RIEL_DOBLE_J.alto, ancho: v.__corrAncho ?? RIEL_DOBLE_J.ancho, riel: v.__corrRiel ?? RIEL_DOBLE_J.riel })
-/** Lo que ocupa el riel adentro del mueble (mm): las piezas de adentro se quedan esto más cortas de fondo. */
-const RIEL_FONDO = 100
 
 // ——— Muebles ———
 
@@ -2701,9 +2699,11 @@ export function cuerpoMin(s: ConOpts): number {
   return Math.max(CUERPO_MIN, Math.ceil(pide / 10) * 10)
 }
 
+/** Lo de «Mis costos» que cambia medidas de piezas: la holgura atrás del cajón y la regla de las corredizas. */
+export type Taller = Partial<Pick<QuoterConfig, 'holgCajon' | 'corrAlto' | 'corrAncho' | 'corrRiel'>>
 /** El acomodo en 3D de un mueble con diseño, con sus patas y la holgura de «Mis costos»: las mismas cajas y piezas que cotiza `buildBase`. */
-export function acomodoDe(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Pick<QuoterConfig, 'holgCajon'>): DesignLayout {
-  return layoutDesign(s.design ?? DEFAULT_DESIGN, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s))
+export function acomodoDe(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Taller): DesignLayout {
+  return layoutDesign(s.design ?? DEFAULT_DESIGN, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s), reglaDe(cfg ?? {}))
 }
 
 export type FieldIssue = { level: 'error' | 'warn'; text: string }
@@ -3155,8 +3155,20 @@ function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
 /** Lo que cuesta un mueble con su despiece: material y horas, en pesos. */
 const costoRaw = (s: BaseState, cfg: QuoterConfig) => { const r = calcBaseRaw(s, cfg); return r.material + r.hours * costoHora(cfg) }
 
-/** El clóset, ropero o clóset corredizo de Bases como lo ve la cuenta por metro; nada si es otro mueble. */
+/** Los que se cobran por metro aunque se editen en 3D: `origen.key` de su diseño (`cot_closet` es el cotizado por medidas). */
+export const CLOSET_POR_METRO = ['closet', 'ropero', 'closet_corredizo', 'cot_closet']
+/** El clóset, ropero o clóset corredizo de Bases como lo ve la cuenta por metro; nada si es otro mueble. Editado en 3D se cuenta lo que trae su diseño. */
 export function closetDe(s: BaseState): Closet | undefined {
+  if (s.key === DESIGN_KEY) {
+    const key = s.design?.origen?.key ?? ''
+    if (!CLOSET_POR_METRO.includes(key)) return undefined
+    const L = acomodoDe(s), de = (part: string) => L.boxes.filter((b) => b.ref?.part === part)
+    return {
+      ancho: s.values.ancho, alto: s.values.alto, fondo: s.values.fondo, sinFondo: !s.design!.fondo, puertas: L.puertas, corrediza: de('puerta').some((b) => b.corre != null), cajones: L.cajones,
+      // En las torres y el ropero las repisas ya van en el metro; en el corredizo cuentan las que pasan de lo normal.
+      repisas: key === 'closet_corredizo' || key === 'cot_closet' ? de('repisa').length : 0, tubos: de('tubo').length,
+    }
+  }
   const t = templateOf(s.key)
   const v = clampCounts(t, { ...defaultValues(t), ...s.values }), sinFondo = s.opts.fondo === 'ninguno'
   const dim = { ancho: v.ancho, alto: v.alto, fondo: v.fondo, sinFondo }
@@ -3182,15 +3194,22 @@ export function precioAlacena(cfg: QuoterConfig, v: { ancho: number; alto?: numb
   return calcListed(s, cfg).precio ?? costoRaw(s, cfg) * (1 + cfg.margen / 100)
 }
 
+/** Un clóset sin lo que no va en el metro: LED, vidrio, cubierta comprada y las piezas que él le agregó. Eso se cobra aparte. */
+function soloCloset({ extras: _e, cubierta, ...d }: Design): Design {
+  const libres = d.libres?.filter((p) => !p.nueva)
+  return { ...d, ...(cubierta?.mat === 'tablero' && { cubierta }), ...(libres && { libres }), ...(!d.sinCaja && { root: sinVidrio(d.root) }) }
+}
+
 /** El precio por metro de «Mis costos» (clóset completo, cocina con todo) aplicado a este mueble; nada si no va por metro. */
 function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
-  const t = templateOf(s.key), n = Math.max(1, int(s.opts.iguales)), gana = 1 + cfg.margen / 100
+  const suyo = s.key === DESIGN_KEY ? s.design?.origen?.key : undefined
+  const t = templateOf(suyo && TEMPLATES.some((x) => x.key === suyo) ? suyo : s.key), n = Math.max(1, int(s.opts.iguales)), gana = 1 + cfg.margen / 100
   const closet = closetDe(s)
   if (closet) {
     const precio = precioCloset(closet, cfg)
     if (precio == null) return undefined
     // Tablero, frentes, correderas o patas distintas de las normales: lo que cuesten de más, con su ganancia.
-    const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 } }
+    const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }, ...(s.key === DESIGN_KEY && s.design && { design: soloCloset(s.design) }) }
     return n * precio + gana * Math.max(0, costoRaw(s, cfg) - costoRaw(normal, cfg))
   }
   if (s.key !== 'cocina' || !(cfg.cocinaMl > 0)) return undefined
@@ -3337,7 +3356,10 @@ export function cubiertaDe(s: BaseState): CubiertaObra | undefined {
 export const cubiertaNombre = (tipo: CubiertaTipo) => `Cubierta de ${CUBIERTA_LABEL[tipo].toLowerCase()}`
 
 /** Cómo se llama el mueble. Uno del catálogo pasado a piezas en el 3D se sigue llamando como era: «Buró», no «Diseño libre». */
-export const nombreBase = (s: Pick<BaseState, 'key' | 'design'>): string => templateOf((s.key === DESIGN_KEY && s.design?.origen?.key) || s.key).name
+export const nombreBase = (s: Pick<BaseState, 'key' | 'design'>): string => {
+  const o = s.key === DESIGN_KEY ? s.design?.origen : undefined
+  return o?.nombre ?? templateOf(o && TEMPLATES.some((t) => t.key === o.key) ? o.key : s.key).name
+}
 /** El nombre del mueble con sus medidas en centímetros: «Buró 50×60×40 cm». */
 export const baseTitle = (s: BaseState): string => titulo(s, 'cm')
 /** Como se escribía antes, en milímetros: solo para reconocer lo que ya está guardado. */

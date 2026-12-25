@@ -1,77 +1,25 @@
 // Pasa un mueble del catálogo (sus medidas y conteos) a uno que se edita pieza por pieza en el 3D: el mismo mueble, con sus espacios como
 // columnas y niveles. Las piezas salen de `layoutDesign`; aquí solo se arma el árbol y se dice qué cambia contra el despiece del catálogo.
-import { acomodoDe, buildBase, clampCounts, defaultValues, patasDe, templateOf, type BaseState, type BPiece, type Built } from './bases'
-import { DESIGN_KEY, leaf, split, type Cubierta, type Design, type DNode, type Leaf } from './design'
+import { acomodoDe, buildBase, clampCounts, defaultValues, templateOf, TEMPLATES, type BaseState, type BPiece, type Built, type Extra, type Taller } from './bases'
+import { DESIGN_KEY, type Design } from './design'
+import { extrasDe } from './designEdit'
 import { cmTexto } from './medida'
+import { BAJOS } from './toDesign/bajos'
+import { CLOSETS } from './toDesign/closets'
+import { TAPA, type Arma, type Familia } from './toDesign/comun'
+import { GABINETES } from './toDesign/gabinetes'
+import { MESAS } from './toDesign/mesas'
 
 export type AlDiseno = { base: BaseState; /** Todo lo que cambia contra el mueble del catálogo, en palabras. Vacío = sale igual. */ perdidas: string[] } | { no: string }
 
-const int = (x: number | undefined) => Math.max(0, Math.round(x || 0))
-/** Un espacio con `k` puertas y `r` repisas (atrás de ellas si lleva). */
-function espacio(k: number, r: number): Leaf {
-  if (!k) return r ? leaf('repisas', r) : leaf()
-  return { ...leaf(k === 1 ? 'puerta' : 'puertas', k > 2 ? k : 0), ...(r > 0 && { dentro: leaf('repisas', r) }) }
-}
-const juntos = (dir: 'col' | 'row', parts: DNode[], sizes?: (number | null)[]): DNode => (parts.length === 1 ? parts[0] : split(dir, parts, sizes))
-/** Puertas repartidas en `sec` secciones: de las orillas al centro, y las que sobran otra vez igual. */
-function reparte(n: number, sec: number): number[] {
-  const orden = Array.from({ length: sec }, (_, i) => (i % 2 ? sec - 1 - Math.floor(i / 2) : i / 2)), out = Array<number>(sec).fill(0)
-  for (let i = 0; i < n; i++) out[orden[i % sec]]++
-  return out
-}
-/** Alto del espacio (por dentro) para que un frente mida `h`. Abajo del todo tapa la base entera; en medio, media repisa por lado. */
-const paraFrente = (h: number, e: number, hastaAbajo: boolean, hastaArriba = false) => h - ((hastaAbajo ? e : e / 2) - 1.5) - (hastaArriba ? -2.5 : e / 2 - 1.5)
-const paraCajones = (n: number, th: number, e: number, hastaAbajo: boolean, hastaArriba = false) => paraFrente(n * th + 3 * (n - 1), e, hastaAbajo, hastaArriba)
-const TAPA: Cubierta = { mat: 'tablero', esp: 15, vuelo: { f: 20, i: 0, d: 0 } }
-
-type V = Record<string, number>
-type Arma = Pick<Design, 'root' | 'zoclo'> & { tapa?: true; amarre?: true; soportes?: number }
-/** Zoclo con amarre atrás, cubierta encima con 2 cm de vuelo: así van los muebles bajos del catálogo. */
-const bajo = (root: DNode, zoclo: number): Arma => ({ root, zoclo, tapa: true, amarre: true })
-const cajonera = (v: V, zoclo: number): Arma => {
-  const cols = Math.max(1, int(v.columnas)), per = Math.max(1, int(v.porColumna)), np = int(v.puertas)
-  return bajo(juntos('col', [...Array.from({ length: cols }, () => leaf('cajones', per)), ...(np ? [espacio(np, 0)] : [])]), zoclo)
-}
-
-const ARMA: Record<string, (v: V, s: BaseState) => Arma | { no: string }> = {
-  tv: (v) => { const sec = int(v.divisiones) + 1; return { zoclo: 0, soportes: 3, root: juntos('col', reparte(int(v.puertas), sec).map((k) => espacio(k, 0))) } },
-  tv_piso: (v) => { const sec = int(v.divisiones) + 1; return bajo(juntos('col', reparte(Math.min(sec, int(v.puertas)), sec).map((k) => espacio(k, k ? 1 : int(v.repisas)))), 60) },
-  buro: (v) => cajonera({ ...v, columnas: 1, porColumna: v.cajones, puertas: 0 }, 50),
-  comoda: (v) => cajonera(v, 80),
-  cajonera_alta: (v) => cajonera(v, 80),
-  credenza: (v) => { const sec = int(v.divisiones) + 1; return bajo(juntos('col', reparte(int(v.puertas), sec).map((k) => espacio(k, int(v.repisas)))), 80) },
-  trinchador: (v) => {
-    const nc = int(v.cajones), n = int(v.puertas), r = int(v.repisas)
-    return bajo(nc ? split('col', [espacio(Math.ceil(n / 2), r), leaf('cajones', nc), espacio(Math.floor(n / 2), r)], [null, 450, null]) : espacio(n, r), 80)
-  },
-  coffee_bar: (v, s) => {
-    if (v.alzada) return { no: 'Lleva repisero arriba y ese todavía no se edita en 3D. Quítaselo para poder pasarlo.' }
-    const nc = int(v.cajones), r = int(v.repisas)
-    // La tabla que divide los cajones de las puertas cuenta como una de sus repisas.
-    return bajo(nc ? split('row', [leaf('cajones', nc), espacio(int(v.puertas), Math.max(0, r - 1))], [paraCajones(nc, 160, s.opts.esp, false, true), null]) : espacio(int(v.puertas), r), 80)
-  },
-  librero: (v, s) => {
-    const e = s.opts.esp, z = patasDe(s) ? 0 : 100, nc = int(v.cajones), n = int(v.puertas), r = int(v.repisas), libre = v.alto - 2 * e - z
-    const hd = s.opts.tv || patasDe(s) ? Math.min(700, Math.max(150, v.alto - (patasDe(s) ? 6 : 106) - nc * 183)) : 700
-    const cajones = nc ? paraCajones(nc, 180, e, !n) : 0, puertas = n ? paraFrente(hd, e, true) : 0, tablas = (nc ? 1 : 0) + (n ? 1 : 0)
-    // De arriba para abajo: lo abierto, los cajones y las puertas. Si arriba ya no queda lugar, las puertas toman todo lo que hay.
-    const arriba = libre - cajones - puertas - tablas * e >= 100, seps = arriba ? tablas : tablas - 1, q = Math.max(0, r - Math.max(0, seps))
-    const atras = !n ? 0 : arriba ? Math.round((q * hd) / v.alto) : q
-    return { zoclo: 100, root: juntos('row', [...(arriba ? [espacio(0, q - atras)] : []), ...(nc ? [leaf('cajones', nc)] : []), ...(n ? [espacio(n, atras)] : [])], [...(arriba ? [null] : []), ...(nc ? [arriba || n ? cajones : null] : []), ...(n ? [arriba ? puertas : null] : [])]) }
-  },
-  caja_libre: (v, s) => {
-    const e = s.opts.esp, sec = int(v.divisiones) + 1, nc = int(v.cajones), r = int(v.repisas), filas = Math.ceil(nc / sec), ps = reparte(int(v.puertas), sec)
-    const lugar = v.alto - 2 * e - paraCajones(filas, 180, e, true) - e >= 100
-    return { zoclo: 0, root: juntos('col', ps.map((k, i) => {
-      const suyos = Math.floor(nc / sec) + (i < nc % sec ? 1 : 0)
-      if (!suyos) return espacio(k, r)
-      if (!lugar) return leaf('cajones', suyos)
-      return split('row', [espacio(k, Math.max(0, r - 1)), leaf('cajones', suyos)], [null, paraFrente(filas * 183 - 3, e, true)])
-    })) }
-  },
-}
+const ARMA: Familia = { ...BAJOS, ...CLOSETS, ...GABINETES, ...MESAS }
 /** Los muebles que se pueden pasar al 3D editable. */
 export const A_DISENO = Object.keys(ARMA)
+/** Los que no se pasan nunca y por qué: lo que se le dice a quien lo intenta. */
+export const NO_SE_PUEDE: Record<string, string> = {
+  esquinero_L: 'Es un esquinero en L: sus piezas van en dos direcciones y el editor solo arma muebles rectos.', esquinero_alto: 'Es un esquinero: sus piezas van en dos direcciones y el editor solo arma muebles rectos.', esquinero_repisas: 'Sus repisas son de esquina, no rectangulares, y el editor solo corta piezas rectas.',
+  torre_castillo: 'Lleva piezas con forma de castillo y el editor solo corta piezas rectas.', por_hojas: 'Se cobra por hojas, no tiene piezas que mover.', puerta_mueble: 'Son puertas sueltas para un mueble que ya existe: no hay mueble que armar.', puertas_closet: 'Son puertas sueltas para un hueco: no hay mueble que armar.',
+}
 
 // ── Qué cambia contra el catálogo ───────────────────────────────────────────────────────────────────────────────────
 /** Las piezas con un solo nombre para comparar: «Zoclo y amarre» son dos, y techo volado o cubierta es lo mismo. */
@@ -101,35 +49,49 @@ export function diferencias(antes: Built, ahora: Built): string[] {
     if (dif < Infinity && x.some((p, i) => p.e !== y[i].e)) canto.push(n)
   }
   const h = antes.hw, g = ahora.hw, corr = (c: Record<number, number>) => Object.entries(c).filter(([, q]) => q).map(([l, q]) => `${q} de ${cmTexto(+l)} cm`).join(' y ') || 'ninguna'
-  for (const [n, p, q] of [['Bisagras', h.bis, g.bis], ['Jaladeras', h.jal, g.jal], ['Soportes', h.sop, g.sop], ['Patas niveladoras', h.pata, g.pata]] as const) if (p !== q) out.push(`${n}: antes ${p}, ahora ${q}.`)
+  for (const [n, p, q] of [['Bisagras', h.bis, g.bis], ['Jaladeras', h.jal, g.jal], ['Soportes', h.sop, g.sop], ['Patas niveladoras', h.pata, g.pata], ['Pistones', h.piston, g.piston]] as const) if (p !== q) out.push(`${n}: antes ${p}, ahora ${q}.`)
+  const m = (x: number) => `${Math.round(x * 100) / 100} m`
+  for (const [n, p, q] of [['Tubo', h.tubo, g.tubo], ['Riel de corredizas', h.riel, g.riel]] as const) if (Math.abs(p - q) > 0.02) out.push(`${n}: antes ${m(p)}, ahora ${m(q)}.`)
+  const lleva = (xs: Extra[] | undefined) => new Map((xs ?? []).map((x) => [x.name, x])), xa = lleva(antes.extras), xb = lleva(ahora.extras)
+  for (const n of new Set([...xa.keys(), ...xb.keys()])) { const p = xa.get(n), q = xb.get(n); if (Math.abs((p?.qty ?? 0) - (q?.qty ?? 0)) > 0.051) out.push(`${n}: antes ${p ? `${p.qty} ${p.unit}` : 'no llevaba'}, ahora ${q ? `${q.qty} ${q.unit}` : 'no lleva'}.`) }
   if (corr(h.corr) !== corr(g.corr)) out.push(`Pares de correderas: antes ${corr(h.corr)}, ahora ${corr(g.corr)}.`)
   if (poco.length) out.push(`Cambian menos de 6 mm: ${poco.join(', ')}.`)
   if (canto.length) out.push(`Lleva distinto canto: ${canto.join(', ')}.`)
   return out
 }
 
-/** El mismo mueble, editable en 3D: mismas medidas por fuera, patas, puertas, cajones y materiales; se cobra por el material que lleva. No guarda nada. */
-export function toDesign(s: BaseState, cfg: { holgCajon: number } = { holgCajon: 20 }): AlDiseno {
+/** Lo que va aparte del tablero y se le pasa tal cual al diseño. Pintura, jaladera corrida y push salen de sus opciones, no de aquí. */
+const SE_PASA: Extra['price'][] = ['ledML', 'ledFuente', 'lambrinM2', 'vidrioM2', 'espejoM2', 'pataMadera']
+/** Arma el mueble editable de un árbol: también para lo cotizado por medidas (`key` «cot_…» y su `nombre`). No revisa si cabe. */
+export function armaDiseno(a: Arma, o: { key: string; nombre?: string; values: Record<string, number>; opts: BaseState['opts']; mide: { ancho: number; alto: number; fondo: number } }): BaseState {
+  const { root, zoclo, tapa, amarre, soportes, resto } = a, m = a.mide ?? o.mide, suelto = resto?.libres?.length || resto?.cuerpos?.length
+  const design: Design = {
+    root, zoclo, v: 2, fondo: o.opts.fondo !== 'ninguno', ...(tapa && { cubierta: { ...TAPA, esp: o.opts.esp } }), ...resto,
+    armado: { fondo: o.opts.fondo === 'embutido' ? 'embutido' : 'sobrepuesto', ...(amarre && { amarre }), ...(soportes && { soportes }), ...resto?.armado },
+    ...(suelto && { para: { W: m.ancho, H: m.alto, D: m.fondo } }), origen: { key: o.key, values: o.values, opts: o.opts, ...(o.nombre && { nombre: o.nombre }) },
+  }
+  return { key: DESIGN_KEY, values: { ancho: m.ancho, alto: m.alto, fondo: m.fondo }, opts: o.opts, design }
+}
+
+/** El mismo mueble, editable en 3D: mismas medidas por fuera, patas, puertas, cajones, luz y materiales. Se cobra por el material que lleva; los clósets, por metro. No guarda nada. */
+export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { holgCajon: 20 }): AlDiseno {
   if (s.key === DESIGN_KEY) return { base: s, perdidas: [] }
   const arma = ARMA[s.key], t = templateOf(s.key)
-  if (!arma) return { no: 'Este mueble todavía no se puede editar en 3D.' }
+  if (!arma) return { no: NO_SE_PUEDE[s.key] ?? 'Este mueble todavía no se puede editar en 3D.' }
   const v = clampCounts(t, { ...defaultValues(t), ...s.values }), a = arma(v, s)
   if ('no' in a) return a
-  const { root, zoclo, tapa, amarre, soportes } = a
-  const design: Design = {
-    root, zoclo, v: 2, fondo: s.opts.fondo !== 'ninguno', ...(tapa && { cubierta: { ...TAPA, esp: s.opts.esp } }),
-    armado: { fondo: s.opts.fondo === 'embutido' ? 'embutido' : 'sobrepuesto', ...(amarre && { amarre }), ...(soportes && { soportes }) },
-    origen: { key: s.key, values: s.values, opts: s.opts },
-  }
-  const base: BaseState = { key: DESIGN_KEY, values: { ancho: v.ancho, alto: v.alto, fondo: v.fondo }, opts: s.opts, design }
+  let base = armaDiseno(a, { key: s.key, values: s.values, opts: s.opts, mide: { ancho: v.ancho, alto: v.alto, fondo: v.fondo } })
   const L = acomodoDe(base, cfg)
   if (!L.ok) return { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }
-  const uno = (x: BaseState) => buildBase({ ...x, opts: { ...x.opts, iguales: 1 } }, cfg), antes = uno(s), ahora = uno(base)
+  const uno = (x: BaseState) => buildBase({ ...x, opts: { ...x.opts, iguales: 1 } }, cfg), antes = uno(s)
+  let ahora = uno(base)
+  const faltan = extrasDe(antes.extras?.filter((x) => SE_PASA.includes(x.price) && !ahora.extras?.some((y) => y.name === x.name)), base.values.ancho, base.values.alto)
+  if (faltan.length) { base = { ...base, design: { ...base.design!, extras: [...(base.design!.extras ?? []), ...faltan] } }; ahora = uno(base) }
   if (antes.puertas !== ahora.puertas || antes.cajones !== ahora.cajones) return { no: `Con estas medidas no caben sus ${antes.puertas} puertas y ${antes.cajones} cajones: corrige las medidas y vuelve a intentar.` }
   return { base, perdidas: [...(t.lista || t.ref ? ['Se cobra por el material que lleva, ya no por su precio de lista.'] : []), ...diferencias(antes, ahora)] }
 }
-/** Regresa al mueble del catálogo del que salió, como estaba antes de pasarlo al 3D. */
+/** Regresa al mueble del catálogo del que salió, como estaba antes de pasarlo al 3D. Nada si no era del catálogo. */
 export function comoEstaba(s: BaseState): BaseState | undefined {
   const o = s.design?.origen
-  return o && { key: o.key, values: o.values, opts: o.opts }
+  return o && TEMPLATES.some((t) => t.key === o.key) ? { key: o.key, values: o.values, opts: o.opts } : undefined
 }
