@@ -14,6 +14,7 @@ import { escHtml, openPrint } from '../ui/printHtml'
 import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
 import { CortesGuiados, EmpezarCorte, HojaFija, sheetName } from '../ui/WorkCuts'
+import Editar3D from '../ui/Editar3D'
 import PiecesEditor, { PiecesSource } from '../ui/PiecesEditor'
 import { quoterSettings } from '../data/quoter'
 import { baseName, materialCount, pieceRole, shopStandards } from '../data/standards'
@@ -67,6 +68,7 @@ export default function Shop({ business }: { business: Business }) {
       <RefPhotoField id={item.id} r={refs.get(item.id)} readOnly />
       {units.length > 0 && (() => { const w = furnitureWeight(data.pieces, quoterSettings(business).cfg.esp, item.quote?.quoter?.base?.opts.tablero ?? 'melamina'); return <p className="muted">Pesa unos <strong>{w.kg} kg</strong> ya armado: {w.people === 1 ? 'lo carga una persona' : w.people >= 4 ? 'llévalo desarmado o entre 4' : `se carga entre ${w.people}`}.</p> })()}
       <ToCutsButton pieces={data.pieces} title={nombreObra(item)} color={item.quote?.color} plan={(hasMarks(item.job) ? data.acomodo?.() : undefined) ?? item.job.sheetPlan ?? item.quote?.quoter?.sheetPlan} {...((tablerosDe(data.pieces).length < 2 || item.job.rotate != null) && { veta: plan.veta })} obra={{ id: item.id, title: nombreObra(item) }} empezadas={hojasEmpezadas(item.job, data)} className="btn ghost small" />
+      {!editing && <Editar3D business={business} quote={item.quote} />}
       {editing ? <section className="card"><PiecesEditor item={item} data={data} onClose={() => setEditing(false)} /></section> : <PiecesSource item={item} business={business} data={data} onEdit={() => setEditing(true)} />}
       {editing || units.length === 0 ? null : (
         <>

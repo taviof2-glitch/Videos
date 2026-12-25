@@ -17,11 +17,12 @@ import { getQuote, getQuoteItems, listQuotes } from '../../data/quotes'
 import { calcService, serviceDefaults, serviceOf, type ServState } from '../../data/services'
 import type { Business, Product } from '../../data/types'
 import { haptic } from '../celebrate'
+import { vuelveDe3D } from '../muebles3D'
 import { takeCutReturn, volverACotizar } from '../ToCuts'
 import { conEstilo, conMedida, conSuCalculo, noCabe, otroCalculo, puestasPorApp, usadosEn } from './catalogo'
 import { conCuerpos, cuadrado, enDosCuerpos, precioEnDos } from './cuerpos'
 import {
-  acomodoDe, aMedias, apartadasDe, apartadoInicial, borradorDe, borradorInicial, calcular, clearLocalPrices, conApartadas, conCorregidas, conElegido, conExtras, conLineaEnPantalla, conMueble, conServicio, conSinPasar, contestar, copiaDe, DE_UN_TOQUE, deVuelta, draftDeForm, draftDeGuardada, descDe, quitarDe, draftDePlantilla, entrar, enPantalla, extrasDe, hojasDe, huellaDe, IVA_RATE, juntarConAnterior, kmObra, leerBorrador, lineasDe, localPrices, mejorAcomodo, movidoDe, mudarPantalla, num, pasoAtras, planDe, planEnOtroOrden, ponerPlantilla, propioDe, saveApartado, saveQuoterDraft, soloApartadas, tocada, todoDe, tiraDeNueva,
+  acomodoDe, aMedias, apartadasDe, apartadoInicial, borradorDe, borradorInicial, calcular, clearLocalPrices, conApartadas, conCorregidas, conElegido, conExtras, conLineaEnPantalla, conMueble, conServicio, conSinPasar, contestar, copiaDe, DE_UN_TOQUE, deVuelta, draftDeForm, draftDeGuardada, descDe, quitarDe, draftDePlantilla, entrar, enPantalla, extrasDe, hojasDe, huellaDe, IVA_RATE, juntarConAnterior, kmObra, leerBorrador, lineasDe, llevarA3D, localPrices, mejorAcomodo, movidoDe, mudarPantalla, num, pasoAtras, planDe, planEnOtroOrden, ponerPlantilla, propioDe, saveApartado, saveQuoterDraft, soloApartadas, tocada, todoDe, tiraDeNueva,
   type Cambio, type Estado, type Hoy, type QuoterDraft, type Tira, type Trabajo, enProporcion,
 } from '../quoterDraft'
 
@@ -228,8 +229,10 @@ export function useCotizador(business: Business) {
 
   /** Única entrada de un mueble ya armado (asistente, foto, Biblioteca): se pone sin encimarle nada a lo que había. */
   function cargar(x0: QuoteInbox, ps: Product[] = products): void {
-    const x = deVuelta(x0, e, form)
-    const hoy: Hoy = { draft: antesDe(), form, todo: todoAhora(), vacio: pristine && !lines.length, solo, recienPuesto: tira?.origen === 'biblioteca' && !movida }
+    // Uno del catálogo regresa hecho piezas libres: sigue siendo el mismo mueble, con lo que cambió al pasarlo.
+    const de3D = e.en3D && !solo ? vuelveDe3D(x0, form, cfg) : undefined, suyo3D = de3D?.form ?? form, x1 = deVuelta(x0, e, suyo3D)
+    const x = de3D?.avisos.length && x1 !== x0 ? { ...x1, avisos: de3D.avisos } : x1
+    const hoy: Hoy = { draft: antesDe(), form: suyo3D, todo: todoAhora(), vacio: pristine && !lines.length, solo, recienPuesto: tira?.origen === 'biblioteca' && !movida }
     const { draft, tira: t } = entrar(x, hoy, business, ps)
     if (!draft.phone && draft.customer) { const p = customers.find((y) => y.name.localeCompare(String(draft.customer).trim(), 'es', { sensitivity: 'base' }) === 0); if (p?.phone) draft.phone = p.phone }
     const uno = x.items.find((i) => i.kind === 'form')
@@ -240,6 +243,12 @@ export function useCotizador(business: Business) {
     setTab('cotizar')
     if (params.get('q')) setParams({}, { replace: true })
     window.scrollTo({ top: 0 })
+  }
+  /** Abre el mueble de pantalla en el diseñador 3D. Aquí nada cambia hasta que regrese con «Pasar al Cotizador». */
+  function abrirEn3D(st: BaseState): boolean {
+    if (!llevarA3D(business.id, st, () => window.confirm('En el diseñador 3D tienes otro mueble sin guardar. ¿Lo cambias por este?'))) return false
+    set({ en3D: true })
+    return true
   }
   /** Lo que llega desde esta misma pantalla (foto o Biblioteca). */
   const cargarAqui = (x: Omit<QuoteInbox, 'v' | 'id' | 'at'>) => cargar({ ...x, v: 1, id: crypto.randomUUID(), at: new Date().toISOString() })
@@ -448,7 +457,7 @@ export function useCotizador(business: Business) {
   return {
     ...c, business, k, cfg, types, mats, over, servConf, money, e, set, tab, setTab, msg, setMsg, busy, vuelta, setVuelta, customers, products, allQuotes, jobs, today, win, text, acomodo, hojas, setParams, wantCosts,
     mueble: solo ? null : { form, label: c.shownName }, lines, quoteId: e.quoteId, sucio, apartado: apartadasDe(tira).length > 0, precio: { cents: c.total, pisoCents: c.costos.costCents, materialCents: c.costos.materialCents, sostenido: c.heldCents !== undefined }, plan: e.plan, buscando,
-    buscarOtro: () => setOtraVez((n) => n + 1), tira, movida, soltarTira, recuperar, borrarApartada, agregarALaAnterior, responder, conPrecios, ponerPlan, ponerKm, sumar, sumarTrabajos, ponerDeSiempre, ponerMueble, ponerServicio, ponerValor, visto, puestas, otro, usarOtro, grande, enDos, sinHoja, bajarMedida, partirEnDos, quitado: quitado?.lines === lines && (!quitado.pantalla || quitado.pantalla === c.soloNow) ? quitado.n ?? '' : undefined, regresarLinea, estiloDeTodos, usarCorregidas, usarSinPasar, nueva, cargarAqui,
+    buscarOtro: () => setOtraVez((n) => n + 1), tira, movida, soltarTira, recuperar, borrarApartada, agregarALaAnterior, responder, conPrecios, ponerPlan, ponerKm, sumar, sumarTrabajos, ponerDeSiempre, ponerMueble, ponerServicio, ponerValor, visto, puestas, otro, usarOtro, grande, enDos, sinHoja, bajarMedida, partirEnDos, quitado: quitado?.lines === lines && (!quitado.pantalla || quitado.pantalla === c.soloNow) ? quitado.n ?? '' : undefined, regresarLinea, estiloDeTodos, usarCorregidas, usarSinPasar, nueva, cargarAqui, abrirEn3D,
     soloLoAgregado,
     cargar, elegir, ponerForm, agregarOtro, editarLinea, duplicarLinea, quitarLinea, deshacer, guardar, pide, verServicios,
   }

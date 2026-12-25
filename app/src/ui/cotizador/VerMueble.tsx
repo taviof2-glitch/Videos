@@ -11,6 +11,7 @@ import { Hojas, VisorHojas, type Grupo } from '../cortes/Hojas'
 import { FrontDraw } from '../Library'
 import { planDe } from '../quoterDraft'
 import Sketch from '../Sketch'
+import BotonEn3D from './BotonEn3D'
 import type { Cot } from './useCotizador'
 
 const Furniture3D = lazy(() => import('../Furniture3D'))
@@ -52,6 +53,7 @@ export default function VerMueble({ c, titulo }: { c: Cot; titulo: string }) {
         {igual && <button type="button" className="btn ghost small" aria-label={vista === '3d' ? 'Ver dibujo' : 'Ver en 3D'} title={vista === '3d' ? 'Ver dibujo' : 'Ver en 3D'} onClick={() => cambia(vista === '3d' ? 'dibujo' : '3d')}>{vista === '3d' ? 'Dibujo' : '3D'}</button>}</span>
       </div>
       </div>
+      <BotonEn3D c={c} />
       <ul className="cot-piezas" aria-label={`Piezas: ${n}`}>
         {(todas ? rows : rows.slice(0, MUESTRA)).map((p, i) => (
           <li key={i}>
