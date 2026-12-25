@@ -1,33 +1,41 @@
 // Pasa un mueble del catálogo (sus medidas y conteos) a uno que se edita pieza por pieza en el 3D: el mismo mueble, con sus espacios como
 // columnas y niveles. Las piezas salen de `layoutDesign`; aquí solo se arma el árbol y se dice qué cambia contra el despiece del catálogo.
-import { acomodoDe, buildBase, clampCounts, defaultValues, templateOf, TEMPLATES, type BaseState, type BPiece, type Built, type Extra, type Taller } from './bases'
+import { acomodoDe, buildBase, clampCounts, defaultValues, PATA_NORMAL, patasDe, templateOf, TEMPLATES, type BaseState, type BPiece, type Built, type Extra, type Taller } from './bases'
 import { DESIGN_KEY, type Design } from './design'
 import { extrasDe } from './designEdit'
 import { cmTexto } from './medida'
 import { BAJOS } from './toDesign/bajos'
-import { CLOSETS } from './toDesign/closets'
+import { CLOSETS, MISMA_PIEZA } from './toDesign/closets'
 import { TAPA, type Arma, type Familia } from './toDesign/comun'
 import { GABINETES } from './toDesign/gabinetes'
-import { MESAS } from './toDesign/mesas'
+import { MESAS, MESAS_OTRA_MEDIDA, MISMA_PIEZA_MESAS, NO_MESAS } from './toDesign/mesas'
 
 export type AlDiseno = { base: BaseState; /** Todo lo que cambia contra el mueble del catálogo, en palabras. Vacío = sale igual. */ perdidas: string[] } | { no: string }
 
-const ARMA: Familia = { ...BAJOS, ...CLOSETS, ...GABINETES, ...MESAS }
+const ARMA: Familia = { ...BAJOS, ...CLOSETS, ...GABINETES, ...MESAS, ...MESAS_OTRA_MEDIDA }
 /** Los muebles que se pueden pasar al 3D editable. */
 export const A_DISENO = Object.keys(ARMA)
 /** Los que no se pasan nunca y por qué: lo que se le dice a quien lo intenta. */
 export const NO_SE_PUEDE: Record<string, string> = {
   esquinero_L: 'Es un esquinero en L: sus piezas van en dos direcciones y el editor solo arma muebles rectos.', esquinero_alto: 'Es un esquinero: sus piezas van en dos direcciones y el editor solo arma muebles rectos.', esquinero_repisas: 'Sus repisas son de esquina, no rectangulares, y el editor solo corta piezas rectas.',
   torre_castillo: 'Lleva piezas con forma de castillo y el editor solo corta piezas rectas.', por_hojas: 'Se cobra por hojas, no tiene piezas que mover.', puerta_mueble: 'Son puertas sueltas para un mueble que ya existe: no hay mueble que armar.', puertas_closet: 'Son puertas sueltas para un hueco: no hay mueble que armar.',
+  cocina: 'La cocina completa se edita mueble por mueble en su propio 3D.', bote_basura: 'Su frente se abre hacia adelante con su canasto, y en 3D los frentes solo abren de lado o salen como cajón.', zapatera_abatible: 'Sus charolas se abren hacia adelante inclinadas, y en 3D los frentes solo abren de lado o salen como cajón.', ...NO_MESAS,
 }
 
 // ── Qué cambia contra el catálogo ───────────────────────────────────────────────────────────────────────────────────
 /** Las piezas con un solo nombre para comparar: «Zoclo y amarre» son dos, y techo volado o cubierta es lo mismo. */
+const MISMA: Record<string, string[]> = { ...MISMA_PIEZA, ...MISMA_PIEZA_MESAS, 'Zoclo y amarre': ['Zoclo', 'Amarre'], Techo: ['Cubierta'], Vertical: ['División vertical'], 'División': ['División vertical'], 'Repisa fija': ['Repisa'],
+  'Amarre de arriba': ['Amarre'], 'Amarre para colgar': ['Amarre'], 'Amarre a muro': ['Amarre'], 'Trasera para fijar a la pared': ['Amarre'], 'Base y entrepaño del micro': ['Base', 'Repisa'], 'Base, techo y repisa': ['Repisa'], 'Piso de la base': ['Base'], Barra: ['Cubierta'], 'Cubierta de melamina': ['Cubierta'],
+  'Cubierta del bajo': ['Repisa'], 'Base del hueco': ['Repisa'], 'Piso del hueco': ['Repisa'], 'Charola de arriba': ['Repisa'], 'Entrepaño fijo': ['Repisa'], 'Entrepaño bajo el horno': ['Repisa'], 'Entrepaño sobre el horno': ['Repisa'],
+}
+/** El nombre sin decir de qué parte del mueble es: «Lateral de la cajonera» y «Repisa (con muescas)» son un lateral y una repisa. */
+const sinDonde = (n: string) => n.replace(/ \((buró|con [^)]*|lleva espejo|en \d+ partes)\)$/, '').replace(/^(Lateral|Base|Base y techo|Techo y base|Fondo|División|Repisa|Puerta) (de la base|de la caja|de la cajonera|de cajonera|del gabinete|del bajo|de bodega|de cava|de arriba)$/, '$1')
 function comparables(ps: BPiece[]): Map<string, BPiece[]> {
   const out = new Map<string, BPiece[]>()
   for (const p of ps) {
-    const nombres = p.n === 'Zoclo y amarre' ? ['Zoclo', 'Amarre'] : p.n === 'Techo' ? ['Cubierta'] : p.n === 'Vertical' || p.n === 'División' ? ['División vertical'] : p.n === 'Repisa fija' ? ['Repisa'] : p.n.startsWith('Fondo (') ? ['Fondo'] : [p.n]
-    for (const n of nombres) out.set(n, [...(out.get(n) ?? []), ...Array.from({ length: p.q / nombres.length }, () => ({ ...p, q: 1 }))])
+    const n0 = sinDonde(p.n), nombres = MISMA[p.n] ?? MISMA[n0] ?? [n0]
+    // Una y una: así ninguna se pierde aunque no alcance para repartir parejo.
+    for (let i = 0; i < p.q; i++) { const n = p.n === 'Lateral y división' ? (i < 2 ? 'Lateral' : 'División vertical') : nombres[i % nombres.length]; out.set(n, [...(out.get(n) ?? []), { ...p, q: 1 }]) }
   }
   for (const l of out.values()) l.sort((a, b) => b.l - a.l || b.a - a.a)
   return out
@@ -78,9 +86,12 @@ export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { h
   if (s.key === DESIGN_KEY) return { base: s, perdidas: [] }
   const arma = ARMA[s.key], t = templateOf(s.key)
   if (!arma) return { no: NO_SE_PUEDE[s.key] ?? 'Este mueble todavía no se puede editar en 3D.' }
-  const v = clampCounts(t, { ...defaultValues(t), ...s.values }), a = arma(v, s)
+  // Las patas del ropero infantil ya van en su alto: si no se dijo de cuánto, son las de siempre.
+  const p = s.key === 'ropero_infantil' && s.opts.apoyo === 'madera' && !patasDe(s) ? { ...s, opts: { ...s.opts, patas: PATA_NORMAL } } : s
+  const v = clampCounts(t, { ...defaultValues(t), ...s.values }), a = arma(v, p)
   if ('no' in a) return a
-  let base = armaDiseno(a, { key: s.key, values: s.values, opts: s.opts, mide: { ancho: v.ancho, alto: v.alto, fondo: v.fondo } })
+  let base = armaDiseno(a, { key: s.key, values: s.values, opts: p.opts, mide: { ancho: v.ancho, alto: v.alto, fondo: v.fondo } })
+  if (p !== s) base = { ...base, design: { ...base.design!, origen: { ...base.design!.origen!, opts: s.opts } } }
   const L = acomodoDe(base, cfg)
   if (!L.ok) return { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }
   const uno = (x: BaseState) => buildBase({ ...x, opts: { ...x.opts, iguales: 1 } }, cfg), antes = uno(s)

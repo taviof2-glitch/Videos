@@ -40,6 +40,14 @@ const ROLES: [RegExp, string, string][] = [
   [/^Baranda/i, 'Encima de la cubierta, en la orilla', 'Atornillada por abajo de la cubierta.'],
   [/^Cabecera/i, 'De pie contra la pared, en la cabeza de la cama', 'Canto grueso en los 4 lados.'],
   [/^Bastidor/i, 'Atrás del espejo, pegado a la pared', 'Tiras que forman el marco donde se pega el espejo.'],
+  // Las de los muebles hechos en el 3D.
+  [/^Trasera/i, 'Atrás del mueble, entre los laterales', 'Va de canto contra la pared; por ella se atornilla el mueble al muro.'],
+  [/^Copete/i, 'Arriba del mueble, al frente', 'Atornillado desde los laterales.'],
+  [/^(Frente|Mampara|Placa)/i, 'Al frente del mueble, a la vista', 'Atornillado desde dentro para que no se vean los tornillos.'],
+  [/^(Columna|Parante|Soporte intermedio|Brazo)/i, 'De pie, carga lo que va encima', 'Canto al frente; revisa que quede a plomo.'],
+  [/^(M[eé]nsula|Refuerzo)/i, 'Debajo de la tabla que carga', 'Atornillado a la pared o al costado y a la tabla de arriba.'],
+  [/^(Pelda[ñn]o|Porta-?planchador|Tabla|Base de|Tapa|Charola)/i, 'Acostada, entre las piezas que la cargan', 'Canto al frente.'],
+  [/^Rejilla/i, 'Al frente, donde ventila', 'Se quita para limpiar: ponla con pocos tornillos.'],
 ]
 
 export function pieceRole(name: string): Role {

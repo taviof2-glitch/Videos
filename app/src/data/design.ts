@@ -38,8 +38,8 @@ type Lugar = { /** Desde la esquina de atrás, abajo, izquierda del mueble sin p
 /** Una pieza que no es de la caja: mesas, escritorios, cabeceras, faldones, patas. */
 export type PiezaLibre = Lugar & {
   id: string; /** Cómo se llama en el despiece. */ n: string
-  /** `madera` y `metal` son patas compradas (por pieza); `mdf` es de 3 mm; vidrio y espejo van por m². */
-  mat: 'tablero' | 'mdf' | 'madera' | 'metal' | 'vidrio' | 'espejo'
+  /** `madera` y `metal` son patas compradas (por pieza); `mdf` es de 3 mm; vidrio y espejo van por m²; el tubo para colgar, por metro. */
+  mat: 'tablero' | 'mdf' | 'madera' | 'metal' | 'vidrio' | 'espejo' | 'tubo'
   /** Hacia dónde va el grueso (y = acostada, x = de costado, z = de frente); esa medida la pone el material. En las patas no cuenta. */
   eje: Eje
   /** Tableros pegados uno sobre otro. */ capas?: number
@@ -55,7 +55,7 @@ export type Design = {
   v?: 2
   cubierta?: Cubierta
   /** Armado como los muebles del catálogo: cómo va el fondo, si lleva amarre atrás del zoclo y soportes a la pared. Lo pone `toDesign`. */
-  armado?: { fondo: 'sobrepuesto' | 'embutido'; amarre?: true; soportes?: number; /** Patas niveladoras. */ niveladoras?: number; /** Traseras de 12 cm para fijar a la pared: 1 arriba, 2 arriba y abajo. */ traseras?: 1 | 2 }
+  armado?: { fondo: 'sobrepuesto' | 'embutido'; amarre?: true; soportes?: number; /** Patas niveladoras. */ niveladoras?: number; /** Traseras de 12 cm para fijar a la pared: 1 arriba, 2 arriba y abajo. */ traseras?: 1 | 2; /** En mesas y escritorios la de arriba es su faldón (o amarre) y mide esto (mm); la de abajo, un amarre de 10 cm. */ faldon?: number }
   /** El mueble del catálogo de donde salió, para poder regresar a él. */
   origen?: { key: string; values: Record<string, number>; opts: BaseOpts; /** Cómo se llama, si no es del catálogo (uno cotizado por medidas: `key` empieza con «cot_»). */ nombre?: string }
   /** Lo que se supuso al leer una foto y hay que confirmar. */
@@ -121,7 +121,7 @@ export const esInterior = (n: DNode, id: string): boolean => (n.kind === 'split'
 /** Lo mismo con melamina donde llevaba vidrio, para saber cuánto cuesta el vidrio de más. */
 export const sinVidrio = (n: DNode): DNode => { if (n.kind === 'split') return { ...n, parts: n.parts.map(sinVidrio) }; const { vidrio: _v, ...x } = n; return x.dentro ? { ...x, dentro: sinVidrio(x.dentro) } : x }
 /** Lo mismo, listo para ir atrás de una puerta: sus cajones con el frente metido, y sin puertas propias (queda lo que tapaban). */
-export const internos = (n: DNode): DNode => (n.kind === 'split' ? { ...n, parts: n.parts.map(internos) } : n.fill === 'cajones' ? { ...n, interno: true } : n.fill === 'puerta' || n.fill === 'puertas' ? { ...(n.dentro ? internos(n.dentro) : leaf()), id: n.id } : n)
+export const internos = (n: DNode): DNode => (n.kind === 'split' ? { ...n, parts: n.parts.map(internos) } : n.fill === 'cajones' ? { ...n, interno: true } : n.fill === 'puerta' || n.fill === 'puertas' || (n.fill === 'abierto' && n.dentro) ? { ...(n.dentro ? internos(n.dentro) : leaf()), id: n.id } : n)
 /** Cambia lo que lleva un espacio sin dejar medidas fijas que ya no le tocan (los cajones y repisas que quedan conservan la suya). */
 function ajustaListas({ altos, pos, dentro, corrediza, abatible, vidrio, interno, ...x }: Leaf, fill: Fill, n: number): Leaf {
   const lista = (l: (number | null)[] | undefined, suya: boolean) => { const r = suya && l ? Array.from({ length: fill === 'tubo2' ? Math.max(2, Math.round(n)) : Math.max(1, Math.round(n)) }, (_, i) => l[i] ?? null) : []; return r.some((v) => v != null) ? r : undefined }
@@ -315,6 +315,11 @@ export function estira(d: Design, W: number, H: number, D: number): Design {
   }
   return { ...d, para: { W, H, D }, ...(d.libres && { libres: d.libres.map(uno) }), ...(d.cuerpos && { cuerpos: d.cuerpos.map(uno) }) }
 }
+/** Las tablas de atrás que lleva, de arriba hacia abajo: para fijarlo a la pared o, en mesas y escritorios, su faldón y su amarre. */
+export function trasDe(d: Pick<Design, 'armado'>): { n: string; h: number; e: string }[] {
+  const k = d.armado?.traseras ?? 0, f = d.armado?.faldon
+  return ([f ? { n: f < 150 ? 'Amarre' : 'Faldón', h: f, e: f < 150 ? '----' : 'D---' } : { n: 'Trasera para fijar a la pared', h: 120, e: '----' }, f ? { n: 'Amarre', h: 100, e: '----' } : { n: 'Trasera para fijar a la pared', h: 120, e: '----' }]).slice(0, k)
+}
 /** El diseño de un cuerpo como se arma: con patas de madera, el que llega al piso va sin zoclo. */
 export const disenoCuerpo = (c: Cuerpo, patas = 0): Design => { const { cuerpos: _c, libres: _l, para: _p, ...x } = c.design; return { ...x, v: 2, zoclo: patas > 0 && c.y < 1 ? 0 : x.zoclo } }
 
@@ -374,10 +379,12 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   }
   if (tras) {
     // Quedan al ras de abajo de lo que lleve arriba y de arriba de la base; lo de adentro empieza enfrente de ellas.
-    const ys = [Hc - (tapa ? esp : 0) - 120, ...(tras > 1 ? [z0 + (conBase ? esp : 0)] : [])]
-    ys.forEach((y, i) => boxes.push({ name: 'Trasera para fijar a la pared', role: 'casco', ref: { part: 'trasera', i }, x: esp, y, z: 0, w: iw, h: 120, d: esp }))
-    if (ys[0] < (ys[1] ?? -1) + (tras > 1 ? 120 : 0)) falta('y', 'No caben las traseras para fijarlo a la pared: hazlo más alto.')
-    piece('Trasera para fijar a la pared', iw, 120, '----', tras)
+    const suyas = trasDe(d), piso = z0 + (conBase ? esp : 0), arriba = Hc - (tapa ? esp : 0) - suyas[0].h
+    // La que no sale de una hoja va en partes, una junto a otra.
+    const k = Math.ceil(iw / 2440 - 1e-9)
+    suyas.forEach((t, i) => { for (let j = 0; j < k; j++) boxes.push({ name: t.n, role: 'casco', ref: { part: 'trasera', i: i + j * suyas.length }, x: esp + (j * iw) / k, y: i ? piso : arriba, z: 0, w: iw / k, h: t.h, d: esp }) })
+    if (arriba < piso + (suyas[1]?.h ?? 0)) falta('y', d.armado?.faldon ? 'No cabe su faldón: hazlo más alto.' : 'No caben las traseras para fijarlo a la pared: hazlo más alto.')
+    for (const t of suyas[1] && suyas[1].n === suyas[0].n && suyas[1].h === suyas[0].h ? [{ ...suyas[0], q: 2 }] : suyas.map((t) => ({ ...t, q: 1 }))) piece(k > 1 ? `${t.n} (en ${k} partes)` : t.n, iw / k, t.h, t.e, t.q * k)
   }
   if (cub) {
     const { f, i, d: der } = cub.vuelo, capas = propia ? Math.round((H - Hc) / esp) : 1, g = (H - Hc) / capas
@@ -555,11 +562,12 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
     for (let i = 0; i < q; i++) for (let c = 0; c < capas; c++) {
       const b = { ...m, x: p.x + i * (p.paso?.x ?? 0), y: p.y + i * (p.paso?.y ?? 0), z: p.z + i * (p.paso?.z ?? 0) }
       if (capas > 1) { b[LARGO[p.eje]] = esp; b[p.eje] += c * esp }
-      boxes.push({ name: p.n, role: p.mat === 'tablero' ? 'casco' : p.mat === 'mdf' ? 'fondo' : p.mat === 'madera' ? 'madera' : p.mat === 'metal' ? 'aparato' : 'vidrio', ref: { node: p.id, part: 'libre', i: i * capas + c }, ...b })
+      boxes.push({ name: p.n, role: p.mat === 'tablero' ? 'casco' : p.mat === 'mdf' ? 'fondo' : p.mat === 'madera' ? 'madera' : p.mat === 'metal' ? 'aparato' : p.mat === 'tubo' ? 'tubo' : 'vidrio', ref: { node: p.id, part: 'libre', i: i * capas + c }, ...b })
     }
     if (p.mat === 'tablero') piece(capas > 1 ? `${p.n} (${capas} pegadas)` : p.n, l, a, p.e ?? 'D---', q * capas)
     else if (p.mat === 'mdf') piece(p.n, l, a, '----', q, true)
     else if (p.mat === 'vidrio') vidrio(l, a, q)
+    else if (p.mat === 'tubo') hw.tubo += (m.w * q) / 1000
     else if (p.mat === 'espejo') extra({ name: 'Espejo de 3 mm', qty: (l * a * q) / 1e6, unit: 'm²', price: 'espejoM2' })
     else {
       extra({ name: `${p.n} de ${p.mat === 'metal' ? 'metal' : 'madera'} de ${cmT(Math.max(m.w, m.h, m.d))}`, qty: q, unit: 'piezas', price: 'pataMadera' })

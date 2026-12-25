@@ -37,7 +37,7 @@ import { useToast } from '../ui/Toast'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
 /** Medidas que sí se pueden fabricar (mm). Fuera de esto no se da precio. */
-const LIMITS = { ancho: [200, 6000], alto: [200, 3000], fondo: [150, 1200] } as const
+const LIMITS = { ancho: [150, 6000], alto: [100, 3000], fondo: [100, 1200] } as const
 /** Lo que se puede agregar suelto. */
 const SUELTAS: [Parameters<typeof libreNueva>[1], string][] = [['tabla', 'Tabla acostada'], ['costado', 'Costado'], ['frente', 'Tabla de frente'], ['pata_madera', 'Pata de madera'], ['pata_metal', 'Pata de metal']]
 const DRAFT = (b: Business) => `houselite-diseno-${b.id}`

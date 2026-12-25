@@ -36,7 +36,9 @@ describe('clósets, roperos, zapateras, lockers y gabinetes altos al 3D', () => 
       if ('no' in d) { expect(d.no.length, que).toBeGreaterThan(20); continue }
       bien[key] = (bien[key] ?? 0) + 1
       revisa(d.base, que)
-      expect(medidas(d.base), que).toEqual(medidas(s))
+      // La de lavandería colgada mide además los 10 cm donde va su tubo.
+      const m = medidas(s), x = key === 'lavanderia' && s.values.tubo && !s.values.piso ? 100 : 0
+      expect(medidas(d.base), que).toEqual({ ...m, cuerpo: m.cuerpo + x, total: m.total + x })
       // Las tablas que separan salen de sus repisas cuando esas ya van en el metro: el precio no se mueve.
       if (closetDe(s)) { expect({ ...closetDe(d.base), repisas: 0 }, que).toEqual({ ...closetDe(s), repisas: 0 }); expect(precio(d.base), que).toBeCloseTo(precio(s), 2) }
     }
@@ -69,8 +71,14 @@ describe('clósets, roperos, zapateras, lockers y gabinetes altos al 3D', () => 
   })
   it('lo que no se puede dice qué hacer', () => {
     const no = (key: string, v: Record<string, number> = {}) => (toDesign(de(key, v, { patas: undefined }), cfg) as { no: string }).no
-    expect(no('ropero_infantil')).toContain('patas')
-    expect(no('lavanderia', { tubo: 1 })).toContain('laterales al piso')
+    // Sin decir de cuánto son sus patas, son las de siempre: 20 cm.
+    expect(medidas(pasa(de('ropero_infantil', {}, { patas: undefined })).base)).toMatchObject({ patas: 200, total: 1450 })
+    expect(comoEstaba(pasa(de('ropero_infantil', {}, { patas: undefined })).base)!.opts.patas).toBeUndefined()
+    // El tubo que cuelga por fuera del gabinete se pasa: mide 10 cm más de alto y conserva sus metros de tubo.
+    const colgada = de('lavanderia', { tubo: 1 }), L = revisa(pasa(colgada).base)
+    expect(medidas(pasa(colgada).base).total).toBe(medidas(colgada).total + 100)
+    expect([L.hw.tubo, L.hw.sop, L.puertas]).toEqual([buildBase(colgada, cfg).hw.tubo, 3, 3])
+    revisaCampos(pasa(colgada).base)
     expect(no('cubo', { cantidad: 3 })).toContain('¿Cuántos iguales?')
     expect(no('zapatera', { puertas: 2, arriba: 2 })).toContain('deja solo unas')
     expect(no('closet', { torres: 5, corrediza: 1 })).toContain('2.40')

@@ -83,9 +83,9 @@ describe('los topes de los campos se pueden guardar', () => {
     expect(cambiaCampo(f, c, c.max).ok).toBe(true)
     expect(cambiaCampo(f, { ...c, max: 99 }, c.max + 1).ok).toBe(false)
   })
-  it('el alto total no baja de 20 cm, que es lo menos que se guarda', () => {
+  it('el alto total no baja de 10 cm, que es lo menos que se guarda', () => {
     const [, alto] = camposEspacio(mueble(hoja('a', 'abierto')), 'a')
-    expect(alto).toMatchObject({ k: 'alto_total' }); expect(alto.min).toBeGreaterThanOrEqual(200)
+    expect(alto).toMatchObject({ k: 'alto_total' }); expect(alto.min).toBeGreaterThanOrEqual(100)
   })
 })
 

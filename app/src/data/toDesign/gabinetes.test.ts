@@ -8,10 +8,9 @@ import { GABINETES } from './gabinetes'
 import { azar, de, pasa, revisa, revisaCampos } from './revisa.testutil'
 
 const CLAVES = Object.keys(GABINETES)
-/** De siempre mide 12 cm de grueso y el editor empieza en 20. */
-const normal = (key: string) => de(key, key === 'cubierta_lavabo' ? { alto: 220 } : {})
-/** Lo que se queda en el catálogo y dice por qué: en L, con repisero colgado, de menos de 20 cm o de varios tramos. */
-const seQueda = (s: BaseState) => s.values.retorno > 0 || s.values.repisero === 1 || (s.key === 'recepcion' && s.values.ancho > 2400) || s.values.ancho < 200 || (s.key === 'cubierta_lavabo' && s.values.alto < 200)
+const normal = (key: string) => de(key)
+/** Lo que se queda en el catálogo y dice por qué: en L, con repisero colgado o de varios tramos. */
+const seQueda = (s: BaseState) => s.values.retorno > 0 || s.values.repisero === 1 || (s.key === 'recepcion' && s.values.ancho > 2400)
 const modelos = (key: string) => [{}, ...(templateOf(key).presets ?? []).map((p) => p.v as Record<string, number>)]
 /** Lo que el mueble sin caja o con cubierta comprada mide de más que «Alto» y «Fondo» del catálogo. */
 const de_mas = (s: BaseState): [number, number] => {

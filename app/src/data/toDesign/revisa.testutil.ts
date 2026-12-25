@@ -6,7 +6,7 @@ import { cambiaCampo, piezaDe } from '../designEdit'
 import { DEFAULT_CONFIG as cfg } from '../quoter'
 import { toDesign } from '../toDesign'
 
-export const de = (key: string, values: Record<string, number> = {}, opts: Partial<BaseState['opts']> = {}): BaseState => { const t = templateOf(key); return { key, values: { ...defaultValues(t), ...(key === 'coffee_bar' && { alzada: 0 }), ...values }, opts: { ...defaultOpts(cfg, t), ...opts } } }
+export const de = (key: string, values: Record<string, number> = {}, opts: Partial<BaseState['opts']> = {}): BaseState => { const t = templateOf(key); return { key, values: { ...defaultValues(t), ...(key === 'lavanderia' && { tubo: 0 }), ...values }, opts: { ...defaultOpts(cfg, t), ...(key === 'ropero_infantil' && { patas: 200 }), ...opts } } }
 export const libre = (design: Design, ancho: number, alto: number, fondo: number, opts: Partial<BaseState['opts']> = {}): BaseState => ({ ...de(DESIGN_KEY, { ancho, alto, fondo }, opts), design })
 export const pasa = (s: BaseState) => { const r = toDesign(s, cfg); if ('no' in r) throw new Error(`${s.key}: ${r.no}`); return r }
 export const azar = (semilla: number) => () => { semilla = (semilla * 16807) % 2147483647; return semilla / 2147483647 }

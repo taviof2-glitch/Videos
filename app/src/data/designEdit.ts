@@ -5,6 +5,7 @@ import { acomodoDe, altosDe, conApoyo, conPatas, CUBIERTA_LABEL, CUERPO_MIN, pat
 import {
   ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, disenoCuerpo, dragDivider, ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, parentOf, puertasDe,
   RIEL_FONDO, seEnciman, setFill, split, tubosDe, type Ancla, type Box, type BoxRef, type Cubierta, type Cuerpo, type Design, type DesignLayout, type DNode, type Fill, type Leaf, type Parte, type PiezaLibre, type Split,
+  trasDe,
 } from './design'
 
 /** La holgura del cajón sola, como se pasaba antes, o todo lo de «Mis costos» que cambia medidas (también la regla de las corredizas). */
@@ -167,11 +168,14 @@ function limite(cabe: (v: number) => boolean, mal: number, bien: number): number
 /** Lleva piezas sueltas u otros cuerpos: lo que puede medir depende de que no choquen, y se prueba. */
 const suelto = (d?: Design) => !!(d?.libres?.length || d?.cuerpos?.length)
 const cabeCon = (s: BaseState, holg?: Holgura) => (k: 'ancho' | 'alto' | 'fondo') => (v: number) => { const L = acomodoDe({ ...s, design: alDia(s), values: { ...s.values, [k]: v } }, taller(holg)); return L.ok && !L.faltas.length }
+/** Lo menos que mide un mueble del diseñador (mm), con patas el alto: con menos no se guarda (ver `fieldIssues`). */
+const ALTO_MIN = 100, ANCHO_MIN = 150
 /** Lo menos que puede medir el mueble por fuera sin cubierta volada (mm): `cuerpo` sin patas. */
 export function minimos(s: BaseState, holgCajon?: Holgura): { ancho: number; cuerpo: number; fondo: number } {
-  const d = s.design ?? DEFAULT_DESIGN, e = s.opts.esp, z = patasDe(s) || d.sinBase ? 0 : d.zoclo, techo = d.cubierta?.mat === 'tablero' || d.arriba === 'abierto' ? 0 : e, base = d.sinBase ? 0 : e, tras = (d.armado?.traseras ?? 0) * 120
-  const m = d.sinCaja ? { ancho: 200, cuerpo: CUERPO_MIN, fondo: 20 } : {
-    ancho: Math.max(200, Math.ceil(minimoDe(d.root, 'col', e) + 2 * e)), cuerpo: Math.max(CUERPO_MIN, Math.ceil(Math.max(tras, minimoDe(d.root, 'row', e)) + base + techo + z + gruesoCubierta(d.cubierta, e))),
+  const d = s.design ?? DEFAULT_DESIGN, e = s.opts.esp, z = patasDe(s) || d.sinBase ? 0 : d.zoclo, techo = d.cubierta?.mat === 'tablero' || d.arriba === 'abierto' ? 0 : e, base = d.sinBase ? 0 : e, tras = trasDe(d).reduce((a, t) => a + t.h, 0)
+  const bajo = patasDe(s) ? CUERPO_MIN : ALTO_MIN
+  const m = d.sinCaja ? { ancho: ANCHO_MIN, cuerpo: bajo, fondo: 20 } : {
+    ancho: Math.max(ANCHO_MIN, Math.ceil(minimoDe(d.root, 'col', e) + 2 * e)), cuerpo: Math.max(bajo, Math.ceil(Math.max(tras, minimoDe(d.root, 'row', e)) + base + techo + z + gruesoCubierta(d.cubierta, e))),
     fondo: Math.max(fondoDe(d.root, d, e), d.arriba === 'amarres' ? 90 : 0),
   }
   if (!suelto(d)) return m
@@ -329,8 +333,6 @@ function campoEspacio(L: DesignLayout, s: Split, i: number, esp: number, label?:
 }
 const cuenta = (k: CampoK, label: string, valor: number, min: number, max: number, node?: string): Campo => ({ k, label, tipo: 'cuenta', valor, min, max: Math.max(valor, max), fijo: true, auto: false, ...(node && { node }) })
 
-/** Lo menos que mide de alto un mueble del diseñador (mm), con patas: con menos no se guarda (ver `fieldIssues`). */
-const ALTO_MIN = 200
 /** Los campos del mueble completo (también para una hoja «Todo el mueble»). */
 export function camposMueble(s: BaseState, holgCajon?: Holgura): Campo[] {
   const { total, patas, cuerpo } = altosDe(s), m = minimos(s, holgCajon), cabe = suelto(s.design) ? cabeCon(s, holgCajon) : undefined
@@ -362,7 +364,7 @@ export function camposCasco(s: BaseState, holgCajon?: Holgura): Campo[] {
     ...(d.sinBase || va(setCasco(d, { base: false })) ? [si('base', 'Lleva base', !d.sinBase)] : []),
     ...(d.cubierta?.mat === 'tablero' ? [] : [{ k: 'arriba' as const, label: 'Arriba lleva', tipo: 'opcion' as const, valor: arr, min: 0, max: 0, fijo: true, auto: false, opciones: ([['techo', 'Techo completo'], ['amarres', 'Dos amarres de 10 cm'], ['abierto', 'Nada']] as const).filter(([v]) => v === arr || va(setCasco(d, { arriba: v }))).map(([v, label]) => ({ v, label })) }]),
     ...(hay || (s.values.alto >= 1500 && va(setMaletero(d, true))) ? [si('maletero', 'Lleva maletero', hay)] : []),
-    ...(d.armado ? [cuenta('traseras', 'Traseras para fijar a la pared', t, 0, [2, 1].find((k) => va(setCasco(d, { traseras: k }))) ?? 0), ...(patasDe(s) || (s.opts.apoyo ?? 'normal') !== 'normal' ? [] : [cuenta('niveladoras', 'Patas niveladoras', d.armado.niveladoras ?? 0, 0, 12)])] : []),
+    ...(d.armado ? [cuenta('traseras', d.armado.faldon ? 'Tablas de atrás (faldón y amarre)' : 'Traseras para fijar a la pared', t, 0, [2, 1].find((k) => va(setCasco(d, { traseras: k }))) ?? 0), ...(patasDe(s) || (s.opts.apoyo ?? 'normal') !== 'normal' ? [] : [cuenta('niveladoras', 'Patas niveladoras', d.armado.niveladoras ?? 0, 0, 12)])] : []),
   ]
 }
 /** La luz LED y los demás extras que trae, para quitarlos o cambiarlos. */
@@ -380,7 +382,7 @@ function piezaLibre(s: BaseState, L: DesignLayout, ref: BoxRef, holgCajon?: Holg
   const mm = (k: CampoK, label: string, valor: number, min: number, max: number): Campo => ({ k, label, tipo: 'mm', valor, min: Math.min(valor, Math.ceil(min)), max: Math.max(valor, Math.floor(max)), fijo: true, auto: false, node: id })
   const LADO: Record<Eje, string> = { x: 'Desde la izquierda', y: patasDe(s) ? 'Altura (sin contar las patas)' : 'Altura desde el piso', z: 'Desde atrás' }, MEDIDA: Record<Eje, string> = { x: 'Ancho', y: 'Alto', z: 'Fondo' }
   const campos = [...EJES.filter((k) => k === p.eje), ...EJES.filter((k) => k !== p.eje)].map((k) => mm(`libre_${k}`, LADO[k], p[k], p[k] - hueco[k][0], p[k] + hueco[k][1]))
-  for (const k of EJES) if (!g || k !== p.eje) { const l = LARGO[k], paso = q > 1 ? Math.abs(p.paso?.[k] ?? 0) : 0, solo = !EJES.some((x) => x !== k && p.paso?.[x]); campos.push(mm(`libre_${l}`, `${MEDIDA[k]} de la pieza`, p[l], pata ? 20 : 30, Math.min(k === 'x' ? 6000 : 3000, paso && solo ? Math.min(paso, tope(s, p, k, hueco[k])) : tope(s, p, k, hueco[k])))) }
+  for (const k of EJES) if (p.mat === 'tubo' ? k === 'x' : !g || k !== p.eje) { const l = LARGO[k], paso = q > 1 ? Math.abs(p.paso?.[k] ?? 0) : 0, solo = !EJES.some((x) => x !== k && p.paso?.[x]); campos.push(mm(`libre_${l}`, `${MEDIDA[k]} de la pieza`, p[l], pata ? 20 : 30, Math.min(k === 'x' ? 6000 : 3000, paso && solo ? Math.min(paso, tope(s, p, k, hueco[k])) : tope(s, p, k, hueco[k])))) }
   const va = (r: BaseState) => { const x = acomodoDe(r, taller(holgCajon)); return x.ok && !x.faltas.length }, pasos = EJES.filter((k) => p.paso?.[k])
   if (q > 1 && pasos.length === 1) { let m = q; while (m < 20 && va(cambiaLibre(s, id, (x) => cuantasSon(x, m + 1)))) m++; let n = q; while (n > 2 && va(cambiaLibre(s, id, (x) => cuantasSon(x, n - 1)))) n--; campos.push(cuenta('libre_q', 'Cuántas iguales', q, n, m, id)) }
   if (p.mat === 'tablero') {

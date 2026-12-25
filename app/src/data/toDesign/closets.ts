@@ -126,7 +126,12 @@ export const CLOSETS: Familia = {
   },
   lavanderia: (v, s) => {
     const e = s.opts.esp, G = v.alto, W = v.ancho, k = int(v.puertas), r = int(v.repisas), H = Math.max(G, v.total)
-    if (!v.piso && v.tubo) return { no: 'Su tubo cuelga abajo, por fuera del gabinete, y el 3D no puede dibujarlo ahí: ponle laterales al piso o quítale el tubo para poder pasarlo.' }
+    // Colgado y con tubo abajo: el gabinete es un cuerpo y el tubo va suelto debajo. Por fuera cuentan los 10 cm donde va el tubo.
+    if (!v.piso && v.tubo) return {
+      ...enCuerpos([{ id: 'gabinete', n: 'Gabinete', x: 0, y: 100, z: 0, w: W, h: G, d: v.fondo, ancla: { x: 'e', y: 'e', z: 'e' }, design: { v: 2, root: espacio(k, r), zoclo: 0, ...fondoDe(s.opts.fondo) } }],
+        [{ id: 'tubo', n: 'Tubo para colgar', mat: 'tubo', eje: 'y', x: e, y: 40, z: Math.round(v.fondo / 2) - 12, w: W - 2 * e, h: 25, d: 25, ancla: { x: 'e', y: 'i', z: 'c' } }], { fondo: false, armado: { fondo: 'sobrepuesto', soportes: W > 1200 ? 3 : 2 } }),
+      mide: { ancho: W, alto: G + 100, fondo: v.fondo },
+    }
     if (!v.piso) return { zoclo: 0, soportes: W > 1200 ? 3 : 2, root: espacio(k, r) }
     if (H - G < 150) return { no: 'Abajo del gabinete quedan menos de 15 cm: sube el alto total para poder pasarlo.' }
     // Arriba el gabinete y abajo abierto al piso, con su tubo: la base del gabinete es la repisa fija. El fondo es solo del gabinete.

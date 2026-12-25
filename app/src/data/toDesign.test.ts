@@ -1,22 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { acomodoDe, baseTitle, buildBase, calcBase, conPatas, fieldIssues, medidas, templateOf, TEMPLATES, type BaseState } from './bases'
+import { acomodoDe, baseTitle, buildBase, calcBase, closetDe, conPatas, fieldIssues, medidas, templateOf, TEMPLATES, type BaseState } from './bases'
 import { sellarBase } from './carpentry'
-import { DESIGN_KEY, DESIGN_PRESETS, findNode, leaf, split, type Design } from './design'
+import { DESIGN_KEY, DESIGN_PRESETS, findNode, internos, leaf, split, type Design, type Leaf } from './design'
 import { arrastraPieza, cambiaCampo, cambiaMedidas, piezaDe, setAltoCajon, setAlturaRepisa, setCubierta, setEspacio, setPuertas, setRepisas } from './designEdit'
 import { DEFAULT_CONFIG as cfg } from './quoter'
+import { pieceRole } from './standards'
 import { packBoxes, unpackBoxes } from './room2'
 import { A_DISENO, comoEstaba, toDesign } from './toDesign'
+import { BAJOS } from './toDesign/bajos'
+import { CLOSETS } from './toDesign/closets'
+import { MESAS } from './toDesign/mesas'
 import { azar, de, libre, pasa, revisa, revisaCampos } from './toDesign/revisa.testutil'
+
+/** Los que por fuera miden lo mismo que en el catálogo; los de cocina, baño y negocio y los demás de `mesas` tienen sus pruebas. */
+const IGUALES = Object.keys({ ...BAJOS, ...CLOSETS, ...MESAS })
 
 describe('pasar un mueble del catálogo al 3D editable', () => {
   it('con sus medidas de siempre y sus modelos: mismas medidas, puertas y cajones, y se puede regresar', () => {
-    for (const key of A_DISENO) for (const v of [{}, ...(templateOf(key).presets ?? []).map((p) => ({ ...p.v, ...(key === 'coffee_bar' && { alzada: 0 }) }))]) {
+    for (const key of IGUALES) for (const v of [{}, ...(templateOf(key).presets ?? []).map((p) => p.v)]) {
       const s = de(key, v), { base } = pasa(s), a = buildBase(s, cfg), b = buildBase(base, cfg), que = `${key} ${JSON.stringify(v)}`
       revisa(base, que)
-      expect([b.puertas, b.cajones, medidas(base)], que).toEqual([a.puertas, a.cajones, medidas(s)])
+      // La cafetera con repisero va en dos partes: por fuera cuenta también lo que vuela su cubierta.
+      const m = medidas(s), vuela = key === 'coffee_bar' && s.values.alzada ? 20 : 0
+      expect([b.puertas, b.cajones, medidas(base)], que).toEqual([a.puertas, a.cajones, vuela ? { ...m, D: m.D + vuela } : m])
       expect(base.opts, que).toBe(s.opts)
       expect(comoEstaba(base), que).toEqual(s)
-      expect(baseTitle(base), que).toBe(baseTitle(s))
+      expect(baseTitle(base).replace(`×${(m.D + vuela) / 10} cm`, `×${m.D / 10} cm`), que).toBe(baseTitle(s))
       expect(fieldIssues(base), que).toEqual({})
     }
   })
@@ -48,10 +57,10 @@ describe('pasar un mueble del catálogo al 3D editable', () => {
       ]
     `)
     // Toda pieza que cambia está dicha.
-    for (const key of A_DISENO) {
+    for (const key of IGUALES) {
       const x = de(key), r = pasa(x), a = calcBase(sellarBase(x, 3), cfg), b = calcBase(sellarBase(r.base, 3), cfg)
       const lista = r.perdidas.some((p) => p.includes('precio de lista'))
-      expect(lista, key).toBe(key === 'tv')
+      expect(lista, key).toBe(key === 'tv' || key === 'multiusos8')
       if (!lista) expect(Math.abs(b.precio! / a.precio! - 1), `${key} ${a.precio} ${b.precio}`).toBeLessThan(0.05)
     }
     expect(calcBase(base, cfg).m2).toBeCloseTo(calcBase(s, cfg).m2, 0)
@@ -63,9 +72,26 @@ describe('pasar un mueble del catálogo al 3D editable', () => {
     expect(L.boxes.some((b) => b.role === 'zoclo')).toBe(false)
     expect(perdidas.some((p) => p.startsWith('Amarre'))).toBe(true)
   })
-  it('lo que no se puede dice por qué', () => {
-    expect(toDesign(de('coffee_bar', { alzada: 1 }))).toHaveProperty('no')
-    for (const t of TEMPLATES.filter((x) => !A_DISENO.includes(x.key) && x.key !== DESIGN_KEY)) expect(toDesign(de(t.key)), t.key).toHaveProperty('no')
+  it('lo que no se puede dice por qué, cada uno lo suyo', () => {
+    for (const t of TEMPLATES.filter((x) => !A_DISENO.includes(x.key) && x.key !== DESIGN_KEY)) {
+      const r = toDesign(de(t.key)) as { no: string }
+      expect(r.no, t.key).toBeTruthy()
+      expect(r.no, t.key).not.toContain('todavía no se puede')
+    }
+  })
+  it('la cafetera con repisero, con patas y a cualquier medida, y vuelve a crecer entera', () => {
+    const r = azar(9), t = templateOf('coffee_bar')
+    for (let q = 0; q < 120; q++) {
+      const v: Record<string, number> = { ...Object.fromEntries(t.fields.filter((f) => !f.choices).map((f) => [f.k, Math.round(f.min! + r() * (f.max! - f.min!))])), alzada: 1 }
+      const s = r() < 0.4 ? conPatas(de('coffee_bar', v), v.alto + 150, 150) : de('coffee_bar', v), x = pasa(s)
+      revisa(x.base, JSON.stringify([v, s.opts.patas]))
+      const g = cambiaMedidas(x.base, { ancho: x.base.values.ancho + 200 })
+      expect(g.ok, g.avisos.join(' ')).toBe(true)
+      revisa(g.base)
+    }
+  })
+  it('las piezas que solo cambian de nombre no se dicen como perdidas', () => {
+    for (const key of ['escritorio', 'closet_corredizo', 'coc_bajo', 'alacena', 'barra', 'cabecera_buros']) expect(pasa(de(key)).perdidas.filter((p) => /ningun[ao]/.test(p)), key).toEqual([])
   })
 })
 
@@ -143,7 +169,7 @@ describe('editar pieza por pieza', () => {
   })
   it('cambiar el tamaño al azar conserva las sumas', () => {
     const r = azar(5)
-    for (const key of A_DISENO) for (let q = 0; q < 25; q++) {
+    for (const key of IGUALES) for (let q = 0; q < 25; q++) {
       const s = pasa(de(key)).base, m = { ancho: Math.round(s.values.ancho * (0.6 + r())), total: Math.round(s.values.alto * (0.6 + r())), fondo: Math.round(s.values.fondo * (0.8 + r() / 2)) }
       const x = cambiaMedidas(s, m)
       if (x.ok) revisa(x.base, `${key} ${JSON.stringify(m)}`)
@@ -151,7 +177,7 @@ describe('editar pieza por pieza', () => {
     }
   })
   it('cada pieza que se toca dice qué se le cambia; su mínimo y su máximo de verdad se pueden armar', () => {
-    const muebles = [...A_DISENO.map((k) => pasa(de(k)).base), pasa(conPatas(de('comoda'), 900, 150)).base, ...DESIGN_PRESETS.map((p) => libre(p.make(), p.v.ancho, p.v.alto, p.v.fondo))]
+    const muebles = [...Object.keys(BAJOS).map((k) => pasa(de(k)).base), pasa(conPatas(de('comoda'), 900, 150)).base, ...DESIGN_PRESETS.map((p) => libre(p.make(), p.v.ancho, p.v.alto, p.v.fondo))]
     for (const s of muebles) revisaCampos(s)
   })
   it('arrastrar mueve la pieza de 1 en 1 cm y no se pasa', () => {
@@ -173,5 +199,38 @@ describe('editar pieza por pieza', () => {
   it('el 3D del cliente lleva las piezas nuevas', () => {
     const s = { ...comoda() }, x = acomodoDe({ ...s, design: setCubierta(s.design!, { mat: 'piedra' }, 15) }).boxes
     expect(unpackBoxes(packBoxes(x)).map((b) => b.role)).toEqual(x.map((b) => b.role))
+  })
+})
+
+describe('lo que se arma con lo que ya no se veía', () => {
+  it('cada pieza de un mueble hecho en el 3D dice dónde va y la trasera sale en la hoja de armado', () => {
+    for (const key of A_DISENO) for (const p of buildBase(pasa(de(key, key === 'cabecera' ? { repisa: 1 } : {})).base, cfg).pieces) expect(pieceRole(p.n).where, `${key}: ${p.n}`).not.toContain('pregunta antes')
+  })
+  it('el faldón de un escritorio es una sola tabla atrás, no dos encimadas, y se le puede quitar', () => {
+    for (const [key, n] of [['escritorio', 'Faldón'], ['escritorio_gamer', 'Faldón'], ['mesa_manicure', 'Faldón'], ['estacion', 'Faldón'], ['mesa_centro', 'Amarre'], ['consola', 'Amarre']]) {
+      const b = pasa(de(key)).base, ps = revisa(b, key).pieces, atras = acomodoDe(b).boxes.filter((x) => x.ref?.part === 'trasera')
+      expect(ps.some((p) => p.n.startsWith(n)), key).toBe(true)
+      expect(ps.some((p) => p.n.startsWith('Trasera')), key).toBe(false)
+      expect(atras.length, key).toBeGreaterThan(0)
+      const c = piezaDe(b, atras[0].ref!)!.campos.find((x) => x.k === 'traseras')!
+      expect(c.label).toContain('faldón')
+    }
+  })
+  it('la trasera que ya no cabe sobre la base se dice', () => {
+    const s = libre({ ...DESIGN_PRESETS[0].make(), root: leaf(), zoclo: 0, fondo: false, v: 2, armado: { fondo: 'sobrepuesto', traseras: 1 } }, 600, 400, 300)
+    expect(acomodoDe(s).faltas).toEqual([])
+    expect(acomodoDe({ ...s, values: { ...s.values, alto: 140 } }).faltas.map((f) => f.texto).join()).toContain('No caben las traseras')
+  })
+  it('una puerta con otra adentro muestra lo de más adentro sin repetir puertas', () => {
+    const fondo: Leaf = { ...leaf('puerta'), dentro: { ...leaf(), dentro: leaf('repisas', 2) } }, d = internos(fondo) as Leaf
+    expect([d.kind, d.fill, d.n, d.dentro]).toEqual(['leaf', 'repisas', 2, undefined])
+  })
+})
+
+describe('el clóset por metro cuenta lo que se ve', () => {
+  it('una puerta de vidrio sigue siendo una puerta', () => {
+    const b = pasa(de('closet')).base, puerta = acomodoDe(b).boxes.find((x) => x.ref?.part === 'puerta')!, v = cambiaCampo(b, piezaDe(b, puerta.ref!)!.campos.find((c) => c.k === 'vidrio')!, 1).base
+    expect(acomodoDe(v).boxes.some((x) => x.ref?.part === 'puerta' && x.role === 'vidrio') || (buildBase(v, cfg).extras ?? []).some((x) => x.price === 'vidrioM2')).toBe(true)
+    expect(closetDe(v)!.puertas).toBe(closetDe(b)!.puertas)
   })
 })

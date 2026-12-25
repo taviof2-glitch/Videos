@@ -23,15 +23,13 @@ const fondoSuelto = (n: string, [x, y, w, h]: [number, number, number, number]):
   return Array.from({ length: k }, (_, i) => ({ id: `fondo${i + 1}`, n: k > 1 ? `${n} (en 2 partes)` : n, mat: 'mdf', eje: 'z', x: x + (i * w) / k, y, z: -3, w: w / k, h, d: 3, ancla: { x: k > 1 ? 'p' : 'e', y: 'e', z: 'i' } }))
 }
 /** Lo más bajo que se arma en 3D (mm): ver los campos del diseñador. */
-const ALTO_MIN = 200
-const CHICO = { no: 'Mide menos de 20 cm de alto y el 3D arma desde 20. Hazlo más alto para poder pasarlo.' }
+const ALTO_MIN = 100
+const CHICO = { no: 'Mide menos de 10 cm de alto y el 3D arma desde 10. Hazlo más alto para poder pasarlo.' }
 const CAJON_ESCRITORIO = 400
 
 /** Cajones pegados a la cubierta y abajo abierto hasta el piso. */
 const colgados = (n: number, frente: number, e: number, abajo?: number): DNode => split('row', [leaf('cajones', n), leaf()], abajo ? [null, abajo] : [paraCajones(n, frente, e, false, true), null])
 const lado = (n: number): DNode => juntos('col', Array.from({ length: Math.max(1, n) }, () => leaf('cajones', 1)))
-/** Faldón de `alto` mm atrás: una trasera de 12 cm hasta arriba y el resto en otra tabla abajo de ella; así las divisiones quedan enfrente. Entre las dos queda un grueso libre: si se le quita la cubierta, la trasera baja para el techo. */
-const faldon = (W: number, tope: number, e: number, alto: number, n = 'Faldón'): PiezaLibre => tabla('faldon', n, 'z', [e, tope - alto, 0], [W - 2 * e, alto - 120 - e, e], 'D---', { ancla: { x: 'e', y: 'f', z: 'i' } })
 
 /** Escritorio en L: la cubierta principal atrás y el retorno que sale hacia el frente por la izquierda; los cajones, a la derecha. */
 function enL(o: { W: number; H: number; D: number; R: number; e: number; faldon: number; nc: number; frente: number; pata: number }): Arma {
@@ -73,7 +71,7 @@ const comoCuerpo = (a: Arma, s: BaseState): Partial<Design> & Pick<Design, 'root
 export const MESAS: Familia = {
   escritorio: (v, s) => {
     const e = s.opts.esp, capas = v.doble ? 2 : 1, nc = int(v.cajones), th = entre(Math.floor((v.alto - e * capas - 150 - 3 * (nc - 1)) / Math.max(1, nc)), 100, 250)
-    return { zoclo: 0, root: nc ? split('col', [colgados(nc, th, e), leaf()], [CAJON_ESCRITORIO, null]) : leaf(), resto: { sinBase: true, fondo: false, ...ras(e, capas), armado: { fondo: 'sobrepuesto', traseras: 2, niveladoras: 4 } } }
+    return { zoclo: 0, root: nc ? split('col', [colgados(nc, th, e), leaf()], [CAJON_ESCRITORIO, null]) : leaf(), resto: { sinBase: true, fondo: false, ...ras(e, capas), armado: { fondo: 'sobrepuesto', traseras: 2, faldon: 150, niveladoras: 4 } } }
   },
   escritorio_librero: (v, s) => {
     const e = s.opts.esp, W = v.ancho, H = v.alto, Wi = W - 2 * e, nc = int(v.cajones), r = Math.max(1, int(v.repisas)), abajo = 750 - e, arriba = H - 750
@@ -94,13 +92,13 @@ export const MESAS: Familia = {
     }
   },
   mesa_manicure: (v, s) => {
-    const e = s.opts.esp, W = v.ancho, h = v.alto - e, nc = int(v.cajones), w = 350, atras = faldon(W, h, e, 300)
-    // El faldón llega hasta la división. Va sin el zoclo de la cajonera: chocaría con la base si se le pone.
-    return { zoclo: 0, root: nc ? split('col', [leaf(), colgados(nc, 0, e, 80)], [null, w]) : leaf(), resto: { sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1 }, libres: [nc ? { ...atras, w: W - 3 * e - w } : atras] } }
+    const e = s.opts.esp, nc = int(v.cajones), w = 350
+    // Va sin el zoclo de la cajonera: chocaría con la base si se le pone.
+    return { zoclo: 0, root: nc ? split('col', [leaf(), colgados(nc, 0, e, 80)], [null, w]) : leaf(), resto: { sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1, faldon: 300 } } }
   },
   mesa_centro: (v, s) => {
     const e = s.opts.esp, nc = int(v.cajones)
-    return { zoclo: 0, root: split('row', [...(nc ? [lado(nc)] : []), leaf(), leaf()], [...(nc ? [paraCajones(1, 100, e, false, true)] : []), null, 80]), resto: { sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1 } } }
+    return { zoclo: 0, root: split('row', [...(nc ? [lado(nc)] : []), leaf(), leaf()], [...(nc ? [paraCajones(1, 100, e, false, true)] : []), null, 80]), resto: { sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1, faldon: 100 } } }
   },
   consola: (v, s) => {
     const e = s.opts.esp, nc = int(v.cajones), F = nc ? v.frente : 0, rep = Math.min(v.repisa, v.alto - 3 * e - F - 100), conRepisa = rep > 0
@@ -109,7 +107,7 @@ export const MESAS: Familia = {
     return {
       zoclo: 0, root: juntos('row', partes.map((p) => p[0]), partes.map((p) => p[1])),
       resto: {
-        sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1 },
+        sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1, faldon: 120 },
         ...(conRepisa && { libres: [tabla('faldon', 'Faldón de la repisa', 'z', [e, rep - 60, v.fondo - 20 - e], [v.ancho - 2 * e, 60, e], 'D---', { ancla: { x: 'e', y: 'i', z: 'f' } })] }),
       },
     }
@@ -142,7 +140,7 @@ export const MESAS: Familia = {
   mesa_libre: (v, s) => {
     const e = s.opts.esp, L = v.ancho, H = v.alto, D = v.fondo, capas = v.doble ? 2 : 1, h = H - e * capas, Wi = L - 2 * e - 60, r = int(v.repisas), nc = int(v.cajones), fa = Math.min(200, Math.round(H / 3)), hueco = Math.round((h - r * e) / (r + 1))
     // Con cajones, las patas son los costados de una caja abierta: las divisiones cargan las correderas.
-    if (nc) return suelto({ ...ras(e, capas), cuerpos: [caja('patas', 'Patas', [30, 0, 20], [L - 60, h, D - 40], { root: split('row', [lado(nc), espacio(0, r)], [paraCajones(1, 120, e, false, true), null]), sinBase: true, arriba: 'abierto', armado: { fondo: 'sobrepuesto', traseras: 1 } }, { x: 'e', y: 'e', z: 'e' })] })
+    if (nc) return suelto({ ...ras(e, capas), cuerpos: [caja('patas', 'Patas', [30, 0, 20], [L - 60, h, D - 40], { root: split('row', [lado(nc), espacio(0, r)], [paraCajones(1, 120, e, false, true), null]), sinBase: true, arriba: 'abierto', armado: { fondo: 'sobrepuesto', traseras: 1, faldon: fa } }, { x: 'e', y: 'e', z: 'e' })] })
     return suelto({
       ...ras(e, capas),
       libres: [
@@ -198,11 +196,11 @@ export const MESAS_OTRA_MEDIDA: Familia = {
   escritorio_gamer: (v, s) => {
     const e = s.opts.esp, W = v.ancho, H = v.alto, D = v.fondo, nc = int(v.cajones), lm = Math.round((W * 0.6) / 10) * 10, x = (W - lm) / 2
     const cols: [DNode, number | null][] = [...(v.cpu ? [[split('row', [leaf(), leaf()], [null, 80]), 250] as [DNode, number]] : []), [leaf(), null], ...(nc ? [[colgados(nc, 0, e, 80), CAJON_ESCRITORIO] as [DNode, number]] : [])]
-    const design: Pick<Design, 'root'> & Partial<Design> = { root: juntos('col', cols.map((c) => c[0]), cols.map((c) => c[1])), sinBase: true, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1 } }, atras = faldon(W, H - e, e, 300, 'Faldón trasero')
-    if (!v.elevador) return { zoclo: 0, root: design.root, resto: { ...design, fondo: false, libres: [atras] } }
+    const design: Pick<Design, 'root'> & Partial<Design> = { root: juntos('col', cols.map((c) => c[0]), cols.map((c) => c[1])), sinBase: true, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1, faldon: 300 } }
+    if (!v.elevador) return { zoclo: 0, root: design.root, resto: { ...design, fondo: false } }
     return suelto({
       cuerpos: [caja('escritorio', 'Escritorio', [0, 0, 0], [W, H, D], design, { x: 'e', y: 'e', z: 'e' })],
-      libres: [atras, tabla('monitor', 'Repisa de monitor', 'y', [x, H + 100, 100], [lm, e, 230], 'GGGG', { ancla: { x: 'e', y: 'f', z: 'i' } }), tabla('pata_monitor', 'Pata de repisa de monitor', 'x', [x, H, 100], [e, 100, 230], '-DDD', { q: 2, paso: { x: lm - e }, ancla: { x: 'e', y: 'f', z: 'i' } })],
+      libres: [tabla('monitor', 'Repisa de monitor', 'y', [x, H + 100, 100], [lm, e, 230], 'GGGG', { ancla: { x: 'e', y: 'f', z: 'i' } }), tabla('pata_monitor', 'Pata de repisa de monitor', 'x', [x, H, 100], [e, 100, 230], '-DDD', { q: 2, paso: { x: lm - e }, ancla: { x: 'e', y: 'f', z: 'i' } })],
     }, { ancho: W, alto: H + 100 + e, fondo: D })
   },
   escritorio_flotante: (v, s) => {
@@ -218,14 +216,11 @@ export const MESAS_OTRA_MEDIDA: Familia = {
   },
   estacion: (v, s) => {
     const e = s.opts.esp, p = Math.max(1, int(v.puestos)), W = v.ancho * p, H = v.alto, h = H - e, D = v.fondo, filas = <T>(fn: (i: number) => T) => Array.from({ length: p }, (_, i) => fn(i))
-    // El faldón que no sale de una hoja va en una parte por puesto.
-    const k = W - 2 * e > 2440 ? p : 1, x = (i: number) => (i === 0 ? e : i === k ? W - e : v.ancho * i)
     return suelto({
       armado: { fondo: 'sobrepuesto', niveladoras: 2 * (p + 1) },
-      cuerpos: [caja('patas', 'Patas', [0, 0, 0], [W, h, D], { root: juntos('col', filas(() => leaf())), sinBase: true, arriba: 'abierto', armado: { fondo: 'sobrepuesto', traseras: 1 } }, { x: 'e', y: 'e', z: 'e' })],
+      cuerpos: [caja('patas', 'Patas', [0, 0, 0], [W, h, D], { root: juntos('col', filas(() => leaf())), sinBase: true, arriba: 'abierto', armado: { fondo: 'sobrepuesto', traseras: 1, faldon: 300 } }, { x: 'e', y: 'e', z: 'e' })],
       libres: [
         ...filas((i) => tabla(`tablero${i + 1}`, 'Tablero', 'y', [v.ancho * i, h, 0], [v.ancho, e, D], 'GGGG', { ancla: { x: p > 1 ? 'p' : 'e', y: 'f', z: 'e' } })),
-        ...Array.from({ length: k }, (_, i) => tabla(`faldon${i + 1}`, 'Faldón', 'z', [x(i), h - 300, 0], [x(i + 1) - x(i), 180, e], 'D---', { ancla: { x: k > 1 ? 'p' : 'e', y: 'f', z: 'i' } })),
         ...(v.mampara ? filas((i) => tabla(`mampara${i + 1}`, 'Mampara al frente', 'z', [v.ancho * i, H, 0], [v.ancho, 450, e], 'GGGG', { ancla: { x: p > 1 ? 'p' : 'e', y: 'f', z: 'i' } })) : []),
       ],
     }, { ancho: W, alto: H + (v.mampara ? 450 : 0), fondo: D })
@@ -331,7 +326,7 @@ export const NO_MESAS: Record<string, string> = {
 export const MISMA_PIEZA_MESAS: Record<string, string[]> = {
   Tablero: ['Cubierta'], 'Tablero (2 pegados)': ['Cubierta (2 pegadas)'], 'Pata lateral': ['Lateral'], Costado: ['Lateral'], 'División de cajonera': ['División vertical'], 'División de cajones': ['División vertical'], 'Vertical de cajonera': ['División vertical'], 'División del nicho de CPU': ['División vertical'],
   'Repisa de abajo': ['Repisa'], 'Tablero del escritorio': ['Repisa'], 'Piso de cajones': ['Repisa'], 'Base de cajonera': ['Repisa'], 'Base del nicho de CPU': ['Repisa'], 'Lateral de la mesa': ['Lateral'], 'Tablero de la mesa': ['Cubierta'], 'Base de la mesa': ['Base'], 'División de la mesa': ['División vertical'],
-  'Techo y base': ['Base y techo'], 'Lateral de la torre': ['Lateral'], 'Repisa de la torre': ['Repisa'], 'División de la cajonera': ['División vertical'],
+  'Faldón trasero': ['Faldón'], 'Amarre trasero': ['Amarre'], 'Faldón principal': ['Faldón'], 'Techo y base': ['Base y techo'], 'Lateral de la torre': ['Lateral'], 'Repisa de la torre': ['Repisa'], 'División de la cajonera': ['División vertical'],
 }
 
 // ── Lo cotizado por medidas (`armaDiseno` con su `key` «cot_…» y su nombre) ──────────────────────────────────────────────────────────────────
@@ -339,7 +334,7 @@ export const MISMA_PIEZA_MESAS: Record<string, string[]> = {
 export function escritorioMedido(d: DeskSpec, esp = 15): Arma {
   const e = esp, W = Math.round(d.largo * 10), H = Math.round(d.alto * 10), D = Math.round(d.fondo * 10), h = H - e, nc = int(d.cajones), frente = Math.min(177, Math.floor((h - 62 - 2 * e) / Math.max(1, nc)) - 3), retorno = deskReturn(d)
   if (retorno > 0) return enL({ W, H, D, R: D + Math.round(retorno * 10), e, faldon: 350, nc, frente, pata: D })
-  return { zoclo: 0, root: nc ? split('col', [leaf(), colgados(nc, frente, e)], [null, CAJON_ESCRITORIO]) : leaf(), resto: { sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1 }, libres: [{ ...faldon(W, h, e, 350, 'Faldón trasero'), w: nc ? W - 3 * e - CAJON_ESCRITORIO : W - 2 * e }] }, mide: { ancho: W, alto: H, fondo: D } }
+  return { zoclo: 0, root: nc ? split('col', [leaf(), colgados(nc, frente, e)], [null, CAJON_ESCRITORIO]) : leaf(), resto: { sinBase: true, fondo: false, ...ras(e), armado: { fondo: 'sobrepuesto', traseras: 1, faldon: 350 } }, mide: { ancho: W, alto: H, fondo: D } }
 }
 /** La base de cama por medidas: solo la sencilla de melamina, con cajones por un lado o sin ellos. Va a lo largo, con los cajones al frente y la cabecera a la izquierda. */
 export function baseCamaMedida(s: NidoSpec, esp = 15): Arma | { no: string } {

@@ -321,7 +321,7 @@ function vanityBox(v: Record<string, number>, o: BaseOpts, zoclo: number): Built
 export const TEMPLATES: Template[] = [
   {
     key: DESIGN_KEY, name: 'Diseño libre', group: 'Personalizados', fondo: 'sobrepuesto', piso: true,
-    fields: [{ k: 'ancho', label: 'Ancho (mm)', def: 1800, min: 200, max: 6000 }, { k: 'alto', label: 'Alto (mm)', def: 2400, min: 200, max: 3000 }, { k: 'fondo', label: 'Fondo (mm)', def: 600, min: 100, max: 1200 }],
+    fields: [{ k: 'ancho', label: 'Ancho (mm)', def: 1800, min: 150, max: 6000 }, { k: 'alto', label: 'Alto (mm)', def: 2400, min: 100, max: 3000 }, { k: 'fondo', label: 'Fondo (mm)', def: 600, min: 100, max: 1200 }],
     tips: ['Se arma en Más → Diseñar mueble en 3D.'],
     dims: (v) => [v.ancho, v.alto, v.fondo],
     build: (v, o) => designBuild(DEFAULT_DESIGN, v, o),
@@ -3164,7 +3164,7 @@ export function closetDe(s: BaseState): Closet | undefined {
     if (!CLOSET_POR_METRO.includes(key)) return undefined
     const L = acomodoDe(s), de = (part: string) => L.boxes.filter((b) => b.ref?.part === part)
     return {
-      ancho: s.values.ancho, alto: s.values.alto, fondo: s.values.fondo, sinFondo: !s.design!.fondo, puertas: L.puertas, corrediza: de('puerta').some((b) => b.corre != null), cajones: L.cajones,
+      ancho: s.values.ancho, alto: s.values.alto, fondo: s.values.fondo, sinFondo: !s.design!.fondo, puertas: de('puerta').length, corrediza: de('puerta').some((b) => b.corre != null), cajones: L.cajones,
       // En las torres y el ropero las repisas ya van en el metro; en el corredizo cuentan las que pasan de lo normal.
       repisas: key === 'closet_corredizo' || key === 'cot_closet' ? de('repisa').length : 0, tubos: de('tubo').length,
     }

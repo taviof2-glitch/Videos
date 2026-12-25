@@ -1334,7 +1334,7 @@ export function assemblySteps(d: ShopData): AssemblyStep[] {
   const steps: AssemblyStep[] = []
   const add = (title: string, text: string, pieces: string[] = [], hardware: string[] = [], always = false) => { if (always || pieces.length || hardware.length) steps.push({ title, text, pieces, hardware }) }
   const pares = Object.entries(d.hw.corr)
-  const box = [...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero)/i)]
+  const box = [...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero|Trasera|Fald[oó]n)/i)]
   const zoclo = group(/^(Zoclo|Pata)/i), otros = d.apoyo?.otros ?? [], niveladoras = d.apoyo ? d.apoyo.niveladoras : d.hw.pata
   const apoyos = otros.map((a) => `${a.n} ${apoyoNombre(a).toLowerCase()}`)
   // Las palomitas van por número de paso: un mueble de antes (sin el alto de sus patas) no gana un paso, su apoyo va con la caja.
