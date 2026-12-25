@@ -28,6 +28,10 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
 .d3-escena .chip { flex: 1 0 auto; justify-content: center; }
 .d3-escena .design-3d { aspect-ratio: auto; height: var(--d3-alto); }
 .d3-hueco { cursor: pointer; }
+/* Llevar una pieza con el dedo: el teléfono no abre su menú ni selecciona nada, y el letrero no queda abajo del dedo. */
+.d3-escena .design-3d { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.hud-largo { white-space: normal; width: max-content; max-width: calc(100% - var(--sp-4)); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); text-align: center; line-height: 1.25; border-radius: var(--r-lg); }
+.hud-abajo > .hud-3d { top: auto; bottom: .6rem; }
 .pz-campo { display: grid; gap: var(--sp-1); min-width: 0; }
 .pz-campo > label > select { display: block; width: 100%; margin-top: var(--sp-1); }
 .pz-tit { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 1.5rem; font-weight: 600; font-size: var(--fs-md); }

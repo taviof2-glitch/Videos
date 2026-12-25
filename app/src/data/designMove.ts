@@ -1,7 +1,7 @@
 // Tomar algo del mueble y soltarlo en otro lado: un cajón o todos, las puertas, una repisa, un tubo, lo que lleva un espacio, una columna o un
 // nivel, una pieza suelta. Puro: cada lugar trae el mueble como quedaría, ya probado con `acomodoDe`; lo que no cabe no se ofrece y dice por
 // qué. Las medidas van en mm y en las coordenadas del acomodo (con patas).
-import { acomodoDe, type BaseState } from './bases'
+import { acomodoDe, altosDe, type BaseState } from './bases'
 import { ALTO_TUBO, alturasRepisa, alturasTubo, ESPACIO_MIN, findNode, gruesoRepisa, internos, leaf, parentOf, puertasDe, seEnciman, split, tubosDe, type Box, type BoxRef, type Design, type DesignLayout, type DNode, type Leaf, type Region, type Split } from './design'
 import { alDia, type Holgura } from './designEdit'
 
@@ -470,5 +470,40 @@ export function tomasDe(base: BaseState, x: { ref: BoxRef } | { id: string; cuer
     if (p) { if (!(p.maletero && p.parts[0].id === cur)) out.push({ t: { t: 'parte', id: cur, ...c }, label: p.dir === 'col' ? 'Toda la columna' : 'Todo el nivel' }); cur = p.id } else cur = dueno(raiz(b, cuerpo)!, cur)
   }
   if (cuerpo) out.push({ t: { t: 'cuerpo', id: cuerpo }, label: `Toda ${alDia(base).cuerpos?.find((q) => q.id === cuerpo)?.n ?? 'la caja'}` })
+  return out
+}
+/** Las cajas de lo que se tomó: lo que se levanta y se ve seguir al dedo. */
+export function cajasDe(base: BaseState, t: Toma, L: DesignLayout): Box[] {
+  const n = t.t === 'espacio' || t.t === 'parte' ? nodo(bosque(alDia(base)), t.cuerpo, t.id) : undefined
+  return L.boxes.filter((b) => (n ? b.ref?.cuerpo === (t as { cuerpo?: string }).cuerpo && !!b.ref?.node && !!findNode(n, b.ref.node) : suya(b, t)))
+}
+
+/** Qué pasó de un lado a otro, en palabras: «Cajón: pasó de la columna 1 a la columna 3». Compara los dos muebles, así lo que se regresa no cuenta. */
+export function movidos(antes: BaseState, ahora: BaseState, holg?: Holgura): string[] {
+  if (!antes.design || !ahora.design) return []
+  const cfg = typeof holg === 'number' ? { holgCajon: holg } : holg, cols = (r?: DNode): number => (r?.kind === 'split' ? (r.dir === 'col' ? r.parts.length : 1) : r?.dentro ? cols(r.dentro) : 1)
+  const [a, b] = [antes, ahora].map((s) => {
+    const d = alDia(s), bs = bosque(d), L = acomodoDe(s, cfg), tapados = new Set(L.adentro.map((r) => `${r.cuerpo} ${r.id}`)), suyos = new Set(bs.flatMap((r) => hechos(r.root)))
+    const lista = L.boxes.flatMap((x) => {
+      const r = x.ref!, root = raiz(bs, r.cuerpo), que = r.part === 'repisa_fija' ? (suyos.has(r.node!) ? undefined : 'repisa') : r.part
+      if (!root || !r.node || !['cajon', 'puerta', 'repisa', 'tubo'].includes(que ?? '')) return []
+      let q = root
+      while (q.kind === 'leaf' && q.dentro) q = q.dentro
+      const i = q.kind === 'split' && q.dir === 'col' ? q.parts.findIndex((p) => findNode(p, r.node!)) : -1, caja = r.cuerpo ? d.cuerpos!.find((c) => c.id === r.cuerpo)?.n ?? 'otra caja' : ''
+      return [{ que: que!, y: x.y, donde: [i >= 0 && `la columna ${i + 1}`, caja && `${i >= 0 ? 'de ' : ''}${caja}`].filter(Boolean).join(' ') || 'la caja principal', tapado: tapados.has(`${r.cuerpo} ${r.node}`) }]
+    })
+    return { d, lista, cols: JSON.stringify(bs.map((r) => [r.cuerpo, cols(r.root)])), mide: JSON.stringify([s.values, altosDe(s).total]) }
+  }), out: string[] = []
+  // Con otras columnas los números ya no dicen lo mismo: de eso avisan las piezas que cambian.
+  if (a.cols === b.cols) for (const [que, uno, varios] of [['cajon', 'Cajón', 'cajones'], ['puerta', 'Puerta', 'puertas'], ['repisa', 'Repisa', 'repisas'], ['tubo', 'Tubo', 'tubos']] as const) {
+    const n = (l: typeof a.lista) => l.filter((x) => x.que === que).reduce((m, x) => { const k = `${x.donde}${x.tapado ? ', atrás de la puerta' : ''}`; return m.set(k, (m.get(k) ?? 0) + 1) }, new Map<string, number>()), p = n(a.lista), q = n(b.lista)
+    const dif = (x: Map<string, number>, y: Map<string, number>) => [...x].map(([k, c]) => ({ k, n: c - (y.get(k) ?? 0) })).filter((z) => z.n > 0), salen = dif(p, q), llegan = dif(q, p), suma = (l: { n: number }[]) => l.reduce((t, x) => t + x.n, 0)
+    if (suma(salen) !== suma(llegan)) continue
+    for (const l of llegan) for (const s of salen) { const c = Math.min(l.n, s.n); if (!c) continue; l.n -= c; s.n -= c; out.push(`${c > 1 ? `${c} ${varios}: pasaron` : `${uno}: pasó`} de ${s.k} a ${l.k}`) }
+  }
+  // Lo mismo en la misma columna, pero en otro orden de arriba hacia abajo.
+  const orden = (l: typeof a.lista) => { const m = new Map<string, string[]>(); for (const x of [...l].filter((y) => !y.tapado && y.que !== 'puerta').sort((x, y) => y.y - x.y)) { const o = m.get(x.donde) ?? []; if (o[o.length - 1] !== x.que) o.push(x.que); m.set(x.donde, o) } return m }, veces = (l: typeof a.lista, d: string) => l.filter((x) => x.donde === d).map((x) => x.que).sort().join()
+  if (a.cols === b.cols && a.mide === b.mide) for (const [d, o] of orden(a.lista)) if (veces(a.lista, d) === veces(b.lista, d) && o.join() !== orden(b.lista).get(d)?.join()) out.push(`Cambió el orden de lo que lleva ${d}`)
+  if (a.mide === b.mide) for (const [x, y] of [[a.d.cuerpos, b.d.cuerpos], [a.d.libres, b.d.libres]] as const) for (const c of x ?? []) { const z = y?.find((w) => w.id === c.id); if (z && [c.x - z.x, c.y - z.y, c.z - z.z].some((v) => Math.abs(v) >= 5)) out.push(`${c.n ?? 'Una pieza suelta'}: cambió de lugar`) }
   return out
 }

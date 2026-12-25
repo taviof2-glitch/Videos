@@ -6,6 +6,7 @@ import { sellarBase, sinTvBase } from './carpentry'
 import { crearGuardado } from './crear3D'
 import { db } from './db'
 import { conRuedas, DESIGN_KEY, jaladeraDe } from './design'
+import { movidos } from './designMove'
 import { firmaMuebles, stamped } from './edits'
 import { mutateJob } from './jobs'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, modDoors, modDrawers, modHeight, modulesOf, walls, type KitchenState, type KModule } from './kitchen'
@@ -194,6 +195,8 @@ export type VistaPrevia = {
   suyos?: string[]
   /** Qué medidas del mueble completo movió: «Ancho: 130 cm (antes 150)». */
   mide: string[]
+  /** Qué cambió de lugar: «Cajón: pasó de la columna 1 a la columna 3». */
+  movio?: string[]
   /** El total de hoy y el que quedaría al guardar (con IVA). Con el precio ya acordado son iguales. */
   antesCents: number; ahoraCents: number
   /** Por qué el precio no se mueve. */
@@ -234,8 +237,8 @@ export function cambiaDeMedida(antes: BaseState, ahora: BaseState): string[] {
   return ([['Ancho', a.W, b.W], ['Alto', a.total, b.total], ['Fondo', a.D, b.D]] as const).flatMap(([n, x, y]) => (x === y ? [] : [`${n}: ${cmTexto(y)} cm (antes ${cmTexto(x)})`]))
 }
 
-/** Cómo se anota el cambio en la obra, que es lo que el cliente acepta: primero las medidas y, si no cambian, las piezas. */
-export const textoCambio = (nombre: string, v: Pick<VistaPrevia, 'mide' | 'cambios' | 'suyos'>): string => `${nombre}: ${v.mide.join('. ') || (v.suyos ?? v.cambios)[0] || 'cambio en el mueble'}`
+/** Cómo se anota el cambio en la obra, que es lo que el cliente acepta: primero las medidas; si no cambian, lo que pasó de un lado a otro y luego las piezas. */
+export const textoCambio = (nombre: string, v: Pick<VistaPrevia, 'mide' | 'movio' | 'cambios' | 'suyos'>): string => `${nombre}: ${v.mide.join('. ') || v.movio?.join('. ') || (v.suyos ?? v.cambios)[0] || 'cambio en el mueble'}`
 
 /** Las notas del mueble que hay que leer antes de guardar y, aparte, los consejos del taller. Lo que dicen dos se dice una vez. */
 export function separaNotas(notas: string[]): { avisos: string[]; normas: string[] } {
@@ -255,6 +258,8 @@ export async function vistaPrevia(q: Quote, business: Business, slot: Slot, nuev
   // Contra el mueble recién pasado a piezas, sin moverle nada: así lo que él cambió no se revuelve con lo que cambia por pasarlo.
   const k = quoterSettings(business), d = !creado && viejo.key !== DESIGN_KEY && base.key === DESIGN_KEY ? toDesign(viejo, k.cfg) : undefined, pasado = d && !('no' in d) ? conSuSello(viejo, d.base) : creado && viejo
   out.mide = cambiaDeMedida(pasado ?? viejo, base)
+  const movio = movidos(pasado ?? viejo, base, k.cfg)
+  if (movio.length) out.movio = movio
   const mal = problema(base, k)
   if (mal) return { ...out, error: mal }
   try {

@@ -28,8 +28,8 @@ const ficha = (x) => ({ text: 'Listo, lo armé.', action: { type: 'cotizar_muebl
 const cambia = (campo, valor) => ficha({ accion: 'cambiar', cambios: [{ mueble: 0, campo, op: 'poner', valor, unidad: 'sin_unidad' }] })
 const foto = (key, values = {}, client) => ({ key, values, explanation: 'Se ve en la foto.', assumptions: [], confidence: 'alta', ...(client && { client }) })
 
-async function session() {
-  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block' })
+async function session(mas = {}) {
+  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, serviceWorkers: 'block', ...mas })
   const p = await context.newPage()
   p.setDefaultTimeout(8000)
   const S = { ans: undefined, furn: undefined, reqs: [], wait: 0, errs: [] }
@@ -90,7 +90,7 @@ async function session() {
 }
 const quotes = (h) => h.p.evaluate(async () => { const l = await indexedDB.databases(); const db = await new Promise((r) => { const q = indexedDB.open(l[0].name); q.onsuccess = () => r(q.result) }); return new Promise((r) => { const q = db.transaction('quote').objectStore('quote').getAll(); q.onsuccess = () => r(q.result) }) })
 const solo = process.argv.slice(3)
-const run = async (id, fn) => { if (solo.length && !solo.includes(id)) return; const h = await session(); try { await fn(h) } catch (e) { rec(id, false, String(e.message).split('\n').slice(0, 3).join(' ')); if (shots) await h.p.screenshot({ path: `${shots}/error-${id}.png` }) } await h.close(id) }
+const run = async (id, fn, mas) => { if (solo.length && !solo.includes(id)) return; const h = await session(mas); try { await fn(h) } catch (e) { rec(id, false, String(e.message).split('\n').slice(0, 3).join(' ')); if (shots) await h.p.screenshot({ path: `${shots}/error-${id}.png` }) } await h.close(id) }
 
 await run('1-texto', async (h) => {
   await h.ask('cotiza un buró de 50 para Lupita', { ...ficha({ muebles: [mueble('buro', dato('ancho', 50))], cliente: { nombre: 'Lupita' } }), precio: 1 })
@@ -811,6 +811,90 @@ await run('24-crear', async (h) => {
   rec('24 crear: queda en piezas y al mismo precio por metro', (await h.form())?.base?.key === 'disenador' && (await h.price()) === antes, `${antes} → ${await h.price()} · ${await h.tira()}`); await h.shot('24-crear-listo')
   await al3D(h); await h.shot('24-crear-3d')
 })
+// Llevar piezas con el dedo (toques de verdad) y por nombre.
+const dedo = async (h) => {
+  const { p } = h, cdp = await p.context().newCDPSession(p), manda = (type, ...ps) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: ps.map(([x, y], id) => ({ x, y, id })) })
+  const lienzo = () => p.locator('.d3-escena canvas').boundingBox(), hud = async () => ((await p.locator('.hud-3d').count()) ? p.locator('.hud-3d').innerText() : ''), en = async (fx, fy) => { const b = await lienzo(); return [b.x + b.width * fx, b.y + b.height * fy] }
+  let ya
+  const d = {
+    hud, manda, en,
+    baja: async (fx, fy, ms = 420) => { ya = await en(fx, fy); await manda('touchStart', ya); await p.waitForTimeout(ms) },
+    va: async (fx, fy, pasos = 4) => { const [x, y] = await en(fx, fy), [x0, y0] = ya; for (let i = 1; i <= pasos; i++) await manda('touchMove', [x0 + ((x - x0) * i) / pasos, y0 + ((y - y0) * i) / pasos]); ya = [x, y]; await p.waitForTimeout(70) },
+    suelta: async () => { await manda('touchEnd'); await p.waitForTimeout(700) },
+    segundo: async () => { await manda('touchStart', ya, [ya[0] + 60, ya[1] + 40]); await p.waitForTimeout(300); await manda('touchEnd'); await p.waitForTimeout(400) },
+    /** Deja presionado por el mueble hasta levantar lo que se busca. */
+    toma: async (re, xs = [0.2, 0.9], ys = [0.15, 0.9]) => { for (let y = ys[1]; y > ys[0]; y -= 0.06) for (let x = xs[0]; x < xs[1]; x += 0.07) { await d.baja(x, y); for (let i = 0; i < 6 && !(await hud()); i++) await p.waitForTimeout(60); if (re.test(await hud())) return [x, y]; await manda('touchCancel'); await p.waitForTimeout(60) } throw new Error(`no se levantó ${re}`) },
+    /** Lleva lo levantado hasta que el letrero diga ese lugar. */
+    hasta: async (re, xs = [0.1, 0.95], ys = [0.08, 0.92]) => { for (let y = ys[0]; y < ys[1]; y += 0.06) for (let x = xs[0]; x < xs[1]; x += 0.06) { await d.va(x, y); if (re.test(await hud())) return hud() } throw new Error(`no hay lugar ${re}`) },
+  }
+  return d
+}
+const modelo = async ({ p }, n) => { await p.locator('.mod-card', { hasText: n }).first().click(); await p.waitForTimeout(900); await p.evaluate(() => scrollTo(0, 0)); await p.waitForTimeout(500) }
+const TACTIL = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+const cols = (d) => (d.design.root.kind === 'split' && d.design.root.dir === 'col' ? d.design.root.parts : [d.design.root]).map((c) => hojas(c).flatMap((x) => [x, ...(x.dentro ? hojas(x.dentro) : [])]).map((x) => `${x.fill}${x.fill === 'cajones' || x.fill === 'repisas' ? x.n : ''}`).join('+')).join(' | ')
+await run('25-llevar', async (h) => {
+  const { p } = h, e = ed(h), d = await dedo(h), ve = async () => cols(await e.diseno())
+  await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500)
+  rec('25 la pista sale una vez', /Deja presionada/.test(await d.hud()), await d.hud()); await h.shot('25-pista')
+  await modelo(h, 'Closet con cajonera')
+  const c0 = await ve(), precio = async () => cents(await p.getByRole('status', { name: 'Precio' }).innerText()), p0 = await precio(), crudo = JSON.stringify((await e.diseno()).design)
+  await d.toma(/Este cajón/); rec('25 al dejar presionado se levanta el cajón y ya no sale la pista', /Este cajón/.test(await d.hud()), await d.hud()); await h.shot('25-levanta')
+  const l = await d.hasta(/caj.*columna 3|(Abajo|Todo).*columna 3/i); await h.shot('25-lleva'); rec('25 mientras se lleva no cambia nada', (await ve()) === c0, l)
+  await d.suelta(); const c1 = await ve(); rec('25 el cajón pasó a otra columna', c1 !== c0 && c1.split(' | ')[2] !== c0.split(' | ')[2], `${c0} → ${c1} · ${l}`); await h.shot('25-suelta'); await p.waitForTimeout(400)
+  rec('25 queda elegido', /ajón/.test(await e.hoja() ?? ''), await e.hoja())
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300)
+  rec('25 un solo «Deshacer» lo regresa, con su precio', JSON.stringify((await e.diseno()).design) === crudo && (await precio()) === p0, `${p0} / ${await precio()}`)
+  if (await p.locator('.pz-hoja').count()) await p.getByRole('button', { name: 'Listo' }).click()
+  await d.toma(/Este cajón/); await d.va(0.02, 0.02); const fuera = await d.hud(); await h.shot('25-fuera'); await d.suelta(); rec('25 soltar fuera no cambia nada', JSON.stringify((await e.diseno()).design) === crudo, fuera)
+  const [x, y] = await d.toma(/Este cajón/); await d.hasta(/columna 3/); await d.segundo(); rec('25 otro dedo lo cancela', JSON.stringify((await e.diseno()).design) === crudo && !(await d.hud()), await d.hud())
+  await d.baja(x, y); await d.hasta(/columna 3/); await p.keyboard.press('Escape'); await p.waitForTimeout(300); await d.suelta(); rec('25 Escape lo cancela', JSON.stringify((await e.diseno()).design) === crudo)
+  // Rápido, sin dejar presionado, sigue girando la vista.
+  const foto = () => p.locator('.d3-escena canvas').screenshot().then((b) => b.toString('base64')), f0 = await foto(); await d.baja(x, y, 20); await d.va(x + 0.25, y); const h1 = await d.hud(); await d.suelta(); rec('25 mover rápido gira y no levanta nada', !h1 && (await foto()) !== f0 && JSON.stringify((await e.diseno()).design) === crudo); await h.shot('25-gira')
+  await p.getByRole('button', { name: 'Centrar el mueble' }).click(); await p.waitForTimeout(600)
+  // El cajón elegido: rápido cambia su alto; presionado, se lleva.
+  const cx = 0.47, cy = 0.7
+  await d.baja(cx, cy, 60); await d.suelta(); await p.waitForTimeout(500); rec('25 un toque corto lo elige', /ajón/.test(await e.hoja() ?? ''), await e.hoja())
+  await p.waitForTimeout(3000) // sin tarjeta de video la escena tarda en quedarse quieta y un jalón rápido llegaría tarde
+  await d.baja(cx, cy, 20); await d.va(cx, cy - 0.12, 2); const alto = await d.hud(); await d.suelta(); rec('25 elegido, jalarlo rápido cambia su alto', /Cajón de/.test(alto) && JSON.stringify((await e.diseno()).design) !== crudo && (await ve()) === c0, alto)
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300)
+  // Por nombre, sin gesto.
+  await e.pieza('Cajón'); await p.getByRole('button', { name: 'Mover a otro lado' }).click(); await p.waitForTimeout(300); await h.shot('25-mover'); rec('25 la lista se alcanza con el dedo', !(await e.chicos()), await e.chicos())
+  await p.locator('.pz-hoja .pz-lista button').filter({ hasText: 'columna 3' }).first().click(); await p.waitForTimeout(700); rec('25 con el botón también se mueve', (await ve()).split(' | ')[2] !== c0.split(' | ')[2], await ve()); await h.shot('25-movido')
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300)
+  await e.pieza('Cajón'); await p.locator('.pz-hoja').getByRole('button', { name: /^Mover los \d cajones/ }).click(); await p.waitForTimeout(300); await h.shot('25-grupo')
+  await p.locator('.pz-hoja .pz-lista button').filter({ hasText: 'columna 3' }).first().click(); await p.waitForTimeout(700); rec('25 se mueven todos los cajones', /cajones/.test((await ve()).split(' | ')[2]), await ve())
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300); if (await p.locator('.pz-hoja').count()) await p.getByRole('button', { name: 'Listo' }).click()
+  // Una repisa.
+  await d.toma(/Esta repisa/); const lr = await d.hasta(/^(?!Queda|Aquí estaba).*columna/); await h.shot('25-repisa'); await d.suelta(); rec('25 la repisa se lleva', JSON.stringify((await e.diseno()).design) !== crudo, `${lr} · ${await ve()}`)
+}, TACTIL)
+await run('25-puertas', async (h) => {
+  const { p } = h, e = ed(h), d = await dedo(h), ve = async () => cols(await e.diseno())
+  await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200)
+  await modelo(h, 'Mueble de TV'); const c0 = await ve()
+  await d.toma(/Las? puertas?/); const l = await d.hasta(/Tapar|Cambiar/); await h.shot('25-puerta'); await d.suelta(); rec('25 la puerta se lleva a tapar otro espacio', (await ve()) !== c0, `${l} · ${c0} → ${await ve()}`); await h.shot('25-puerta-puesta')
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300); if (await p.locator('.pz-hoja').count()) await p.getByRole('button', { name: 'Listo' }).click()
+  // Un cajón, atrás de las puertas: se abren mientras se lleva y quedan abiertas para verlo.
+  await d.toma(/Este cajón|Esta repisa|Este tubo/); const li = await d.hasta(/atrás de la puerta/); await h.shot('25-adentro'); await d.suelta(); await h.shot('25-adentro-puesto')
+  rec('25 cabe atrás de las puertas y quedan abiertas', (await ve()) !== c0 && (await p.getByRole('button', { name: 'Cerrar puertas y cajones' }).count()) === 1, `${li} · ${await ve()}`)
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300)
+  // La columna completa: se escoge en la hoja y se arrastra o se toca su lugar verde.
+  await e.pieza('Puerta'); await p.getByRole('button', { name: 'Mover a otro lado' }).click(); await p.getByRole('button', { name: 'Toda la columna' }).click(); await p.waitForTimeout(300); await h.shot('25-columna')
+  await d.toma(/^Suelta en/, [0.24, 0.3], [0.5, 0.75]); const lc = await d.hasta(/^Lugar \d/); await h.shot('25-columna-lleva'); await d.suelta(); rec('25 la columna cambia de lugar', (await ve()) !== c0 && (await ve()).split(' | ').sort().join() === c0.split(' | ').sort().join(), `${lc} · ${c0} → ${await ve()}`)
+}, TACTIL)
+await run('25-cotizacion', async (h) => {
+  const { p } = h, e = ed(h), d = await dedo(h)
+  await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200)
+  await modelo(h, 'Closet con cajonera'); await p.getByLabel('Cliente').fill('Lupita'); await p.getByRole('button', { name: 'Guardar directo como cotización' }).click(); await p.waitForTimeout(2500)
+  const q0 = (await quotes(h)).at(-1), esta = async () => (await quotes(h)).find((x) => x.id === q0.id)
+  await p.goto(`${BASE}/disenar?q=${q0.id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500)
+  await d.toma(/Este cajón/); const l = await d.hasta(/columna 3/); await d.suelta(); await p.waitForTimeout(900); rec('25 de una cotización: se lleva y no escribe nada', JSON.stringify(await esta()) === JSON.stringify(q0) && /Antes \$|Precio/.test(await e.barra()), `${l} · ${await e.barra()}`)
+  await p.getByRole('button', { name: 'Listo' }).click(); await p.waitForTimeout(300)
+  await p.locator('.d3-barra').getByRole('button', { name: 'Guardar' }).click(); await p.waitForTimeout(500); const t = await p.locator('.d3-revisar').innerText(); rec('25 al guardar dice qué pasó de un lado a otro', /Cajón: pasó de la columna \d a la columna 3/.test(t), t.replace(/\s+/g, ' ').slice(0, 220)); await h.shot('25-revisar')
+  const vale = cents(await p.locator('.d3-revisar .d3-precios strong').nth(1).innerText()); await p.getByRole('button', { name: 'Guardar el cambio' }).click(); await p.waitForTimeout(2200)
+  const q1 = await esta(); rec('25 guardada con el precio que dijo', q1.totalCents === vale && cols(q1.quoter.base) !== cols(q0.quoter.base), `${vale} / ${q1.totalCents} · ${cols(q1.quoter.base)}`)
+  await p.goto(`${BASE}/disenar?q=${q0.id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500); await h.shot('25-reabierta')
+  await d.toma(/Este cajón/); await d.hasta(/columna 1/); await d.suelta(); const quien = await e.hoja(); await p.getByRole('button', { name: 'Listo' }).click(); await p.waitForTimeout(300); rec('25 guardada y vuelta a abrir: se sigue llevando', (await p.locator('.d3-barra').getByRole('button', { name: 'Guardar' }).isEnabled()) && /ajón/.test(quien ?? ''), quien)
+}, TACTIL)
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })
   const t = await h.p.locator('main').innerText()
