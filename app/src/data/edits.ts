@@ -1,12 +1,26 @@
 // Cuál teléfono trae el último precio. Una cotización (o venta) se sube completa: mover la etapa de la obra en un teléfono
 // atrasado regresaría el precio que cambió el otro. Cada cambio de precio, cliente o artículos deja una marca (`edits`), y
 // así se sabe si la copia de allá ya incluye lo de aquí.
+import { stableKey } from './stableKey'
 import { invoiceLocked } from './transactions'
-import type { Quote, SaleInvoice, Transaction } from './types'
+import type { Quote, QuoterSnapshot, SaleInvoice, Transaction } from './types'
 
 const MAX = 40
 /** La lista de marcas con una nueva al final. */
 export const stamped = (edits: string[] | undefined): string[] => [...(edits ?? []), crypto.randomUUID().slice(0, 8)].slice(-MAX)
+
+/**
+ * Huella corta de los muebles de una cotización, para saber si su 3D sigue siendo de ellos. No cuentan el precio, el cliente
+ * ni si usa las piezas corregidas, y sale igual aunque la nube cambie el orden de las llaves.
+ */
+export function firmaMuebles(s: QuoterSnapshot | undefined): string {
+  const sinTv = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v: unknown) => (k === 'tv' ? undefined : v)) ?? 'null') as unknown
+  const de = (f: { base?: unknown; med?: unknown; parts?: { base?: unknown }[] }) => [f.base, f.med, f.parts?.map((p) => p.base)]
+  const t = stableKey(sinTv(s ? [de(s), s.cut?.more, s.lines?.map((l) => de(l.form))] : null))
+  let a = 0x811c9dc5, b = 0x9e3779b1
+  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519) ^ (b >>> 15) }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36)
+}
 
 /** Lo que cambia junto con una marca. Lo demás (la obra, fotos, avisos) sigue siendo de cada teléfono. */
 const QUOTE_FIELDS = ['title', 'contactId', 'validUntil', 'taxRate', 'discountCents', 'subtotalCents', 'taxCents', 'totalCents', 'advanceCents', 'payBy', 'notes', 'noSketch', 'quoter', 'house', 'houseInfo', 'chosenOption', 'optionApplied', 'optionBase', 'edits'] as const satisfies (keyof Quote)[]
