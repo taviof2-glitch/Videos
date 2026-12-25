@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { passToJob } from './accept'
+import { acceptQuote, passToJob } from './accept'
 import { calcBaseOnce, defaultOpts, defaultValues, templateOf, type BaseState } from './bases'
 import { createBusiness } from './business'
 import { nuevo } from './carpentry'
@@ -11,10 +11,13 @@ import { cambiarMueble, huellaMueble, leerMueble, MuebleCambiado, mueblesDe, vis
 import { DEFAULT_KITCHEN, kitchenTitle } from './kitchen'
 import { listJobs, mutateJob, setJobStage, startJob } from './jobs'
 import { convertQuote, getQuoteItems } from './quotes'
-import { conId, DEFAULT_CONFIG as cfg, DEFAULT_FORM, lineOf, quoterSettings, saveQuoterQuote, type QuoterForm } from './quoter'
+import { conId, DEFAULT_CONFIG as cfg, DEFAULT_FORM, displayName, lineOf, quoterSettings, saveQuoterQuote, type QuoterForm } from './quoter'
+import { quoteItems } from './materialNeeds'
+import { materialCount } from './standards'
+import { toDesign } from './toDesign'
 import type { Business, JobStage, Quote } from './types'
 import { attachView, makeView, vistaAtrasada } from './view3d'
-import { cutPlan, hasMarks, hojasEmpezadas, obraAvisos, saveJobPieces, setPieceStates, shopData } from './workshop'
+import { cambiosDe, cutPlan, guardaPiezas, hasMarks, hojasEmpezadas, obraAvisos, saveJobPieces, setPieceStates, shopData, toggleAssemblyStep, usarPiezas } from './workshop'
 
 let biz: Business
 beforeEach(async () => {
@@ -311,5 +314,129 @@ describe('el 3D guardado', () => {
     expect(r.q.view3d).toMatchObject({ W: 1800, token: 'link' })
     expect(vistaAtrasada(r.q)).toBe(true)
     expect(r.pv.avisos.join()).toMatch(/puede estar atrasado/)
+  })
+})
+
+describe('un mueble editado en 3D entra al taller', () => {
+  const a3D = (key: string, v: Record<string, number> = {}): BaseState => { const r = toDesign(st(key, v)); if ('no' in r) throw new Error(r.no); return r.base }
+  const piedra = (b: BaseState): BaseState => ({ ...b, design: { ...b.design!, cubierta: { mat: 'piedra', esp: 20, vuelo: { f: 20, i: 0, d: 0 } } } })
+  const sinPiezas = (id: string) => mutateJob(id, ({ pieces: _p, piecesAuto: _a, herrajes: _h, piezasDe: _d, ...j }) => j)
+
+  it('la obra nace con sus piezas guardadas por los tres caminos; una del catálogo, no', async () => {
+    const pasos: ((id: string) => Promise<unknown>)[] = [(id) => startJob(id), (id) => passToJob(id), async (id) => acceptQuote(id, { paidCents: (await lee(id)).totalCents, method: 'cash' })]
+    for (const pasa of pasos) {
+      const q = await cotiza(a3D('buro')), esperadas = shopData(q, biz).pieces
+      await pasa(q.id)
+      const { job } = await lee(q.id)
+      expect(job!.pieces).toEqual(esperadas)
+      expect(job).toMatchObject({ piecesAuto: true, stage: 'anticipo' })
+      expect(job!.herrajes && job!.piezasDe).toBeTruthy()
+      expect(obraAvisos(shopData(await lee(q.id), biz), await lee(q.id), biz, job)).toEqual({})
+      const c = await cotiza(st('buro'))
+      await pasa(c.id)
+      expect((await lee(c.id)).job!.pieces).toBeUndefined()
+    }
+  })
+  it('también si el 3D va en un producto de la lista, o la obra sale de su venta', async () => {
+    const k = quoterSettings(biz), q = await cotiza(st('buro'), { lines: [conId(lineOf(k.cfg, k.types, form(a3D('comoda')), k.mats, k.over))] })
+    const { sale } = await convertQuote(q.id, { credit: true })
+    await startJob(sale.id)
+    expect((await lee(q.id)).job!.pieces).toEqual(shopData(q, biz).pieces)
+  })
+  it('sin empezar, sigue a la cotización desde el 3D y desde el Cotizador; con piezas corregidas o cortadas, avisa', async () => {
+    const q = await cotiza(a3D('comoda'))
+    await startJob(q.id)
+    await edita(q.id, 'main', (b) => ancho(b, 1300))
+    expect((await lee(q.id)).job!.pieces).toEqual(shopData({ ...(await lee(q.id)), job: undefined }, biz).pieces)
+    const guarda = async (mm: number) => { const b = ancho((await lee(q.id)).quoter!.base!, mm); return saveQuoterQuote(biz, form(b), { ...extra, quoteId: q.id }) }
+    const r = await guarda(1000)
+    expect(r.job!.pieces).toEqual(shopData({ ...r, job: undefined }, biz).pieces)
+    expect((await ve()).av).toEqual({})
+    // De regreso al del catálogo ya no hace falta guardarlas.
+    const v = await saveQuoterQuote(biz, form(st('comoda')), { ...extra, quoteId: q.id })
+    expect(v.job!.pieces).toBeUndefined()
+    await guarda(1000)
+    await corta(q.id)
+    const cortadas = (await lee(q.id)).job!.pieces
+    await guarda(1400)
+    expect((await lee(q.id)).job!.pieces).toEqual(cortadas)
+    expect((await ve()).av.cambio).toBeTruthy()
+  })
+  it('empezada por un teléfono sin actualizar: no se marca nada hasta revisarla', async () => {
+    const q = await cotiza(a3D('buro'))
+    await startJob(q.id)
+    await sinPiezas(q.id)
+    const v = await ve()
+    expect(v.av.revisa3D).toBe(true)
+    await expect(setPieceStates(q.id, [1], 1, v.d)).rejects.toThrow(/revisa las piezas/)
+    await expect(toggleAssemblyStep(q.id, 0, v.d)).rejects.toThrow(/revisa las piezas/)
+    expect(hasMarks((await lee(q.id)).job)).toBe(false)
+    await guardaPiezas(q.id, v.d)
+    const w = await ve()
+    expect(w.av).toEqual({})
+    await setPieceStates(q.id, [1], 1, w.d)
+    expect((await lee(q.id)).job!.pieceState).toEqual({ 1: 1 })
+  })
+  it('las piezas que guardó un teléfono sin actualizar avisan aunque la cotización sea la misma', async () => {
+    const q = await cotiza(a3D('buro'))
+    await startJob(q.id)
+    await mutateJob(q.id, (j) => ({ ...j, pieces: j.pieces!.map((p, i) => (i ? p : { ...p, l: p.l - 20 })), piezasDe: `${j.piezasDe!.split('-')[0]}-otras`, herrajes: undefined }))
+    const v = await ve()
+    expect(v.av.cambio).toMatchObject({ otro: true })
+    await usarPiezas(q.id, v.av.cambio!.nuevas, v.d)
+    expect((await ve()).av).toEqual({})
+    expect((await lee(q.id)).job!.pieces).toEqual(shopData(q, biz).pieces)
+  })
+  it('conserva su nombre en todos lados', async () => {
+    const b = a3D('buro', { ancho: 500 }), q = await cotiza(b)
+    expect(mueblesDe(q)[0].nombre).toBe(templateOf('buro').name)
+    const k = quoterSettings(biz)
+    expect(displayName(k.types, form(b), k.cfg)).not.toMatch(/libre/)
+    expect((await getQuoteItems(q.id))[0].name).toMatch(/^Buró/)
+  })
+  it('la cubierta comprada se pide, se cuenta por sus iguales, se ve en el taller y se dice al cambiarla', async () => {
+    const b = piedra(a3D('comoda', { ancho: 1200 })), q = await cotiza({ ...b, opts: { ...b.opts, iguales: 2 } })
+    const cub = (l: { name: string; qty: number; unit: string }[]) => l.filter((i) => /^Cubierta de/.test(i.name))
+    expect(cub(quoteItems(q, biz))).toEqual([{ name: 'Cubierta de piedra (cuarzo, granito, mármol)', qty: 2.4, unit: 'metros' }])
+    await startJob(q.id)
+    const v = await ve()
+    expect(cub(quoteItems(v.j.quote!, biz))).toHaveLength(1)
+    expect(v.d.cubiertas).toEqual([{ tipo: 'piedra', m: 2.4 }])
+    expect(materialCount([], v.d.pieces, v.d.hw, false, v.d.apoyo, v.d.cubiertas).herrajes.join()).toMatch(/Cubierta de piedra.*2\.4 m/)
+    const s = await cotiza(a3D('comoda', { ancho: 1200 }))
+    expect((await vistaPrevia(s, biz, 'main', piedra(s.quoter!.base!))).cambios.join()).toMatch(/Cubierta: piedra .*1\.2 m \(antes no se compra\)/)
+    expect(cub(quoteItems(s, biz))).toEqual([])
+  })
+  it('respeta la holgura del cajón de «Mis costos»: lo que no cabe allá no se guarda', async () => {
+    await db.business.update(biz.id, { quoter: { ...biz.quoter, cfg: { ...biz.quoter?.cfg, holgCajon: 200 } } as never })
+    biz = await negocio()
+    const q = await cotiza(a3D('buro')), b = q.quoter!.base!
+    expect((await vistaPrevia(q, biz, 'main', { ...b, values: { ...b.values, fondo: 330 } })).error).toBeTruthy()
+    expect((await vistaPrevia(q, { ...biz, quoter: undefined } as Business, 'main', { ...b, values: { ...b.values, fondo: 330 } })).error).toBeUndefined()
+  })
+  it('al guardar se dicen en centímetros las piezas que cambian, no las que solo cambian de nombre', () => {
+    const p = (n: string, l: number, a: number, q = 1) => ({ n, l, a, q, e: '----' })
+    expect(cambiosDe([p('Techo', 600, 400), p('Repisa', 500, 380, 2)], [p('Cubierta', 600, 400), p('Repisa', 500, 380, 3)], true)).toEqual(['Repisa: 3 de 50 × 38 cm (antes 2 de 50 × 38 cm)'])
+    expect(cambiosDe([p('Techo', 600, 400)], [p('Cubierta', 600, 400)], true)).toEqual([])
+    expect(cambiosDe([p('Techo', 600, 400)], [p('Cubierta', 600, 400)])).toHaveLength(2)
+  })
+  it('avisos: opciones del cliente, dos cuerpos y firmada de recibido', async () => {
+    const id = (await cotiza(a3D('buro'))).id, avisos = async () => { const q = await lee(id); return (await vistaPrevia(q, await negocio(), 'main', ancho(q.quoter!.base!, 700))).avisos.join('|') }
+    await db.quote.update(id, { options: [{}] as never })
+    expect(await avisos()).toMatch(/opciones para el cliente/)
+    await db.quote.update(id, { quoter: { ...(await lee(id)).quoter!, partido: { clave: `base:${DESIGN_KEY}`, veces: 2, suma: {} } as never } })
+    expect(await avisos()).toMatch(/dos cuerpos/)
+    await startJob(id)
+    await mutateJob(id, (j) => ({ ...j, signature: 'data:x' } as never))
+    expect(await avisos()).toMatch(/firmó de recibido/)
+  })
+  it('pagada y sin obra: cambia el mueble y no el precio', async () => {
+    const q = await cotiza(a3D('buro')), { sale } = await convertQuote(q.id, { credit: true })
+    await addPayment(q.contactId!, 10_000, { method: 'cash', transactionId: sale.id })
+    const antes = await dinero(q.id), r = await edita(q.id, 'main', (b) => ancho(b, 700))
+    expect(await dinero(q.id)).toEqual(antes)
+    expect(r.pv.precioFijo).toMatch(/pagos/)
+    expect(r.q.quoter!.base!.values.ancho).toBe(700)
+    expect(r.q.job).toBeUndefined()
   })
 })

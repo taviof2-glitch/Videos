@@ -10,6 +10,7 @@ import { findJob, listJobs, nombreObra, type JobItem } from '../data/jobs'
 import { qrSvg } from '../data/qr'
 import type { Business } from '../data/types'
 import { assemblySteps, cutPlan, drillPlans, furnitureWeight, hasMarks, hojasEmpezadas, nextState, PIECE_STATES, pieceProgress, setPieceState, shopData, shopUnits, stateOf, toggleAssemblyStep, type CutSheet, type DrillPlan, type ShopData } from '../data/workshop'
+import { explicar } from '../ui/forms'
 import { escHtml, openPrint } from '../ui/printHtml'
 import { useWakeLock } from '../ui/useTilt'
 import SheetMap from '../ui/SheetMap'
@@ -29,7 +30,7 @@ export default function Shop({ business }: { business: Business }) {
   const { id = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>(params.get('p') ? 'piezas' : 'corte')
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState(''), [err, setErr] = useState('')
   const [editing, setEditing] = useState(false)
   useWakeLock() // en el taller la pantalla se queda encendida
   const item = useLiveQuery(async () => findJob(await listJobs(business.id), id) ?? null, [business.id, id])
@@ -49,7 +50,7 @@ export default function Shop({ business }: { business: Business }) {
     if (!u) return
     const cur = stateOf(item.job, u.no)
     const nx = nextState(cur, u.mdf)
-    void setPieceState(item.id, u.no, nx, data).then(() => setMsg(`Pieza #${u.no} «${u.name}»: ${PIECE_STATES[nx].toLowerCase()}.`))
+    void setPieceState(item.id, u.no, nx, data).then(() => setMsg(`Pieza #${u.no} «${u.name}»: ${PIECE_STATES[nx].toLowerCase()}.`), (e) => setErr(explicar(e, 'marcar la pieza')))
     setParams({}, { replace: true })
   }, [params, item, units, data, setParams])
 
@@ -83,10 +84,11 @@ export default function Shop({ business }: { business: Business }) {
           </section>
           <div className="tabs tabs-tight" role="tablist">{TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab-btn ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
           {msg && <p className="success" role="status">{msg}</p>}
+          {err && <p className="error" role="alert">{err}</p>}
           {tab === 'corte' && <CutMode item={item} data={data} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} />}
-          {tab === 'piezas' && <Pieces item={item} data={data} units={units} sheets={plan.sheets} title={title} />}
+          {tab === 'piezas' && <Pieces item={item} data={data} units={units} sheets={plan.sheets} title={title} onError={setErr} />}
           {tab === 'perforar' && <Drilling plans={drillPlans(data.pieces)} />}
-          {tab === 'armado' && <Assembly item={item} business={business} />}
+          {tab === 'armado' && <Assembly item={item} business={business} onError={setErr} />}
           {tab === 'material' && <Material item={item} business={business} sheets={plan.sheets} title={title} />}
         </>
       )}
@@ -122,7 +124,7 @@ function CutMode({ item, data, sheets, tooBig }: { item: JobItem; data: ShopData
   )
 }
 
-function Pieces({ item, data, units, sheets, title }: { item: JobItem; data: ShopData; units: ReturnType<typeof shopUnits>; sheets: CutSheet[]; title: string }) {
+function Pieces({ item, data, units, sheets, title, onError }: { item: JobItem; data: ShopData; units: ReturnType<typeof shopUnits>; sheets: CutSheet[]; title: string; onError: (t: string) => void }) {
   const hoja = useMemo(() => new Map(sheets.flatMap((s) => s.steps.map((p) => [p.no, sheetName(s)] as const))), [sheets])
   const [filter, setFilter] = useState(-1)
   const shown = units.filter((u) => filter < 0 || stateOf(item.job, u.no) === filter)
@@ -138,7 +140,7 @@ function Pieces({ item, data, units, sheets, title }: { item: JobItem; data: Sho
           return (
             <li key={u.no}>
               <span><strong className="piece-code">{u.code}</strong> <strong>#{u.no}</strong> {u.name}<br /><small className="muted">{u.l} × {u.a} mm · {u.edges}</small><br /><small className="muted">Va: {pieceRole(u.name).where}</small></span>
-              <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, u.no, s >= 3 ? 0 : nextState(s, u.mdf), data)}>{PIECE_STATES[s]}</button>
+              <button type="button" className={`btn small ${s >= 3 ? 'sale' : s > 0 ? 'primary' : 'ghost'}`} onClick={() => void setPieceState(item.id, u.no, s >= 3 ? 0 : nextState(s, u.mdf), data).then(() => onError(''), (e) => onError(explicar(e, 'marcar la pieza')))}>{PIECE_STATES[s]}</button>
             </li>
           )
         })}
@@ -197,7 +199,7 @@ function Exploded({ abajo }: { abajo: string }) {
   )
 }
 
-function Assembly({ item, business }: { item: JobItem; business: Business }) {
+function Assembly({ item, business, onError }: { item: JobItem; business: Business; onError: (t: string) => void }) {
   const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
   const steps = useMemo(() => assemblySteps(data), [data])
   const done = item.job.assemblyDone ?? []
@@ -222,7 +224,7 @@ function Assembly({ item, business }: { item: JobItem; business: Business }) {
       <ol className="assembly">
         {steps.map((s, i) => (
           <li key={i} className={done.includes(i) ? 'done' : ''}>
-            <label className="check"><input type="checkbox" checked={done.includes(i)} onChange={() => void toggleAssemblyStep(item.id, i, data)} /><span><strong>{i + 1}. {s.title}</strong></span></label>
+            <label className="check"><input type="checkbox" checked={done.includes(i)} onChange={() => void toggleAssemblyStep(item.id, i, data).then(() => onError(''), (e) => onError(explicar(e, 'marcar el paso')))} /><span><strong>{i + 1}. {s.title}</strong></span></label>
             <p>{s.text}</p>
             {s.pieces.length > 0 && <small className="muted">Piezas: {s.pieces.join(', ')}.</small>}
             {s.hardware.length > 0 && <small className="muted"> Herraje: {s.hardware.join(', ')}.</small>}
@@ -243,7 +245,7 @@ const cmText = (r: { l: number; a: number }) => `${Math.round(r.l / 10)} × ${Ma
 /** Conteo exacto de la obra: hojas que se abren, lo que sobra y se guarda, canto y herrajes. Se puede imprimir como hoja de taller. */
 function Material({ item, business, sheets, title }: { item: JobItem; business: Business; sheets: CutSheet[]; title: string }) {
   const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
-  const m = useMemo(() => materialCount(sheets, data.pieces, data.hw, !!item.quote?.quoter?.base?.opts.suave, data.apoyo), [sheets, data, item.quote])
+  const m = useMemo(() => materialCount(sheets, data.pieces, data.hw, !!item.quote?.quoter?.base?.opts.suave, data.apoyo, data.cubiertas), [sheets, data, item.quote])
   const code = useMemo(() => pieceCodes(data.pieces), [data.pieces])
   const boardLine = (b: (typeof m.boards)[number]) => `${b.hojas} hoja${b.hojas === 1 ? '' : 's'} entera${b.hojas === 1 ? '' : 's'}${b.retazos ? ` y ${b.retazos} retazo${b.retazos === 1 ? '' : 's'} del taller` : ''}`
   const print = () => void openPrint(`Hoja de taller · ${title}`, [

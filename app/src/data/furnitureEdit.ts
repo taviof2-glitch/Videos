@@ -1,7 +1,7 @@
 // Cambiar un mueble ya cotizado o en obra (editor 3D). Cada mueble de la cotización tiene su lugar (`Slot`): de ahí se lee, se
 // ve qué pasaría y se guarda. La cotización, el 3D y el despiece salen siempre del mismo mueble, y un precio ya acordado no se mueve.
 import type { SobraAviso } from './avisoSobrantes'
-import { altosDe, baseTitle, calcBaseOnce, defaultValues, fieldIssues, faltaPatas, templateOf, type BaseState } from './bases'
+import { altosDe, baseTitle, calcBaseOnce, defaultValues, fieldIssues, faltaPatas, medidas, nombreBase, templateOf, type BaseState } from './bases'
 import { sellarBase, sinTvBase } from './carpentry'
 import { db } from './db'
 import { DEFAULT_DESIGN, DESIGN_KEY, layoutDesign } from './design'
@@ -9,6 +9,7 @@ import { firmaMuebles, stamped } from './edits'
 import { mutateJob } from './jobs'
 import { DEFAULT_KITCHEN, kitchenTitle } from './kitchen'
 import { layoutKitchen } from './kitchen3d'
+import { cmTexto } from './medida'
 import { abrirGuardada, calcQuote, costsFor, lineOf, partidoDe, quoterSettings, saveQuoterQuote, savedPrice, todayBase, todayParts, type QLine, type QuoterForm } from './quoter'
 import { getQuoteItems, quoteLock, quoteTotals } from './quotes'
 import { descDe } from './resumenMueble'
@@ -42,8 +43,8 @@ export function mueblesDe(q: Pick<Quote, 'quoter'>): { slot: Slot; nombre: strin
   const s = q.quoter
   if (!s) return []
   const de = (f: QuoterForm, pre: '' | `line:${number}`, nombre?: string) => [
-    ...(f.base ? [{ slot: (pre || 'main') as Slot, nombre: nombre ?? templateOf(f.base.key).name, base: f.base }] : []),
-    ...(f.parts ?? []).flatMap((p, i) => (p.base ? [{ slot: `${pre ? `${pre}:` : ''}part:${i}` as Slot, nombre: p.name || templateOf(p.base.key).name, base: p.base }] : [])),
+    ...(f.base ? [{ slot: (pre || 'main') as Slot, nombre: nombre ?? nombreBase(f.base), base: f.base }] : []),
+    ...(f.parts ?? []).flatMap((p, i) => (p.base ? [{ slot: `${pre ? `${pre}:` : ''}part:${i}` as Slot, nombre: p.name || nombreBase(p.base), base: p.base }] : [])),
   ]
   return [...(s.soloLineas ? [] : de(formMain(s), '')), ...(s.lines ?? []).flatMap((l, i) => de(l.form, `line:${i}`, l.name))]
 }
@@ -62,12 +63,12 @@ function conSuSello(antes: BaseState, b: BaseState): BaseState {
   return tv ? sellarBase(b, tv) : sinTvBase(b)
 }
 /** Lo que no deja guardar el mueble: una medida mal, algo que no cabe o las patas sin su alto. */
-function problema(b: BaseState): string | undefined {
-  const mal = Object.values(fieldIssues(b)).find((x) => x.level === 'error')
+function problema(b: BaseState, { cfg }: Pick<Conf, 'cfg'>): string | undefined {
+  const mal = Object.values(fieldIssues(b, {}, cfg.holgCajon)).find((x) => x.level === 'error')
   if (mal) return mal.text
   if (faltaPatas(b)) return 'Di de qué alto son las patas de madera.'
   if (b.key !== DESIGN_KEY) return undefined
-  const l = dibujaDiseno(b)
+  const l = dibujaDiseno(b, cfg)
   return l.ok ? undefined : l.faltas[0]?.texto ?? l.notes.at(-1) ?? 'Lo que lleva el mueble no cabe con esas medidas.'
 }
 
@@ -172,6 +173,8 @@ async function obraDe(q: Quote): Promise<Obra | undefined> {
 export type VistaPrevia = {
   /** Qué piezas y herrajes cambian, en palabras del taller. Vacío: nada que cortar cambia. */
   cambios: string[]
+  /** Qué medidas del mueble completo cambian: «Ancho: 130 cm (antes 150)». */
+  mide: string[]
   /** El total de hoy y el que quedaría al guardar (con IVA). Con el precio ya acordado son iguales. */
   antesCents: number; ahoraCents: number
   /** Por qué el precio no se mueve. */
@@ -185,20 +188,27 @@ export type VistaPrevia = {
   igual?: true
 }
 
+/** Las medidas de afuera que cambian, del piso hasta arriba, en centímetros. */
+function cambiaDeMedida(antes: BaseState, ahora: BaseState): string[] {
+  const a = medidas(antes), b = medidas(ahora)
+  return ([['Ancho', a.W, b.W], ['Alto', a.total, b.total], ['Fondo', a.D, b.D]] as const).flatMap(([n, x, y]) => (x === y ? [] : [`${n}: ${cmTexto(y)} cm (antes ${cmTexto(x)})`]))
+}
+
 /** Qué pasaría al guardar ese mueble: piezas, precio y lo que hay que saber antes. No escribe nada. */
 export async function vistaPrevia(q: Quote, business: Business, slot: Slot, nuevo: BaseState): Promise<VistaPrevia> {
-  const out: VistaPrevia = { cambios: [], antesCents: q.totalCents, ahoraCents: q.totalCents, diferenciaCents: 0, avisos: [] }
+  const out: VistaPrevia = { cambios: [], mide: [], antesCents: q.totalCents, ahoraCents: q.totalCents, diferenciaCents: 0, avisos: [] }
   const viejo = baseEn(q.quoter, slot)
   if (!viejo) return { ...out, error: YA_NO }
   const base = conSuSello(viejo, nuevo)
   if (stableKey(base) === stableKey(viejo)) return { ...out, igual: true }
-  const mal = problema(base)
+  out.mide = cambiaDeMedida(viejo, base)
+  const k = quoterSettings(business), mal = problema(base, k)
   if (mal) return { ...out, error: mal }
   try {
-    const k = quoterSettings(business), obra = await obraDe(q), pago = await quoteLock(q)
+    const obra = await obraDe(q), pago = await quoteLock(q)
     const quoter = quoterFijo(q.quoter!, slot, base, k), despues: Quote = { ...q, quoter }
     const antes = shopData(q, business, obra?.job), taller = tallerNuevo(despues, business, obra?.job)
-    out.cambios = [...cambiosHerrajes(antes, taller), ...cambiosDe(antes.pieces, taller.pieces)]
+    out.cambios = [...cambiosHerrajes(antes, taller), ...cambiosDe(antes.pieces, taller.pieces, true)]
     const cfg = costsFor(k.cfg, k.over, 'otro'), ya = calcBaseOnce(viejo, cfg).built.notes
     out.avisos.push(...calcBaseOnce(base, cfg).built.notes.filter((n) => !ya.includes(n)))
     if (obra || pago) {
@@ -257,7 +267,7 @@ export async function cambiarMueble(business: Business, quoteId: string, slot: S
   }
   const { q, viejo, base, b } = await lee()
   if (stableKey(base) === stableKey(viejo)) return undefined
-  const mal = problema(base)
+  const mal = problema(base, quoterSettings(b))
   if (mal) throw new Error(mal)
   const obra = await obraDe(q)
   if (!obra && !(await quoteLock(q))) {
@@ -283,9 +293,9 @@ export async function cambiarMueble(business: Business, quoteId: string, slot: S
 
 // ── El 3D guardado ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-function dibujaDiseno(b: BaseState) {
+function dibujaDiseno(b: BaseState, cfg?: { holgCajon: number }) {
   const v = { ...defaultValues(templateOf(b.key)), ...b.values }, { total, patas, cuerpo } = altosDe(b)
-  return { ...layoutDesign(b.design ?? DEFAULT_DESIGN, v.ancho, cuerpo, v.fondo, b.opts.esp, undefined, patas), W: v.ancho, H: total, D: v.fondo }
+  return { ...layoutDesign(b.design ?? DEFAULT_DESIGN, v.ancho, cuerpo, v.fondo, b.opts.esp, cfg?.holgCajon || 20, patas), W: v.ancho, H: total, D: v.fondo }
 }
 /**
  * El 3D de la cotización con el mueble de ahora: mismo link y mismo color. Solo si la cotización es de un único mueble hecho en

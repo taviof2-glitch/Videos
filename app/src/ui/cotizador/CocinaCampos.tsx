@@ -6,7 +6,8 @@ import { anchoNormal, ORILLA, DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modul
 import { cmTexto } from '../../data/medida'
 import { releaseModule, setModuleWidth } from '../../data/kitchen3d'
 import { CampoCm, pasaDe } from '../MedFields'
-import { CON_MODULOS, llevarA3D } from '../quoterDraft'
+import { CON_MODULOS } from '../quoterDraft'
+import { Ir3D } from './BotonEn3D'
 import type { Cot } from './useCotizador'
 
 /** Cocina completa y mueble del diseñador 3D: forma, paredes y aparatos aquí mismo, y «Ver y mover en 3D». */
@@ -17,7 +18,7 @@ export default function CocinaCampos({ c }: { c: Cot }) {
   return (
     <>
       {libre ? <small className="muted">{baseTitle(st)}</small> : <KitchenForm k={st.kitchen ?? DEFAULT_KITCHEN} onChange={(kitchen) => c.ponerMueble({ ...st, kitchen })} />}
-      <Link className="btn ghost" to={libre ? '/disenar' : '/cocina-3d'} title="Al terminar, toca allá el botón que lo manda al Cotizador y regresa cambiado." onClick={(ev) => { if (llevarA3D(c.business.id, st, () => window.confirm('En el diseñador 3D tienes otro mueble sin guardar. ¿Lo cambias por este?'))) c.set({ en3D: true }); else ev.preventDefault() }}>{libre ? 'Editar en 3D' : 'Ver y mover en 3D'}</Link>
+      {libre ? <Ir3D c={c} base={st} /> : <Link className="btn ghost" to="/cocina-3d" title="Al terminar, toca allá el botón que lo manda al Cotizador y regresa cambiado." onClick={(ev) => { if (!c.abrirEn3D(st)) ev.preventDefault() }}>Ver y mover en 3D</Link>}
     </>
   )
 }

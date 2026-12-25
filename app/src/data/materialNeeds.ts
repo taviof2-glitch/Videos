@@ -1,7 +1,7 @@
 // Material necesario: cuánto piden las obras por cortar (y, si se quiere, las cotizaciones aceptadas), cuánto hay en
 // «Material del taller», qué falta comprar y qué obras ya pueden cortarse. Toma el despiece del Cotizador y también
 // los muebles de Bases. El material se reparte a las obras en orden de fecha de entrega (la más cercana primero).
-import { calcBase, type BaseState } from './bases'
+import { calcBase, cubiertaDe, cubiertaNombre, type BaseState } from './bases'
 import { listContacts } from './contacts'
 import { addDays } from './dates'
 import { listJobs, type JobItem } from './jobs'
@@ -44,6 +44,9 @@ export function baseItems(s: BaseState, cfg: QuoterConfig): ShoppingItem[] {
   // Las patas de madera (con su alto) y las ruedas van en lugar de las niveladoras.
   if (r.apoyo.n) add(apoyoNombre(r.apoyo), r.apoyo.n, 'piezas')
   else add('Patas niveladoras', r.built.hw.pata, 'piezas')
+  // La cubierta comprada de un mueble editado en 3D: se cobra por metro y hay que pedirla.
+  const cub = cubiertaDe(s)
+  if (cub) out.push({ name: cubiertaNombre(cub.tipo), qty: cub.m, unit: 'metros' })
   return out
 }
 
@@ -77,8 +80,8 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
   if (s.cut) items.push(...hardwareItems([s.cut.spec, ...(s.cut.more ?? [])], s.cut.pieces, cfg))
   const bases = quoteBases(q, cfg).flatMap((b) => sinHojas(baseItems(b, cfg))), fijo = herrajesFijos(q.job)
   // Una obra con sus piezas fijas se para en las patas que van con ellas, aunque la cotización ya diga otras.
-  const esApoyo = (i: ShoppingItem) => /^(Patas de madera|Patas niveladoras|Ruedas)\b/.test(i.name)
-  const suyas: ShoppingItem[] = fijo ? [...(fijo.apoyo?.otros ?? []).map((a) => ({ name: apoyoNombre(a), qty: a.n, unit: 'piezas' })), ...[fijo.apoyo?.niveladoras ?? fijo.hw.pata].filter((n) => n > 0).map((qty) => ({ name: 'Patas niveladoras', qty, unit: 'piezas' }))] : []
+  const esApoyo = (i: ShoppingItem) => /^(Patas de madera|Patas niveladoras|Ruedas|Cubierta de)\b/.test(i.name)
+  const suyas: ShoppingItem[] = fijo ? [...(fijo.apoyo?.otros ?? []).map((a) => ({ name: apoyoNombre(a), qty: a.n, unit: 'piezas' })), ...[fijo.apoyo?.niveladoras ?? fijo.hw.pata].filter((n) => n > 0).map((qty) => ({ name: 'Patas niveladoras', qty, unit: 'piezas' })), ...(fijo.cubiertas ?? []).map((c) => ({ name: cubiertaNombre(c.tipo), qty: c.m, unit: 'metros' }))] : []
   const cuenta = (l: ShoppingItem[]) => { const m = new Map<string, number>(); for (const i of l) m.set(i.name, (m.get(i.name) ?? 0) + i.qty); return [...m].sort().join() }
   items.push(...(fijo && bases.length && cuenta(bases.filter(esApoyo)) !== cuenta(suyas) ? [...bases.filter((i) => !esApoyo(i)), ...suyas] : bases))
   const add = (name: string, per: number, n: number, unit: string, whole = true) => { const v = per * n; if (v > 0) items.push({ name, qty: whole ? Math.ceil(v - 1e-9) : r1(v), unit, est: true }) }

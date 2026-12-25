@@ -585,7 +585,7 @@ function ponerDatos(form: QuoterForm, datos: Dicho[], mueble: number, business: 
     if (valores.patas > 0 || a.valores.patas > 0) tocados.add('patas')
   }
   if (r.form.base && r.form.base.key !== 'cocina') {
-    for (const [campo, i] of Object.entries(fieldIssues(r.form.base))) if (tocados.has(campo)) avisos.push({ mueble, campo, nivel: i.level === 'error' ? 'error' : 'revisar', texto: `${a.campos.find((c) => c.k === campo)?.label ?? campo}: ${i.text}` })
+    for (const [campo, i] of Object.entries(fieldIssues(r.form.base, {}, business && quoterSettings(business).cfg.holgCajon))) if (tocados.has(campo)) avisos.push({ mueble, campo, nivel: i.level === 'error' ? 'error' : 'revisar', texto: `${a.campos.find((c) => c.k === campo)?.label ?? campo}: ${i.text}` })
   }
   return { form: r.form, antes: a.valores, valores, campos: a.campos, clave: a.clave, puestos: [...tocados], avisos, preguntas, ...(r.altos && { altos: r.altos }) }
 }

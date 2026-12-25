@@ -21,9 +21,10 @@ import { formDeBase, resolverFicha } from '../../data/ficha'
 import { learnPrices, priceHabits } from '../../data/priceLearning'
 import { huella3D, resumenMueble } from '../../data/resumenMueble'
 import { cutPlan } from '../../data/workshop'
-import { acomodoDe, borradorDe, calcular, conElegido, copiaDe, conMueble, conSinPasar, deVuelta, draftDeForm, draftDeGuardada, F0, hojasDe, leerBorrador, lineasDe, mejorAcomodo, planDe, planEnOtroOrden, saveQuoterDraft, conLineaEnPantalla, entrar, llevarA3D, quitarDe, sinLinea, tiraDeNueva, type Estado, type QuoterDraft } from '../quoterDraft'
+import { acomodoDe, borradorDe, calcular, conElegido, copiaDe, conMueble, conSinPasar, deVuelta, draftDeForm, draftDeGuardada, F0, hojasDe, leerBorrador, lineasDe, mejorAcomodo, planDe, planEnOtroOrden, saveQuoterDraft, conLineaEnPantalla, entrar, llevarA3D, pendiente3D, quitarDe, sinLinea, tiraDeNueva, type Estado, type QuoterDraft } from '../quoterDraft'
 import { medForm, NORMAL } from '../MedFields'
 import { conMedida, conEstilo, conSuCalculo, listaDelBuscador, noCabe, otroCalculo, puestasPorApp, todoLoCotizable, usadosEn } from './catalogo'
+import { toDesign } from '../../data/toDesign'
 import { cuadrado, enDosCuerpos, precioEnDos } from './cuerpos'
 import { useCotizador, type Cot } from './useCotizador'
 
@@ -245,6 +246,18 @@ describe('quitar y cambiar productos no mueve lo que no se tocó', () => {
     expect([lleva(), preguntas]).toEqual([true, 0])
     localStorage.setItem(key, JSON.stringify({ state: a, color: 'Blanco' }))
     expect([lleva(), preguntas]).toEqual([false, 1])
+  })
+  it('al volver a entrar al 3D con el mismo mueble sigue lo que quedó a medias, sin preguntar ni borrarlo', () => {
+    const pasa = () => { const r = toDesign(mueble('buro', 3)); if ('no' in r) throw new Error(r.no); return r.base }, key = `houselite-diseno-${biz.id}`
+    localStorage.removeItem(key)
+    const no = () => { throw new Error('no debe preguntar') }
+    expect([llevarA3D(biz.id, pasa(), no), pendiente3D(biz.id, pasa())]).toEqual([true, false])
+    const d = JSON.parse(localStorage.getItem(key)!), movido = { ...d, state: { ...d.state, values: { ...d.state.values, ancho: 777 } } }
+    localStorage.setItem(key, JSON.stringify(movido))
+    expect([pendiente3D(biz.id, pasa()), llevarA3D(biz.id, pasa(), no)]).toEqual([true, true])
+    expect(JSON.parse(localStorage.getItem(key)!).state.values.ancho).toBe(777)
+    const otro = { ...pasa(), values: { ...pasa().values, alto: 700 } }
+    expect([pendiente3D(biz.id, otro), llevarA3D(biz.id, otro, () => false)]).toEqual([false, false])
   })
 })
 

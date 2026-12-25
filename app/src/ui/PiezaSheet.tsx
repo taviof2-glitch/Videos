@@ -23,7 +23,7 @@ export function CampoPieza({ c, onValor, mal }: { c: Campo; onValor: (v: Valor) 
   const paso = (k: 1 | -1) => onValor(Math.max(c.min, Math.min(c.max, k > 0 ? Math.floor(v / 10 + 1.0001) * 10 : Math.ceil(v / 10 - 1.0001) * 10)))
   return (
     <div className="pz-campo" role="group" aria-label={c.label}>
-      <span className="pz-tit"><span>{c.label}</span>{c.auto && (c.fijo ? <button type="button" className="chip" aria-label={`Se reparte: ${corto}`} onClick={() => onValor(null)}>Se reparte</button> : <small className="muted">se reparte sola</small>)}</span>
+      <span className="pz-tit"><span>{c.label}</span>{c.auto && (c.fijo ? <button type="button" className="chip" aria-label={`Se reparte: ${corto}`} onClick={() => onValor(null)}>Se reparte</button> : <small className="muted">se reparte {/^altura/i.test(c.label) ? 'sola' : 'solo'}</small>)}</span>
       <span className="pz-mide">
         <button type="button" className="btn ghost small" aria-label={`Menos: ${corto}`} disabled={v <= c.min} onClick={() => paso(-1)}>−</button>
         <CampoCm nombre={c.label} mm={v} rango={c.max <= 400 ? [5, 400] : [50, Math.max(3000, c.max)]} normal={v || undefined} placeholder="0" alSalir alVacio={() => { if (c.auto) onValor(null); else if (c.min <= 0) onValor(0) }} onChange={onValor} />
@@ -94,7 +94,7 @@ export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, u
             <ul className="pz-lista">{g.piezas.map((p) => <li key={`${p.ref.part} ${p.ref.node ?? ''} ${p.ref.i ?? ''}`}><button type="button" onClick={() => elige(p.ref)}><span>{p.nombre}</span><small className="muted">{p.mide}</small></button></li>)}</ul>
           </div>
         ))}
-        <CamposPieza key={sel.t === 'pieza' ? `${sel.ref.part} ${sel.ref.node} ${sel.ref.i}` : sel.t === 'espacio' ? sel.id : 'lista'} base={base} campos={campos} holg={holg} onCambio={cambia} />
+        <CamposPieza key={sel.t === 'pieza' ? `campos ${sel.ref.part} ${sel.ref.node} ${sel.ref.i}` : sel.t === 'espacio' ? `campos ${sel.id}` : 'campos lista'} base={base} campos={campos} holg={holg} onCambio={cambia} />
         {pieza?.nota && <small className="muted">{pieza.nota}</small>}
         {(otra || quita) && (
           <div className="quick">

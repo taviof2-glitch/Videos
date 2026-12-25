@@ -3,9 +3,9 @@ import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
-import { acomodoDe, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, edgeText, piezasDe, templateOf, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
+import { acomodoDe, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, findNode, layoutDesign, mismaRef, parentOf, removePart, type BoxRef, type Design, type DNode } from '../data/design'
 import { arrastraPieza, cambiaMedidas, camposCubierta, camposMueble, type Cambio } from '../data/designEdit'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
@@ -93,7 +93,7 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
       const d = toDesign(m.base, quoterSettings(business).cfg)
       if ('no' in d) return d
       const antes = leerEdicion(id, slot, m.huella), pasado = m.base.key !== DESIGN_KEY
-      const c: Cotizado = { quote, slot, nombre: nombreDe(api.mueblesDe(quote).find((y) => y.slot === slot)?.nombre, m.base), huella: m.huella, inicial: d.base, state: antes.state ?? d.base, sigue: !!antes.state, pasado, api, ...(antes.viejo && { aviso: 'Lo que tenías a medias ya no sirve: el mueble cambió en la cotización.' }) }
+      const c: Cotizado = { quote, slot, nombre: api.mueblesDe(quote).find((y) => y.slot === slot)?.nombre ?? nombreBase(m.base), huella: m.huella, inicial: d.base, state: antes.state ?? d.base, sigue: !!antes.state, pasado, api, ...(antes.viejo && { aviso: 'Lo que tenías a medias ya no sirve: el mueble cambió en la cotización.' }) }
       if (!pasado || antes.state) return { abierto: c }
       const vista = await api.vistaPrevia(quote, business, slot, d.base)
       return !d.perdidas.length && !vista.error && vista.antesCents === vista.ahoraCents && !vista.diferenciaCents ? { abierto: c } : { ofrece: c, perdidas: d.perdidas, vista }
@@ -123,8 +123,16 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
   )
 }
 
-/** Un mueble del catálogo pasado a piezas se sigue llamando como era: «Buró», no «Diseño libre». */
-const nombreDe = (nombre: string | undefined, s: BaseState) => (s.design?.origen && (!nombre || nombre === templateOf(DESIGN_KEY).name) ? templateOf(s.design.origen.key).name : nombre ?? templateOf(s.key).name)
+/** Qué piezas y herrajes cambian. En la hoja de guardar van plegadas, para que se vea primero lo importante. */
+function Cambios({ v, plegado }: { v: VistaPrevia; plegado?: boolean }) {
+  const n = v.cambios.length, lista = n > 0 && <ul className="d3-cambios">{v.cambios.map((t) => <li key={t}>{t}</li>)}</ul>
+  return (
+    <>
+      {v.mide.length > 0 && <ul className="d3-cambios d3-mide">{v.mide.map((t) => <li key={t}>{t}</li>)}</ul>}
+      {!lista ? !v.error && <p className="muted">Las piezas que se cortan no cambian.</p> : plegado ? <details className="mini-fold"><summary>Piezas y herrajes que cambian ({n})</summary>{lista}</details> : lista}
+    </>
+  )
+}
 
 /** Precio de antes y de ahora; con el precio acordado, cuánto valdría el cambio aparte. */
 function Precios({ v, money }: { v: VistaPrevia; money: (c: number) => string }) {
@@ -140,21 +148,28 @@ function Precios({ v, money }: { v: VistaPrevia; money: (c: number) => string })
   )
 }
 
-/** Lo último antes de guardar: precios, qué piezas cambian y qué hay que saber. */
-function Revisar({ v, nombre, money, busy, err, obra, onGuardar, onClose }: { v: VistaPrevia; nombre: string; money: (c: number) => string; busy: boolean; err: string; obra: boolean; onGuardar: (cobrar: boolean) => void; onClose: () => void }) {
+/** Lo último antes de guardar: medidas, precios, qué hay que saber y qué piezas cambian. `yaQuedo`: el mueble se guardó, pero falta algo que hacer a mano. */
+function Revisar({ v, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClose, onSalir }: { v: VistaPrevia; nombre: string; money: (c: number) => string; busy: boolean; err: string; obra: boolean; yaQuedo: string; onGuardar: (cobrar: boolean) => void; onClose: () => void; onSalir: () => void }) {
   const box = useRef<HTMLDivElement>(null), [cobrar, setCobrar] = useState(false)
-  useOverlay(true, onClose, box)
+  const cierra = yaQuedo ? onSalir : onClose
+  useOverlay(true, cierra, box)
   return (
-    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Guardar el cambio" onClick={(e) => { if (e.target === e.currentTarget && !busy) onClose() }}>
+    <div className="sheet-backdrop" role="dialog" aria-modal="true" aria-label="Guardar el cambio" onClick={(e) => { if (e.target === e.currentTarget && !busy) cierra() }}>
       <div ref={box} className="sheet d3-revisar">
+        <div className="d3-rev-cuerpo">
         <h2>{nombre}: así queda</h2>
         <Precios v={v} money={money} />
         {v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
-        {v.cambios.length > 0 ? <div><strong>Qué cambia</strong><ul className="d3-cambios">{v.cambios.map((t) => <li key={t}>{t}</li>)}</ul></div> : <p className="muted">Las piezas que se cortan no cambian.</p>}
-        {obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
-        {err && <p className="error" role="alert">{err}</p>}
-        <button type="button" className="btn primary" disabled={busy} onClick={() => onGuardar(cobrar)}>{busy ? 'Guardando…' : 'Guardar el cambio'}</button>
-        <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Seguir editando</button>
+        <Cambios v={v} plegado />
+        {!yaQuedo && obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
+        </div>
+        <div className="d3-rev-pie">
+          {err && <p className="error" role="alert">{err}</p>}
+          {yaQuedo ? <><p className="notice warn" role="alert">{yaQuedo}</p><button type="button" className="btn primary" onClick={onSalir}>Regresar</button></> : <>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => onGuardar(cobrar)}>{busy ? 'Guardando…' : 'Guardar el cambio'}</button>
+            <button type="button" className="btn ghost" disabled={busy} onClick={onClose}>Seguir editando</button>
+          </>}
+        </div>
       </div>
     </div>
   )
@@ -163,8 +178,10 @@ function Revisar({ v, nombre, money, busy, err, obra, onGuardar, onClose }: { v:
 /** El editor: mueble en 3D arriba, medidas, espacios, precio y despiece. Con `de`, el de una cotización: no se guarda hasta que él diga. */
 function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; otraVez?: () => void }) {
   const navigate = useNavigate(), { to } = useBack(de ? `/cotizaciones/${de.quote.id}` : '/')
+  // Se abrió desde el Cotizador: es el mueble que se está cotizando allá, no uno nuevo.
+  const delCotizador = !!(useLocation().state as { cotizador?: boolean } | null)?.cotizador && !de
   const { cfg } = quoterSettings(business), holg = cfg.holgCajon
-  const draft = de ? null : (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string } | null } catch { return null } })()
+  const draft = de ? null : (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string; desde?: string } | null } catch { return null } })()
   const [pasos, setPasos] = useState<{ antes: BaseState[]; state: BaseState; luego: BaseState[] }>(() => ({ antes: [], luego: [], state: de ? de.state : draft?.state ? conVetaDeMadera(draft.state) : { key: DESIGN_KEY, values: { ancho: 1800, alto: 2400, fondo: 600 }, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto', estilo: 'A' }, design: DEFAULT_DESIGN } }))
   const { state } = pasos
   // Mientras se arrastra solo se mueve el dibujo: el precio, el borrador y «Deshacer» esperan a que suelte.
@@ -172,6 +189,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const [color, setColor] = useState(de ? de.quote.color ?? (de.quote.view3d ? '' : 'Blanco') : draft?.color ?? 'Blanco')
   // Lo último que se pasó al Cotizador: si no se ha movido nada, se puede cambiar por otro sin preguntar.
   const [enviado] = useState(draft?.enviado && draft.enviado === huella3D(draft.state, draft.color) ? huella3D(state, color) : draft?.enviado)
+  const [desde] = useState(delCotizador ? draft?.desde : undefined)
   const [sel, setSel] = useState<Elegido>()
   // Cambia cuando hay que volver a centrar la vista: al abrir otro modelo o si él lo pide. Nunca por mover una medida.
   const [encuadre, setEncuadre] = useState(0)
@@ -213,8 +231,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
 
   useEffect(() => {
     if (de) { guardarEdicion(de.quote.id, de.slot, de.huella, state === de.inicial ? undefined : state); return }
-    try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado })) } catch { /* sin espacio */ }
-  }, [business, de, state, color, enviado])
+    try { localStorage.setItem(DRAFT(business), JSON.stringify({ state, color, enviado, desde })) } catch { /* sin espacio */ }
+  }, [business, de, state, color, enviado, desde])
 
   const change = (next: BaseState) => setPasos((x) => ({ antes: [...x.antes.slice(-50), x.state], state: next, luego: [] }))
   const undo = pasos.antes.length ? () => setPasos((x) => (x.antes.length ? { antes: x.antes.slice(0, -1), state: x.antes[x.antes.length - 1], luego: [x.state, ...x.luego] } : x)) : undefined
@@ -296,10 +314,14 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       guardarEdicion(de.quote.id, de.slot, de.huella, undefined)
       if (aviso) (await import('../data/avisoSobrantes')).avisaSobrantes(aviso)
       if (cobrar) {
-        const [{ findJob, listJobs }, { addChange }] = await Promise.all([import('../data/jobs'), import('../data/changes')])
-        const obra = findJob(await listJobs(business.id), de.quote.id) ?? findJob(await listJobs(business.id), de.quote.transactionId)
-        // El mueble ya quedó guardado: si esto falla no se le dice que se perdió.
-        if (obra) await addChange(obra, `${de.nombre}: ${alDia.cambios[0] ?? 'cambio de medidas'}`, alDia.diferenciaCents).catch(() => undefined)
+        // El mueble ya quedó guardado: si esto falla se dice que solo faltó anotar el cambio.
+        const anota = async () => {
+          const [{ findJob, listJobs }, { addChange }] = await Promise.all([import('../data/jobs'), import('../data/changes')])
+          const obra = findJob(await listJobs(business.id), de.quote.id) ?? findJob(await listJobs(business.id), de.quote.transactionId)
+          if (!obra) throw new Error('sin obra')
+          await addChange(obra, `${de.nombre}: ${alDia.mide[0] ?? alDia.cambios[0] ?? 'cambio en el mueble'}`, alDia.diferenciaCents)
+        }
+        try { await anota() } catch { setGuardando(false); setYaQuedo(`El mueble ya se guardó, pero no se pudo anotar el cambio de ${money(alDia.diferenciaCents)}. Anótalo en la obra, en «Cambios».`); return }
       }
       navigate(to)
     } catch (e) {
@@ -307,8 +329,13 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       if (e instanceof de.api.MuebleCambiado) { setRevisa(false); setCambiado(e.message) } else setErr(explicar(e, 'guardar el mueble'))
     }
   }
-  const [cambiado, setCambiado] = useState('')
+  const [cambiado, setCambiado] = useState(''), [yaQuedo, setYaQuedo] = useState('')
   const dejar = () => {
+    if (delCotizador) {
+      if (enviado !== huella3D(state, color) && !window.confirm('¿Quitar tus cambios y dejar el mueble como estaba?')) return
+      try { localStorage.removeItem(DRAFT(business)) } catch { /* sin acceso */ }
+      navigate('/cotizador'); return
+    }
     if (!de || (state !== de.inicial && !window.confirm('¿Quitar tus cambios y dejar el mueble como estaba?'))) return
     guardarEdicion(de.quote.id, de.slot, de.huella, undefined); navigate(to)
   }
@@ -371,7 +398,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   // Lo que lleva el espacio elegido y cómo partirlo: va en la hoja de abajo, junto a sus medidas.
   const irEspacio = (id: string): Elegido => ({ t: 'espacio', id })
   const espacio = selNode && selRegion && (
-    <details key={selNode.id} className="mini-fold" open={sel?.t === 'espacio' || undefined}>
+    <details key={`lleva ${selNode.id}`} className="mini-fold" open={sel?.t === 'espacio' || undefined}>
       <summary>Qué lleva este espacio</summary>
       <div className="design-tools">
         <div className="mod-cat">{combos.map((c) => <button key={c.name} type="button" className={`mod-card ${c.fill && c.fill === selRegion.fill ? 'on' : ''}`} aria-pressed={!!c.fill && c.fill === selRegion.fill} onClick={() => { const r = applyCombo(design, selNode.id, c.make, selRegion); intenta(r.design, irEspacio(r.id)) }}><Thumb root={c.root} W={600} H={c.fill ? 700 : 1100} /><span>{c.name}</span></button>)}</div>
@@ -394,7 +421,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
 
   return (
     <>
-      {de ? <div className="page-head"><BackLink fallback={`/cotizaciones/${de.quote.id}`} /><h1>{de.nombre}</h1></div> : <h1>Diseñar mueble en 3D</h1>}
+      {de ? <div className="page-head"><BackLink fallback={`/cotizaciones/${de.quote.id}`} /><h1>{de.nombre}</h1></div> : delCotizador ? <div className="page-head"><BackLink fallback="/cotizador" /><h1>{nombreBase(state)}</h1></div> : <h1>Diseñar mueble en 3D</h1>}
       {cambiado && <section className="card form"><p className="notice warn" role="alert">{cambiado}</p><button type="button" className="btn ghost" onClick={otraVez}>Abrirlo como está ahora</button></section>}
       <div className={`split-view ${elegido ? 'd3-con-hoja' : ''}`}>
       <div className="d3-edita">
@@ -412,7 +439,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
 
       {elegido && <PiezaSheet base={state} layout={layout} sel={elegido} holg={holg} onSel={setSel} onCambio={(r, luego) => { change(r.base); if (luego) setSel(luego) }} undo={undo} redo={redo} espacio={espacio} />}
 
-      {!de && (
+      {!de && !delCotizador && (
         <section className="card form">
           <div className="row-between"><strong>Modelos <small className="muted">· toca uno para empezar</small></strong><button type="button" className="link" onClick={() => setAllModels(!allModels)}>{allModels ? 'Ver menos' : 'Ver todos'}</button></div>
           {modelos}
@@ -484,7 +511,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
             <>
               <Precios v={alDia} money={money} />
               {alDia.avisos.length > 0 && <ul className="warn-list">{alDia.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
-              {alDia.cambios.length > 0 ? <ul className="d3-cambios">{alDia.cambios.map((t) => <li key={t}>{t}</li>)}</ul> : !alDia.error && <p className="muted">Las piezas que se cortan no cambian.</p>}
+              <Cambios v={alDia} />
             </>
           )}
           <button type="button" className="btn ghost" onClick={dejar}>Dejar como estaba</button>
@@ -503,16 +530,18 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
         <ToCutsButton pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={name.trim() || baseTitle(state)} className="btn ghost small" />
         {showCut && <table className="cut-table"><thead><tr><th>Pieza</th><th>Cant.</th><th>Medida</th><th>Cantos</th></tr></thead><tbody>{r.built.pieces.map((p, i) => <tr key={i}><td>{p.n}</td><td>{p.q}</td><td>{p.l} × {p.a}</td><td>{p.mdf ? 'Fondo 3 mm' : edgeText(p.e)}</td></tr>)}</tbody></table>}
-        <div className="two">
+        {!delCotizador && <div className="two">
           <label>Cliente<input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Nombre" /></label>
           <label>Teléfono<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" /></label>
-        </div>
+        </div>}
         {!sizeOk && <p className="notice warn" role="status">Revisa las medidas: así no se puede fabricar, por eso no sale precio.</p>}
         {faltaPatas(state) && <p className="notice warn" role="status">Contesta arriba si el alto ya incluye las patas para poder guardarla.</p>}
+        {delCotizador ? <><button type="button" className="btn ghost" onClick={dejar}>Dejar como estaba</button><small className="muted">El Cotizador no cambia hasta que toques «Pasar al Cotizador».</small></> : <>
         <button type="button" className="btn primary" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar al Cotizador</button>
         <button type="button" className="btn ghost" disabled={!layout.ok || !sizeOk || faltaPatas(state)} onClick={() => void toQuote()}>Guardar directo como cotización</button>
         <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">En el Cotizador le pones flete, IVA o más muebles y lo mandas. Lleva su despiece completo: al pasarla a obra sirven el taller (modo corte, piezas, perforaciones y armado), el material necesario y las etiquetas. Si la guardas directo, también lleva el 3D para que el cliente lo gire.</small></details>
-        {err && <p className="error" role="alert">{err}</p>}
+        </>}
+        {err && !delCotizador && <p className="error" role="alert">{err}</p>}
       </section>}
 
       {!de && <section className="card form">
@@ -527,14 +556,16 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       </div>
       <div className="sticky-total d3-barra">
         {de && alDia?.error && <small className="error" role="alert">{alDia.error}</small>}
+        {delCotizador && err && <small className="error" role="alert">{err}</small>}
         <PasosBtns undo={undo} redo={redo} />
         <span className="d3-precio" role="status" aria-label="Precio">
           {de ? <><small className="muted">{alDia?.precioFijo ? 'Precio acordado' : !alDia || alDia.igual ? 'Precio' : `Antes ${money(alDia.antesCents)}`}</small><strong>{alDia ? money(alDia.ahoraCents) : '…'}</strong></>
             : <><small className="muted">Precio</small><strong>{sizeOk ? money(price.priceCents) : '—'}</strong></>}
         </span>
         {de && <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); setRevisa(true) }}>Guardar</button>}
+        {delCotizador && <button type="button" className="btn primary small" aria-label="Pasar al Cotizador" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar</button>}
       </div>
-      {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarMueble(c)} onClose={() => { if (!guardando) setRevisa(false) }} />}
+      {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarMueble(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
       {toast}
     </>
   )

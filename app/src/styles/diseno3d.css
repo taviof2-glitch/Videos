@@ -50,7 +50,15 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
 .d3-precios { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 0; }
 .d3-pasar > p { margin: 0; }
 .d3-cambios { margin: 0; padding-left: 1.1rem; display: grid; gap: var(--sp-1); }
-.d3-revisar { max-height: calc(100dvh - var(--topbar-h)); overflow-y: auto; }
+.d3-mide { font-weight: 600; }
+/* Los botones se quedan a la vista aunque haya muchos avisos o piezas. */
+.d3-revisar { max-height: calc(100dvh - var(--topbar-h)); grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; }
+.d3-rev-cuerpo, .d3-rev-pie { display: grid; gap: var(--sp-3); min-width: 0; align-content: start; }
+.d3-rev-cuerpo { overflow-y: auto; overscroll-behavior: contain; }
+.d3-rev-pie > p { margin: 0; }
+.pz-pasos > .btn, .pz-mide > .btn, .pz-cabeza > .btn, .d3-barra > .btn, .pz-cuerpo > .link { min-height: var(--tap); }
+/* El aviso sale arriba de la barra del precio, para no tapar «Guardar». */
+body:has(.d3-barra) .toast { bottom: calc(var(--tabbar-h) + var(--tap) + var(--sp-8) + env(safe-area-inset-bottom, 0px)); }
 @media (max-width: 1023px) {
   /* Acostado o con pantalla muy chica no se fija: no quedaría lugar para los campos. */
   @media (min-height: 420px) {
@@ -58,6 +66,12 @@ body:has(.guiado) .sobras-aviso, body:has(.hojas) .sobras-aviso, body:has(.toast
     .d3-edita > :not(.d3-escena) :is(button, input, select, label, summary, svg) { scroll-margin-top: calc(var(--topbar-h) + var(--d3-alto) + var(--tap) + var(--sp-8)); }
   }
   .pz-hoja { position: fixed; inset: auto 0 0; z-index: var(--z-sheet); margin-inline: auto; grid-template-rows: auto minmax(0, 1fr); max-height: max(9rem, calc(100dvh - var(--topbar-h) - min(34dvh, 100vw) - var(--tap) - var(--sp-6))); padding-top: var(--sp-3); box-shadow: var(--sh-2); }
+  /* Teléfono acostado: el mueble a la izquierda y la hoja a la derecha, para ver los dos. */
+  @media (max-height: 419px) {
+    .pz-hoja { inset: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)) 0 0 auto; width: 50vw; max-width: none; max-height: none; border-radius: 0; }
+    .d3-con-hoja .d3-escena { width: calc(50% - var(--sp-2)); position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top, 0px)); --d3-alto: calc(100dvh - var(--topbar-h) - var(--tabbar-h) - var(--tap) - var(--sp-8)); }
+    .d3-con-hoja ~ .d3-barra { display: none; }
+  }
 }
 @media (min-width: 1024px) {
   /* A lo ancho, la hoja va en la columna de los controles, arriba de los demás. */

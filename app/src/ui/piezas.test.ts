@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { acomodoDe, conApoyo, type BaseState } from '../data/bases'
 import { DEFAULT_DESIGN, DESIGN_KEY, findNode, type Design, type DNode, type Leaf } from '../data/design'
-import { cambiaPatas, piezaDe, setAltoCajon, setCubierta } from '../data/designEdit'
+import { cambiaCampo, cambiaPatas, piezaDe, setAltoCajon, setCubierta } from '../data/designEdit'
 import { camposEspacio, guardarEdicion, juntaEspacio, leerEdicion, listaPiezas, otraIgual, otroEspacio, quitaPieza } from './piezas'
 
 const hoja = (id: string, fill: Leaf['fill'], n = 1, mas: Partial<Leaf> = {}): Leaf => ({ kind: 'leaf', id, fill, n, ...mas })
@@ -72,5 +72,19 @@ describe('borrador por mueble', () => {
     guardarEdicion('q1', 'main', 'h1', dos())
     expect(leerEdicion('q1', 'main', 'h1').state?.design).toBeDefined(); expect(leerEdicion('q1', 'extra:0', 'h1')).toEqual({}); expect(leerEdicion('q1', 'main', 'h2')).toEqual({ viejo: true })
     guardarEdicion('q1', 'main', 'h1', undefined); expect(m.size).toBe(0)
+  })
+})
+
+describe('los topes de los campos se pueden guardar', () => {
+  it('«Cuántos cajones» descuenta los de alto fijo: su máximo cabe y uno más no', () => {
+    const s = dos(), f = { ...s, design: setAltoCajon(s.design!, 'a', 0, 400) }, ref = { node: 'a', part: 'cajon' as const, i: 0 }
+    const c = piezaDe(f, ref)!.campos.find((x) => x.k === 'cajones')!
+    expect(c.max).toBeLessThan(piezaDe(s, ref)!.campos.find((x) => x.k === 'cajones')!.max)
+    expect(cambiaCampo(f, c, c.max).ok).toBe(true)
+    expect(cambiaCampo(f, { ...c, max: 99 }, c.max + 1).ok).toBe(false)
+  })
+  it('el alto total no baja de 20 cm, que es lo menos que se guarda', () => {
+    const [, alto] = camposEspacio(mueble(hoja('a', 'abierto')), 'a')
+    expect(alto).toMatchObject({ k: 'alto_total' }); expect(alto.min).toBeGreaterThanOrEqual(200)
   })
 })

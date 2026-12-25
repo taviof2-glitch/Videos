@@ -554,7 +554,7 @@ export interface QuoteJob {
   /** Huella de la cotización con que se fijaron sus piezas, para avisar si cambia. */
   piezasDe?: string
   /** Los herrajes y las patas que van con las `pieces` guardadas: cambian junto con ellas, no con la cotización. `de`: de qué piezas son (si ya no son esas, no cuentan). */
-  herrajes?: { de: string; hw: import('./bases').Hardware; puertas: number; cajones: number; apoyo?: import('./workshop').ApoyoObra }
+  herrajes?: { de: string; hw: import('./bases').Hardware; puertas: number; cajones: number; apoyo?: import('./workshop').ApoyoObra; cubiertas?: import('./bases').CubiertaObra[] }
   /** Retazos que se van a usar para cortar esta obra (mm): las piezas se acomodan primero ahí y lo demás en hojas enteras. `id` = el de la retacera, si salió de ahí; `taken` = ya se quitó de la retacera. */
   useOffcuts?: { id?: string; l: number; a: number; kind: 'tablero' | 'fondo'; color?: string; taken?: boolean; /** La veta corre a lo largo de `l` (ver `Offcut.veta`). */ veta?: true; /** De qué tablero es, si la obra lleva más de uno. */ mat?: string; /** La hoja del acomodo en que ya se cortó (ver sobrantes.ts). */ hoja?: string }[]
   /** Los sobrantes de cada hoja ya cortada que se guardaron solos en la retacera (clave = la hoja, ver sobrantes.ts). */

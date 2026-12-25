@@ -6,7 +6,7 @@ import type { JobItem } from '../data/jobs'
 import { cmTexto } from '../data/medida'
 import { readPieces, type ReadPiece } from '../data/piecesReader'
 import type { Business } from '../data/types'
-import { avisoPuertas, dejarPiezas, hasMarks, obraAvisos, saveJobPieces, usarPiezas, type ShopData } from '../data/workshop'
+import { avisoPuertas, dejarPiezas, guardaPiezas, hasMarks, obraAvisos, saveJobPieces, usarPiezas, type ShopData } from '../data/workshop'
 import { explicar } from './forms'
 
 type Row = { n: string; l: string; a: string; q: string; e: string; mdf: boolean; rest: Partial<BPiece> }
@@ -62,10 +62,17 @@ export function PiecesSource({ item, business, data, onEdit }: { item: JobItem; 
           <div className="aviso-botones"><Link to={`/cotizaciones/${item.quote.id}`} className="btn ghost">Ver la cotización</Link></div>
         </div>
       )}
+      {avisos.revisa3D && (
+        <div className="note-box warn aviso-obra" role="status">
+          <strong>Revisa las piezas antes de cortar</strong>
+          <p>Lleva un mueble hecho en 3D y la obra se empezó en un teléfono sin actualizar, que puede enseñar otras piezas. Las buenas son las de aquí.</p>
+          <div className="aviso-botones"><button type="button" className="btn primary" disabled={busy} onClick={() => run(guardaPiezas(item.id, data))}>Ya las revisé</button></div>
+        </div>
+      )}
       {avisos.cambio && (
         <div className="note-box warn aviso-obra" role="status">
-          <strong>La cotización cambió después de empezar esta obra</strong>
-          <p>Aquí siguen las piezas con las que empezaste. Lo que sería distinto:</p>
+          <strong>{avisos.cambio.otro ? 'Estas piezas no son las del mueble en 3D' : 'La cotización cambió después de empezar esta obra'}</strong>
+          <p>{avisos.cambio.otro ? 'Las guardó un teléfono sin actualizar. Lo que sería distinto:' : 'Aquí siguen las piezas con las que empezaste. Lo que sería distinto:'}</p>
           <Notas notas={avisos.cambio.notas} />
           <div className="aviso-botones">
             <button type="button" className="btn primary" disabled={busy} onClick={() => run(usarPiezas(item.id, avisos.cambio!.nuevas, data))}>Usar las piezas nuevas</button>

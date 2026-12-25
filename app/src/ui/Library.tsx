@@ -111,7 +111,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
     const pcs = r ? r.built.pieces.reduce((a, p) => a + p.q, 0) : 0
     const abre = s.opts.gola ? 'gola' : s.opts.pushOpen ? 'push' : 'jaladera'
     const hasFronts = !!r && r.built.puertas + r.built.cajones > 0
-    const issues = fieldIssues(s, raw)
+    const issues = fieldIssues(s, raw, cfg.holgCajon)
     const firstError = Object.values(issues).find((x) => x.level === 'error')
     return (
       <>

@@ -175,11 +175,13 @@ function campoEspacio(L: DesignLayout, s: Split, i: number, esp: number, label?:
 }
 const cuenta = (k: CampoK, label: string, valor: number, min: number, max: number, node: string): Campo => ({ k, label, tipo: 'cuenta', valor, min, max: Math.max(valor, max), fijo: true, auto: false, node })
 
+/** Lo menos que mide de alto un mueble del diseñador (mm), con patas: con menos no se guarda (ver `fieldIssues`). */
+const ALTO_MIN = 200
 /** Los campos del mueble completo (también para una hoja «Todo el mueble»). */
 export function camposMueble(s: BaseState): Campo[] {
   const { total, patas, cuerpo } = altosDe(s), m = minimos(s), de = (k: CampoK, label: string, valor: number, min: number, max: number): Campo => ({ k, label, tipo: 'mm', valor, min: Math.min(valor, min), max: Math.max(valor, max), fijo: true, auto: false })
   return [
-    de('ancho', 'Ancho del mueble', s.values.ancho, m.ancho, 6000), de('alto_total', patas ? 'Alto total con patas' : 'Alto del mueble', total, m.cuerpo + patas, 3000), de('fondo', 'Fondo del mueble', s.values.fondo, m.fondo, 1200),
+    de('ancho', 'Ancho del mueble', s.values.ancho, m.ancho, 6000), de('alto_total', patas ? 'Alto total con patas' : 'Alto del mueble', total, Math.max(ALTO_MIN, m.cuerpo + patas), 3000), de('fondo', 'Fondo del mueble', s.values.fondo, m.fondo, 1200),
     ...(patas ? [de('patas', 'Alto de las patas', patas, 30, Math.max(30, total - m.cuerpo))] : [de('zoclo', 'Alto del zoclo', s.design?.zoclo ?? 0, 0, Math.min(250, (s.design?.zoclo ?? 0) + cuerpo - m.cuerpo))]),
   ]
 }
@@ -219,7 +221,9 @@ export function piezaDe(s: BaseState, ref: BoxRef, holgCajon?: number): Pieza | 
         const fijo = altos[i] != null && !(i === k - 1 && !altos.includes(null))
         campos.push({ k: 'alto_cajon', label: 'Alto del cajón (su frente)', tipo: 'mm', valor: caja.h, min: Math.min(caja.h, CAJON_MIN), max: Math.max(caja.h, Math.floor(hay - prueba.reduce<number>((a, x, j) => a + (j === i ? 0 : x ?? CAJON_MIN), 0))), fijo, auto: true, node: n.id, i })
       } else nota = 'Es el único: mide lo de su espacio.'
-      campos.push(cuenta('cajones', 'Cuántos cajones', k, 1, Math.max(1, Math.floor((L.regions.find((r) => r.id === n.id)!.h + 3) / (CAJON_MIN + 3))), n.id))
+      // Los que tienen su alto fijo ocupan lo suyo: solo en lo que sobra caben más, de lo menos que mide un cajón.
+      const fijos = lista(n.altos, k).filter((a): a is number => a != null), hueco = L.boxes.filter((b) => b.ref?.node === n.id && b.ref.part === 'cajon').reduce((a, b) => a + b.h + 3, 0)
+      campos.push(cuenta('cajones', 'Cuántos cajones', k, 1, Math.max(1, fijos.length + Math.floor((hueco - fijos.reduce((a, x) => a + x + 3, 0)) / (CAJON_MIN + 3))), n.id))
     } else if (ref.part === 'repisa') {
       const h = [...L.regions, ...L.adentro].find((r) => r.id === n.id)!.h, ys = alturasRepisa(n, h, e), pos = lista(n.pos, k)
       const abajo = pos.slice(0, i).reduce<{ y: number; j: number }>((a, p, j) => (p != null ? { y: p + e, j } : a), { y: 0, j: -1 }), j2 = pos.findIndex((p, j) => j > i && p != null), arriba = j2 < 0 ? { y: h, j: k } : { y: pos[j2]!, j: j2 }
@@ -269,8 +273,8 @@ export function cambiaCampo(s: BaseState, c: Campo, valor: number | string | nul
     case 'puertas': r = revisa(con(setPuertas(d, c.node!, x)), [], holgCajon); break
   }
   // Un mueble que ya traía algo que no cabe se deja arreglar poco a poco.
-  const ya = r.ok ? 0 : acomodoDe(s).faltas.length
-  if (ya && acomodoDe(r.base).faltas.length <= ya) return { ...r, ok: true }
+  const cfg = holgCajon ? { holgCajon } : undefined, ya = r.ok ? 0 : acomodoDe(s, cfg).faltas.length
+  if (ya && acomodoDe(r.base, cfg).faltas.length <= ya) return { ...r, ok: true }
   return r.ok ? r : { ...r, base: s, avisos: r.avisos.length ? r.avisos : ['Así no se puede armar.'] }
 }
 /** Pone patas de madera de ese alto, o las quita con 0. El alto total no cambia. */
