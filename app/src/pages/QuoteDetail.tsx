@@ -9,6 +9,7 @@ import { useActor, useCan } from '../ui/actor'
 import { notifyNewJob, notifySale } from '../ui/jobNotify'
 import AcceptPanel from '../ui/AcceptPanel'
 import QuoteExtras from '../ui/QuoteExtras'
+import Editar3D from '../ui/Editar3D'
 import Quote3D from '../ui/Quote3D'
 import DeliveryHint from '../ui/DeliveryHint'
 import QuoteColor from '../ui/QuoteColor'
@@ -137,6 +138,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
             </li>
           ))}
         </ul>
+        {!data.orphan && <Editar3D business={business} quote={quote} abierta={editable || quote.status === 'rejected'} />}
         <div className="totals">
           {(quote.discountCents ?? 0) > 0 && <p className="total-line"><span>Importe</span><span>{money(items.reduce((sum, i) => sum + quoteLineGross(i), 0))}</span></p>}
           {(quote.discountCents ?? 0) > 0 && <p className="total-line"><span>Descuentos</span><span>−{money(quote.discountCents)}</span></p>}

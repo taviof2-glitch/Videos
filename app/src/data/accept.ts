@@ -1,7 +1,7 @@
 // «Me la aceptaron»: en un solo paso se anota la venta (con lo que dieron, o por cobrar) y la cotización queda como obra del taller.
 import { isValidDayKey } from './dates'
 import { db } from './db'
-import { autoDeliveryDate, listJobs, removeJob, startJob, startJobIn, updateJob, type JobItem } from './jobs'
+import { autoDeliveryDate, fija3D, listJobs, removeJob, startJob, startJobIn, updateJob, type JobItem } from './jobs'
 import { convertIn, getQuote, listQuotes, QUOTE_SALE_STORES, saleGone } from './quotes'
 import { actorId } from './team'
 import { voidTransaction } from './transactions'
@@ -32,10 +32,10 @@ export async function acceptQuote(id: string, input: AcceptInput): Promise<Accep
   if (input.deliveryDate && !isValidDayKey(input.deliveryDate)) throw new Error('La fecha de entrega no es válida')
   const full = input.paidCents === q.totalCents
   const deliveryDate = input.deliveryDate || (q.job ? undefined : await autoDeliveryDate(q))
-  const by = await actorId(q.businessId)
+  const by = await actorId(q.businessId), fija = q.job ? undefined : await fija3D(q)
   const sale = await db.transaction('rw', QUOTE_SALE_STORES(), async () => {
     const r = await convertIn(id, full ? { method: input.method } : { credit: true, advanceCents: input.paidCents, method: input.method, dueDate: input.dueDate }, by)
-    if (!r.quote.job) await startJobIn(id, deliveryDate)
+    if (!r.quote.job) await startJobIn(id, deliveryDate, fija)
     else if (deliveryDate && deliveryDate !== r.quote.job.deliveryDate) await updateJob(id, { deliveryDate })
     return r.sale
   })
@@ -55,9 +55,9 @@ export async function passToJob(id: string, input: { deliveryDate?: string } = {
   if (!q) return { jobId: await startJob(id, input) }
   if (input.deliveryDate && !isValidDayKey(input.deliveryDate)) throw new Error('La fecha de entrega no es válida')
   const deliveryDate = input.deliveryDate || (await autoDeliveryDate(q))
-  const by = await actorId(q.businessId)
+  const by = await actorId(q.businessId), fija = await fija3D(q)
   return db.transaction('rw', QUOTE_SALE_STORES(), async () => {
-    const jobId = await startJobIn(id, deliveryDate)
+    const jobId = await startJobIn(id, deliveryDate, fija)
     const now = (await db.quote.get(id))!
     if (!(await needsSale(now))) return { jobId }
     return { jobId, sale: (await convertIn(id, { credit: true, dueDate: now.payBy }, by, true)).sale }

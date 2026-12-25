@@ -9,7 +9,7 @@ import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, 
 import { PRECIO_NUEVO, sellarBase, sellarSpec, sinTv, sinTvSpec, usableSheet } from './carpentry'
 import { createContact, findContactByPhone, getContact, listContacts, updateContact } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, deFabrica, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
-import { baseTitle, baseTitleMm, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
+import { baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
 import { reglaDe, RIEL_DOBLE_J } from './corredizas'
 import { precioCloset, type Closet } from './precioMetro'
 import { serviceTitle } from './services'
@@ -1121,7 +1121,7 @@ export function baseCm(b: BaseState): string {
 export function displayName(types: Record<string, JobType>, f: QuoterForm, cfg: QuoterConfig): string {
   // La caja de encima de un mueble partido se llama como su mueble, no «Mueble a la medida (caja libre)».
   if (f.partido?.nombre && partidoDe(f)?.cuerpo === 'arriba') return f.partido.nombre
-  if (f.type === 'otro' && f.base) return templateOf(f.base.key).name.replace(' (asistente)', '')
+  if (f.type === 'otro' && f.base) return nombreBase(f.base).replace(' (asistente)', '')
   if (f.type === 'otro' && f.serv) return serviceTitle(f.serv)
   return (jobOf(types, f, cfg) ?? Object.values(types)[0]).n
 }
@@ -1367,6 +1367,7 @@ export async function saveQuoteCut(quoteId: string, specs: CutSpec | CutSpec[], 
   const business = q.job && (await db.business.get(q.businessId))
   if (business) await (await import('./workshop')).fijaPiezas(q, business)
   await db.quote.update(quoteId, { quoter: { ...q.quoter, cut: buildCut(Array.isArray(specs) ? specs : [specs], girar) }, updatedAt: new Date().toISOString() })
+  if (business) await (await import('./workshop')).sigue3D(q, (await db.quote.get(quoteId))!, business)
 }
 
 /** Le pone a una cotización recién guardada el acomodo que se terminó de buscar después. Una obra que ya tiene el suyo no se toca. */
@@ -1441,7 +1442,11 @@ export async function saveQuoterQuote(business: Business, f0: QuoterForm, x: Sav
   const input = old && !old.deletedAt ? conLoDeMano(business, old, await getQuoteItems(old.id), nuevo) : nuevo
   const contactId = (await clienteDe(business, x)).id
   if (old?.job) await (await import('./workshop')).fijaPiezas(old, business)
-  return x.quoteId ? updateQuote(x.quoteId, { ...input, contactId }) : createQuote(business.id, { ...input, contactId })
+  if (!x.quoteId) return createQuote(business.id, { ...input, contactId })
+  const q = await updateQuote(x.quoteId, { ...input, contactId })
+  if (!old?.job) return q
+  await (await import('./workshop')).sigue3D(old, q, business)
+  return (await db.quote.get(q.id)) ?? q
 }
 
 type Armada = Omit<QuoteInput, 'contactId'>

@@ -449,6 +449,14 @@ Los de dinero viven en `app/src/ui/words.ts`; úsalos de ahí en vez de escribir
 - Obra: `job.herrajes` guarda patas y herrajes junto con `job.pieces` y solo cuenta si su huella es de esas piezas (`herrajesFijos`). Si la cotización cambia, la obra avisa y piezas y patas cambian juntas, o ninguna.
 - `data/patasGolden.test.ts` cuida que sin `patas` nada cambie: no actualizar su foto. Recorrido: casos `22-patas` y `22-patas-disenador` de `scripts/e2e-cotizador.mjs`.
 
+## Editar cualquier mueble en 3D (dic 2026, etapas 2 y 3)
+- `/disenar?q=<cotización>&pieza=<slot>` abre el mueble ya cotizado o en obra (`data/furnitureEdit.ts`: `mueblesDe`, `vistaPrevia`, `guardarMueble`). Abrir no escribe nada; lo que queda a medias vive en `houselite-editar3d…`. Uno del catálogo primero se pasa a piezas (`data/toDesign.ts`), diciendo qué cambia y los dos precios.
+- Cambios de una pieza: `data/designEdit.ts` (`cambiaCampo`, `cambiaMedidas`, `arrastraPieza`); hoja `ui/PiezaSheet.tsx`. Lo fijo se respeta y se avisa si ya no cabe.
+- Con pagos u obra, precio acordado, renglones y venta no se mueven: se ofrece anotar la diferencia en «Cambios». Base y piezas de la obra se guardan juntas y las marcas siguen.
+- Obra: el mueble v2 nace con sus piezas guardadas (`fija3D` en `jobs.ts`; `sigue3D` en `workshop.ts` si la cotización cambia). Si la empezó un teléfono viejo, `porRevisar` no deja marcar hasta «Ya las revisé» (`guardaPiezas`). La cubierta que no es de tablero va en `herrajes.cubiertas` (metros) y en Qué comprar.
+- Desde el Cotizador (`ui/cotizador/BotonEn3D.tsx`, `llevarA3D`/`pendiente3D` en `quoterDraft.ts`): el borrador guarda `desde` (con qué mueble se abrió) para «Seguir en 3D»; no cambia nada hasta «Pasar».
+- El nombre sale de `nombreBase`, nunca «Diseño libre» si venía del catálogo. Recorridos: `23-editor`, `23-cotizacion`, `23-cotizador` de `scripts/e2e-cotizador.mjs`.
+
 ## Claves de la nube (`app/src/data/claves.ts`)
 
 Toda fila que se sincroniza lleva UUID: con otra clave la nube la rechaza y sale «Error al sincronizar». Pasó con los despieces nuevos y los cortes de caja; `arreglaClaves` corrige los guardados al abrir la app y al restaurar una copia. Para una clave que debe salir igual en los dos teléfonos: `claveNube(texto)`. Los fallos de los teléfonos se ven en la tabla `app_diag`.

@@ -1,0 +1,110 @@
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { Copy, Redo2, Trash2, Undo2 } from 'lucide-react'
+import type { BaseState } from '../data/bases'
+import type { BoxRef, DesignLayout } from '../data/design'
+import { cambiaCampo, cambiaMedidas, piezaDe, type Cambio, type Campo } from '../data/designEdit'
+import { cmTexto } from '../data/medida'
+import { CampoCm, Contador } from './MedFields'
+import { camposEspacio, listaPiezas, otraIgual, quitaPieza } from './piezas'
+import { useAtras } from './useAtras'
+
+/** Lo que está elegido en el editor 3D: una pieza, un espacio vacío o la lista de piezas. */
+export type Elegido = { t: 'pieza'; ref: BoxRef } | { t: 'espacio'; id: string } | { t: 'lista' }
+type Valor = number | string | null
+
+/** Un dato de una pieza: medida en cm con − y + (de 1 en 1), cuántos, si lleva o cuál. `mal`: por qué no se pudo cambiar. */
+export function CampoPieza({ c, onValor, mal }: { c: Campo; onValor: (v: Valor) => void; mal?: string }) {
+  const error = mal && <small className="hint error" role="alert">{mal}</small>
+  if (c.tipo === 'cuenta') return <div className="pz-campo"><Contador label={c.label} n={Number(c.valor)} min={c.min} max={c.max} onChange={onValor} />{error}</div>
+  if (c.tipo === 'si') return <div className="pz-campo"><label className="check"><input type="checkbox" checked={!!Number(c.valor)} onChange={(e) => onValor(e.target.checked ? 1 : 0)} /><span>{c.label}</span></label>{error}</div>
+  if (c.tipo === 'opcion') return <div className="pz-campo"><label>{c.label}<select value={c.valor} onChange={(e) => onValor(e.target.value)}>{c.opciones?.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}</select></label>{error}</div>
+  const v = Number(c.valor), corto = c.label.replace(/\s*\(.*\)$/, '').toLowerCase()
+  // De un centímetro cerrado al siguiente: de 23.4 sube a 24 y baja a 23.
+  const paso = (k: 1 | -1) => onValor(Math.max(c.min, Math.min(c.max, k > 0 ? Math.floor(v / 10 + 1.0001) * 10 : Math.ceil(v / 10 - 1.0001) * 10)))
+  return (
+    <div className="pz-campo" role="group" aria-label={c.label}>
+      <span className="pz-tit"><span>{c.label}</span>{c.auto && (c.fijo ? <button type="button" className="chip" aria-label={`Se reparte: ${corto}`} onClick={() => onValor(null)}>Se reparte</button> : <small className="muted">se reparte {/^altura/i.test(c.label) ? 'sola' : 'solo'}</small>)}</span>
+      <span className="pz-mide">
+        <button type="button" className="btn ghost small" aria-label={`Menos: ${corto}`} disabled={v <= c.min} onClick={() => paso(-1)}>−</button>
+        <CampoCm nombre={c.label} mm={v} rango={c.max <= 400 ? [5, 400] : [50, Math.max(3000, c.max)]} normal={v || undefined} placeholder="0" alSalir alVacio={() => { if (c.auto) onValor(null); else if (c.min <= 0) onValor(0) }} onChange={onValor} />
+        <button type="button" className="btn ghost small" aria-label={`Más: ${corto}`} disabled={v >= c.max} onClick={() => paso(1)}>+</button>
+      </span>
+      {error}
+    </div>
+  )
+}
+
+/** Varios datos juntos. Un cambio que no cabe no se aplica: se dice por qué junto al dato. */
+export function CamposPieza({ base, campos, holg, onCambio }: { base: BaseState; campos: Campo[]; holg?: number; onCambio: (r: Cambio) => void }) {
+  const [mal, setMal] = useState<{ de: BaseState; k: string; texto: string }>()
+  const clave = (c: Campo) => `${c.k} ${c.node ?? ''} ${c.i ?? ''} ${c.label}`
+  const pon = (c: Campo, v: Valor) => {
+    // Del mueble completo se dice qué es lo que ya no cabe, no solo hasta dónde puede.
+    const chico = typeof v === 'number' && v < c.min && (c.k === 'ancho' || c.k === 'alto_total' || c.k === 'fondo') ? cambiaMedidas(base, c.k === 'alto_total' ? { total: v } : { [c.k]: v }, holg) : undefined
+    const r = cambiaCampo(base, c, v, holg)
+    if (r.ok) { setMal(undefined); onCambio(r) } else setMal({ de: base, k: clave(c), texto: [...new Set([...(chico && !chico.ok ? chico.avisos : []), ...r.avisos])].join(' ') })
+  }
+  return <>{campos.map((c) => <CampoPieza key={clave(c)} c={c} onValor={(v) => pon(c, v)} mal={mal?.de === base && mal.k === clave(c) ? mal.texto : undefined} />)}</>
+}
+
+/** Deshacer y Rehacer: van en la barra de abajo y en la hoja de la pieza, para alcanzarlos siempre. */
+export function PasosBtns({ undo, redo }: { undo?: () => void; redo?: () => void }) {
+  return (
+    <span className="pz-pasos">
+      <button type="button" className="btn ghost small" aria-label="Deshacer" disabled={!undo} onClick={undo}><Undo2 size={20} aria-hidden /></button>
+      <button type="button" className="btn ghost small" aria-label="Rehacer" disabled={!redo} onClick={redo}><Redo2 size={20} aria-hidden /></button>
+    </span>
+  )
+}
+
+/** Hoja de abajo con lo que se tocó en el 3D. No tapa el mueble ni bloquea la pantalla: se cambia una medida y se ve ahí mismo. */
+export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, undo, redo, espacio }: {
+  base: BaseState; layout: DesignLayout; sel: Elegido; holg?: number; onSel: (s: Elegido | undefined) => void; onCambio: (r: Cambio, sel?: Elegido) => void
+  undo?: () => void; redo?: () => void; /** Qué lleva el espacio y cómo partirlo. */ espacio?: ReactNode
+}) {
+  const [dice, setDice] = useState<{ de: BaseState; texto: string }>(), cuerpo = useRef<HTMLDivElement>(null)
+  useAtras(true, () => onSel(undefined))
+  const pieza = useMemo(() => (sel.t === 'pieza' ? piezaDe(base, sel.ref, holg) : undefined), [base, sel, holg])
+  const region = sel.t === 'espacio' ? layout.regions.find((r) => r.id === sel.id) : undefined
+  const lista = useMemo(() => (sel.t === 'lista' ? listaPiezas(base, layout, holg) : []), [base, layout, sel.t, holg])
+  // Cuántas repisas, cajones o puertas lleva el espacio: el mismo dato que al tocar una de ellas.
+  const campos = useMemo(() => {
+    if (pieza) return pieza.campos
+    if (sel.t !== 'espacio' || !region) return []
+    const part = ({ repisas: 'repisa', cajones: 'cajon', puerta: 'puerta', puertas: 'puerta' } as const)[region.fill as 'repisas']
+    return [...(part ? piezaDe(base, { node: region.id, part, i: 0 }, holg)?.campos.filter((c) => c.tipo === 'cuenta') ?? [] : []), ...camposEspacio(base, region.id, holg)]
+  }, [pieza, region, sel, base, holg])
+  const otra = pieza && sel.t === 'pieza' ? otraIgual(base, sel.ref, holg) : undefined, quita = pieza && sel.t === 'pieza' ? quitaPieza(base, sel.ref, holg) : undefined
+  const cm = (mm: number) => cmTexto(Math.round(mm)), titulo = sel.t === 'lista' ? 'Piezas del mueble' : pieza?.nombre ?? (region ? 'Espacio' : '')
+  const mide = pieza ? (['cajon', 'puerta', 'fondo'].includes(pieza.ref.part) ? `${cm(pieza.mide.w)} × ${cm(pieza.mide.h)} cm` : `${cm(pieza.mide.w)} × ${cm(pieza.mide.h)} × ${cm(pieza.mide.d)} cm`) : region ? `${cm(region.w)} × ${cm(region.h)} cm por dentro` : 'Toca una para cambiarla'
+  const cambia = (r: Cambio, nuevo?: Elegido) => { if (r.ok) { setDice(r.avisos.length ? { de: r.base, texto: r.avisos.join(' ') } : undefined); onCambio(r, nuevo) } else setDice({ de: base, texto: r.avisos.join(' ') }) }
+  const elige = (ref: BoxRef) => { onSel({ t: 'pieza', ref }); cuerpo.current?.scrollTo({ top: 0 }) }
+  return (
+    <section className="sheet pz-hoja" role="dialog" aria-label={titulo} onKeyDown={(e) => { if (e.key === 'Escape') onSel(undefined) }}>
+      <header className="pz-cabeza">
+        <span className="grow"><strong>{titulo}</strong><small className="muted">{mide}</small></span>
+        <PasosBtns undo={undo} redo={redo} />
+        <button type="button" className="btn ghost small" onClick={() => onSel(undefined)}>Listo</button>
+      </header>
+      <div className="pz-cuerpo" ref={cuerpo}>
+        {dice?.de === base && <p className="notice warn" role="status">{dice.texto}</p>}
+        {lista.map((g) => (
+          <div key={g.grupo} role="group" aria-label={g.grupo}>
+            <small className="muted">{g.grupo}</small>
+            <ul className="pz-lista">{g.piezas.map((p) => <li key={`${p.ref.part} ${p.ref.node ?? ''} ${p.ref.i ?? ''}`}><button type="button" onClick={() => elige(p.ref)}><span>{p.nombre}</span><small className="muted">{p.mide}</small></button></li>)}</ul>
+          </div>
+        ))}
+        <CamposPieza key={sel.t === 'pieza' ? `campos ${sel.ref.part} ${sel.ref.node} ${sel.ref.i}` : sel.t === 'espacio' ? `campos ${sel.id}` : 'campos lista'} base={base} campos={campos} holg={holg} onCambio={cambia} />
+        {pieza?.nota && <small className="muted">{pieza.nota}</small>}
+        {(otra || quita) && (
+          <div className="quick">
+            {otra && <button type="button" className="btn ghost small" onClick={() => cambia(otra, { t: 'pieza', ref: otra.ref })}><Copy size={16} aria-hidden /> Otra igual</button>}
+            {quita && <button type="button" className="btn ghost small danger-link" onClick={() => cambia(quita, quita.ok ? { t: 'lista' } : undefined)}><Trash2 size={16} aria-hidden /> Quitar</button>}
+          </div>
+        )}
+        {espacio}
+        {sel.t !== 'lista' && <button type="button" className="link" onClick={() => onSel({ t: 'lista' })}>Ver todas las piezas</button>}
+      </div>
+    </section>
+  )
+}

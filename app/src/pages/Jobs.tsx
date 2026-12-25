@@ -27,6 +27,7 @@ import { quoterSettings } from '../data/quoter'
 import { whatsappLink } from '../data/reminder'
 import type { Business, JobStage, PaymentMethod } from '../data/types'
 import { useActor, useCan } from '../ui/actor'
+import Editar3D from '../ui/Editar3D'
 import PushToggle from '../ui/PushToggle'
 import AfterSaleCard from '../ui/AfterSaleCard'
 import { RefPhotoField, RefThumb, useRefs } from '../ui/RefPhoto'
@@ -451,6 +452,7 @@ function JobCard({ business, item, customer, phone, today, open, onToggle, peek,
       )}
       {paidNote}
       {item.job.stage === 'liquidado' && <FinalProfit business={business} item={item} money={money} customer={customer} phone={phone} />}
+      {!isDelivered(job) && <Editar3D business={business} quote={item.quote} from={`/obras?abrir=${item.id}`} />}
       <button type="button" className="btn ghost" aria-expanded={det} onClick={() => onDet(!det)}>{det ? 'Ocultar detalles' : 'Detalles'}</button>
       {error && <p className="error" role="alert">{error}</p>}
       {det && <JobDetails business={business} item={item} customer={customer} phone={phone} money={money} showCosts={can('balance')} onError={setError} />}

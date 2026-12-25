@@ -1,6 +1,7 @@
 // Obras del taller: una cotización aceptada o una venta fiada (un encargo) se sigue por etapas hasta entregarla y cobrarla.
 // El seguimiento vive en la misma cotización o venta (`job`), así viaja con ella entre aparatos.
 import { addDays, dayKey, weekStart } from './dates'
+import type { BaseState } from './bases'
 import { db } from './db'
 import { overpaidBy } from './debts'
 import { jobKey, unsettled } from './jobState'
@@ -64,8 +65,23 @@ export async function autoDeliveryDate(quote: Quote | undefined): Promise<string
  * salió de una cotización, la obra vive en la cotización: ahí están sus medidas, su despiece y sus horas.
  */
 export async function startJob(id: string, input: { deliveryDate?: string } = {}): Promise<string> {
-  const deliveryDate = input.deliveryDate || (await autoDeliveryDate(await quoteBehind(id)))
-  return db.transaction('rw', db.quote, db.txn, async () => startJobIn(id, deliveryDate))
+  const q = await quoteBehind(id), deliveryDate = input.deliveryDate || (await autoDeliveryDate(q)), fija = await fija3D(q)
+  return db.transaction('rw', db.quote, db.txn, async () => startJobIn(id, deliveryDate, fija))
+}
+
+/** Si lleva un mueble editado en 3D (los de antes y los del catálogo no llevan `v: 2`). */
+export function lleva3D(q: Pick<Quote, 'quoter'> | undefined): boolean {
+  const s = q?.quoter, de = (f?: { base?: BaseState; parts?: { base?: BaseState }[] }) => [f?.base, ...(f?.parts ?? []).map((p) => p.base)]
+  return [...de(s), ...(s?.lines ?? []).flatMap((l) => de(l.form))].some((b) => b?.design?.v === 2)
+}
+/**
+ * Con qué se le guardan las piezas a la obra de un mueble en 3D al empezarla (ver `conPiezasDe3D`). Trae todo el cotizador: se
+ * carga antes de abrir la transacción, y solo si hace falta. Si no se puede, la obra empieza igual y avisa que se revisen.
+ */
+export async function fija3D(q: Quote | undefined): Promise<((q: Quote, job: QuoteJob) => QuoteJob) | undefined> {
+  if (!q || !lleva3D(q)) return undefined
+  const business = await db.business.get(q.businessId), w = business && (await import('./workshop').catch(() => undefined))
+  return w && ((h, job) => { try { return w.conPiezasDe3D(h, business, job) } catch { return job } })
 }
 
 /** La cotización de esta obra: la del id, o de la que salió esa venta. */
@@ -75,8 +91,8 @@ async function quoteBehind(id: string): Promise<Quote | undefined> {
   return q ?? (sale && (await quoteOfSale(sale)))
 }
 
-/** Lo mismo, dentro de una transacción que ya trae cotizaciones y ventas (la fecha de entrega se calcula antes). Una cotización se pasa con `passToJob` (accept.ts), que además anota su venta. */
-export async function startJobIn(id: string, deliveryDate: string | undefined): Promise<string> {
+/** Lo mismo, dentro de una transacción que ya trae cotizaciones y ventas (la fecha de entrega y `fija`, de `fija3D`, se sacan antes). Una cotización se pasa con `passToJob` (accept.ts), que además anota su venta. */
+export async function startJobIn(id: string, deliveryDate: string | undefined, fija?: (q: Quote, job: QuoteJob) => QuoteJob): Promise<string> {
   const q = await db.quote.get(id)
   // Una cotización ya convertida en venta y la venta son el mismo trabajo: solo puede ser obra una de las dos.
   if (q?.transactionId && (await db.txn.get(q.transactionId))?.job) throw new Error('La venta de esa cotización ya es una obra')
@@ -86,7 +102,8 @@ export async function startJobIn(id: string, deliveryDate: string | undefined): 
   const at = src?.id ?? id
   await patchJob(at, (h) => {
     if (h.job) throw new Error('Eso ya es una obra')
-    return { stage: 'anticipo', startedAt: new Date().toISOString(), ...(deliveryDate && { deliveryDate }) }
+    const job: QuoteJob = { stage: 'anticipo', startedAt: new Date().toISOString(), ...(deliveryDate && { deliveryDate }) }
+    return fija ? fija(h as Quote, job) : job
   })
   // Pasarla a obra es aceptarla (o reabrirla, si estaba rechazada): que no siga como «Pendiente» ni como perdida en Cotizaciones.
   if (q?.status === 'pending' || q?.status === 'rejected') { const now = new Date().toISOString(); await db.quote.update(id, { status: 'accepted', acceptedAt: now, updatedAt: now }) }

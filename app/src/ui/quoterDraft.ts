@@ -514,7 +514,7 @@ export function calcular(e: Estado, k: Conf) {
   const soloNow = itemKey(form), solo = lines.length > 0 && !e.soloMoved && (e.soloKey === '*' || e.soloKey === soloNow)
   // Falta un dato de lo que se está armando: el precio no vale, y no se guarda ni se manda hasta ponerlo.
   // En los muebles con despiece, una medida vacía o mucho más chica de lo normal tampoco se cotiza (la cocina y el diseño 3D llevan las suyas, salvo que el diseño tenga patas de madera).
-  const issues = form.base && (!CON_MODULOS.includes(form.base.key) || patasDe(form.base) > 0) ? fieldIssues(form.base) : {}
+  const issues = form.base && (!CON_MODULOS.includes(form.base.key) || patasDe(form.base) > 0) ? fieldIssues(form.base, {}, cfg.holgCajon) : {}
   // Lleva patas de madera y no ha dicho si su alto ya las incluye: se cortaría otro mueble. Una guardada que no se ha tocado sigue como estaba.
   const pidePatas = !solo && !!form.base && faltaPatas(form.base) && !(quoteId && (!e.held || heldCents !== undefined))
   const miss = solo ? undefined : Object.values(issues).find((x) => x.level === 'error')?.text ?? r0.error ?? (pidePatas ? 'Contesta si el alto ya incluye las patas' : undefined)
@@ -758,15 +758,30 @@ export function apartadoInicial(businessId: string, llega: boolean, abre: boolea
   return t && { tira: t, sig: '-' }
 }
 
-/** Deja el mueble de pantalla abierto en su diseñador 3D (con el color que ya tenía ahí). Si ahí hay otro que no se ha pasado al Cotizador, antes pregunta. */
+type En3D = { color?: string; state?: BaseState; enviado?: string; /** Con qué mueble del Cotizador se abrió (`marca3D`): si se vuelve a entrar con el mismo, sigue lo que quedó a medias. */ desde?: string }
+/** El `state` del enlace al editor 3D desde el Cotizador: allá se sabe que es de ese mueble y a dónde regresar. */
+export const DEL_COTIZADOR = { from: '/cotizador', cotizador: true }
+const clave3D = (businessId: string, state: BaseState) => `${state.key === DESIGN_KEY ? 'houselite-diseno' : 'houselite-cocina3d'}-${businessId}`
+const lee3D = (key: string) => JSON.parse(localStorage.getItem(key) ?? 'null') as En3D | null
+/** El mismo mueble aunque sus partes tengan otro id (cada vez que uno del catálogo se pasa a piezas salen nuevos). */
+const marca3D = (b: BaseState) => stableKey({ ...sinTvBase(b), key: undefined }).replace(/"id":"[^"]*"/g, '')
+const sinPasar3D = (h: En3D) => !!h.state && h.enviado !== huella3D(h.state, h.color ?? 'Blanco')
+
+/** En el diseñador 3D quedaron cambios de este mismo mueble que no se han pasado al Cotizador. */
+export function pendiente3D(businessId: string, state: BaseState): boolean {
+  try { const h = lee3D(clave3D(businessId, state)); return !!h?.desde && sinPasar3D(h) && h.desde === marca3D(state) } catch { return false }
+}
+/**
+ * Deja el mueble de pantalla abierto en su diseñador 3D (con el color que ya tenía ahí). Si ahí quedaron cambios de este mismo,
+ * sigue con ellos; si hay otro que no se ha pasado al Cotizador, antes pregunta.
+ */
 export function llevarA3D(businessId: string, state: BaseState, pregunta: () => boolean): boolean {
-  const key = `${state.key === DESIGN_KEY ? 'houselite-diseno' : 'houselite-cocina3d'}-${businessId}`
+  const key = clave3D(businessId, state)
   try {
-    const hay = JSON.parse(localStorage.getItem(key) ?? 'null') as { color?: string; state?: BaseState; enviado?: string } | null
-    const color = hay?.color ?? 'Blanco'
-    const igual = (b: BaseState) => stableKey({ ...sinTvBase(b), key: undefined })
-    if (hay?.state && hay.enviado !== huella3D(hay.state, color) && igual(hay.state) !== igual(state) && !pregunta()) return false
-    localStorage.setItem(key, JSON.stringify({ state, color, enviado: huella3D(state, color) }))
+    if (pendiente3D(businessId, state)) return true
+    const hay = lee3D(key), color = hay?.color ?? 'Blanco'
+    if (hay?.state && sinPasar3D(hay) && marca3D(hay.state) !== marca3D(state) && !pregunta()) return false
+    localStorage.setItem(key, JSON.stringify({ state, color, enviado: huella3D(state, color), ...(state.key === DESIGN_KEY && { desde: marca3D(state) }) } satisfies En3D))
   } catch { return false }
   return true
 }

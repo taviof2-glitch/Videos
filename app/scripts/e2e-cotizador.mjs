@@ -563,17 +563,17 @@ await run('22-patas-taller', async (h) => {
   await h.shot('22-t-aviso')
 })
 await run('22-patas-disenador', async (h) => {
-  const { p } = h, campo = (n) => p.getByRole('textbox', { name: `${n} (mm)`, exact: true }), pon = async (n, v) => { await campo(n).fill(String(v)); await campo(n).press('Enter'); await p.waitForTimeout(300) }
+  const { p } = h, campo = (n) => p.getByRole('textbox', { name: n, exact: true }), pon = async (n, v) => { await campo(n).fill(String(v)); await campo(n).press('Enter'); await p.waitForTimeout(300) }
   await h.go('/disenar'); await p.locator('.mod-card').first().waitFor()
-  await p.locator('.mod-card', { hasText: 'Mueble de TV' }).click(); await pon('Alto', 700); await pon('Ancho', 1500); await pon('Fondo', 400)
+  await p.locator('.mod-card', { hasText: 'Mueble de TV' }).click(); await pon('Alto del mueble', 70); await pon('Ancho del mueble', 150); await pon('Fondo del mueble', 40)
   await p.getByLabel('Apoyo en el piso').selectOption('madera'); await p.waitForTimeout(300)
-  rec('22 diseñador: pregunta en milímetros, como escribe esa pantalla', /¿Los 700 mm ya incluyen las patas\?/.test(await p.locator('#pregunta-patas').innerText()))
+  rec('22 diseñador: pregunta en centímetros, como escribe esa pantalla', /¿Los 70 cm ya incluyen las patas\?/.test(await p.locator('#pregunta-patas').innerText()))
   const directo = p.getByRole('button', { name: 'Guardar directo como cotización' })
   rec('22 diseñador: sin contestar no se guarda directo', await directo.isDisabled())
   await p.locator('#pregunta-patas').scrollIntoViewIfNeeded(); await h.shot('22-d-pregunta')
-  await p.locator('#pregunta-patas').getByRole('button', { name: /^Sí/ }).click(); await pon('Patas', 350)
-  rec('22 diseñador: 700, 350 y 350', (await Promise.all(['Alto total', 'Patas', 'Mueble'].map((n) => campo(n).inputValue()))).join() === '700,350,350')
-  await campo('Alto total').scrollIntoViewIfNeeded(); await h.shot('22-d-altos')
+  await p.locator('#pregunta-patas').getByRole('button', { name: /^Sí/ }).click(); await pon('Alto de las patas', 35)
+  rec('22 diseñador: 70 de alto con patas de 35 y mueble de 35', (await Promise.all(['Alto total con patas', 'Alto de las patas'].map((n) => campo(n).inputValue()))).join() === '70,35' && (await p.getByText('Sin las patas, el mueble mide 35 cm de alto.').count()) === 1)
+  await campo('Alto total con patas').scrollIntoViewIfNeeded(); await h.shot('22-d-altos')
   await p.getByRole('img', { name: 'Vista de frente' }).scrollIntoViewIfNeeded(); await h.shot('22-d-frente')
   await p.getByText('Jaladeras, medidas y ropa de ejemplo').click(); await p.getByRole('button', { name: 'Medidas y persona' }).click(); await p.locator('canvas').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(2500); await h.shot('22-d-3d')
   await p.getByRole('button', { name: 'Ver despiece' }).click()
@@ -582,6 +582,152 @@ await run('22-patas-disenador', async (h) => {
   await p.getByRole('button', { name: 'Pasar al Cotizador' }).click(); await p.waitForTimeout(900)
   rec('22 diseñador: llega al Cotizador con sus tres altos', (await p.getByRole('group', { name: 'Alto con sus patas' }).getByRole('textbox', { name: 'Alto total', exact: true }).inputValue()) === '70')
   await h.shot('22-d-cotizador')
+})
+// Editor 3D: `/disenar` y el mueble de una cotización (`/disenar?q=…&pieza=…`).
+const ed = (h) => {
+  const { p } = h, campo = (n) => p.getByRole('textbox', { name: n, exact: true }).filter({ visible: true }).last()
+  return {
+    campo, valor: (n) => campo(n).inputValue(),
+    pon: async (n, v) => { await campo(n).fill(String(v)); await campo(n).press('Enter'); await p.waitForTimeout(400) },
+    pieza: async (n, i = 0) => { if (!(await p.getByRole('dialog', { name: 'Piezas del mueble' }).count())) await p.getByRole('button', { name: 'Piezas', exact: true }).click(); await p.locator('.pz-lista button').filter({ hasText: n }).nth(i).click(); await p.waitForTimeout(300) },
+    hoja: () => p.locator('.pz-hoja').getAttribute('aria-label'),
+    toca: async (fx, fy) => { const b = await p.locator('.d3-escena canvas').boundingBox(); await p.mouse.click(b.x + b.width * fx, b.y + b.height * fy); await p.waitForTimeout(900) },
+    barra: () => p.locator('.d3-barra').innerText().then((t) => t.replace(/\s+/g, ' ')),
+    chicos: () => p.evaluate(() => [...document.querySelectorAll('.d3-escena button, .pz-hoja button, .d3-barra button')].filter((x) => x.offsetParent && !x.classList.contains('link')).map((x) => [x, x.getBoundingClientRect()]).filter(([, r]) => r.height < 43.5 || r.width < 43.5).map(([x, r]) => `${x.getAttribute('aria-label') ?? x.textContent} ${Math.round(r.width)}x${Math.round(r.height)}`).join()),
+    diseno: () => p.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('houselite-diseno-')); return k && JSON.parse(localStorage.getItem(k)).state }),
+  }
+}
+const hojas = (n) => (n.kind === 'leaf' ? [n] : n.parts.flatMap(hojas))
+const cambiaQuote = (h, id, dato) => h.p.evaluate(async ([id, dato]) => { const l = await indexedDB.databases(); const db = await new Promise((r) => { const q = indexedDB.open(l[0].name); q.onsuccess = () => r(q.result) }); await new Promise((r) => { const t = db.transaction('quote', 'readwrite'), s = t.objectStore('quote'), g = s.get(id); g.onsuccess = () => s.put({ ...g.result, ...dato }); t.oncomplete = r }) }, [id, dato])
+await run('23-editor', async (h) => {
+  const { p } = h, e = ed(h)
+  await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1800)
+  rec('23 el 3D es lo primero y se ve completo', (await p.locator('.d3-escena').boundingBox()).y < 180)
+  await h.shot('23-abre')
+  await e.toca(0.5, 0.5); const tocada = await e.hoja()
+  rec('23 un toque en el mueble elige algo', !!tocada, tocada); await h.shot('23-toque')
+  const c = await p.locator('.d3-escena canvas').boundingBox(), s = await p.locator('.pz-hoja').boundingBox()
+  rec('23 la hoja no tapa el mueble', s.y >= c.y + c.height - 1, `${Math.round(c.y + c.height)} / ${Math.round(s.y)}`)
+  rec('23 todo se alcanza con el dedo', !(await e.chicos()), await e.chicos())
+  await p.getByRole('button', { name: 'Listo' }).click()
+  await p.locator('.mod-card', { hasText: 'Mueble de TV' }).first().click(); await p.waitForTimeout(900)
+  await e.pieza('Cajón'); const antes = await e.diseno()
+  const campoAlto = await p.locator('.pz-hoja input').first().getAttribute('aria-label'); rec('23 el cajón se abre con su alto', !!campoAlto, campoAlto)
+  await h.shot('23-cajon')
+  await e.pon(campoAlto, 18); rec('23 el cajón queda de 18 cm y fijo', hojas((await e.diseno()).design.root).some((x) => x.altos?.includes(180)))
+  await p.getByRole('button', { name: /^Más: alto/ }).first().click(); await p.waitForTimeout(300); rec('23 + sube 1 cm', hojas((await e.diseno()).design.root).some((x) => x.altos?.includes(190)))
+  await h.shot('23-cajon-fijo')
+  await p.getByRole('button', { name: /^Se reparte/ }).first().click(); await p.waitForTimeout(300); rec('23 «Se reparte» lo suelta', !hojas((await e.diseno()).design.root).some((x) => x.altos?.some((v) => v != null)))
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(200); rec('23 deshacer regresa los 19 cm', hojas((await e.diseno()).design.root).some((x) => x.altos?.includes(190)))
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Rehacer' }).click(); await p.waitForTimeout(200); rec('23 rehacer los suelta otra vez', !hojas((await e.diseno()).design.root).some((x) => x.altos?.some((v) => v != null)))
+  await e.pon(campoAlto, 300); rec('23 lo que no cabe no se hace y se dice', !!(await p.locator('.pz-hoja [role=alert]').innerText()), await p.locator('.pz-hoja [role=alert]').innerText()); await h.shot('23-no-cabe')
+  const total = (x) => hojas(x.design.root).filter((y) => y.fill === 'cajones').reduce((n, y) => n + y.n, 0)
+  await p.getByRole('button', { name: 'Otra igual' }).click(); await p.waitForTimeout(300); rec('23 «Otra igual» pone un cajón más', total(await e.diseno()) === total(antes) + 1)
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Quitar', exact: true }).click(); await p.waitForTimeout(300); rec('23 «Quitar» lo quita', total(await e.diseno()) === total(antes)); await h.shot('23-lista')
+  await p.keyboard.press('Escape'); await p.waitForTimeout(200); if (await p.locator('.pz-hoja').count()) await p.getByRole('button', { name: 'Listo' }).click()
+  // Un espacio, desde el dibujo de frente: partirlo en dos.
+  await p.locator('.design-front').evaluate((x) => scrollBy(0, x.getBoundingClientRect().top - 460)); await p.waitForTimeout(300)
+  const hueco = await p.locator('.design-front .d3-hueco').nth(1).boundingBox(), n0 = hojas((await e.diseno()).design.root).length; await p.mouse.click(hueco.x + 20, hueco.y + 15); await p.waitForTimeout(900)
+  rec('23 tocar un hueco elige el espacio', (await e.hoja()) === 'Espacio', await e.hoja()); await h.shot('23-espacio')
+  await p.getByRole('button', { name: 'Partir en 2 niveles' }).click(); await p.waitForTimeout(300); rec('23 partir en 2 niveles', hojas((await e.diseno()).design.root).length === n0 + 1)
+  await p.locator('.pz-hoja').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300); if (await p.locator('.pz-hoja').count()) await p.getByRole('button', { name: 'Listo' }).click()
+  // Más chico completo: todo se vuelve a repartir y el precio baja.
+  const precio = () => p.getByRole('status', { name: 'Precio' }).innerText().then(cents), p1 = await precio()
+  await e.pon('Ancho del mueble', 120); await p.waitForTimeout(400); rec('23 más angosto cuesta menos', (await precio()) < p1, `${p1} / ${await precio()}`); await h.shot('23-medidas')
+  // Arrastrar la bolita del ancho: cambia el mueble en un solo paso.
+  await p.evaluate(() => scrollTo(0, 0)); await p.getByRole('button', { name: 'Centrar el mueble' }).click(); await p.waitForTimeout(700)
+  const b = await p.locator('.d3-escena canvas').boundingBox(), w0 = (await e.diseno()).values
+  let movio
+  for (let x = 0.97; x > 0.55 && !movio; x -= 0.03) for (let y = 0.3; y < 0.8 && !movio; y += 0.04) { await p.mouse.move(b.x + b.width * x, b.y + b.height * y); if (await p.locator('.d3-escena canvas').evaluate((c) => c.style.cursor === 'grab')) { await p.mouse.down(); await p.mouse.move(b.x + b.width * x - 14, b.y + b.height * y, { steps: 6 }); await h.shot('23-arrastre'); await p.mouse.up(); await p.waitForTimeout(400); movio = JSON.stringify((await e.diseno()).values) !== JSON.stringify(w0) } }
+  rec('23 arrastrar una orilla cambia el tamaño', !!movio, `${JSON.stringify(w0)} → ${JSON.stringify((await e.diseno()).values)}`)
+  await p.locator('.d3-barra').getByRole('button', { name: 'Deshacer' }).click(); await p.waitForTimeout(300); rec('23 un arrastre es un solo «Deshacer»', JSON.stringify((await e.diseno()).values) === JSON.stringify(w0))
+})
+await run('23-cotizacion', async (h) => {
+  const { p } = h, e = ed(h)
+  await h.ask('cotiza un buró de 50 para Lupita', ficha({ muebles: [mueble('buro', dato('ancho', 50))], cliente: { nombre: 'Lupita' } })); await h.save()
+  const q0 = (await quotes(h)).at(-1), esta = async () => (await quotes(h)).find((x) => x.id === q0.id), igual = async () => JSON.stringify(await esta()) === JSON.stringify(q0)
+  await h.go(`/cotizaciones/${q0.id}`); await h.go(`/disenar?q=${q0.id}&pieza=main`); await p.waitForTimeout(1500)
+  const ofrece = p.getByRole('button', { name: 'Pasarlo a piezas y editar' })
+  rec('23 del catálogo: dice qué cambia, los dos precios y pregunta', (await ofrece.count()) === 1 && (await p.locator('.d3-precios').count()) === 1); await h.shot('23-pasar')
+  await p.getByRole('button', { name: 'No, dejarlo como está' }).click(); await p.waitForTimeout(700)
+  rec('23 decir que no regresa y no toca nada', (await igual()) && (await h.path()) === `/cotizaciones/${q0.id}`, await h.path())
+  await h.go(`/disenar?q=${q0.id}&pieza=main`); await ofrece.click(); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500); await h.shot('23-cot-abre')
+  await e.pon('Ancho del mueble', 60); await p.waitForTimeout(900)
+  rec('23 antes y ahora en la barra', /Antes \$/.test(await e.barra()), await e.barra()); rec('23 editar no escribe en la cotización', await igual())
+  await p.getByRole('button', { name: 'Dejar como estaba' }).scrollIntoViewIfNeeded(); await h.shot('23-cot-cambia')
+  await h.go('/inicio'); await h.go(`/disenar?q=${q0.id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200)
+  rec('23 lo que quedó a medias sigue ahí', (await e.valor('Ancho del mueble')) === '60')
+  await p.locator('.d3-barra').getByRole('button', { name: 'Guardar' }).click(); await p.waitForTimeout(400); await h.shot('23-revisar')
+  rec('23 lo primero es la medida, y los botones se ven', /^Ancho: 60 cm \(antes 50\)/.test(await p.locator('.d3-revisar .d3-mide').innerText()) && await p.locator('.d3-rev-pie .btn').last().evaluate((x) => x.getBoundingClientRect().bottom <= innerHeight), await p.locator('.d3-revisar .d3-mide').innerText())
+  const ahora = cents(await p.locator('.d3-revisar .d3-precios strong').nth(1).innerText())
+  await p.getByRole('button', { name: 'Guardar el cambio' }).click(); await p.waitForTimeout(2000)
+  const q1 = await esta(); rec('23 guarda el mueble y el precio que dijo', q1.totalCents === ahora && q1.quoter.base?.values?.ancho === 600 && q1.quoter.base?.key === 'disenador', `${ahora} / ${q1.totalCents}`)
+  rec('23 regresa y ya no hay borrador', (await h.path()) !== '/disenar' && !(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('houselite-editar3d'))))); await h.shot('23-guardada')
+  // Dejar como estaba.
+  await h.go(`/disenar?q=${q0.id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(900); await e.pon('Ancho del mueble', 80); await p.waitForTimeout(500)
+  p.once('dialog', (d) => d.accept()); await p.getByRole('button', { name: 'Dejar como estaba' }).click(); await p.waitForTimeout(700)
+  rec('23 «Dejar como estaba» no cambia nada', JSON.stringify(await esta()) === JSON.stringify(q1) && !(await p.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('houselite-editar3d')))))
+  // En obra: el precio acordado no se mueve; base y piezas cambian juntas.
+  await h.go(`/cotizaciones/${q0.id}`); await p.locator('summary').filter({ hasText: /^Más opciones$/ }).click(); await p.getByRole('button', { name: /^Pasar a obra/ }).first().click(); await p.waitForTimeout(1500)
+  await h.go(`/taller/${q0.id}?p=1`); await p.waitForTimeout(900); const q2 = await esta()
+  await h.go(`/disenar?q=${q0.id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(900); await e.pon('Ancho del mueble', 90); await p.waitForTimeout(1200)
+  rec('23 obra: dice «Precio acordado»', /Precio acordado/.test(await e.barra()), await e.barra())
+  await p.locator('.d3-barra').getByRole('button', { name: 'Guardar' }).click(); await p.waitForTimeout(400); await h.shot('23-revisar-obra')
+  const aviso = await p.locator('.d3-revisar').innerText(); rec('23 obra: ofrece anotar la diferencia, sin marcar', /Anotar \$/.test(aviso) && !(await p.locator('.d3-revisar input[type=checkbox]').isChecked()), aviso.replace(/\s+/g, ' ').slice(0, 260))
+  await p.locator('.d3-revisar input[type=checkbox]').check(); await p.getByRole('button', { name: 'Guardar el cambio' }).click(); await p.waitForTimeout(2200)
+  const q3 = await esta(); rec('23 obra: cambió el mueble y no lo acordado', q3.totalCents === q2.totalCents && q3.quoter.base.values.ancho === 900 && JSON.stringify(q3.job.pieces ?? q3.job.cutPieces ?? q3.job) !== JSON.stringify(q2.job.pieces ?? q2.job.cutPieces ?? q2.job), `${q2.totalCents} / ${q3.totalCents}`)
+  rec('23 obra: quedó anotado el cambio pendiente', (q3.job.changes ?? []).length === 1, JSON.stringify(q3.job.changes ?? null)?.slice(0, 200))
+  // Si otro lo cambió mientras tanto, no se encima.
+  await h.go(`/disenar?q=${q0.id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(900); await e.pon('Ancho del mueble', 100); await p.waitForTimeout(900)
+  await cambiaQuote(h, q0.id, { quoter: { ...q3.quoter, base: { ...q3.quoter.base, values: { ...q3.quoter.base.values, ancho: 850 } } } })
+  await p.locator('.d3-barra').getByRole('button', { name: 'Guardar' }).click(); await p.getByRole('button', { name: 'Guardar el cambio' }).click(); await p.waitForTimeout(1200)
+  rec('23 si cambió en otro lado, no lo encima y ofrece abrirlo', (await p.getByRole('button', { name: 'Abrirlo como está ahora' }).count()) === 1 && (await esta()).quoter.base.values.ancho === 850); await h.shot('23-cambiado')
+})
+// Desde el Cotizador: es el mismo mueble de ida y vuelta, y lo que quedó a medias no se pierde.
+await run('23-cotizador', async (h) => {
+  const { p } = h, e = ed(h), abre = async (t) => { await p.getByRole('link', { name: t }).filter({ visible: true }).first().click(); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200) }
+  await h.ask('cotiza un buró de 50 para Lupita', ficha({ muebles: [mueble('buro', dato('ancho', 50))], cliente: { nombre: 'Lupita' } }))
+  await p.getByRole('link', { name: 'Editar en 3D' }).filter({ visible: true }).first().scrollIntoViewIfNeeded(); await h.shot('23-c-boton')
+  await abre('Editar en 3D')
+  rec('23 del Cotizador: lleva el nombre del mueble y no ofrece modelos', /^Buró/.test(await p.locator('h1').filter({ visible: true }).first().innerText()) && !(await p.getByText('toca uno para empezar').count()), await p.locator('h1').filter({ visible: true }).first().innerText())
+  await h.shot('23-c-abre')
+  // Cada campo sale una sola vez aunque se cambie muchas veces (dos hermanos con la misma llave se duplicaban).
+  const hueco = p.locator('.design-front .d3-hueco').first(); await p.locator('.design-front').evaluate((x) => scrollBy(0, x.getBoundingClientRect().top - 460)); await p.waitForTimeout(300); const hb = await hueco.boundingBox(); await p.mouse.click(hb.x + 20, hb.y + 15); await p.waitForTimeout(900)
+  const n0 = await p.locator('.pz-hoja .pz-campo').count()
+  for (const m of [/^Más: ancho/, /^Menos: ancho/, /^Más: alto/]) { const b = p.locator('.pz-hoja').getByRole('button', { name: m }).first(); if ((await b.count()) && (await b.isEnabled())) await b.click(); await p.waitForTimeout(250) }
+  rec('23 los campos de la hoja no se repiten al cambiar', n0 > 0 && (await p.locator('.pz-hoja .pz-campo').count()) === n0, `${n0} / ${await p.locator('.pz-hoja .pz-campo').count()}`)
+  rec('23 «Ver todas las piezas» se alcanza', (await p.getByRole('button', { name: 'Ver todas las piezas' }).boundingBox()).height >= 43.5)
+  // Acostado: el mueble y la hoja a la vez, sin la barra encima.
+  await p.setViewportSize({ width: 780, height: 360 }); await p.waitForTimeout(700); await p.locator('.d3-escena').scrollIntoViewIfNeeded(); await p.waitForTimeout(400); await h.shot('23-c-acostado')
+  const c = await p.locator('.d3-escena canvas').boundingBox(), s = await p.locator('.pz-hoja').boundingBox()
+  rec('23 acostado: el 3D y la hoja se ven juntos', c.x + c.width <= s.x + 1 && s.x + s.width <= 781 && c.height > 100 && s.height > 180 && !(await p.locator('.d3-barra').isVisible()), JSON.stringify([c, s].map((b) => [b.x, b.y, b.width, b.height].map(Math.round))))
+  await p.setViewportSize({ width: 360, height: 780 }); await p.waitForTimeout(400); await p.getByRole('button', { name: 'Listo' }).click()
+  await e.pon('Ancho del mueble', 63); await h.shot('23-c-cambia')
+  rec('23 los botones de la barra no se enciman', await p.locator('.d3-barra').evaluate((x) => { const r = (e) => e.getBoundingClientRect(), t = document.createRange(); t.selectNodeContents(x.querySelector('[role=status]')); return t.getBoundingClientRect().right <= r([...x.querySelectorAll('button')].at(-1)).left }))
+  await p.locator('.page-head a').filter({ visible: true }).first().click(); await p.waitForTimeout(900)
+  rec('23 la flecha regresa al Cotizador, que no cambió', (await h.path()) === '/cotizador' && (await h.form()).base.key === 'buro')
+  rec('23 y dice que quedó algo sin pasar', (await p.getByText('Tienes cambios en 3D que no has pasado aquí').filter({ visible: true }).count()) > 0)
+  await p.getByRole('link', { name: 'Seguir en 3D' }).filter({ visible: true }).first().scrollIntoViewIfNeeded(); await h.shot('23-c-seguir')
+  await abre('Seguir en 3D'); rec('23 sigue lo que tenía, sin preguntar', (await e.valor('Ancho del mueble')) === '63', await e.valor('Ancho del mueble'))
+  p.once('dialog', (d) => d.accept()); await p.getByRole('button', { name: 'Dejar como estaba' }).click(); await p.waitForTimeout(900)
+  rec('23 «Dejar como estaba» lo quita', (await h.path()) === '/cotizador' && (await p.getByRole('link', { name: 'Seguir en 3D' }).count()) === 0)
+  await abre('Editar en 3D'); await e.pon('Ancho del mueble', 66)
+  await p.locator('.d3-barra').getByRole('button', { name: 'Pasar al Cotizador' }).click(); await p.waitForTimeout(1500)
+  const f = await h.form(); rec('23 regresa cambiado, con su cliente y su nombre', f.base.values.ancho === 660 && f.base.design?.v === 2 && (await h.client()) === 'Lupita' && /^Buró/.test(await h.what()), `${await h.what()} · ${await h.client()}`); await h.shot('23-c-regresa')
+  await h.save(); const q = (await quotes(h)).at(-1); rec('23 se guarda como «Buró»', /Buró/.test(JSON.stringify(q.title)) && !/libre/i.test(q.title), q.title)
+  // Entra al taller con sus piezas; si llega sin ellas (otro teléfono), pide revisarlas antes de marcar.
+  await h.go(`/cotizaciones/${q.id}`); await p.locator('summary').filter({ hasText: /^Más opciones$/ }).click(); await p.getByRole('button', { name: /^Pasar a obra/ }).first().click(); await p.waitForTimeout(1500)
+  const o = (await quotes(h)).at(-1); rec('23 la obra nace con sus piezas', (o.job?.pieces ?? []).length > 0)
+  const { pieces: _p, piecesAuto: _a, herrajes: _h, piezasDe: _d, ...job } = o.job; await cambiaQuote(h, q.id, { job })
+  await h.go(`/taller/${q.id}?p=1`); await p.waitForTimeout(1200)
+  rec('23 sin piezas guardadas no deja marcar y dice qué hacer', (await p.getByRole('alert').filter({ hasText: 'revisa las piezas' }).count()) > 0 && !(await quotes(h)).at(-1).job.pieceState); await h.shot('23-c-revisa')
+  await p.getByRole('button', { name: 'Ya las revisé' }).first().click(); await p.waitForTimeout(700)
+  rec('23 al revisarlas quedan guardadas', ((await quotes(h)).at(-1).job.pieces ?? []).length > 0 && !(await p.getByRole('button', { name: 'Ya las revisé' }).count()))
+  // Si el mueble se guardó pero falla anotar el cambio de precio, se dice (antes callaba).
+  await p.route(/\/src\/data\/changes\.ts/, (r) => r.abort()); await p.goto(`${BASE}/disenar?q=${q.id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200)
+  await e.pon('Ancho del mueble', 80); await p.waitForTimeout(900); await p.locator('.d3-barra').getByRole('button', { name: 'Guardar' }).click(); await p.locator('.d3-revisar input[type=checkbox]').check(); await p.getByRole('button', { name: 'Guardar el cambio' }).click(); await p.waitForTimeout(2000)
+  rec('23 si no se pudo anotar el cambio, lo dice y el mueble ya quedó', /El mueble ya se guardó, pero no se pudo anotar/.test(await p.locator('.d3-revisar').innerText()) && (await quotes(h)).at(-1).quoter.base.values.ancho === 800); await h.shot('23-c-sin-anotar')
+  h.S.errs = h.S.errs.filter((x) => !/changes\.ts/.test(x))
 })
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })

@@ -1,8 +1,9 @@
+import Dexie from 'dexie'
 import { addDays, dayKey, daysBetween, isValidDayKey } from './dates'
 import { addPayment, advanceDate } from './debts'
 import { db } from './db'
 import { derivedId } from './derivedId'
-import { stamped } from './edits'
+import { firmaMuebles, stamped } from './edits'
 import { docNumber, isLinked, quoteSaleConcept } from './folio'
 import { unsettled } from './jobState'
 import { actorId } from './team'
@@ -240,7 +241,9 @@ export async function openQuotes(businessId: string): Promise<Quote[]> {
 
 /** Reemplaza los datos y los artículos. Si ya es venta por cobrar y nadie ha pagado nada, la venta queda igual a la cotización; si no, no se edita. */
 export async function updateQuote(id: string, input: QuoteInput): Promise<Quote> {
-  return db.transaction('rw', QUOTE_SALE_STORES(), async () => {
+  const suelta = !Dexie.currentTransaction
+  let otro3D = false
+  const saved = await db.transaction('rw', QUOTE_SALE_STORES(), async () => {
     const old = await liveQuote(id)
     const lock = await quoteLock(old)
     if (lock) throw new Error(lock)
@@ -254,8 +257,11 @@ export async function updateQuote(id: string, input: QuoteInput): Promise<Quote>
     const what = (ls: Pick<QuoteItem, 'name' | 'quantity' | 'unitPriceCents' | 'discountType' | 'discountValue'>[]) => JSON.stringify(ls.map((l) => [l.name, l.quantity, l.unitPriceCents, l.discountType ?? '', l.discountValue ?? 0]))
     const keep = !optionApplied || (totals.totalCents === old.totalCents && what(lines) === what(before))
     const kept = { ...rest, ...(keep && chosenOption !== undefined && { chosenOption, ...(optionApplied && { optionApplied }), ...(optionBase && { optionBase }) }) }
+    // Si cambian los muebles, el 3D guardado dice de cuáles era: así se sabe que puede estar atrasado.
+    const de = old.view3d && input.quoter && firmaMuebles(old.quoter)
+    otro3D = !!de && de !== firmaMuebles(input.quoter)
     const next: Quote = {
-      ...kept, title: input.title?.trim() ?? '', contactId: input.contactId, validUntil: input.validUntil, taxRate,
+      ...kept, ...(otro3D && { view3d: { ...old.view3d!, de: old.view3d!.de ?? de } }), title: input.title?.trim() ?? '', contactId: input.contactId, validUntil: input.validUntil, taxRate,
       ...totalsFields(totals), ...checkPayment(input, totals.totalCents), notes: input.notes?.trim() ?? '', ...(input.quoter && { quoter: input.quoter }), ...(input.noSketch !== undefined && { noSketch: input.noSketch || undefined }), edits: stamped(old.edits), updatedAt: new Date().toISOString(),
     }
     await db.quoteItem.where({ quoteId: id }).delete()
@@ -264,6 +270,10 @@ export async function updateQuote(id: string, input: QuoteInput): Promise<Quote>
     if (next.status === 'converted') await followQuote(old, next)
     return next
   })
+  // El dibujo se rehace aparte: trae todo el diseñador, y dentro de otra transacción no se puede cargar. Si no se pudo, queda marcado.
+  if (!otro3D || !suelta) return saved
+  await import('./furnitureEdit').then((m) => m.refrescaVista(id)).catch(() => undefined)
+  return (await db.quote.get(id)) ?? saved
 }
 
 /** Aceptada, rechazada o de nuevo pendiente. Convertir en venta es aparte (`convertQuote`). */

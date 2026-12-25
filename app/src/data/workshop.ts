@@ -1,8 +1,8 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
-import { PATA_NORMAL, altosDe, apartaVeta, calcBase, conTabla as de, defaultOpts, defaultValues, faltaPatas, hingesFor, MDF_SHEET, mezclaVeta, sheetOf, tablaBase, tablaKey, tablaNombre, TEMPLATES, tablerosDe, writeSct, type BaseResult, type BaseState, type BPiece, type Layout, type PlacedPiece, type Hardware, type Sheet, type SheetSpec, type Tabla } from './bases'
+import { PATA_NORMAL, altosDe, apartaVeta, calcBase, conTabla as de, cubiertaDe, cubiertaNombre, defaultOpts, defaultValues, faltaPatas, hingesFor, MDF_SHEET, mezclaVeta, sheetOf, tablaBase, tablaKey, tablaNombre, TEMPLATES, tablerosDe, writeSct, type BaseResult, type BaseState, type BPiece, type CubiertaObra, type Layout, type PlacedPiece, type Hardware, type Sheet, type SheetSpec, type Tabla } from './bases'
 import { fixNotes, sellar, sellarBase, sellarSpec } from './carpentry'
-import { mutateJob, STAGES } from './jobs'
+import { lleva3D, mutateJob, STAGES } from './jobs'
 import { cmTexto } from './medida'
 import type { SobraAviso } from './avisoSobrantes'
 import { conSobrantes, type DeLista } from './sobrantes'
@@ -48,6 +48,18 @@ function sumaApoyo(rs: BaseResult[]): ApoyoObra | undefined {
   }
   return otros.length ? { niveladoras, otros } : undefined
 }
+
+/** Las cubiertas compradas de los muebles editados en 3D; las del mismo material se suman. */
+function sumaCubiertas(bs: BaseState[]): CubiertaObra[] {
+  const out: CubiertaObra[] = []
+  for (const c of bs.map(cubiertaDe)) {
+    const ya = c && out.find((o) => o.tipo === c.tipo)
+    if (ya) ya.m = Math.round((ya.m + c!.m) * 100) / 100; else if (c) out.push(c)
+  }
+  return out
+}
+/** «Cubierta de piedra: 1.3 m». */
+export const cubiertaTexto = (c: CubiertaObra) => `${cubiertaNombre(c.tipo)}: ${c.m} m`
 
 const sets = (ps: BPiece[], n: number) => ps.map((p) => ({ ...p, q: p.q * Math.max(1, Math.round(n || 1)) }))
 
@@ -127,7 +139,7 @@ export function newSheets(q: Quote, business: Business): { name: string; qty: nu
  * `propuesto` es uno estándar (por el tipo de mueble o por su nombre) para revisar y guardar; `vacio` no hay de dónde.
  */
 export type ShopSource = 'guardado' | 'medidas' | 'propuesto' | 'vacio'
-export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; source: ShopSource; /** Las patas de madera o ruedas, si algún mueble las lleva (ver `sumaApoyo`). */ apoyo?: ApoyoObra; /** Qué mueble se tomó para proponerlo. */ from?: string; /** El acomodo que se está viendo, para guardarlo con la primera marca. */ acomodo?: () => QuoteJob['sheetPlan']; /** Las hojas que se están viendo, con las piezas por su lugar en las etiquetas. */ hojas?: () => { hoja: SheetSpec; grupos: { kind: CutSheet['kind']; sheets: Hoja[]; /** Su hoja y su disco, si no son los de «Mis costos». */ hoja?: SheetSpec }[] }; /** El despiece que da hoy la cotización, sin lo que la obra tiene guardado. */ calculado?: () => ShopData; /** De qué cotización salieron las piezas (ver `piezasDe`). */ de?: string; /** Cuándo se guardó el acomodo que se está viendo. */ acomodoDe?: string }
+export type ShopData = { pieces: BPiece[]; hw: Hardware; puertas: number; cajones: number; notes: string[]; source: ShopSource; /** Las patas de madera o ruedas, si algún mueble las lleva (ver `sumaApoyo`). */ apoyo?: ApoyoObra; /** Las cubiertas compradas (no salen del tablero) de los muebles editados en 3D. */ cubiertas?: CubiertaObra[]; /** Qué mueble se tomó para proponerlo. */ from?: string; /** El acomodo que se está viendo, para guardarlo con la primera marca. */ acomodo?: () => QuoteJob['sheetPlan']; /** Las hojas que se están viendo, con las piezas por su lugar en las etiquetas. */ hojas?: () => { hoja: SheetSpec; grupos: { kind: CutSheet['kind']; sheets: Hoja[]; /** Su hoja y su disco, si no son los de «Mis costos». */ hoja?: SheetSpec }[] }; /** El despiece que da hoy la cotización, sin lo que la obra tiene guardado. */ calculado?: () => ShopData; /** De qué cotización salieron las piezas (ver `piezasDe`). */ de?: string; /** Cuándo se guardó el acomodo que se está viendo. */ acomodoDe?: string; /** Lleva un mueble editado en 3D. */ de3D?: boolean; /** Una obra con un mueble en 3D y sin sus piezas guardadas: la empezó un teléfono sin actualizar, que ahí ve otras. Hay que revisarlas antes de marcar. */ porRevisar?: boolean }
 
 /** Una pieza en su hoja; `u` fija qué etiqueta es (su lugar, desde 0) en las hojas que ya se empezaron a cortar. */
 type Puesta = PlacedPiece & { u?: number }
@@ -224,6 +236,8 @@ export function shopData(q: Quote | undefined, business: Business, job: QuoteJob
     acomodoDe: { value: job?.sheetPlan?.at },
     calculado: { value: () => shopPieces(q, business, sinAvance(job), title) },
     de: { get: () => huellaDe(q, business) },
+    de3D: { get: () => lleva3D(q) },
+    porRevisar: { get: () => !!job && !job.pieces?.length && d.source === 'medidas' && d.pieces.length > 0 && lleva3D(q) },
     hojas: { value: () => { const { corridas, copies, hoja } = jobPlans(q, business, job, d.pieces); return { hoja, grupos: corridas.map((c) => ({ kind: c.kind, ...(c.hojaSuya && { hoja: c.hojaSuya }), sheets: (c.units ? c.plan : toUnits(c.plan, copies)).sheets })) } } },
   })
 }
@@ -242,7 +256,7 @@ function hash(s: string): string {
 }
 const huellaPiezas = (ps: BPiece[]) => hash(ps.map((p) => [p.n, p.l, p.a, p.q, p.e, p.mdf ? 1 : 0].join('|')).join(';'))
 /** Los herrajes y patas que se guardan junto con esas piezas, para que la obra no mezcle piezas de antes con patas nuevas. */
-const herrajesDe = (d: Pick<ShopData, 'hw' | 'puertas' | 'cajones' | 'apoyo'>, pieces: BPiece[]): QuoteJob['herrajes'] => ({ de: huellaPiezas(pieces), hw: d.hw, puertas: d.puertas, cajones: d.cajones, ...(d.apoyo && { apoyo: d.apoyo }) })
+const herrajesDe = (d: Pick<ShopData, 'hw' | 'puertas' | 'cajones' | 'apoyo' | 'cubiertas'>, pieces: BPiece[]): QuoteJob['herrajes'] => ({ de: huellaPiezas(pieces), hw: d.hw, puertas: d.puertas, cajones: d.cajones, ...(d.apoyo && { apoyo: d.apoyo }), ...(d.cubiertas && { cubiertas: d.cubiertas }) })
 /** Los guardados con las piezas de la obra. Un teléfono sin actualizar puede cambiar las piezas y dejar estos: entonces no cuentan. */
 export const herrajesFijos = (job?: QuoteJob) => (job?.pieces?.length && job.herrajes?.de === huellaPiezas(job.pieces) ? job.herrajes : undefined)
 /**
@@ -260,8 +274,8 @@ function huellaDe(q: Quote | undefined, business: Business): string | undefined 
 function shopPieces(q: Quote | undefined, business: Business, job: QuoteJob | undefined, title: string): ShopData {
   const d = piezasObra(q, business, job, title), fijo = herrajesFijos(job)
   if (!fijo) return d
-  const { apoyo: _a, ...resto } = d
-  return { ...resto, hw: fijo.hw, puertas: fijo.puertas, cajones: fijo.cajones, ...(fijo.apoyo && { apoyo: fijo.apoyo }) }
+  const { apoyo: _a, cubiertas: _c, ...resto } = d
+  return { ...resto, hw: fijo.hw, puertas: fijo.puertas, cajones: fijo.cajones, ...(fijo.apoyo && { apoyo: fijo.apoyo }), ...(fijo.cubiertas && { cubiertas: fijo.cubiertas }) }
 }
 function piezasObra(q: Quote | undefined, business: Business, job: QuoteJob | undefined, title: string): ShopData {
   let out = computedShop(q, business)
@@ -296,6 +310,8 @@ function computedShop(q: Quote | undefined, business: Business): ShopData {
   }
   const apoyo = sumaApoyo(hechos)
   if (apoyo) out.apoyo = apoyo
+  const cubiertas = sumaCubiertas(quoteBases(q, cfg))
+  if (cubiertas.length) out.cubiertas = cubiertas
   out.pieces.push(...extraPieces(q, cfg))
   const cut = q.quoter.cut
   if (cut) {
@@ -373,10 +389,10 @@ function cruza(antes: BPiece[], ahora: BPiece[], peso: (u: number) => number, co
  * Pone otras piezas en la obra sin perder lo avanzado: cada marca sigue en su pieza, las hojas que ya se empezaron se
  * quedan como están y lo demás se acomoda en las que faltan. Sin `data` (o sin marcas) el avance empieza de cero.
  */
-function conPiezas(job: QuoteJob, nuevas: BPiece[], data: ShopData | undefined, auto: boolean): QuoteJob {
+function conPiezas(job: QuoteJob, nuevas: BPiece[], data: ShopData | undefined, auto: boolean, /** El taller con el mueble ya cambiado: de ahí salen los herrajes y la huella, no de lo que se ve. */ otro?: ShopData): QuoteJob {
   // Las de la app traen los herrajes de hoy; las corregidas a mano siguen con los que ya estaban fijos.
-  const suyos = auto ? data?.calculado?.() : herrajesFijos(job), herrajes = nuevas.length && suyos ? herrajesDe(suyos, nuevas) : undefined
-  const base: QuoteJob = { ...sinAvance(job)!, ...(nuevas.length && { pieces: nuevas }), ...(herrajes && { herrajes }), ...(auto && nuevas.length && { piecesAuto: true }), ...(nuevas.length && data?.de && { piezasDe: data.de }) }
+  const suyos = otro ?? (auto ? data?.calculado?.() : herrajesFijos(job)), herrajes = nuevas.length && suyos ? herrajesDe(suyos, nuevas) : undefined
+  const base: QuoteJob = { ...sinAvance(job)!, ...(nuevas.length && { pieces: nuevas }), ...(herrajes && { herrajes }), ...(auto && nuevas.length && { piecesAuto: true }), ...(nuevas.length && (otro ?? data)?.de && { piezasDe: (otro ?? data)!.de }) }
   if (!data || !hasMarks(job) || !nuevas.length) return base
   const antes = job.pieces?.length ? job.pieces : data.pieces
   const visto = data.hojas?.() ?? { hoja: undefined, grupos: [] }
@@ -573,15 +589,57 @@ export async function fijaPiezas(q: Quote, business: Business): Promise<void> {
 export async function usarPiezas(jobId: string, pieces: BPiece[], data: ShopData): Promise<SobraAviso | undefined> {
   return conSobrantes(jobId, () => mutateJob(jobId, (job) => conPiezas(job, pieces, data, true)))
 }
+/**
+ * La obra con su mueble cambiado, para guardarla junto con su cotización (ver `cambiarMueble`). `antes`: lo que se ve hoy en
+ * el taller; `despues`: lo que sale de la cotización ya cambiada. Una que todavía no se corta y no tiene piezas guardadas
+ * queda igual (sus piezas salen solas de la cotización), salvo que el mueble ya sea de 3D: esas se guardan siempre, para que
+ * un teléfono sin actualizar no corte otras.
+ */
+export function conOtroMueble(job: QuoteJob, antes: ShopData, despues: ShopData): QuoteJob {
+  return (job.pieces?.length || hasMarks(job) || yaEnCorte(job) || despues.de3D) && despues.pieces.length ? conPiezas(job, despues.pieces, antes, true, despues) : job
+}
+/**
+ * La obra nueva de una cotización con un mueble editado en 3D ya nace con sus piezas guardadas: un teléfono sin actualizar no
+ * entiende el 3D y sacaría otras. Las demás se quedan igual.
+ */
+export function conPiezasDe3D(q: Quote, business: Business, job: QuoteJob): QuoteJob {
+  if (job.pieces?.length || !lleva3D(q)) return job
+  const d = shopData(q, business, job)
+  return d.source === 'medidas' ? keepPieces(job, d) : job
+}
+/** Después de cambiar la cotización en el Cotizador: una obra con muebles en 3D que nadie ha empezado ni corregido sigue a su cotización. `antes`: la cotización como estaba. */
+export async function sigue3D(antes: Quote, q: Quote, business: Business): Promise<void> {
+  if (!lleva3D(q) && !lleva3D(antes)) return
+  const eran = antes.job?.pieces?.length ? shopData(antes, business).de?.split('-')[1] : undefined
+  await mutateJob(q.id, (job) => {
+    if (hasMarks(job) || (job.pieces?.length && (yaEnCorte(job) || !job.piecesAuto || huellaPiezas(job.pieces) !== eran))) return job
+    const { pieces: _p, piecesAuto: _a, herrajes: _h, piezasDe: _d, ...libre } = job
+    return conPiezasDe3D(q, business, job.pieces?.length ? libre : job)
+  })
+}
+/** «Ya las revisé»: guarda en la obra las piezas que se están viendo (ver `porRevisar`). */
+export async function guardaPiezas(jobId: string, data: ShopData): Promise<void> {
+  await mutateJob(jobId, (job) => keepPieces(job, data))
+}
+/** Con un mueble en 3D por revisar no se marca nada: el otro teléfono pudo estar viendo otras piezas. */
+const pideRevisar = (job: QuoteJob, data?: ShopData) => { if (data?.porRevisar && !job.pieces?.length) throw new Error('Antes de marcar, revisa las piezas del mueble en 3D: toca «Ya las revisé» en el aviso de esta obra.') }
+
+/** El taller de una cotización como si nadie hubiera tocado su obra. */
+export const tallerNuevo = (q: Quote, business: Business, job: QuoteJob | undefined, title?: string): ShopData => shopData(q, business, sinAvance(job), title)
+
 /** «Dejarla como está»: ya no se avisa por ese cambio de la cotización. */
 export async function dejarPiezas(jobId: string, data: ShopData): Promise<void> {
   const de = data.de
   await mutateJob(jobId, (job) => ({ ...job, ...(de && { piezasDe: de }) }))
 }
 
-/** Qué cambia de un despiece a otro, en palabras del taller. Vacío = son las mismas piezas. */
-export function cambiosDe(antes: BPiece[], ahora: BPiece[]): string[] {
-  const junta = (ps: BPiece[]) => { const m = new Map<string, { n: string; t: string; q: number }>(); for (const p of ps) { const t = `${Math.round(p.l)} × ${Math.round(p.a)} mm`, k = `${p.n}|${t}`; const x = m.get(k); if (x) x.q += p.q; else m.set(k, { n: p.n, t, q: p.q }) } return m }
+/**
+ * Qué cambia de un despiece a otro, en palabras del taller. Vacío = son las mismas piezas. `corte`: solo lo que cambia al
+ * cortar, en centímetros (una pieza igual con otro nombre no se dice), como se enseña al cambiar un mueble en 3D.
+ */
+export function cambiosDe(antes: BPiece[], ahora: BPiece[], corte = false): string[] {
+  if (corte) [antes, ahora] = sinRenombradas(antes, ahora)
+  const junta = (ps: BPiece[]) => { const m = new Map<string, { n: string; t: string; q: number }>(); for (const p of ps) { const t = corte ? `${cmTexto(p.l)} × ${cmTexto(p.a)} cm` : `${Math.round(p.l)} × ${Math.round(p.a)} mm`, k = `${p.n}|${t}`; const x = m.get(k); if (x) x.q += p.q; else m.set(k, { n: p.n, t, q: p.q }) } return m }
   const a = junta(antes), b = junta(ahora), out: string[] = []
   const van = [...a].filter(([k, x]) => b.get(k)?.q !== x.q).map(([, x]) => x), vienen = [...b].filter(([k, x]) => a.get(k)?.q !== x.q).map(([, x]) => x)
   for (const n of new Set([...vienen, ...van].map((x) => x.n))) {
@@ -592,13 +650,27 @@ export function cambiosDe(antes: BPiece[], ahora: BPiece[]): string[] {
   return out
 }
 
+/** Los dos despieces sin las piezas de la misma medida que solo cambiaron de nombre. */
+function sinRenombradas(antes: BPiece[], ahora: BPiece[]): [BPiece[], BPiece[]] {
+  const copia = (ps: BPiece[]) => ps.map((p) => ({ p: { ...p }, libre: p.q })), a = copia(antes), b = copia(ahora), medida = (p: BPiece) => `${d1(p.l)}|${d1(p.a)}|${p.mdf ? 1 : 0}`
+  for (const otra of [false, true]) for (const x of a) for (const y of b) if ((x.p.n !== y.p.n) === otra && medida(x.p) === medida(y.p)) {
+    const n = Math.min(x.libre, y.libre)
+    x.libre -= n; y.libre -= n
+    if (otra) { x.p.q -= n; y.p.q -= n }
+  }
+  const quedan = (l: typeof a) => l.map((x) => x.p).filter((p) => p.q > 0)
+  return [quedan(a), quedan(b)]
+}
+
 /** Qué cambia de las patas y los herrajes, en palabras del taller. */
-function cambiosHerrajes(antes: ShopData, ahora: ShopData): string[] {
+export function cambiosHerrajes(antes: ShopData, ahora: ShopData): string[] {
   const out: string[] = [], apoyo = (d: ShopData) => [...(d.apoyo?.otros ?? []).map((a) => `${a.n} ${apoyoNombre(a).toLowerCase()}`), ...((d.apoyo?.niveladoras ?? d.hw.pata) ? [`${d.apoyo?.niveladoras ?? d.hw.pata} patas niveladoras`] : [])].join(' y ') || 'nada'
   const va = (n: string, a: string | number, b: string | number) => { if (a !== b) out.push(`${n}: ${b} (antes ${a})`) }
   va('Apoyo', apoyo(antes), apoyo(ahora))
   const corr = (d: ShopData) => Object.entries(d.hw.corr).filter(([, n]) => n > 0).map(([l, n]) => `${n} pares de ${l} mm`).join(' y ') || 'nada'
   va('Bisagras', antes.hw.bis, ahora.hw.bis); va('Correderas', corr(antes), corr(ahora)); va('Jaladeras', antes.hw.jal, ahora.hw.jal)
+  const cub = (d: ShopData) => (d.cubiertas ?? []).map((c) => `${cubiertaNombre(c.tipo).slice(12)}, ${c.m} m`).join(' y ') || 'no se compra'
+  va('Cubierta', cub(antes), cub(ahora))
   return out
 }
 
@@ -612,17 +684,20 @@ function sellada(q: Quote): Quote {
 /**
  * Lo que hay que saber antes de seguir cortando. `cambio`: la cotización cambió después de fijar las piezas de la obra.
  * `corrige`: el mueble es de antes y hoy sale con piezas corregidas. Nada se mueve solo: con `nuevas` o `corregidas` se pasa
- * si el dueño lo toca (las corregidas, solo si no se ha marcado nada). `patas`: altos (mm) de los muebles con patas de madera
+ * si el dueño lo toca (las corregidas, solo si no se ha marcado nada). `otro`: la cotización es la misma, pero las piezas de su
+ * mueble en 3D las guardó un teléfono sin actualizar. `revisa3D`: ver `porRevisar`. `patas`: altos (mm) de los muebles con patas de madera
  * que no dicen si ya las incluyen; hay que saberlo antes de cortar.
  */
-export type ObraAvisos = { patas?: number[]; cambio?: { notas: string[]; nuevas: BPiece[] }; corrige?: { notas: string[]; corregidas?: BPiece[] } }
+export type ObraAvisos = { patas?: number[]; cambio?: { notas: string[]; nuevas: BPiece[]; otro?: true }; revisa3D?: true; corrige?: { notas: string[]; corregidas?: BPiece[] } }
 export function obraAvisos(data: ShopData, q: Quote | undefined, business: Business, job: QuoteJob | undefined, title = q?.title ?? ''): ObraAvisos {
   const out: ObraAvisos = {}, de = job?.piezasDe
   if (!job || !q?.quoter) return out
+  if (data.porRevisar) out.revisa3D = true
   if (de && data.de) {
     const a = de.split('-'), b = data.de.split('-'), hoy = data.calculado?.(), nuevas = hoy?.pieces ?? []
     // Las mismas piezas con otras patas también son otro mueble.
-    if (a[0] !== b[0] && hoy && nuevas.length) { const notas = [...(herrajesFijos(job) ? cambiosHerrajes(data, hoy) : []), ...(a[1] !== b[1] ? cambiosDe(data.pieces, nuevas) : [])]; if (notas.length) out.cambio = { notas, nuevas } }
+    const otro = a[0] === b[0] && a[1] !== b[1] && !!data.de3D && !!job.piecesAuto
+    if ((a[0] !== b[0] || otro) && hoy && nuevas.length) { const notas = [...(herrajesFijos(job) ? cambiosHerrajes(data, hoy) : []), ...(a[1] !== b[1] ? cambiosDe(data.pieces, nuevas) : [])]; if (notas.length) out.cambio = { notas, nuevas, ...(otro && { otro }) } }
   }
   if (data.source === 'medidas' && !job.pieces?.length && !hasMarks(job)) { const altos = quoteBases(q, quoterSettings(business).cfg).filter(faltaPatas).map((b) => altosDe(b).total); if (altos.length) out.patas = [...new Set(altos)] }
   if (out.cambio || data.source === 'guardado') return out
@@ -674,6 +749,7 @@ function keepPlan(job: QuoteJob, data?: ShopData): QuoteJob {
 export async function setPieceStates(jobId: string, nos: number[], state: number, data?: ShopData): Promise<SobraAviso | undefined> {
   if (!nos.length) return undefined
   return conSobrantes(jobId, () => mutateJob(jobId, (job0) => {
+    pideRevisar(job0, data)
     // Primero el acomodo: con las piezas ya guardadas serían «de antes».
     const { pieceState, ...rest } = keepPieces(keepPlan(job0, data), hasMarks(job0) && data?.source === 'propuesto' ? undefined : data)
     const next = { ...(pieceState ?? {}) }
@@ -686,6 +762,7 @@ export const setPieceState = (jobId: string, no: number, state: number, data?: S
 /** Palomea o despalomea un paso del armado sobre lo guardado en ese momento, para que no se pierda al cambiar de pestaña. */
 export async function toggleAssemblyStep(jobId: string, step: number, data?: ShopData): Promise<void> {
   await mutateJob(jobId, (job0) => {
+    pideRevisar(job0, data)
     const { assemblyDone, ...rest } = keepPieces(keepPlan(job0, data), hasMarks(job0) && data?.source === 'propuesto' ? undefined : data)
     const cur = assemblyDone ?? []
     const next = cur.includes(step) ? cur.filter((x) => x !== step) : [...cur, step].sort((a, b) => a - b)

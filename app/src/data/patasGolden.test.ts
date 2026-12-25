@@ -9,8 +9,8 @@ import { DEFAULT_CONFIG as cfg } from './quoter'
 const huella = (x: unknown) => { let h = 5381; for (const c of JSON.stringify(x) ?? '') h = ((h * 33) ^ c.charCodeAt(0)) >>> 0; return h.toString(36) }
 const linea = (s: BaseState) => {
   const r = calcBase(s, cfg), b = r.built
-  // Los ids del diseño son al azar: se quitan.
-  const cajas = s.design && layoutDesign(s.design, s.values.ancho, s.values.alto, s.values.fondo, s.opts.esp).boxes.map(({ grab: _g, ...x }) => x)
+  // Los ids del diseño son al azar: se quitan (`ref` y `grab` son para tocar y arrastrar, no cambian el dibujo).
+  const cajas = s.design && layoutDesign(s.design, s.values.ancho, s.values.alto, s.values.fondo, s.opts.esp).boxes.map(({ grab: _g, ref: _r, ...x }) => x)
   return `${baseTitle(s)} | $${r.precio?.toFixed(2)} material ${r.material.toFixed(2)} | ${b.pieces.reduce((a, p) => a + p.q, 0)} piezas ${huella([buildBase(s, cfg).pieces, b.pieces])} | herrajes ${huella([b.hw, hardwareList(b.hw, r.tornillos, true, r), r.parts, b.extras, b.notes])} | dibujo ${huella([b.front, b.puertas, b.cajones, cajas])}`
 }
 const APOYOS: Apoyo[] = ['normal', 'madera', 'ruedas']

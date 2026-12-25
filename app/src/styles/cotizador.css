@@ -110,7 +110,7 @@
 .cot-dibujo .btn svg, .cot-hojas .btn svg { width: 1.1rem; height: 1.1rem; }
 .cot-hojas { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 .cot-ver { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.cot-ver > .btn { flex: 1 1 auto; padding-inline: var(--sp-2); }
+.cot-ver > .btn { flex: 1 1 auto; padding-inline: var(--sp-2); min-width: var(--tap); min-height: var(--tap); }
 .cot-ver > .btn:first-child:not(:last-child) svg { display: none; }
 .cot-hojas > span > small { display: block; }
 .cot-piezas .money > small { color: var(--muted); }

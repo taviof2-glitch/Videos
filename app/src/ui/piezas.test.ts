@@ -1,0 +1,90 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { acomodoDe, conApoyo, type BaseState } from '../data/bases'
+import { DEFAULT_DESIGN, DESIGN_KEY, findNode, type Design, type DNode, type Leaf } from '../data/design'
+import { cambiaCampo, cambiaPatas, piezaDe, setAltoCajon, setCubierta } from '../data/designEdit'
+import { camposEspacio, guardarEdicion, juntaEspacio, leerEdicion, listaPiezas, otraIgual, otroEspacio, quitaPieza } from './piezas'
+
+const hoja = (id: string, fill: Leaf['fill'], n = 1, mas: Partial<Leaf> = {}): Leaf => ({ kind: 'leaf', id, fill, n, ...mas })
+const mueble = (root: DNode, mas: Partial<Design> = {}): BaseState => ({ key: DESIGN_KEY, values: { ancho: 1200, alto: 900, fondo: 450 }, opts: { esp: 15, mat: 'blanca', fondo: 'sobrepuesto', cantos: 'visibles', veta: false, cubierta: false, suave: false, iguales: 1, gola: false, estilo: 'A' }, design: { ...DEFAULT_DESIGN, v: 2, root, ...mas } } as unknown as BaseState)
+const dos = () => mueble({ kind: 'split', id: 'g', dir: 'col', sizes: [null, null], parts: [hoja('a', 'cajones', 3), hoja('b', 'repisas', 2)] })
+const n = (s: BaseState, id: string) => findNode(s.design!.root, id) as Leaf
+
+describe('quitar y poner otra igual', () => {
+  it('quita un cajón y los demás conservan su alto', () => {
+    const s = dos(), f = { ...s, design: setAltoCajon(s.design!, 'a', 2, 250) }
+    const r = quitaPieza(f, { node: 'a', part: 'cajon', i: 0 })!
+    expect(r.ok).toBe(true); expect(n(r.base, 'a')).toMatchObject({ n: 2, altos: [null, 250] }); expect(acomodoDe(r.base).cajones).toBe(2)
+  })
+  it('el último cajón deja el espacio abierto', () => {
+    const s = mueble(hoja('a', 'cajones', 1))
+    expect(n(quitaPieza(s, { node: 'a', part: 'cajon', i: 0 })!.base, 'a').fill).toBe('abierto')
+  })
+  it('una repisa más y una menos', () => {
+    const s = dos(), r = otraIgual(s, { node: 'b', part: 'repisa', i: 0 })!
+    expect(n(r.base, 'b').n).toBe(3); expect(n(quitaPieza(r.base, r.ref)!.base, 'b').n).toBe(2)
+  })
+  it('quitar la división junta los dos espacios y se queda el que lleva algo', () => {
+    const s = mueble({ kind: 'split', id: 'g', dir: 'col', sizes: [null, null], parts: [hoja('a', 'cajones', 3), hoja('b', 'abierto')] })
+    const r = quitaPieza(s, { node: 'g', part: 'division', i: 0 })!
+    expect(r.ok).toBe(true); expect(acomodoDe(r.base)).toMatchObject({ cajones: 3 }); expect(acomodoDe(r.base).regions).toHaveLength(1)
+  })
+  it('la cubierta y el fondo se quitan; el lateral no', () => {
+    const s = dos(), c = { ...s, design: setCubierta(s.design!, s.design!.cubierta ?? { esp: 15, vuelo: { f: 0, i: 0, d: 0 } } as never, 15) }
+    expect(quitaPieza(c, { part: 'cubierta' })!.base.design!.cubierta).toBeUndefined()
+    expect(quitaPieza(s, { part: 'fondo' })!.base.design!.fondo).toBe(false)
+    expect(quitaPieza(s, { part: 'lateral', i: 0 })).toBeUndefined()
+  })
+  it('lo que ya no cabe no se hace y dice por qué', () => {
+    let s = mueble(hoja('a', 'cajones', 6))
+    for (let i = 0; i < 40; i++) { const r = otraIgual(s, { node: 'a', part: 'cajon', i: 0 })!; if (!r.ok) { expect(r.base).toBe(s); expect(r.avisos.join('')).not.toBe(''); return } s = r.base }
+    throw new Error('nunca dijo que no')
+  })
+  it('otro espacio igual queda pegado y todo sigue cabiendo', () => {
+    const r = otroEspacio(dos(), 'a')
+    expect(r.ok).toBe(true); expect(acomodoDe(r.base).regions).toHaveLength(3); expect(acomodoDe(r.base).cajones).toBe(6)
+  })
+  it('juntar deja un solo espacio', () => expect(acomodoDe(juntaEspacio(dos(), 'a')).regions).toHaveLength(1))
+})
+
+describe('lista y medidas', () => {
+  it('trae una entrada por pieza y todas se pueden abrir', () => {
+    const s = dos(), l = listaPiezas(s, acomodoDe(s)), todas = l.flatMap((g) => g.piezas)
+    expect(l.find((g) => g.grupo === 'Cajones')!.piezas).toHaveLength(3)
+    expect(new Set(todas.map((p) => JSON.stringify([p.ref.part, p.ref.node, p.ref.i]))).size).toBe(todas.length)
+    for (const p of todas) expect(piezaDe(s, p.ref), p.nombre).toBeDefined()
+  })
+  it('también patas, cubierta, puertas y divisiones se pueden elegir', () => {
+    const s = cambiaPatas(conApoyo(mueble({ kind: 'split', id: 'g', dir: 'col', sizes: [null, null], parts: [hoja('a', 'puertas', 2), hoja('b', 'cajones', 2)] } as never, { zoclo: 0, cubierta: { mat: 'tablero', esp: 15, vuelo: { f: 20, i: 0, d: 0 } } as never }), 'madera'), 120), L = acomodoDe(s)
+    const partes = new Set(listaPiezas(s, L).flatMap((g) => g.piezas.map((p) => p.ref.part)))
+    for (const p of ['pata', 'cubierta', 'puerta', 'division', 'lateral', 'cajon', 'fondo'] as const) expect(partes.has(p), p).toBe(true)
+  })
+  it('el espacio da su ancho por dentro y, sin niveles, el alto del mueble', () => {
+    const [a, b] = camposEspacio(dos(), 'b')
+    expect(a).toMatchObject({ label: 'Ancho del espacio (por dentro)', node: 'b' }); expect(b.k).toBe('alto_total')
+  })
+})
+
+describe('borrador por mueble', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('es de esa cotización y ese mueble, y no sirve si el mueble cambió', () => {
+    const m = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) })
+    guardarEdicion('q1', 'main', 'h1', dos())
+    expect(leerEdicion('q1', 'main', 'h1').state?.design).toBeDefined(); expect(leerEdicion('q1', 'extra:0', 'h1')).toEqual({}); expect(leerEdicion('q1', 'main', 'h2')).toEqual({ viejo: true })
+    guardarEdicion('q1', 'main', 'h1', undefined); expect(m.size).toBe(0)
+  })
+})
+
+describe('los topes de los campos se pueden guardar', () => {
+  it('«Cuántos cajones» descuenta los de alto fijo: su máximo cabe y uno más no', () => {
+    const s = dos(), f = { ...s, design: setAltoCajon(s.design!, 'a', 0, 400) }, ref = { node: 'a', part: 'cajon' as const, i: 0 }
+    const c = piezaDe(f, ref)!.campos.find((x) => x.k === 'cajones')!
+    expect(c.max).toBeLessThan(piezaDe(s, ref)!.campos.find((x) => x.k === 'cajones')!.max)
+    expect(cambiaCampo(f, c, c.max).ok).toBe(true)
+    expect(cambiaCampo(f, { ...c, max: 99 }, c.max + 1).ok).toBe(false)
+  })
+  it('el alto total no baja de 20 cm, que es lo menos que se guarda', () => {
+    const [, alto] = camposEspacio(mueble(hoja('a', 'abierto')), 'a')
+    expect(alto).toMatchObject({ k: 'alto_total' }); expect(alto.min).toBeGreaterThanOrEqual(200)
+  })
+})
