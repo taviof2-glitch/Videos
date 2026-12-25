@@ -58,6 +58,10 @@ describe('taller de la obra', () => {
   it('bisagras: a 100 mm de cada extremo', () => {
     expect(hingePositions(700)).toEqual([100, 600])
     expect(hingePositions(1200)).toEqual([100, 600, 1100])
+    // La que sube: sus bisagras van arriba. No se marcan en el costado ni se le ponen bases al lateral.
+    const sube = drillPlans([{ n: 'Puerta abatible hacia arriba', l: 700, a: 497, q: 1, e: 'GGGG' }, { n: 'Lateral', l: 720, a: 560, q: 2, e: 'D---' }])
+    expect(sube.map((x) => x.holes)).toEqual([[], []])
+    expect(sube[0].notes[0]).toMatch(/canto de ARRIBA/)
     const cajon = [{ n: 'Tapa de cajón', l: 400, a: 200, q: 3, e: 'GGGG' }]
     expect(drillPlans(cajon)[0].holes).toHaveLength(2)
     expect(drillPlans(cajon, true)[0]).toMatchObject({ holes: [], notes: [expect.stringMatching(/^Sin jaladera/), expect.anything()] })

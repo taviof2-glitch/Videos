@@ -1327,13 +1327,18 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
   if (jalas?.length) { const m = new Map<string, BPiece>(); for (const p of todas) { const k = [p.n, Math.max(p.l, p.a), Math.min(p.l, p.a), p.mdf ? 1 : 0].join('|'), ya = m.get(k); if (ya) ya.q += p.q; else m.set(k, { ...p }) } todas = [...m.values()] }
   // Los barrenos se miden sobre el lado largo, aunque la pieza se haya escrito ancho × alto.
   const pieces = todas.map((p) => (p.a > p.l ? { ...p, l: p.a, a: p.l } : p))
-  const doorHeights = [...new Set(pieces.filter((p) => /^Puerta/i.test(p.n) && !/corrediza/i.test(p.n)).map((p) => p.l))]
+  // La que sube lleva sus bisagras en el canto de arriba, no en los costados.
+  const doorHeights = [...new Set(pieces.filter((p) => /^Puerta/i.test(p.n) && !/corrediza|abatible/i.test(p.n)).map((p) => p.l))]
   for (const p of pieces) {
     if (p.mdf) continue
     const n = p.n
-    if (/^Puerta/i.test(n) && !/corrediza/i.test(n)) {
+    if (/^Puerta abatible/i.test(n)) {
+      // La pieza no dice cuál de sus lados es el ancho: se explica dónde van en lugar de marcarlas en el canto equivocado.
+      const jala = jalas?.length ? barrenoJala(p, jalas, true) : undefined
+      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [], notes: [`Abre hacia arriba: las cazoletas de 35 mm van en el canto de ARRIBA (el lado que queda acostado), nunca en los costados. La primera y la última a 100 mm de cada orilla, con el centro a ${CUP_CENTER} mm del canto y 12.5 mm de profundidad.`, 'Las bases de bisagra van en la tabla de arriba del mueble. Los pistones, uno por lado: presenta la puerta y sigue la plantilla del pistón antes de perforar.', jala ? jala.nota : sinJaladera ? 'Sin jaladera.' : 'Jaladera acostada, al centro de su ancho y a 60 mm de abajo.'] })
+    } else if (/^Puerta/i.test(n) && !/corrediza/i.test(n)) {
       const ys = hingePositions(p.l), jala = jalas?.length ? barrenoJala(p, jalas, true) : undefined
-      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: ys.map((y) => ({ x: y, y: CUP_CENTER, d: 35, label: `${y}` })), notes: [`${ys.length} cazoletas de 35 mm, a 12.5 mm de profundidad, con el centro a ${CUP_CENTER} mm del canto.`, `Desde arriba: ${ys.join(', ')} mm.`, jala ? jala.nota : sinJaladera ? 'Sin jaladera.' : /abatible/i.test(n) ? 'Jaladera acostada, al centro de su ancho y a 60 mm de abajo.' : 'Jaladera del lado contrario, a la altura que acostumbres (normal: a 60 mm de la orilla).'] })
+      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: ys.map((y) => ({ x: y, y: CUP_CENTER, d: 35, label: `${y}` })), notes: [`${ys.length} cazoletas de 35 mm, a 12.5 mm de profundidad, con el centro a ${CUP_CENTER} mm del canto.`, `Desde arriba: ${ys.join(', ')} mm.`, jala ? jala.nota : sinJaladera ? 'Sin jaladera.' : 'Jaladera del lado contrario, a la altura que acostumbres (normal: a 60 mm de la orilla).'] })
     } else if (/^(Tapa de caj[oó]n|Frente de caj[oó]n)/i.test(n)) {
       const jala = jalas?.length ? barrenoJala(p, jalas, false) : undefined
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: jala ? jala.holes : sinJaladera ? [] : [{ x: p.l / 2 - 48, y: p.a / 2, d: 5, label: '' }, { x: p.l / 2 + 48, y: p.a / 2, d: 5, label: '' }], notes: [jala ? jala.nota : sinJaladera ? 'Sin jaladera: se abre por el canto, no la perfores al frente.' : 'Jaladera al centro: dos barrenos de 5 mm separados 96 mm (o lo que mida tu jaladera).', 'La tapa se fija desde dentro del cajón con 4 tornillos de 30 mm.'] })
