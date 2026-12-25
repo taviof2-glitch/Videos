@@ -3,14 +3,16 @@ import { renderToString } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { calcBaseOnce, defaultOpts, defaultValues, templateOf, type BaseState } from '../data/bases'
+import { DEFAULT_SPECS } from '../data/cutlist'
 import { DEFAULT_DESIGN, DESIGN_KEY } from '../data/design'
 import { leerMueble } from '../data/furnitureEdit'
 import type { QuoteInbox } from '../data/quoteInbox'
-import { DEFAULT_CONFIG as cfg, DEFAULT_FORM, type QLine, type QuoterForm } from '../data/quoter'
+import { DEFAULT_NIDO } from '../data/nido'
+import { DEFAULT_CONFIG as cfg, DEFAULT_FORM, NIDO_KEY, type QLine, type QuoterForm } from '../data/quoter'
 import { toDesign } from '../data/toDesign'
 import type { Business, Quote } from '../data/types'
 import Editar3D from './Editar3D'
-import { deCotizador3D, muebles3D, vuelveDe3D } from './muebles3D'
+import { avisoPrecio, deCotizador3D, muebles3D, vuelveDe3D } from './muebles3D'
 import { deVuelta, leerBorrador } from './quoterDraft'
 import { quoterSettings } from '../data/quoter'
 
@@ -19,29 +21,35 @@ const form = (base?: BaseState, x: Partial<QuoterForm> = {}) => ({ ...DEFAULT_FO
 const linea = (name: string, f: QuoterForm) => ({ name, form: f }) as QLine
 const quote = (main: QuoterForm, lines: QLine[] = [], x = {}) => ({ id: 'q1', title: 'Trabajo', quoter: { ...main, lines, ...x } }) as unknown as Quote
 const biz = { id: 'b', name: 'House Lite', currency: 'MXN' } as Business
-const pinta = (q: Quote, abierta = true) => renderToString(createElement(MemoryRouter, { initialEntries: ['/cotizaciones/q1'] }, createElement(Editar3D, { business: biz, quote: q, abierta })))
+const pinta = (q: Quote) => renderToString(createElement(MemoryRouter, { initialEntries: ['/cotizaciones/q1'] }, createElement(Editar3D, { business: biz, quote: q })))
 
 describe('qué muebles se abren en 3D', () => {
   it('cada uno con su lugar, y ese lugar abre justo ese mueble', () => {
     const q = quote(form(st('buro')), [linea('Cómoda', form(st('comoda'))), linea('Diseño', form(st(DESIGN_KEY)))])
-    const v = muebles3D(q, cfg, true)
+    const v = muebles3D(q, biz)
     expect(v).toMatchObject([{ slot: 'main' }, { slot: 'line:0', nombre: 'Cómoda' }, { slot: 'line:1', nombre: 'Diseño' }])
     expect(v.map((m) => 'slot' in m && leerMueble(q, m.slot)?.base.key)).toEqual(['buro', 'comoda', DESIGN_KEY])
   })
   it('el que no se puede dice por qué; un producto suelto no dice nada', () => {
-    const q = quote(form(st('buro')), [linea('Bote de basura', form(st('bote_basura'))), linea('Silla', form()), linea('Clóset', form(undefined, { type: 'closet', simple: { ancho: 200, alto: 240 } as never }))])
-    const v = muebles3D(q, cfg, true).slice(1)
+    const q = quote(form(st('buro')), [linea('Bote de basura', form(st('bote_basura'))), linea('Silla', form()), linea('Cama nido', form(undefined, { type: NIDO_KEY, nido: { ...DEFAULT_NIDO, individual: true } }))])
+    const v = muebles3D(q, biz).slice(1)
     expect(v.every((m) => 'no' in m)).toBe(true)
-    expect(v.map((m) => m.nombre)).toEqual(['Bote de basura', 'Clóset'])
+    expect(v.map((m) => m.nombre)).toEqual(['Bote de basura', 'Cama nido'])
   })
   it('la cocina abre en su propio diseñador, en cotización o en obra', () => {
     const q = quote(form(st('buro')), [linea('Cocina', form(st('cocina')))])
-    for (const abierta of [true, false]) expect(muebles3D(q, cfg, abierta)[1]).toEqual({ nombre: 'Cocina', slot: 'line:0', ruta: '/cocina-3d' })
+    expect(muebles3D(q, biz)[1]).toEqual({ nombre: 'Cocina', slot: 'line:0', ruta: '/cocina-3d' })
     expect(leerMueble(q, 'line:0')?.base.key).toBe('cocina')
   })
+  it('lo cotizado por medidas o por metro también se abre, y abrirlo no cambia la cotización', () => {
+    const q = quote(form(undefined, { type: 'tv', tv: 3, med: { ...DEFAULT_SPECS.tv, tv: 3 } }), [linea('Clóset de 2 m', form(undefined, { type: 'closet', q: 2, tv: 3 }))]), antes = JSON.stringify(q), v = muebles3D(q, biz)
+    expect(v).toEqual([{ nombre: 'Trabajo', slot: 'main' }, { nombre: 'Clóset de 2 m', slot: 'line:0' }])
+    for (const m of v) expect('slot' in m && leerMueble(q, m.slot, biz)).toMatchObject({ base: { key: DESIGN_KEY }, nuevo: [expect.stringContaining('se armó nuevo'), ...(m.nombre === 'Trabajo' ? [] : [expect.any(String)])] })
+    expect(JSON.stringify(q)).toBe(antes)
+  })
   it('sin Cotizador, o si solo cuentan los productos de la lista, no inventa muebles', () => {
-    expect(muebles3D({ title: '', quoter: undefined }, cfg, true)).toEqual([])
-    expect(muebles3D(quote(form(st('buro')), [linea('Silla', form())], { soloLineas: true }), cfg, true)).toEqual([])
+    expect(muebles3D({ title: '', quoter: undefined }, biz)).toEqual([])
+    expect(muebles3D(quote(form(st('buro')), [linea('Silla', form())], { soloLineas: true }), biz)).toEqual([])
   })
 })
 
@@ -55,7 +63,7 @@ describe('el botón', () => {
   it('si no se puede, no queda un botón muerto', () => {
     const x = pinta(quote(form(st('bote_basura'))))
     expect(x).not.toContain('<a ')
-    expect(x).toContain('todavía no se puede editar en 3D')
+    expect(x).toContain('en 3D los frentes solo abren de lado')
   })
 })
 
@@ -78,5 +86,10 @@ describe('ida y vuelta desde el Cotizador', () => {
     expect(deVuelta(x, e, r.form)).toMatchObject({ accion: 'cambiar', items: [{ form: { km: 12, base: { key: DESIGN_KEY } } }] })
     expect(vuelveDe3D(x, form(st('buro')), cfg)).toBeUndefined()
     expect(vuelveDe3D({ ...x, origen: 'foto' }, f, cfg)).toBeUndefined()
+  })
+  it('al regresar dice el precio de antes y el de ahora, y si no se movió no dice nada', () => {
+    const $ = (c: number) => `$${c / 100}`
+    expect(avisoPrecio(180000, 297200, $).map((a) => a.texto)).toEqual(['Precio: antes $1800, en 3D $2972.'])
+    expect(avisoPrecio(5, 5, $)).toEqual([])
   })
 })

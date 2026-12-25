@@ -455,7 +455,12 @@ Los de dinero viven en `app/src/ui/words.ts`; úsalos de ahí en vez de escribir
 - Con pagos u obra, precio acordado, renglones y venta no se mueven: se ofrece anotar la diferencia en «Cambios». Base y piezas de la obra se guardan juntas y las marcas siguen.
 - Obra: el mueble v2 nace con sus piezas guardadas (`fija3D` en `jobs.ts`; `sigue3D` en `workshop.ts` si la cotización cambia). Si la empezó un teléfono viejo, `porRevisar` no deja marcar hasta «Ya las revisé» (`guardaPiezas`). La cubierta que no es de tablero va en `herrajes.cubiertas` (metros) y en Qué comprar.
 - Desde el Cotizador (`ui/cotizador/BotonEn3D.tsx`, `llevarA3D`/`pendiente3D` en `quoterDraft.ts`): el borrador guarda `desde` (con qué mueble se abrió) para «Seguir en 3D»; no cambia nada hasta «Pasar».
-- El nombre sale de `nombreBase`, nunca «Diseño libre» si venía del catálogo. Recorridos: `23-editor`, `23-cotizacion`, `23-cotizador` de `scripts/e2e-cotizador.mjs`.
+- El nombre sale de `nombreBase`, nunca «Diseño libre» si venía del catálogo. Recorridos: `23-*` y `24-*` de `scripts/e2e-cotizador.mjs`.
+- **Etapa 4, casi todo el catálogo**: cada plantilla tiene su conversor en el registro `ARMA` (`data/toDesign.ts` + `data/toDesign/*.ts`); la que no se puede dice su razón (`NO_SE_PUEDE`) y nunca se inventa. La cocina va en `/cocina-3d`. Campos nuevos y opcionales de `Design`: `sinCaja, sinBase, arriba, libres, cuerpos, extras, armado, origen, revisa`.
+- **Lo cotizado sin piezas** (por medidas, por metro, sencillo, escritorio, base de cama, recepción): `data/crear3D.ts` (`crear3D` para «Crear su 3D» del Cotizador; `crearGuardado` para lo ya guardado, que se arma al abrirlo y se cambia solo al guardar) y `data/toDesign/{medidos,closetsCotizados,mesas}.ts`. Con varios muebles por medidas en un mismo despiece no se puede.
+- **Precio**: clósets, roperos y cocinas (bajos y alacenas) siguen por metro aunque se editen en 3D (`porMetro` en `bases.ts`); los muebles sueltos, por el material que llevan.
+- **Foto → 3D**: `api/furniture.ts` pide el reparto (`diseno`) y `data/designGuess.ts` lo arma; lo que la foto no deja ver queda en `design.revisa` y se confirma en el editor. El asistente (voz y texto) no pide el reparto: da el mueble del catálogo, que ya se puede pasar a 3D.
+- Dibujo, avisos y piezas salen de `acomodoDe(s, cfg)`: pasa siempre `cfg`, o las corredizas y los cajones no usan «Mis costos».
 
 ## Claves de la nube (`app/src/data/claves.ts`)
 

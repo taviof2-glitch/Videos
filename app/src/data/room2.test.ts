@@ -107,6 +107,10 @@ describe('instalador, 3D empacado y casa completa', () => {
     expect(JSON.stringify(packBoxes(b)).length).toBeLessThan(JSON.stringify(b).length / 2)
   })
 
+  it('la hoja corrediza empacada conserva cuánto se recorre y lo demás se empaca igual que antes', () => {
+    const b = [{ name: 'Hoja', role: 'frente' as const, x: 0, y: 0, z: 0, w: 900, h: 2000, d: 15, face: '+z' as const, corre: 870.4 }, { name: 'Lateral', role: 'casco' as const, x: 0, y: 0, z: 0, w: 15, h: 9, d: 9 }]
+    expect(packBoxes(b).map((x) => x.length)).toEqual([11, 10]); expect(unpackBoxes(packBoxes(b)).map((x) => x.corre)).toEqual([870, undefined])
+  })
   it('cuartos juntos pared con pared', () => {
     const a = { ...empty({ name: 'Sala', largo: 4000, ancho: 3000 }), id: 'a' }
     const b = { ...empty({ name: 'Cocina', largo: 3000, ancho: 3000 }), id: 'b' }

@@ -534,6 +534,13 @@ export function cambiaCampo(s: BaseState, c: Campo, valor: number | string | nul
 /** Pone patas de madera de ese alto, o las quita con 0. El alto total no cambia. */
 export const cambiaPatas = (s: BaseState, mm: number): BaseState => (mm > 0 ? conPatas(s, altosDe(s).total, Math.round(mm)) : conApoyo(s, 'normal'))
 
+// Al arrastrar se pregunta lo mismo muchas veces por segundo: se guarda lo último, porque el mueble del que se jala no cambia hasta soltar.
+let agarrada: { s: BaseState; ref: string; holg?: Holgura; p?: Pieza } | undefined
+const piezaAgarrada = (s: BaseState, ref: BoxRef, holg?: Holgura): Pieza | undefined => {
+  const k = JSON.stringify(ref)
+  if (agarrada?.s !== s || agarrada.ref !== k || agarrada.holg !== holg) agarrada = { s, ref: k, holg, p: piezaDe(s, ref, holg) }
+  return agarrada.p
+}
 /** Arrastrar una pieza `delta` mm desde donde estaba al agarrarla (a la derecha o hacia arriba), de 1 cm en 1 cm y sin pasarse de lo que cabe. Del cajón se jala su orilla de arriba. `s` es el mueble al empezar. */
 export function arrastraPieza(s: BaseState, ref: BoxRef, delta: number, holgCajon?: Holgura): BaseState {
   if (ref.cuerpo && (ref.part === 'division' || ref.part === 'repisa_fija')) {
@@ -542,19 +549,19 @@ export function arrastraPieza(s: BaseState, ref: BoxRef, delta: number, holgCajo
   }
   if (ref.part === 'libre') {
     // Una acostada se mueve para arriba y para abajo; las demás, a los lados.
-    const p = alDia(s).libres?.find((x) => x.id === ref.node), k = p?.eje === 'y' && gruesoLibre(p, s.opts.esp) ? 'libre_y' : 'libre_x', c = piezaDe(s, ref, holgCajon)?.campos.find((x) => x.k === k)
+    const p = alDia(s).libres?.find((x) => x.id === ref.node), k = p?.eje === 'y' && gruesoLibre(p, s.opts.esp) ? 'libre_y' : 'libre_x', c = piezaAgarrada(s, ref, holgCajon)?.campos.find((x) => x.k === k)
     if (!c || typeof c.valor !== 'number') return s
     const r = cambiaCampo(s, c, Math.max(c.min, Math.min(c.max, Math.round((c.valor + delta) / 10) * 10)), holgCajon)
     return r.ok ? r.base : s
   }
   if ((ref.part === 'division' || ref.part === 'repisa_fija') && ref.node) {
-    const d = s.design ?? DEFAULT_DESIGN, L = acomodoDe(s), sz = L.splits[ref.node]
+    const d = s.design ?? DEFAULT_DESIGN, cfg = taller(holgCajon), L = acomodoDe(s, cfg), sz = L.splits[ref.node]
     if (!sz) return s
     const r = { ...s, design: dragDivider(d, `${ref.node}:${ref.i ?? 0}`, sz, ref.part === 'division' ? delta : -delta) }
-    return acomodoDe(r).faltas.length > L.faltas.length ? s : r
+    return acomodoDe(r, cfg).faltas.length > L.faltas.length ? s : r
   }
   const k: CampoK | undefined = ({ repisa: 'altura_repisa', tubo: 'altura_tubo', cajon: 'alto_cajon', lateral: 'ancho', techo: 'alto_total', cubierta: 'alto_total' } as Partial<Record<Parte, CampoK>>)[ref.part]
-  const cs = k && piezaDe(s, ref, holgCajon)?.campos, c = cs && (cs.find((x) => x.k === k) ?? (ref.part === 'cubierta' ? camposMueble(s).find((x) => x.k === k) : undefined))
+  const cs = k && piezaAgarrada(s, ref, holgCajon)?.campos, c = cs && (cs.find((x) => x.k === k) ?? (ref.part === 'cubierta' ? camposMueble(s, holgCajon).find((x) => x.k === k) : undefined))
   if (!c || typeof c.valor !== 'number') return s
   const v = Math.max(c.min, Math.min(c.max, Math.round((c.valor + delta) / 10) * 10))
   const r = cambiaCampo(s, c, v, holgCajon)

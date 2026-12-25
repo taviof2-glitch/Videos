@@ -1,11 +1,12 @@
 // Todo lo que se puede cotizar, para el buscador del Cotizador: nombre, familia y otras palabras con las que se busca.
-import { altosDe, calcBase, conTablero, defaultValues, fieldMm, fieldShown, GROUPS, patasDe, TABLERO_LABEL, templateOf, TEMPLATES, type BaseState } from '../../data/bases'
+import { altosDe, calcBase, defaultValues, fieldMm, fieldShown, GROUPS, patasDe, templateOf, TEMPLATES, type BaseState } from '../../data/bases'
+import { conLoMismo, extrasDeForm, type OtroCalculo } from '../../data/crear3D'
 import { DESIGN_KEY } from '../../data/design'
 import { camposDe, formDeBase, formInicial, resolverFicha, valoresDe, type Ficha, type FichaDato, type Unidad } from '../../data/ficha'
 import { restyle, type Style } from '../../data/library'
 import { cmTexto } from '../../data/medida'
 import { learnKey } from '../../data/priceLearning'
-import { calcQuote, lineOf, noCaben, quoterSettings, type QLine, type QuoterForm, ANUNCIO_KEY, BOARD_KEY, BUILTIN_MEASURED, DESK_KEY, MEASURED_KIND, NIDO_KEY, opcionesQueCuentan, PICNIC_KEY, RECEPTION_KEY, SIMPLE_KEY, TABLAS_KEY, TAPIZ_KEY, TARIMA_KEY, unitName, type JobType } from '../../data/quoter'
+import { calcQuote, lineOf, noCaben, quoterSettings, type QLine, type QuoterForm, ANUNCIO_KEY, BOARD_KEY, BUILTIN_MEASURED, DESK_KEY, MEASURED_KIND, NIDO_KEY, PICNIC_KEY, RECEPTION_KEY, SIMPLE_KEY, TABLAS_KEY, TAPIZ_KEY, TARIMA_KEY, unitName, type JobType } from '../../data/quoter'
 import { isOn, SERVICES, type ServConfig } from '../../data/services'
 import type { Business, Quote } from '../../data/types'
 import { formPieces } from '../../data/workshop'
@@ -91,24 +92,9 @@ export function conSuCalculo(v: string, business: Business, usados: Record<strin
   return it.form.base ? { v: `base:${it.form.base.key}` } : it.form.type === 'barra' ? { v, form: it.form } : { v: it.form.type }
 }
 
-export type OtroCalculo = { form: QuoterForm; cents: number; exacto: boolean; /** Grosor y veta, cuando van en el despiece y no en el mueble. */ prefs?: { grosor: number; girar: boolean }; /** Lo elegido que el otro cálculo no puede llevar. */ falta: string[] }
-/** Lo que se le agregó encima al mueble: material y horas que no son suyas. */
-export const extrasDeForm = (f: QuoterForm, business: Business) => { const suyo = f.base && formDeBase(f.base, business); return { mat: Math.max(0, f.xmat - (suyo?.xmat ?? 0)), hrs: Math.max(0, f.xhrs - (suyo?.xhrs ?? 0)) } }
+export { extrasDeForm, type OtroCalculo }
 /** El mismo mueble con otras medidas: su material y sus horas al día, con los extras que ya llevaba. */
 export const alDia = (de: QuoterForm, a: QuoterForm, business: Business): QuoterForm => { if (!a.base) return a; const extra = extrasDeForm(de, business), g = formDeBase(a.base, business); return { ...a, xmat: g.xmat + extra.mat, xhrs: g.xhrs + extra.hrs } }
-/** Pone en el otro cálculo lo que ya se había escogido: extras, tablero, grosor, veta y cierre. */
-export function conLoMismo(de: QuoterForm, a: QuoterForm, business: Business, prefs?: { grosor: number; girar: boolean }): Pick<OtroCalculo, 'form' | 'prefs' | 'falta'> {
-  const { cfg, types, mats } = quoterSettings(business), extra = extrasDeForm(de, business), falta: string[] = [], con = (f: QuoterForm): QuoterForm => ({ ...f, km: de.km, xmat: f.xmat + extra.mat, xhrs: f.xhrs + extra.hrs })
-  if (a.base) {
-    const tablero = de.pint || /mdf|pintar|laca/i.test(de.mat ?? '') ? 'mdf' as const : /madera/i.test(de.mat ?? '') ? 'madera' as const : undefined
-    if (de.mat && !tablero) falta.push(de.mat)
-    const o = { ...(tablero ? conTablero(a.base.opts, tablero) : a.base.opts), suave: de.suave }
-    return { form: con({ ...a, ...formDeBase({ ...a.base, opts: { ...o, ...(prefs && prefs.grosor > 15 && { esp: Math.max(o.esp, prefs.grosor) }), ...(prefs && !prefs.girar && { veta: true }) } }, business, de.km) }), falta }
-  }
-  const o = de.base?.opts, que = o?.tablero && o.tablero !== 'melamina' ? o.tablero : undefined, mat = que && mats.find((m) => m.n.toLowerCase().includes(que)), form: QuoterForm = { ...a, suave: de.suave, ...(mat && { mat: mat.n }), ...(que === 'mdf' && { pint: true }) }
-  if (que && !(mat && opcionesQueCuentan(cfg, types, form).mat)) falta.push(TABLERO_LABEL[que])
-  return { form: con(form), falta, ...(o && (o.esp !== 15 || o.veta) && { prefs: { grosor: o.esp, girar: !o.veta } }) }
-}
 /** El otro cálculo del mismo mueble con las mismas medidas y lo que ya se había escogido, y lo que sale. Con sus patas de madera no hay otro: por medidas no se pueden poner y sería otro mueble. */
 export function otroCalculo(form: QuoterForm, business: Business, prefs?: { grosor: number; girar: boolean }): OtroCalculo | undefined {
   if (form.base && patasDe(form.base) > 0) return undefined
@@ -122,8 +108,13 @@ export function otroCalculo(form: QuoterForm, business: Business, prefs?: { gros
   // Se pide ese cálculo a propósito, no el que más usa.
   const it = resolverFicha(ficha(otra, datos), business, [], exacto ? {} : { [vDe(par[1])]: 1 }).items[0]
   if (it?.kind !== 'form' || !!it.form.base !== exacto) return undefined
+  // Una medida fuera de lo normal se pudo haber entendido en otra unidad: sería otro mueble y no se ofrece.
+  const lados = (f: QuoterForm) => { const m = medidasDe(f)?.v; return m && [m.ancho ?? m.largo, m.alto, m.fondo] }, x = lados(form), y = lados(it.form)
+  if (x && y && x.some((v, i) => v != null && y[i] != null && Math.abs(v - y[i]) > 1)) return undefined
   const { cfg, types, mats, over } = quoterSettings(business), otro = conLoMismo(form, it.form, business, prefs)
-  return { ...otro, cents: calcQuote(cfg, types, otro.form, mats, over).priceCents, exacto }
+  // Lo que lleva este y allá no existe se dice, para que nadie lo pierda sin darse cuenta.
+  const pierde = camposDe(a.clave, business).filter((c) => mide.get(c.k) === 'pieza' && !alla(c.k) && Number(a.valores[c.k]) > 0).map((c) => `${c.label.toLowerCase()} (${a.valores[c.k]})`)
+  return { ...otro, falta: [...otro.falta, ...pierde], cents: calcQuote(cfg, types, otro.form, mats, over).priceCents, exacto }
 }
 
 /** Un producto de la lista con otro estilo. Conserva sus extras, su nombre y su precio si lo puso el dueño (ajustado en proporción a lo que cambió el mueble). */

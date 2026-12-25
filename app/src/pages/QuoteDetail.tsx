@@ -138,7 +138,7 @@ export default function QuoteDetail({ business }: { business: Business }) {
             </li>
           ))}
         </ul>
-        {!data.orphan && <Editar3D business={business} quote={quote} abierta={editable || quote.status === 'rejected'} />}
+        {!data.orphan && <Editar3D business={business} quote={quote} />}
         <div className="totals">
           {(quote.discountCents ?? 0) > 0 && <p className="total-line"><span>Importe</span><span>{money(items.reduce((sum, i) => sum + quoteLineGross(i), 0))}</span></p>}
           {(quote.discountCents ?? 0) > 0 && <p className="total-line"><span>Descuentos</span><span>−{money(quote.discountCents)}</span></p>}

@@ -7,7 +7,7 @@ import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-route
 import { Columns3, Copy, DoorOpen, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
 import { acomodoDe, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, findNode, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type DNode, type Region } from '../data/design'
-import { arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, libreNueva, ponLibre, setDentro, type Cambio } from '../data/designEdit'
+import { arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, libreNueva, ponLibre, setDentro, type Cambio, type Campo } from '../data/designEdit'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
 import { cmTexto } from '../data/medida'
 import { formatMoney } from '../data/money'
@@ -94,17 +94,17 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
     let vivo = true
     const abre = async (): Promise<NonNullable<typeof x>> => {
       const [api, { toDesign }, { getQuote }] = await Promise.all([import('../data/furnitureEdit'), import('../data/toDesign'), import('../data/quotes')])
-      const quote = await getQuote(id), m = quote && api.leerMueble(quote, slot)
+      const quote = await getQuote(id), m = quote && api.leerMueble(quote, slot, business)
       if (!quote) return { no: 'Esa cotización ya no existe.' }
       if (!m) return { no: 'Ese mueble ya no está en la cotización.' }
       if (m.base.key === 'cocina') return { cocina: true }
       const d = toDesign(m.base, quoterSettings(business).cfg)
       if ('no' in d) return d
-      const antes = leerEdicion(id, slot, m.huella), pasado = m.base.key !== DESIGN_KEY
+      const antes = leerEdicion(id, slot, m.huella), pasado = m.base.key !== DESIGN_KEY || !!m.nuevo, perdidas = m.nuevo ?? d.perdidas
       const c: Cotizado = { quote, slot, nombre: api.mueblesDe(quote).find((y) => y.slot === slot)?.nombre ?? nombreBase(m.base), huella: m.huella, inicial: d.base, state: antes.state ?? d.base, sigue: !!antes.state, pasado, api, ...(antes.viejo && { aviso: 'Lo que tenías a medias ya no sirve: el mueble cambió en la cotización.' }) }
       if (!pasado || antes.state) return { abierto: c }
       const vista = await api.vistaPrevia(quote, business, slot, d.base)
-      return !d.perdidas.length && !vista.error && vista.antesCents === vista.ahoraCents && !vista.diferenciaCents ? { abierto: c } : { ofrece: c, perdidas: d.perdidas, vista }
+      return !perdidas.length && !vista.error && vista.antesCents === vista.ahoraCents && !vista.diferenciaCents ? { abierto: c } : { ofrece: c, perdidas, vista }
     }
     abre().then((y) => { if (vivo) setX(y) }, (e) => { if (vivo) setX({ no: explicar(e, 'abrir el mueble') }) })
     return () => { vivo = false }
@@ -263,9 +263,16 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
     change({ ...state, opts: v === 'melamina' ? { ...opts, veta: vetaMelamina.current } : opts })
   }
   // Arrastrar en el 3D: divisiones, repisas fijas, la repisa o el cajón elegidos y las orillas del mueble. De 1 cm en 1 cm.
-  const agarre = useRef<{ base: BaseState; r: BaseState; ref?: BoxRef; paso: number; avisos: string[]; tope?: boolean }>(undefined)
+  const agarre = useRef<{ base: BaseState; r: BaseState; ref?: BoxRef; paso: number; avisos: string[]; tope?: boolean; /** Su ancho o su alto y hasta dónde llegan: se buscan una sola vez por arrastre. */ campo?: Campo; /** Lo que falta mover: se junta y se hace una vez por cuadro. */ falta?: { id: string; delta: number } }>(undefined)
   const [agarrado, setAgarrado] = useState<{ id: string; tope?: boolean }>()
   const onGrab = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
+    const a = agarre.current
+    if (phase !== 'move') { if (a) a.falta = undefined; mueveA(id, delta, phase); return }
+    if (!a || a.falta) { if (a) a.falta = { id, delta }; return }
+    a.falta = { id, delta }
+    requestAnimationFrame(() => { const f = a.falta; a.falta = undefined; if (f && agarre.current === a) mueveA(f.id, f.delta, 'move') })
+  }
+  const mueveA = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
     const [grupo, i] = id.split(':'), split = findNode(design.root, grupo)
     if (phase === 'start') { agarre.current = { base: state, r: state, paso: 0, avisos: [], ref: id === 'pieza' ? (sel?.t === 'pieza' ? sel.ref : undefined) : split?.kind === 'split' ? { node: grupo, part: split.dir === 'col' ? 'division' : 'repisa_fija', i: Number(i) } : undefined }; return }
     const b = agarre.current
@@ -275,7 +282,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       b.paso = paso; b.tope = false; b.avisos = []
       if (!paso) b.r = b.base
       else if (id === 'W' || id === 'H') {
-        const c = camposMueble(b.base, holg).find((x) => x.k === (id === 'W' ? 'ancho' : 'alto_total'))!, v = Math.max(c.min, Math.min(c.max, Math.round((Number(c.valor) + delta) / 10) * 10)), n = cambiaMedidas(b.base, id === 'W' ? { ancho: v } : { total: v }, holg)
+        const c = (b.campo ??= camposMueble(b.base, holg).find((x) => x.k === (id === 'W' ? 'ancho' : 'alto_total'))!), v = Math.max(c.min, Math.min(c.max, Math.round((Number(c.valor) + delta) / 10) * 10)), n = cambiaMedidas(b.base, id === 'W' ? { ancho: v } : { total: v }, holg)
         if (n.ok) { b.r = n.base; b.avisos = n.avisos } else b.tope = true
       // La repisa fija llega medida hacia abajo (crece el nivel de arriba); `arrastraPieza` mide hacia arriba.
       } else if (b.ref) b.r = arrastraPieza(b.base, b.ref, b.ref.part === 'repisa_fija' && id !== 'pieza' ? -delta : delta, holg)
@@ -361,7 +368,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
           const [{ findJob, listJobs }, { addChange }] = await Promise.all([import('../data/jobs'), import('../data/changes')])
           const obra = findJob(await listJobs(business.id), de.quote.id) ?? findJob(await listJobs(business.id), de.quote.transactionId)
           if (!obra) throw new Error('sin obra')
-          await addChange(obra, `${de.nombre}: ${alDia.mide[0] ?? alDia.cambios[0] ?? 'cambio en el mueble'}`, alDia.diferenciaCents)
+          await addChange(obra, de.api.textoCambio(de.nombre, alDia), alDia.diferenciaCents)
         }
         try { await anota() } catch { setGuardando(false); setYaQuedo(`El mueble ya se guardó, pero no se pudo anotar el cambio de ${money(alDia.diferenciaCents)}. Anótalo en la obra, en «Cambios».`); return }
       }
@@ -634,7 +641,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
           {de ? <><small className="muted">{alDia?.precioFijo ? 'Precio acordado' : !alDia || alDia.igual ? 'Precio' : `Antes ${money(alDia.antesCents)}`}</small><strong>{alDia ? money(alDia.ahoraCents) : '…'}</strong></>
             : <><small className="muted">Precio</small><strong>{sizeOk ? money(price.priceCents) : '—'}</strong></>}
         </span>
-        {de && <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); setRevisa(true) }}>Guardar</button>}
+        {de && <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); say(''); setRevisa(true) }}>Guardar</button>}
         {delCotizador && <button type="button" className="btn primary small" aria-label="Pasar al Cotizador" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar</button>}
       </div>
       {revisa && de && alDia && <Revisar v={alDia} dudas={porConfirmar} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarMueble(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}

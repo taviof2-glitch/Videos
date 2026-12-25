@@ -1,5 +1,6 @@
 // Plano de toda la casa: los cuartos guardados se acomodan juntos (se pegan pared con pared) y se ven en un solo 3D.
 import type { Box } from './design'
+import type { acomodoDe } from './bases'
 import { roomBoxes, type RoomState } from './room'
 
 export type HousePlanRoom = { roomId: string; ox: number; oz: number }
@@ -60,7 +61,7 @@ export function overlaps(plan: HousePlan, rooms: RoomState[]): string[] {
 }
 
 /** Toda la casa en cajas para el 3D (empezando en 0,0). */
-export function houseBoxes(plan: HousePlan, rooms: RoomState[], opt: { low?: boolean; esp?: number } = {}): { boxes: Box[]; W: number; D: number; H: number } {
+export function houseBoxes(plan: HousePlan, rooms: RoomState[], opt: { low?: boolean; esp?: number; cfg?: Parameters<typeof acomodoDe>[1] } = {}): { boxes: Box[]; W: number; D: number; H: number } {
   const ps = placed(plan, rooms)
   const e = extent(plan, rooms)
   const boxes: Box[] = []

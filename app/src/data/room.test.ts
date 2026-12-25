@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { area, corners, foot, fromHouse, gaps, inside, itemLine, mergeLines, newItem, newRoom, openingZone, roomBoxes, roomLines, roomWarnings, rotate, snapMove, wallsOf, type RoomState } from './room'
+import { acomodoDe, defaultOpts, defaultValues, templateOf } from './bases'
+import { DEFAULT_CONFIG } from './quoter'
+import { toDesign } from './toDesign'
+import { area, corners, foot, fromHouse, gaps, inside, itemLine, localBoxes, mergeLines, newItem, newRoom, openingZone, roomBoxes, roomLines, roomWarnings, rotate, snapMove, wallsOf, type RoomState } from './room'
 import { forField, parseBosch, parseLeica } from '../ui/laser'
 import type { HouseLine } from './types'
 
@@ -96,6 +99,11 @@ describe('plano del cuarto', () => {
     expect(Math.max(...low.boxes.filter((x) => x.role === 'pared').map((x) => x.y + x.h))).toBe(1000)
   })
 
+  it('un mueble en 3D se ve en el plano con la regla de corredizas de «Mis costos»', () => {
+    const t = templateOf('closet_corredizo'), d = toDesign({ key: t.key, values: defaultValues(t), opts: defaultOpts(DEFAULT_CONFIG, t) }); if ('no' in d) throw new Error(d.no)
+    const { ancho: w, alto: h, fondo } = d.base.values, it0 = { ...newItem('closet', empty()), src: d.base, w, h, d: fondo }, cfg = { ...DEFAULT_CONFIG, corrAlto: 90 }, hojas = (b: { corre?: number; h: number }[]) => b.filter((x) => x.corre != null).map((x) => x.h)
+    expect(hojas(localBoxes(it0, 15, cfg).boxes)).toEqual(hojas(acomodoDe(d.base, cfg).boxes)); expect(hojas(localBoxes(it0, 15, cfg).boxes)).not.toEqual(hojas(localBoxes(it0, 15).boxes))
+  })
   it('precio y paso a Cotizar una casa sin duplicar', () => {
     let r = empty({ name: 'Recámara 2' })
     const c = { ...newItem('closet', r), w: 1800 }

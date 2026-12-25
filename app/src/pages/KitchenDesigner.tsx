@@ -24,6 +24,8 @@ import type { Api3D } from '../ui/Design3D'
 import BackLink from '../ui/BackLink'
 import { explicar } from '../ui/forms'
 import { useBack } from '../ui/from'
+import { cmTexto } from '../data/medida'
+import { PasosBtns } from '../ui/PiezaSheet'
 import NumField from '../ui/NumField'
 import SavedDocs from '../ui/SavedDocs'
 import { useToast } from '../ui/Toast'
@@ -58,6 +60,9 @@ function ModIcon({ p }: { p: Preset }) {
     </svg>
   )
 }
+
+/** Una medida en centímetros, como en el editor de muebles; adentro sigue en milímetros. */
+const Cm = ({ value, min, max, onCommit }: { value: number; min: number; max: number; onCommit: (mm: number) => void }) => <NumField decimals value={value / 10} min={min / 10} max={max / 10} unit="cm" onCommit={(n) => onCommit(Math.round(n * 10))} />
 
 const DRAFT = (b: Business) => `houselite-cocina3d-${b.id}`
 
@@ -158,7 +163,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
   const [enviado] = useState(draft?.enviado && draft.enviado === huella3D(draft.state, draft.color) ? huella3D(state, color) : draft?.enviado)
   const [sel, setSel] = useState<string>()
   const [open, setOpen] = useState(false)
-  const [history, setHistory] = useState<BaseState[]>([])
+  const [history, setHistory] = useState<BaseState[]>([]), [luego, setLuego] = useState<BaseState[]>([])
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
   const [err, setErr] = useState('')
@@ -217,7 +222,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
           const [{ findJob, listJobs }, { addChange }] = await Promise.all([import('../data/jobs'), import('../data/changes')])
           const obras = await listJobs(business.id), obra = findJob(obras, de.quote.id) ?? findJob(obras, de.quote.transactionId)
           if (!obra) throw new Error('sin obra')
-          await addChange(obra, `${de.nombre}: ${alDia.mide[0] ?? alDia.cambios[0] ?? 'cambio en la cocina'}`, alDia.diferenciaCents)
+          await addChange(obra, de.api.textoCambio(de.nombre, alDia), alDia.diferenciaCents)
         } catch { setGuardando(false); setYaQuedo(`La cocina ya se guardó, pero no se pudo anotar el cambio de ${money(alDia.diferenciaCents)}. Anótalo en la obra, en «Cambios».`); return }
       }
       navigate(to)
@@ -231,7 +236,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
     guardarMedias(de, undefined); navigate(to)
   }
 
-  const change = (next: BaseState) => { setHistory([...history.slice(-30), state]); setState(next) }
+  const change = (next: BaseState) => { setHistory([...history.slice(-30), state]); setLuego([]); setState(next) }
   const setK = (patch: Partial<KitchenState>) => change({ ...state, kitchen: { ...k, ...patch } })
   /**
    * Cambios de forma o de lugar de los aparatos: se vuelve a repartir todo. Si la lista ya se había acomodado a mano,
@@ -255,7 +260,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
     if (phase === 'start') { setSel(id); dragUsed.current = 0; dragSaved.current = false; return }
     if (dragUsed.current === undefined) return
     const r = dragModule(mods, id, delta - dragUsed.current)
-    if (r.used) { dragUsed.current += r.used; if (!dragSaved.current) { dragSaved.current = true; setHistory([...history.slice(-30), state]) } setState({ ...state, kitchen: { ...k, modules: r.list } }) }
+    if (r.used) { dragUsed.current += r.used; if (!dragSaved.current) { dragSaved.current = true; setHistory([...history.slice(-30), state]); setLuego([]) } setState({ ...state, kitchen: { ...k, modules: r.list } }) }
     if (phase === 'end') dragUsed.current = undefined
   }
   const selBoxes = sel ? layout.boxes.filter((b) => b.grab?.id === sel) : []
@@ -263,7 +268,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
     const x0 = Math.min(...selBoxes.map((b) => b.x)), y0 = Math.min(...selBoxes.map((b) => b.y)), z0 = Math.min(...selBoxes.map((b) => b.z))
     return { x: x0, y: y0, z: z0, w: Math.max(...selBoxes.map((b) => b.x + b.w)) - x0, h: Math.max(...selBoxes.map((b) => b.y + b.h)) - y0, d: Math.max(...selBoxes.map((b) => b.z + b.d)) - z0 }
   })() : undefined
-  const undo = () => { const p = history[history.length - 1]; if (p) { setState(p); setHistory(history.slice(0, -1)) } }
+  const undo = () => { const p = history[history.length - 1]; if (p) { setState(p); setHistory(history.slice(0, -1)); setLuego([state, ...luego]) } }
+  const redo = () => { const p = luego[0]; if (p) { setState(p); setHistory([...history, state]); setLuego(luego.slice(1)) } }
 
   async function saveKitchen() {
     const n = name.trim()
@@ -326,14 +332,14 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
       <div className="split-view">
       <section className="card form">
         <div className="chips wrap" role="group" aria-label="Forma">{FORMAS.map(([f, l]) => <button key={f} type="button" className={`chip ${k.forma === f ? 'on' : ''}`} aria-pressed={k.forma === f} onClick={() => setShape({ forma: f })}>{l}</button>)}</div>
-        <div className="house-nums">{walls(k).map((w) => <label key={w}>Pared {w} (mm)<NumField value={k.paredes[w]} min={MIN_WALL} max={MAX_WALL} unit="mm" onCommit={(n) => setWallLen(w, n)} /></label>)}</div>
+        <div className="house-nums">{walls(k).map((w) => <label key={w}>Pared {w} (cm)<Cm value={k.paredes[w]} min={MIN_WALL} max={MAX_WALL} onCommit={(n) => setWallLen(w, n)} /></label>)}</div>
         <details>
           <summary>Dónde van fregadero, estufa y refri</summary>
           {(['fregadero', 'estufa', 'refri'] as const).map((a) => (
             <div key={a} className="house-nums">
               <label>{a === 'fregadero' ? 'Fregadero' : a === 'estufa' ? 'Estufa' : 'Refri'}: pared<select value={k[a].pared} onChange={(e) => setShape({ [a]: { ...k[a], pared: e.target.value as Pared } })}>{walls(k).map((w) => <option key={w} value={w}>{w}</option>)}</select></label>
-              <label>Desde el inicio (mm)<NumField value={k[a].pos} min={0} max={Math.max(0, wallLen(k, k[a].pared) - k[a].ancho)} unit="mm" onCommit={(n) => setShape({ [a]: { ...k[a], pos: n } })} /></label>
-              <label>Ancho (mm)<NumField value={k[a].ancho} min={300} max={1200} unit="mm" onCommit={(n) => setShape({ [a]: { ...k[a], ancho: n } })} /></label>
+              <label>Desde el inicio (cm)<Cm value={k[a].pos} min={0} max={Math.max(0, wallLen(k, k[a].pared) - k[a].ancho)} onCommit={(n) => setShape({ [a]: { ...k[a], pos: n } })} /></label>
+              <label>Ancho (cm)<Cm value={k[a].ancho} min={300} max={1200} onCommit={(n) => setShape({ [a]: { ...k[a], ancho: n } })} /></label>
             </div>
           ))}
         </details>
@@ -388,7 +394,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
           const fit = wallFit(k, w)
           return (
             <div key={w} className="kitchen-wall">
-              <div className="row-between"><strong>Pared {w}</strong><small className={Math.abs(fit.diff) > 5 ? 'neg' : 'muted'}>{fit.diff > 5 ? `sobran ${fit.diff} mm` : fit.diff < -5 ? `te pasas ${-fit.diff} mm` : 'cierra exacto'}</small></div>
+              <div className="row-between"><strong>Pared {w}</strong><small className={Math.abs(fit.diff) > 5 ? 'neg' : 'muted'}>{fit.diff > 5 ? `sobran ${cmTexto(fit.diff)} cm` : fit.diff < -5 ? `te pasas ${cmTexto(-fit.diff)} cm` : 'cierra exacto'}</small></div>
               {[false, true].map((up) => (
                 <div key={String(up)} className="chips wrap kitchen-row">
                   <small className="muted">{up ? 'Arriba' : 'Abajo'}</small>
@@ -401,12 +407,12 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
         })}
         {selMod && (
           <div className="design-tools">
-            <strong>{KIND_NAME[selMod.kind]} de {selMod.ancho} mm · pared {selMod.pared}{selMod.fijo ? ' · medida fija' : ''}</strong>
+            <strong>{KIND_NAME[selMod.kind]} de {cmTexto(selMod.ancho)} cm · pared {selMod.pared}{selMod.fijo ? ' · medida fija' : ''}</strong>
             <div className="chips wrap" role="group" aria-label="Tipo de módulo">{KINDS.map((x) => <button key={x} type="button" className={`chip ${selMod.kind === x ? 'on' : ''}`} aria-pressed={selMod.kind === x} onClick={() => setMods(mods.map((m) => (m.id === selMod.id ? { ...m, kind: x } : m)))}>{KIND_NAME[x]}</button>)}</div>
             <div className="chips wrap" role="group" aria-label="Ancho en centímetros">{STD.map((wd) => <button key={wd} type="button" className={`chip ${selMod.ancho === wd ? 'on' : ''}`} aria-pressed={selMod.ancho === wd} onClick={() => setWidth(selMod.id, wd)}>{wd / 10}</button>)}</div>
             <div className="two">
-              <label>Ancho a mano (mm)<NumField key={selMod.id} value={selMod.ancho} min={20} max={1200} unit="mm" onCommit={(n) => setWidth(selMod.id, n)} /></label>
-              {(selMod.kind === 'alacena' || selMod.kind === 'torre') && <label>Alto (mm)<NumField key={`${selMod.id}-${selMod.kind}`} value={modHeight(selMod)} min={selMod.kind === 'torre' ? 1500 : 250} max={selMod.kind === 'torre' ? 2400 : 1000} unit="mm" onCommit={(n) => patchMod(selMod.id, { alto: n })} /></label>}
+              <label>Ancho a mano (cm)<Cm key={selMod.id} value={selMod.ancho} min={20} max={1200} onCommit={(n) => setWidth(selMod.id, n)} /></label>
+              {(selMod.kind === 'alacena' || selMod.kind === 'torre') && <label>Alto (cm)<Cm key={`${selMod.id}-${selMod.kind}`} value={modHeight(selMod)} min={selMod.kind === 'torre' ? 1500 : 250} max={selMod.kind === 'torre' ? 2400 : 1000} onCommit={(n) => patchMod(selMod.id, { alto: n })} /></label>}
             </div>
             {(selMod.kind === 'bajo' || selMod.kind === 'fregadero' || selMod.kind === 'alacena') && <div className="chips wrap" role="group" aria-label="Puertas"><small className="muted">Puertas</small>{[0, 1, 2].map((n) => <button key={n} type="button" className={`chip ${modDoors(selMod) === n ? 'on' : ''}`} aria-pressed={modDoors(selMod) === n} onClick={() => patchMod(selMod.id, { puertas: n })}>{n === 0 ? 'Abierto' : n}</button>)}</div>}
             {selMod.kind === 'cajonera' && <div className="chips wrap" role="group" aria-label="Cajones"><small className="muted">Cajones</small>{[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" className={`chip ${modDrawers(selMod) === n ? 'on' : ''}`} aria-pressed={modDrawers(selMod) === n} onClick={() => patchMod(selMod.id, { cajones: n })}>{n}</button>)}</div>}
@@ -474,8 +480,9 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
       {de && (
         <div className="sticky-total d3-barra">
           {alDia?.error && <small className="error" role="alert">{alDia.error}</small>}
+          <PasosBtns undo={history.length ? undo : undefined} redo={luego.length ? redo : undefined} />
           <span className="d3-precio" role="status" aria-label="Precio"><small className="muted">{alDia?.precioFijo ? 'Precio acordado' : !alDia || alDia.igual ? 'Precio' : `Antes ${money(alDia.antesCents)}`}</small><strong>{alDia ? money(alDia.ahoraCents) : '…'}</strong></span>
-          <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); setRevisa(true) }}>Guardar</button>
+          <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); say(''); setRevisa(true) }}>Guardar</button>
         </div>
       )}
       {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarCocina(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}

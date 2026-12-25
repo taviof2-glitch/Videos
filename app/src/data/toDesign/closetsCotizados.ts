@@ -28,7 +28,7 @@ function crea(x: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, o
   const dentro: DNode = !arriba ? abajo : { ...(abajo.kind === 'split' && abajo.dir === 'row' ? split('row', [leaf(), ...abajo.parts], [arriba, ...abajo.sizes]) : split('row', [leaf(), abajo], [arriba, null])), maletero: true }
   const values = { ancho: x.ancho, alto: x.alto, fondo: x.fondo }
   const base = armaDiseno({ zoclo: 0, root: conPuertas(k, dentro, corr) }, { key: 'cot_closet', nombre, values, opts, mide: values }), L = acomodoDe(base, cfg)
-  const mal = [...new Set([...Object.values(fieldIssues(base)).filter((i) => i.level === 'error').map((i) => i.text), ...L.faltas.map((f) => f.texto)])]
+  const mal = [...new Set([...Object.values(fieldIssues(base, {}, cfg)).filter((i) => i.level === 'error').map((i) => i.text), ...L.faltas.map((f) => f.texto)])]
   if (!L.ok || mal.length) return { no: `Con lo que se cotizó no se puede armar un clóset pieza por pieza. ${mal.join(' ')}`.trim() }
   const y = closetDe(base)!, precio = calcBase(sellarBase(base, 3), cfg).precio, antes = precioCloset({ ...x, puertas: k }, cfg)
   if (y.puertas !== k || y.cajones !== x.cajones || y.tubos !== x.tubos || (antes != null && Math.abs((precio ?? 0) - antes) > 0.5)) return { no: 'Con estas medidas el 3D no sale igual a lo que se cotizó: corrige sus medidas y vuelve a intentar.' }

@@ -7,7 +7,7 @@ import { baseTitle } from '../../data/bases'
 import { deCotizador3D } from '../muebles3D'
 import { dudasDe } from '../piezas'
 import { DEL_COTIZADOR, pendiente3D } from '../quoterDraft'
-import { crear3D, sinPiezas } from './crear3D'
+import { crear3D, sinPiezas } from '../../data/crear3D'
 import type { Cot } from './useCotizador'
 
 /** «Editar en 3D» del mueble que se está cotizando: al regresar cambia ese mismo. `callado`: si no se puede, no dice nada. */

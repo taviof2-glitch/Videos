@@ -514,7 +514,7 @@ export function calcular(e: Estado, k: Conf) {
   const soloNow = itemKey(form), solo = lines.length > 0 && !e.soloMoved && (e.soloKey === '*' || e.soloKey === soloNow)
   // Falta un dato de lo que se está armando: el precio no vale, y no se guarda ni se manda hasta ponerlo.
   // En los muebles con despiece, una medida vacía o mucho más chica de lo normal tampoco se cotiza (la cocina y el diseño 3D llevan las suyas, salvo que el diseño tenga patas de madera).
-  const issues = form.base && (!CON_MODULOS.includes(form.base.key) || patasDe(form.base) > 0) ? fieldIssues(form.base, {}, cfg.holgCajon) : {}
+  const issues = form.base && (!CON_MODULOS.includes(form.base.key) || patasDe(form.base) > 0) ? fieldIssues(form.base, {}, cfg) : {}
   // Lleva patas de madera y no ha dicho si su alto ya las incluye: se cortaría otro mueble. Una guardada que no se ha tocado sigue como estaba.
   const pidePatas = !solo && !!form.base && faltaPatas(form.base) && !(quoteId && (!e.held || heldCents !== undefined))
   const miss = solo ? undefined : Object.values(issues).find((x) => x.level === 'error')?.text ?? r0.error ?? (pidePatas ? 'Contesta si el alto ya incluye las patas' : undefined)

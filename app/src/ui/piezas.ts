@@ -128,6 +128,9 @@ export function listaPiezas(s: BaseState, L: DesignLayout, holgCajon?: Holgura):
 /** Ese cajón va atrás de una hoja corrediza: aunque se abra el mueble, no puede salir a través de ella. */
 export const trasCorrediza = (boxes: Box[], b: Box): boolean => !!b.drawer && boxes.some((c) => c.corre != null && b.x < c.x + c.w - 5 && b.x + b.w > c.x + 5 && b.y < c.y + c.h - 5 && b.y + b.h > c.y + 5)
 
+/** Un frente con otro pegado por delante: el cajón de atrás de una puerta o la hoja corrediza que pasa por atrás de la otra. Cerrado, su jaladera no se ve. */
+export const trasOtro = (boxes: Box[], b: Box): boolean => (!b.face || b.face === '+z') && boxes.some((c) => c !== b && !c.drawer && (c.role === 'frente' || (c.role === 'vidrio' && c.ref?.part === 'puerta')) && (!c.face || c.face === '+z') && c.z > b.z && c.z - b.z <= 80 && b.x < c.x + c.w - 5 && b.x + b.w > c.x + 5 && b.y < c.y + c.h - 5 && b.y + b.h > c.y + 5)
+
 // ── Lo que falta confirmar de un mueble que salió de una foto ───────────────────────────────────────────────────────
 export type Duda = { id: string; que: string }
 /** Lo que se supuso y nadie ha confirmado. */

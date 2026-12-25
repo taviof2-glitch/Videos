@@ -1,13 +1,14 @@
 // Cambiar un mueble ya cotizado o en obra (editor 3D). Cada mueble de la cotización tiene su lugar (`Slot`): de ahí se lee, se
 // ve qué pasaría y se guarda. La cotización, el 3D y el despiece salen siempre del mismo mueble, y un precio ya acordado no se mueve.
 import type { SobraAviso } from './avisoSobrantes'
-import { altosDe, baseTitle, calcBaseOnce, defaultValues, fieldIssues, faltaPatas, medidas, nombreBase, templateOf, type BaseState } from './bases'
+import { acomodoDe, baseTitle, calcBaseOnce, defaultValues, fieldIssues, faltaPatas, medidas, nombreBase, templateOf, type BaseState, type Taller } from './bases'
 import { sellarBase, sinTvBase } from './carpentry'
+import { crearGuardado } from './crear3D'
 import { db } from './db'
-import { DEFAULT_DESIGN, DESIGN_KEY, layoutDesign } from './design'
+import { DESIGN_KEY } from './design'
 import { firmaMuebles, stamped } from './edits'
 import { mutateJob } from './jobs'
-import { DEFAULT_KITCHEN, kitchenTitle } from './kitchen'
+import { DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, modDoors, modDrawers, modHeight, modulesOf, walls, type KitchenState, type KModule } from './kitchen'
 import { layoutKitchen } from './kitchen3d'
 import { cmTexto } from './medida'
 import { abrirGuardada, calcQuote, costsFor, lineOf, partidoDe, quoterSettings, saveQuoterQuote, savedPrice, todayBase, todayParts, type QLine, type QuoterForm } from './quoter'
@@ -37,6 +38,15 @@ function baseEn(s: QuoterSnapshot | undefined, slot: Slot): BaseState | undefine
 }
 
 export const huellaMueble = (b: BaseState): string => stableKey(b)
+/** Lo que hay en ese lugar: su mueble o, si se cotizó sin piezas, el que se le arma (`creado`). */
+type Hoy = { base: BaseState; huella: string; creado?: { form: QuoterForm; avisos: string[]; antes: QuoterForm } }
+function hoyEn(s: QuoterSnapshot | undefined, slot: Slot, business?: Business): Hoy | undefined {
+  const base = baseEn(s, slot), l = lugar(slot)
+  if (base) return { base, huella: huellaMueble(base) }
+  const c = business && l && l.part === undefined ? crearGuardado(s, l.line, business) : undefined
+  // Su 3D se arma de nuevo cada vez: la huella es la de lo que está guardado.
+  return !c || 'no' in c ? undefined : { base: c.base, huella: stableKey([c.antes.type, c.antes.q, c.antes.med, c.antes.simple, c.antes.desk, c.antes.nido, c.antes.recep]), creado: c }
+}
 
 /** Todos los muebles de la cotización que se pueden cambiar en 3D, con su nombre. */
 export function mueblesDe(q: Pick<Quote, 'quoter'>): { slot: Slot; nombre: string; base: BaseState }[] {
@@ -50,9 +60,9 @@ export function mueblesDe(q: Pick<Quote, 'quoter'>): { slot: Slot; nombre: strin
 }
 
 /** El mueble guardado en ese lugar, con su huella para saber al guardar si nadie lo cambió mientras tanto. No escribe nada. */
-export function leerMueble(q: Pick<Quote, 'quoter'>, slot: Slot): { base: BaseState; huella: string } | undefined {
-  const base = baseEn(q.quoter, slot)
-  return base && { base: structuredClone(base), huella: huellaMueble(base) }
+export function leerMueble(q: Pick<Quote, 'quoter'>, slot: Slot, business?: Business): { base: BaseState; huella: string; /** Se cotizó sin piezas y este 3D se le acaba de armar: lo que hay que saber. */ nuevo?: string[] } | undefined {
+  const h = hoyEn(q.quoter, slot, business)
+  return h && { base: structuredClone(h.base), huella: h.huella, ...(h.creado && { nuevo: h.creado.avisos }) }
 }
 
 // ── El mueble nuevo en su lugar ─────────────────────────────────────────────────────────────────────────────────────
@@ -64,7 +74,7 @@ function conSuSello(antes: BaseState, b: BaseState): BaseState {
 }
 /** Lo que no deja guardar el mueble: una medida mal, algo que no cabe o las patas sin su alto. */
 function problema(b: BaseState, { cfg }: Pick<Conf, 'cfg'>): string | undefined {
-  const mal = Object.values(fieldIssues(b, {}, cfg.holgCajon)).find((x) => x.level === 'error')
+  const mal = Object.values(fieldIssues(b, {}, cfg)).find((x) => x.level === 'error')
   if (mal) return mal.text
   if (faltaPatas(b)) return 'Di de qué alto son las patas de madera.'
   if (b.key !== DESIGN_KEY) return undefined
@@ -93,8 +103,8 @@ const enProporcion = (cents: number, antes: number, ahora: number): number =>
   cents === antes ? ahora : cents <= 0 || antes === ahora ? cents : Math.max(5000, Math.round((cents * ahora) / Math.max(1, antes) / 5000) * 5000)
 
 /** Un producto de la lista con su mueble cambiado. `fijo`: su precio y su texto ya se acordaron, solo cambia lo que cuesta hacerlo. */
-function lineaCon(l: QLine, part: number | undefined, base: BaseState, k: Conf, fijo: boolean): QLine {
-  const { cfg, types, mats, over } = k, form = conBase(l.form, part, base, k)
+function lineaCon(l: QLine, part: number | undefined, base: BaseState, k: Conf, fijo: boolean, creado?: QuoterForm): QLine {
+  const { cfg, types, mats, over } = k, form = conBase(creado ?? l.form, part, base, k)
   const antes = lineOf(cfg, types, l.form, mats, over), otra = lineOf(cfg, types, form, mats, over), err = calcQuote(cfg, types, form, mats, over).error
   if (err) throw new Error(err)
   if (fijo) return { ...l, form, costCents: otra.costCents, materialCents: otra.materialCents, hours: otra.hours }
@@ -104,16 +114,21 @@ function lineaCon(l: QLine, part: number | undefined, base: BaseState, k: Conf, 
 }
 
 /** La cotización guardada con el mueble cambiado y el mismo precio, título y artículos. */
-function quoterFijo(s: QuoterSnapshot, slot: Slot, base: BaseState, k: Conf): QuoterSnapshot {
+function quoterFijo(s: QuoterSnapshot, slot: Slot, base: BaseState, k: Conf, creado?: Hoy['creado']): QuoterSnapshot {
   const { line, part } = lugar(slot)!, { sheetPlan: _s, ...q } = s
   if (line !== undefined) {
-    const lines = s.lines!.map((l, i) => (i === line ? lineaCon(l, part, base, k, true) : l))
+    const lines = s.lines!.map((l, i) => (i === line ? lineaCon(l, part, base, k, true, creado?.form) : l))
     return { ...q, lines, costCents: Math.max(0, s.costCents + lines[line].costCents - s.lines![line].costCents) }
   }
-  const f = formMain(s), n = conBase({ ...f, std: s.std }, part, base, k), costo = (x: QuoterForm) => calcQuote(k.cfg, k.types, x, k.mats, k.over)
+  const f = creado?.antes ?? formMain(s), n = conBase(creado?.form ?? { ...f, std: s.std }, part, base, k), costo = (x: QuoterForm) => calcQuote(k.cfg, k.types, x, k.mats, k.over)
   const r = costo(n)
   if (r.error) throw new Error(r.error)
   const b = part === undefined ? calcBaseOnce(base, costsFor(k.cfg, k.over, 'otro')) : undefined
+  if (creado) {
+    // Ya no va por medidas: se quita lo de antes para que el taller corte solo las piezas del mueble.
+    const { med: _m, simple: _i, desk: _d, nido: _n, recep: _r, cut: _c, mat: _t, sinFondo: _f, sketch: _k, ...r0 } = q
+    return { ...r0, type: n.type, q: n.q, suave: n.suave, pint: n.pint, cub: n.cub, xmat: n.xmat, xhrs: n.xhrs, tv: n.tv, base, std: { mat: b!.material, hrs: b!.hours }, costCents: Math.max(0, s.costCents + r.costCents - costo(f).costCents) }
+  }
   return {
     ...q, xmat: n.xmat, xhrs: n.xhrs, suave: n.suave, ...(n.parts && { parts: n.parts }), ...(b && { base, std: { mat: b.material, hrs: b.hours }, desc: descDe(s.base, base, s.desc) }),
     costCents: Math.max(0, s.costCents + r.costCents - costo(f).costCents),
@@ -122,22 +137,23 @@ function quoterFijo(s: QuoterSnapshot, slot: Slot, base: BaseState, k: Conf): Qu
 
 type Abierta = { form: QuoterForm; x: Parameters<typeof saveQuoterQuote>[2]; totalCents: number; avisos: string[] }
 /** Lo mismo que abrirla en el Cotizador, cambiarle ese mueble y guardarla: con su precio de hoy, y los demás productos con el que ya tenían. */
-function abierta(q: Quote, items: QuoteItem[], business: Business, slot: Slot, base: BaseState, k: Conf): Abierta {
+function abierta(q: Quote, items: QuoteItem[], business: Business, slot: Slot, base: BaseState, k: Conf, creado?: Hoy['creado']): Abierta {
   const s = q.quoter!, { line, part } = lugar(slot)!, g = abrirGuardada(business, q, items), avisos: string[] = [], { cfg, types, mats, over } = k
-  const antes = formMain(s), hoy = alDia({ ...antes, std: s.std }, k), was = g.sinPantalla ? undefined : savedPrice(business, q, g.lines, g.more)
+  // Lo armado nuevo es del mueble principal solo si ese es el que se edita.
+  const nuevo = line === undefined ? creado : undefined, antes = nuevo?.antes ?? formMain(s), hoy = alDia({ ...antes, std: s.std }, k), was = g.sinPantalla ? undefined : savedPrice(business, q, g.lines, g.more)
   const precio = (f: QuoterForm) => calcQuote(cfg, types, f, mats, over)
   let form: QuoterForm = hoy, lines = g.lines, desc = s.desc, held = s.mine ? s.mine.sugCents || undefined : was?.mainCents, mio = s.mine && (was?.mainCents ?? s.mine.cents)
   if (line !== undefined) {
     const suya = s.lines![line], i = lines.findIndex((l) => l.form === suya.form)
     if (i < 0) throw new Error('Ese mueble se quitó de la cotización.')
-    const l = lineaCon(lines[i], part, base, k, false), p = partidoDe(suya.form)
+    const l = lineaCon(lines[i], part, base, k, false, creado?.form), p = partidoDe(suya.form)
     if (p) avisos.push(DOS_CUERPOS)
     if (lines[i].priceCents !== lineOf(cfg, types, suya.form, mats, over).priceCents) avisos.push(PRECIO_SUYO)
     lines = lines.map((x, j) => (j === i ? l : x))
   } else {
     if (g.sinPantalla) throw new Error('Ese mueble se quitó de la cotización.')
     if (partidoDe(antes)) avisos.push(DOS_CUERPOS)
-    form = conBase({ ...antes, std: s.std }, part, base, k)
+    form = conBase(nuevo?.form ?? { ...antes, std: s.std }, part, base, k)
     if (part === undefined) desc = descDe(s.base, base, s.desc)
     const r = precio(form)
     if (r.error) throw new Error(r.error)
@@ -151,7 +167,7 @@ function abierta(q: Quote, items: QuoteItem[], business: Business, slot: Slot, b
     form, totalCents, avisos,
     x: {
       quoteId: q.id, customer: '', phone: '', sinNombre: true, description: desc, delivery: s.delivery, iva: q.taxRate > 0, ivaRate: q.taxRate, lines, soloLineas: g.sinPantalla, sumMore: s.sumMore !== false, sketch: !!s.sketch,
-      ...(s.cut && { cutPrefs: { grosor: s.cut.spec.grosor, girar: s.cut.girar, more: g.more } }), ...(s.kmAntes !== undefined && { kmAntes: s.kmAntes }), ...(s.serv && s.std && { propio: s.std }),
+      ...(s.cut && !nuevo && { cutPrefs: { grosor: s.cut.spec.grosor, girar: s.cut.girar, more: g.more } }), ...(s.kmAntes !== undefined && { kmAntes: s.kmAntes }), ...(s.serv && s.std && { propio: s.std }),
       ...(held !== undefined && { heldCents: held }), ...(mio !== undefined && { myPriceCents: mio, myExtras: s.mine?.extras }),
       ...(s.deliveryAuto && s.deliveryFrom && s.deliveryTo && { deliveryWin: { from: s.deliveryFrom, to: s.deliveryTo } }),
     },
@@ -188,36 +204,56 @@ export type VistaPrevia = {
   igual?: true
 }
 
+const FORMA = { lineal: 'recta', L: 'en L', U: 'en U', paralela: 'paralela' }
+/** «Cajonera de 60 cm con 3 cajones»: como se le dice al cliente. */
+function nombreModulo(m: KModule): string {
+  const c = modDrawers(m), p = modDoors(m), alto = m.kind === 'alacena' || m.kind === 'torre' ? ` × ${cmTexto(modHeight(m))} de alto` : ''
+  return `${KIND_NAME[m.kind]} de ${cmTexto(m.ancho)} cm${alto}${m.kind === 'bajo' || m.kind === 'alacena' ? (p ? ` (${p} ${p === 1 ? 'puerta' : 'puertas'})` : ' (abierto)') : c ? ` (${c} ${c === 1 ? 'cajón' : 'cajones'})` : ''}`
+}
+/** Qué cambia de una cocina: su forma, sus paredes y sus módulos. */
+function cambiaLaCocina(a: KitchenState, b: KitchenState): string[] {
+  const out: string[] = a.forma === b.forma ? [] : [`Forma: ${FORMA[b.forma]} (antes ${FORMA[a.forma]})`], wa = walls(a), wb = walls(b)
+  for (const w of ['A', 'B', 'C'] as const) {
+    if (wa.includes(w) && wb.includes(w)) { if (a.paredes[w] !== b.paredes[w]) out.push(`Pared ${w}: ${cmTexto(b.paredes[w])} cm (antes ${cmTexto(a.paredes[w])})`) } else if (wb.includes(w)) out.push(`Pared ${w}: ${cmTexto(b.paredes[w])} cm (antes no llevaba)`)
+  }
+  const cuenta = (k: KitchenState) => modulesOf(k).reduce((r, m) => { const n = nombreModulo(m); return r.set(n, (r.get(n) ?? 0) + 1) }, new Map<string, number>()), x = cuenta(a), y = cuenta(b)
+  const dif = (p: Map<string, number>, q: Map<string, number>) => [...p].flatMap(([n, c]) => { const d = c - (q.get(n) ?? 0); return d > 0 ? [d > 1 ? `${d} × ${n}` : n] : [] }), entra = dif(y, x), sale = dif(x, y)
+  return [...out, ...(entra.length ? [`Módulos que entran: ${entra.join(', ')}`] : []), ...(sale.length ? [`Módulos que salen: ${sale.join(', ')}`] : [])]
+}
 /** Las medidas de afuera que cambian, del piso hasta arriba, en centímetros. */
 function cambiaDeMedida(antes: BaseState, ahora: BaseState): string[] {
+  if (antes.key === 'cocina' && ahora.key === 'cocina') return cambiaLaCocina(antes.kitchen ?? DEFAULT_KITCHEN, ahora.kitchen ?? DEFAULT_KITCHEN)
   const a = medidas(antes), b = medidas(ahora)
   return ([['Ancho', a.W, b.W], ['Alto', a.total, b.total], ['Fondo', a.D, b.D]] as const).flatMap(([n, x, y]) => (x === y ? [] : [`${n}: ${cmTexto(y)} cm (antes ${cmTexto(x)})`]))
 }
 
+/** Cómo se anota el cambio en la obra, que es lo que el cliente acepta: primero las medidas y, si no cambian, las piezas. */
+export const textoCambio = (nombre: string, v: Pick<VistaPrevia, 'mide' | 'cambios'>): string => `${nombre}: ${v.mide.join('. ') || v.cambios[0] || 'cambio en el mueble'}`
+
 /** Qué pasaría al guardar ese mueble: piezas, precio y lo que hay que saber antes. No escribe nada. */
 export async function vistaPrevia(q: Quote, business: Business, slot: Slot, nuevo: BaseState): Promise<VistaPrevia> {
   const out: VistaPrevia = { cambios: [], mide: [], antesCents: q.totalCents, ahoraCents: q.totalCents, diferenciaCents: 0, avisos: [] }
-  const viejo = baseEn(q.quoter, slot)
-  if (!viejo) return { ...out, error: YA_NO }
-  const base = conSuSello(viejo, nuevo)
-  if (stableKey(base) === stableKey(viejo)) return { ...out, igual: true }
+  const h = hoyEn(q.quoter, slot, business)
+  if (!h) return { ...out, error: YA_NO }
+  const viejo = h.base, creado = h.creado, base = conSuSello(viejo, nuevo)
+  if (!creado && stableKey(base) === stableKey(viejo)) return { ...out, igual: true }
   out.mide = cambiaDeMedida(viejo, base)
   const k = quoterSettings(business), mal = problema(base, k)
   if (mal) return { ...out, error: mal }
   try {
     const obra = await obraDe(q), pago = await quoteLock(q)
-    const quoter = quoterFijo(q.quoter!, slot, base, k), despues: Quote = { ...q, quoter }
+    const quoter = quoterFijo(q.quoter!, slot, base, k, creado), despues: Quote = { ...q, quoter }
     const antes = shopData(q, business, obra?.job), taller = tallerNuevo(despues, business, obra?.job)
     out.cambios = [...cambiosHerrajes(antes, taller), ...cambiosDe(antes.pieces, taller.pieces, true)]
-    const cfg = costsFor(k.cfg, k.over, 'otro'), ya = calcBaseOnce(viejo, cfg).built.notes
+    const cfg = costsFor(k.cfg, k.over, 'otro'), ya = creado ? [] : calcBaseOnce(viejo, cfg).built.notes
     out.avisos.push(...calcBaseOnce(base, cfg).built.notes.filter((n) => !ya.includes(n)))
     if (obra || pago) {
       out.precioFijo = pago ? 'Ya tiene pagos o venta: el precio no cambia.' : 'Ya es una obra: el precio no cambia.'
       const { line, part } = lugar(slot)!, precio = (f: QuoterForm) => calcQuote(k.cfg, k.types, f, k.mats, k.over).priceCents
-      const f = line === undefined ? formMain(q.quoter!) : q.quoter!.lines![line].form
-      out.diferenciaCents = precio(conBase(line === undefined ? { ...f, std: q.quoter!.std } as QuoterForm : f, part, base, k)) - precio(alDia(line === undefined ? { ...f, std: q.quoter!.std } as QuoterForm : f, k))
+      const f = creado?.antes ?? (line === undefined ? formMain(q.quoter!) : q.quoter!.lines![line].form)
+      out.diferenciaCents = precio(conBase(creado?.form ?? (line === undefined ? { ...f, std: q.quoter!.std } as QuoterForm : f), part, base, k)) - precio(alDia(line === undefined ? { ...f, std: q.quoter!.std } as QuoterForm : f, k))
     } else {
-      const a = abierta(q, await getQuoteItems(q.id), business, slot, base, k)
+      const a = abierta(q, await getQuoteItems(q.id), business, slot, base, k, creado)
       out.ahoraCents = a.totalCents
       out.avisos.push(...a.avisos)
       if (q.options?.length) out.avisos.push('Tiene opciones para el cliente con su precio: revísalas.')
@@ -260,25 +296,25 @@ export class MuebleCambiado extends Error {
  */
 export async function cambiarMueble(business: Business, quoteId: string, slot: Slot, nuevo: BaseState, x: { huella: string; data?: ShopData }): Promise<SobraAviso | undefined> {
   const lee = async () => {
-    const q = await db.quote.get(quoteId), viejo = q && !q.deletedAt ? baseEn(q.quoter, slot) : undefined
-    if (!q || !viejo) throw new Error(YA_NO)
-    if (huellaMueble(viejo) !== x.huella) throw new MuebleCambiado()
-    return { q, viejo, base: conSuSello(viejo, nuevo), b: (await db.business.get(q.businessId)) ?? business }
+    const q = await db.quote.get(quoteId), b = (q && (await db.business.get(q.businessId))) ?? business, h = q && !q.deletedAt ? hoyEn(q.quoter, slot, b) : undefined
+    if (!q || !h) throw new Error(YA_NO)
+    if (h.huella !== x.huella) throw new MuebleCambiado()
+    return { q, viejo: h.base, creado: h.creado, base: conSuSello(h.base, nuevo), b }
   }
-  const { q, viejo, base, b } = await lee()
-  if (stableKey(base) === stableKey(viejo)) return undefined
+  const { q, viejo, creado, base, b } = await lee()
+  if (!creado && stableKey(base) === stableKey(viejo)) return undefined
   const mal = problema(base, quoterSettings(b))
   if (mal) throw new Error(mal)
   const obra = await obraDe(q)
   if (!obra && !(await quoteLock(q))) {
-    const a = abierta(q, await getQuoteItems(q.id), b, slot, base, quoterSettings(b))
+    const a = abierta(q, await getQuoteItems(q.id), b, slot, base, quoterSettings(b), creado)
     // El 3D lo rehace `updateQuote`.
     await saveQuoterQuote(b, a.form, a.x)
     return undefined
   }
   return conSobrantes(obra?.id ?? q.id, async () => {
-    const { q, viejo, base, b } = await lee(), o = await obraDe(q)
-    const quoter = quoterFijo(q.quoter!, slot, base, quoterSettings(b)), luego: Quote = { ...q, quoter }, view3d = vistaCon(luego, q.quoter)
+    const { q, viejo, creado, base, b } = await lee(), o = await obraDe(q)
+    const quoter = quoterFijo(q.quoter!, slot, base, quoterSettings(b), creado), luego: Quote = { ...q, quoter }, view3d = vistaCon(luego, q.quoter)
     let job: QuoteJob | undefined
     if (o) {
       const hoy = shopData(q, b, o.job), vista = x.data && x.data.de === hoy.de && x.data.acomodoDe === hoy.acomodoDe && stableKey(x.data.pieces) === stableKey(hoy.pieces) ? x.data : hoy
@@ -293,10 +329,7 @@ export async function cambiarMueble(business: Business, quoteId: string, slot: S
 
 // ── El 3D guardado ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-function dibujaDiseno(b: BaseState, cfg?: { holgCajon: number }) {
-  const v = { ...defaultValues(templateOf(b.key)), ...b.values }, { total, patas, cuerpo } = altosDe(b)
-  return { ...layoutDesign(b.design ?? DEFAULT_DESIGN, v.ancho, cuerpo, v.fondo, b.opts.esp, cfg?.holgCajon || 20, patas), W: v.ancho, H: total, D: v.fondo }
-}
+const dibujaDiseno = (b: BaseState, cfg?: Taller) => { const { W, total, D } = medidas(b); return { ...acomodoDe({ ...b, values: { ...defaultValues(templateOf(b.key)), ...b.values } }, cfg), W, H: total, D } }
 /**
  * El 3D de la cotización con el mueble de ahora: mismo link y mismo color. Solo si la cotización es de un único mueble hecho en
  * el diseñador; el de un cuarto o una casa se queda como está, con la huella de los muebles de los que salió.

@@ -52,7 +52,7 @@ export default function HousePlanner({ business }: { business: Business }) {
   const change = (next: HousePlan) => { setHistory([...history.slice(-40), plan]); setPlan(next) }
   const ps = placed(plan, rooms)
   const e = extent(plan, rooms)
-  const view = useMemo(() => houseBoxes(plan, rooms, { low, esp: cfg.esp }), [plan, rooms, low, cfg.esp])
+  const view = useMemo(() => houseBoxes(plan, rooms, { low, esp: cfg.esp, cfg }), [plan, rooms, low, cfg])
   const free = rooms.filter((r) => !plan.rooms.some((p) => p.roomId === r.id))
   const selP = ps.find((p) => p.roomId === sel)
   const roomTotal = (id: string) => { const r = rooms.find((x) => x.id === id); return r ? r.items.filter((it) => it.mine).reduce((s, it) => s + linePrice(business, itemLine(r, it), roomLines(r)).cents, 0) : 0 }

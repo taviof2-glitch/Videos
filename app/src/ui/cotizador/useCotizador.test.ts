@@ -287,6 +287,11 @@ describe('una sola pantalla', () => {
     expect(otro?.exacto).toBe(false)
     expect(otro!.cents).toBeGreaterThan(0)
   })
+  it('el otro cálculo dice todo lo que no lleva y nunca sale de otra medida', () => {
+    const tv = (x: object) => otroCalculo({ ...DEFAULT_FORM, type: 'tv', tv: 3, med: { ...DEFAULT_SPECS.tv, tv: 3, ...x } } as QuoterForm, biz)
+    expect(tv({ cajones: 3 })?.falta.join()).toMatch(/cajones \(3\)/)
+    expect(tv({ alto: 180 })).toBeUndefined()
+  })
   it('con patas de madera no se ofrece el otro cálculo, que no las lleva', () => {
     const s = mueble('librero', 3), con = (base: BaseState) => otroCalculo(abre({ tv: 3, f: f({ type: 'otro' }), baseSnap: base }).form, biz)
     expect(con(s)).toBeDefined()

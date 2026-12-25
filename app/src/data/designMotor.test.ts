@@ -40,6 +40,8 @@ const MUEBLES: Record<string, () => BaseState> = {
   alacena: () => libre(dis({ ...leaf('puertas'), abatible: true, dentro: leaf('repisas', 1) }), 800, 500, 320),
 }
 
+const ancho2 = (b: BaseState): BaseState => ({ ...b, values: { ...b.values, ancho: b.values.ancho + 100 } })
+
 describe('lo nuevo del motor', () => {
   it('cada caja es una pieza y al revés, nada se encima y lo que se ofrece en cada pieza se puede armar', () => {
     for (const [nombre, hazlo] of Object.entries(MUEBLES)) {
@@ -84,6 +86,10 @@ describe('lo nuevo del motor', () => {
     expect(y(s)).toEqual([2010, 975])
     expect(y({ ...s, design: setAlturaTubo(s.design!, id, 1, 900) })).toEqual([2010, 900])
     expect(y(arrastraPieza(s, { node: id, part: 'tubo', i: 1 }, -100, cfg))).toEqual([2010, 880])
+    // Al arrastrar se recuerda la pieza agarrada: repetir, ir y volver o cambiar «Mis costos» da siempre lo que toca.
+    const jala = (d: number, c: typeof cfg = cfg) => y(arrastraPieza(s, { node: id, part: 'tubo', i: 1 }, d, c)), otra = { ...cfg, corrAlto: 90 }
+    expect([jala(-100), jala(-50), jala(-100), jala(-100, otra), jala(-100)]).toEqual([[2010, 880], [2010, 930], [2010, 880], [2010, 880], [2010, 880]])
+    expect(arrastraPieza(ancho2(s), { node: id, part: 'tubo', i: 1 }, -100, cfg).values.ancho).toBe(s.values.ancho + 100)
     expect(y({ ...s, design: setAlturaTubo(s.design!, id, 0, 400) })[1]).toBeLessThan(400)
   })
   it('maletero, base, techo y traseras se ponen y se quitan sin perder lo demás', () => {

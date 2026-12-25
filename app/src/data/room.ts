@@ -1,8 +1,8 @@
 // Plano del cuarto: se dibuja el cuarto (recto o en L) con puertas y ventanas, se acomodan muebles propios (con precio)
 // y de referencia (cama, sofá, refri…) en la vista de arriba, y sale el 3D, los avisos de espacio y lo que se cobra.
 // Medidas en mm. x crece a la derecha y z hacia abajo en el plano (hacia quien mira en el 3D).
-import { conVetaDeMadera, CUERPO_MIN, patasDe, type BaseState } from './bases'
-import { layoutDesign, DEFAULT_DESIGN, type Box } from './design'
+import { acomodoDe, conVetaDeMadera, CUERPO_MIN, patasDe, type BaseState, type Taller } from './bases'
+import { DEFAULT_DESIGN, type Box } from './design'
 import { layoutKitchen } from './kitchen3d'
 import { DEFAULT_KITCHEN } from './kitchen'
 import type { HouseLine } from './types'
@@ -348,12 +348,12 @@ function table(w: number, d: number, h: number): Box[] {
 export const altoMinimo = (it: Pick<RoomItem, 'src'>): number => { const patas = it.src ? patasDe(it.src) : 0; return patas ? patas + CUERPO_MIN : 20 }
 
 /** Las cajas del mueble en su lugar, viendo hacia +z antes de girar. */
-export function localBoxes(it: RoomItem, esp = 15): { boxes: Box[]; W: number; D: number } {
+export function localBoxes(it: RoomItem, esp = 15, cfg?: Taller): { boxes: Box[]; W: number; D: number } {
   const { w, d, h } = it
   if (it.src?.design) {
     // El alto en el plano es el total: el cuerpo va arriba de sus patas.
-    const patas = patasDe(it.src)
-    return { boxes: layoutDesign(it.src.design, w, patas ? Math.max(CUERPO_MIN, h - patas) : h, d, it.src.opts.esp ?? esp, undefined, patas).boxes, W: w, D: d }
+    const patas = patasDe(it.src), alto = patas ? Math.max(CUERPO_MIN, h - patas) : h
+    return { boxes: acomodoDe({ ...it.src, values: { ...it.src.values, ancho: w, alto, fondo: d }, opts: { ...it.src.opts, esp: it.src.opts.esp ?? esp } }, cfg).boxes, W: w, D: d }
   }
   if (it.src?.kitchen) {
     const k = layoutKitchen(it.src.kitchen ?? DEFAULT_KITCHEN, esp)
@@ -387,7 +387,7 @@ export function localBoxes(it: RoomItem, esp = 15): { boxes: Box[]; W: number; D
 }
 
 /** Todo el cuarto en cajas para el 3D: piso, paredes con sus huecos, puertas, ventanas y muebles. */
-export function roomBoxes(r: RoomState, opt: { low?: boolean; esp?: number } = {}): { boxes: Box[]; W: number; D: number; H: number } {
+export function roomBoxes(r: RoomState, opt: { low?: boolean; esp?: number; cfg?: Taller } = {}): { boxes: Box[]; W: number; D: number; H: number } {
   const boxes: Box[] = []
   const T = 100
   const Hall = opt.low ? Math.min(1000, r.alto) : r.alto
@@ -437,7 +437,7 @@ export function roomBoxes(r: RoomState, opt: { low?: boolean; esp?: number } = {
     boxes.push({ name: FIXTURE_NAME[f.kind], role: big ? 'aparato' : 'colchon', x: Math.min(...xs), y: Math.max(0, f.y - 60), z: Math.min(...zs), w: Math.max(...xs) - Math.min(...xs), h: big ? 80 : 120, d: Math.max(...zs) - Math.min(...zs) })
   }
   for (const it of r.items) {
-    let { boxes: bs, W, D } = localBoxes(it, opt.esp)
+    let { boxes: bs, W, D } = localBoxes(it, opt.esp, opt.cfg)
     for (let k = 0; k < it.rot / 90; k++) { bs = rot90(bs, D); [W, D] = [D, W] }
     for (const b of bs) boxes.push({ ...b, x: b.x + it.x, z: b.z + it.z, y: b.y + it.y })
   }

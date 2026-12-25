@@ -7,7 +7,9 @@ import { db } from './db'
 import { addPayment } from './debts'
 import { DEFAULT_DESIGN, DESIGN_KEY, setSize, split, leaf, type Design } from './design'
 import { firmaMuebles, mergeEdits, mergeStaleQuote } from './edits'
-import { cambiarMueble, huellaMueble, leerMueble, MuebleCambiado, mueblesDe, vistaPrevia, type Slot } from './furnitureEdit'
+import { DEFAULT_SPECS } from './cutlist'
+import { DESK_KEY, DEFAULT_DESK, DEFAULT_RECEPTION, RECEPTION_KEY } from './quoter'
+import { cambiarMueble, huellaMueble, leerMueble, MuebleCambiado, mueblesDe, textoCambio, vistaPrevia, type Slot } from './furnitureEdit'
 import { DEFAULT_KITCHEN, kitchenTitle } from './kitchen'
 import { listJobs, mutateJob, setJobStage, startJob } from './jobs'
 import { convertQuote, getQuoteItems } from './quotes'
@@ -438,5 +440,57 @@ describe('un mueble editado en 3D entra al taller', () => {
     expect(r.pv.precioFijo).toMatch(/pagos/)
     expect(r.q.quoter!.base!.values.ancho).toBe(700)
     expect(r.q.job).toBeUndefined()
+  })
+})
+
+describe('lo cotizado sin piezas se edita en 3D ya guardado', () => {
+  const medido = (type: string, med?: object, x: object = {}) => ({ ...DEFAULT_FORM, type, q: 1, km: 0, tv: 3, ...(med && { med }), ...x }) as QuoterForm
+  const casos: [string, () => QuoterForm][] = [
+    ['TV', () => medido('tv', { ...DEFAULT_SPECS.tv, tv: 3, cajones: 2 })], ['bajo de cocina', () => medido('cocina_inf', { ...DEFAULT_SPECS.bajo, tv: 3, largo: 240 }, { cub: true })],
+    ['clóset por medidas', () => medido('closet', { ...DEFAULT_SPECS.closet, tv: 3 })], ['clóset por metro', () => medido('closet', undefined, { q: 2 })], ['escritorio', () => medido(DESK_KEY, undefined, { desk: DEFAULT_DESK })],
+    ['barra de recepción', () => medido(RECEPTION_KEY, undefined, { recep: { ...DEFAULT_RECEPTION, largo: 200, retorno: 0 } })],
+  ]
+  const abre = async (id: string, slot: Slot) => leerMueble(await lee(id), slot, await negocio())!
+  it.each(casos)('%s en cotización abierta: abrir no escribe; al guardar queda con piezas y el precio que se vio', async (_n, f) => {
+    const q = await saveQuoterQuote(biz, f(), extra), antes = await todo(), m = await abre(q.id, 'main')
+    expect(m.nuevo!.length).toBeGreaterThan(0)
+    const nuevo = ancho(m.base, m.base.values.ancho + 50), pv = await vistaPrevia(q, biz, 'main', nuevo)
+    expect(pv.error).toBeUndefined(); expect(pv.mide[0]).toMatch(/^Ancho/)
+    expect(await todo()).toBe(antes)
+    await cambiarMueble(biz, q.id, 'main', nuevo, { huella: m.huella })
+    const y = await lee(q.id)
+    expect(y.totalCents).toBe(pv.ahoraCents)
+    expect([y.quoter!.type, y.quoter!.med, y.quoter!.cut, y.quoter!.desk]).toEqual(['otro', undefined, undefined, undefined])
+    expect(leerMueble(y, 'main')!.base.values.ancho).toBe(nuevo.values.ancho)
+  })
+  it.each(casos)('%s en obra: el precio, los artículos y los pagos no se mueven y el taller corta las piezas del 3D', async (_n, f) => {
+    const q = await saveQuoterQuote(biz, f(), extra)
+    await startJob(q.id); await setJobStage(q.id, 'corte')
+    const antes = await dinero(q.id), m = await abre(q.id, 'main'), nuevo = ancho(m.base, m.base.values.ancho + 50), pv = await vistaPrevia(await lee(q.id), await negocio(), 'main', nuevo)
+    expect(pv).toMatchObject({ antesCents: antes.total, ahoraCents: antes.total }); expect(pv.error).toBeUndefined()
+    await cambiarMueble(await negocio(), q.id, 'main', nuevo, { huella: m.huella })
+    expect(await dinero(q.id)).toEqual(antes)
+    const v = await ve(), n = (l: { mdf?: boolean; q: number }[]) => l.reduce((a, p) => a + p.q, 0)
+    expect(n(v.d.pieces)).toBe(n(calcBaseOnce(leerMueble(await lee(q.id), 'main')!.base, cfg).built.pieces))
+    // Ya guardado, es un mueble en 3D como cualquiera.
+    expect((await abre(q.id, 'main')).nuevo).toBeUndefined()
+  })
+  it('en un producto de la lista también, y si otro ya lo cambió no se encima', async () => {
+    const k = quoterSettings(biz), l = conId(lineOf(k.cfg, k.types, casos[0][1](), k.mats, k.over)), q = await cotiza(dis(), { lines: [l] }), m = await abre(q.id, 'line:0')
+    await cambiarMueble(biz, q.id, 'line:0', ancho(m.base, 2000), { huella: m.huella })
+    await expect(cambiarMueble(biz, q.id, 'line:0', m.base, { huella: m.huella })).rejects.toThrow(MuebleCambiado)
+    const y = await lee(q.id); expect(y.quoter!.base).toEqual(q.quoter!.base); expect(mueblesDe(y).map((x) => x.slot)).toEqual(['main', 'line:0']); expect(y.quoter!.lines![0].form.med).toBeUndefined()
+  })
+})
+
+describe('el cambio de una cocina se dice con sus paredes y módulos', () => {
+  it('pared, forma y módulos salen en «Qué cambia» y eso es lo que se anota en la obra', async () => {
+    const c: BaseState = { ...st('cocina'), kitchen: { ...DEFAULT_KITCHEN, forma: 'lineal' } }, id = await obra(c, 'corte'), q = await lee(id), con = (x: object) => vistaPrevia(q, biz, 'main', { ...c, kitchen: { ...c.kitchen!, ...x } })
+    const p = await con({ paredes: { ...DEFAULT_KITCHEN.paredes, A: 3300 } })
+    expect(p.mide[0]).toBe('Pared A: 330 cm (antes 300)')
+    expect(textoCambio('Cocina', p)).toMatch(/^Cocina: Pared A: 330 cm \(antes 300\)/)
+    expect(p.mide.join()).toMatch(/Módulos que entran: .* de .* cm/)
+    expect((await con({ forma: 'L' })).mide.slice(0, 2)).toEqual(['Forma: en L (antes recta)', 'Pared B: 240 cm (antes no llevaba)'])
+    expect(textoCambio('Buró', { mide: [], cambios: ['Puerta: 2'] })).toBe('Buró: Puerta: 2')
   })
 })

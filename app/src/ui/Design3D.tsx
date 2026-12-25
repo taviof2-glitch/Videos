@@ -57,7 +57,7 @@ function grain(color: THREE.Color): THREE.Texture {
   return t
 }
 import { mismaRef, type Box, type BoxRef } from '../data/design'
-import { trasCorrediza } from './piezas'
+import { trasCorrediza, trasOtro } from './piezas'
 
 /** Piso de duela clara: da contraste al mueble (sobre todo si es blanco) sin cargar fotos. */
 function planks(): THREE.Texture {
@@ -549,8 +549,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
           pull.add(post)
         }
         pull.position.set(b.drawer ? 0 : (hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
-        // Una hoja corrediza pasa por atrás de la otra: ahí no cabe jaladera salida.
-        if (b.corre == null) mesh.add(pull)
+        // Una hoja corrediza pasa por atrás de la otra: ahí no cabe jaladera salida. La del cajón de atrás de una puerta cerrada la atravesaría.
+        if (b.corre == null && !(b.drawer && !open && trasOtro(boxes, b))) mesh.add(pull)
         if (b.corre != null) {
           mesh.position.x = open ? m(b.corre) : 0
           holder.add(mesh)

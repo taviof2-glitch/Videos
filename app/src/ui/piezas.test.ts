@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { acomodoDe, conApoyo, type BaseState } from '../data/bases'
+import { acomodoDe, conApoyo, defaultOpts, defaultValues, templateOf, type BaseState } from '../data/bases'
 import { DEFAULT_DESIGN, DESIGN_KEY, findNode, type Design, type DNode, type Leaf } from '../data/design'
 import { cambiaCampo, cambiaPatas, libreNueva, piezaDe, ponLibre, setDentro, setAltoCajon, setCubierta } from '../data/designEdit'
-import { acomodoEn, cajasDuda, cambiaAcomodo, camposEspacio, dudasDe, dudasTexto, sinDuda, guardarEdicion, juntaEspacio, leerEdicion, listaPiezas, otraIgual, otroEspacio, quitaPieza } from './piezas'
+import { acomodoEn, cajasDuda, cambiaAcomodo, camposEspacio, dudasDe, dudasTexto, sinDuda, guardarEdicion, juntaEspacio, leerEdicion, listaPiezas, otraIgual, otroEspacio, quitaPieza, trasOtro } from './piezas'
+import { DEFAULT_CONFIG } from '../data/quoter'
+import { toDesign } from '../data/toDesign'
 
 const hoja = (id: string, fill: Leaf['fill'], n = 1, mas: Partial<Leaf> = {}): Leaf => ({ kind: 'leaf', id, fill, n, ...mas })
 const mueble = (root: DNode, mas: Partial<Design> = {}): BaseState => ({ key: DESIGN_KEY, values: { ancho: 1200, alto: 900, fondo: 450 }, opts: { esp: 15, mat: 'blanca', fondo: 'sobrepuesto', cantos: 'visibles', veta: false, cubierta: false, suave: false, iguales: 1, gola: false, estilo: 'A' }, design: { ...DEFAULT_DESIGN, v: 2, root, ...mas } } as unknown as BaseState)
@@ -114,5 +116,13 @@ describe('piezas sueltas y lo de atrás de las puertas', () => {
     const s = mueble(hoja('p', 'puertas', 2)), r = cambiaAcomodo(s, undefined, (d) => setDentro(d, 'p', 'repisas', 3), 13)
     expect(r.ok).toBe(true); expect(acomodoEn(r.base)?.root.id).toBe('p')
     const a = acomodoDe(r.base).adentro[0]; expect(a).toBeDefined(); expect(camposEspacio(r.base, a.id, 13).length).toBeGreaterThan(0)
+  })
+})
+
+describe('frentes de atrás de una puerta', () => {
+  it('el cajón de adentro de un ropero no enseña su jaladera cerrado; el de un buró sí', () => {
+    const cajones = (key: string, v: Record<string, number> = {}) => { const t = templateOf(key), d = toDesign({ key, values: { ...defaultValues(t), ...v }, opts: defaultOpts(DEFAULT_CONFIG, t) }); if ('no' in d) throw new Error(d.no); const b = acomodoDe(d.base).boxes; return b.filter((x) => x.drawer).map((x) => trasOtro(b, x)) }
+    expect(cajones('ropero', { cajones: 3, puertas: 2 })).toEqual([true, true, true])
+    const b = cajones('buro'); expect(b.length).toBeGreaterThan(0); expect(b).not.toContain(true)
   })
 })

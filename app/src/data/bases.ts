@@ -2724,15 +2724,14 @@ export function fieldIssue(fd: Field, raw: string | undefined, value: number): F
   return undefined
 }
 /** Con las patas, al cuerpo no le queda alto para lo que lleva. */
-function muyBajo(s: ConOpts & Pick<BaseState, 'design'>, holg?: number): string | undefined {
+function muyBajo(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Taller): string | undefined {
   const { cuerpo } = altosDe(s), min = cuerpoMin(s)
   if (!(cuerpo >= min)) return `El mueble queda de ${cm(Math.max(0, cuerpo || 0))} sin las patas: lo menos es ${cm(min)}.`
-  const { W, D, patas } = medidas(s)
-  if (s.key === DESIGN_KEY && !layoutDesign(s.design ?? DEFAULT_DESIGN, W, cuerpo, D, s.opts.esp, holg, patas).ok) return `El mueble queda de ${cm(cuerpo)} sin las patas y no cabe lo que lleva.`
+  if (s.key === DESIGN_KEY && !acomodoDe(s, cfg).ok) return `El mueble queda de ${cm(cuerpo)} sin las patas y no cabe lo que lleva.`
   return undefined
 }
-/** Lo raro de cada campo a la vista de un mueble, por clave del campo. La cocina completa se arma con su asistente y no pasa por aquí. Con patas (`opts`), el alto se revisa del piso hasta arriba. `holg`: la holgura atrás del cajón de «Mis costos». */
-export function fieldIssues(s: Pick<BaseState, 'key' | 'values'> & Partial<Pick<BaseState, 'opts' | 'design'>>, raw: Record<string, string> = {}, holg?: number): Record<string, FieldIssue> {
+/** Lo raro de cada campo a la vista de un mueble, por clave del campo. La cocina completa se arma con su asistente y no pasa por aquí. Con patas (`opts`), el alto se revisa del piso hasta arriba. `cfg`: «Mis costos», por la holgura del cajón y la regla de las corredizas. */
+export function fieldIssues(s: Pick<BaseState, 'key' | 'values'> & Partial<Pick<BaseState, 'opts' | 'design'>>, raw: Record<string, string> = {}, cfg?: Taller): Record<string, FieldIssue> {
   if (s.key === 'cocina') return {}
   const t = templateOf(s.key)
   const v = { ...defaultValues(t), ...s.values }
@@ -2740,13 +2739,13 @@ export function fieldIssues(s: Pick<BaseState, 'key' | 'values'> & Partial<Pick<
   for (const fd of t.fields) {
     if (!fieldShown(fd, v)) continue
     const alto = fd.k === 'alto' && patasDe(s) ? { ...s, values: v, opts: s.opts! } : undefined
-    const issue = fieldIssue(fd, raw[fd.k], alto ? altosDe(alto).total : v[fd.k]), bajo = alto && muyBajo(alto, holg || undefined)
+    const issue = fieldIssue(fd, raw[fd.k], alto ? altosDe(alto).total : v[fd.k]), bajo = alto && muyBajo(alto, cfg)
     if (issue?.level === 'error') out[fd.k] = issue
     else if (bajo) out[fd.k] = { level: 'error', text: bajo }
     else if (issue) out[fd.k] = issue
   }
   // Editado en 3D: si algo ya no cabe, no se cotiza ni se corta.
-  if (s.key === DESIGN_KEY && s.design?.v === 2 && s.opts && !out.ancho && !out.alto && !out.fondo) for (const f of acomodoDe({ ...s, values: v, opts: s.opts }, holg ? { holgCajon: holg } : undefined).faltas) out[({ x: 'ancho', y: 'alto', z: 'fondo' } as const)[f.eje]] ??= { level: 'error', text: f.texto }
+  if (s.key === DESIGN_KEY && s.design?.v === 2 && s.opts && !out.ancho && !out.alto && !out.fondo) for (const f of acomodoDe({ ...s, values: v, opts: s.opts }, cfg).faltas) out[({ x: 'ancho', y: 'alto', z: 'fondo' } as const)[f.eje]] ??= { level: 'error', text: f.texto }
   if (raw.patas !== undefined && s.opts?.apoyo === 'madera' && CON_PATAS.includes(s.key) && !((readNumber(raw.patas) ?? 0) > 0)) out.patas = { level: 'error', text: raw.patas.trim() && readNumber(raw.patas) === null ? 'Solo números en: Patas' : 'Falta: Patas' }
   return out
 }

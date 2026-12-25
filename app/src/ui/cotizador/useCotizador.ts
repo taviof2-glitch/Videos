@@ -11,13 +11,13 @@ import { restyle, type Style } from '../../data/library'
 import { formatMoney } from '../../data/money'
 import { listProducts } from '../../data/products'
 import { clearQuoteInbox, peekQuoteInbox, type QuoteInbox } from '../../data/quoteInbox'
-import { costsFor, guardarAcomodo, linesWithKm, localToUpload, mergeLocalExtras, noCaben, pricesTouched, quoteMessage, quoterSettings, saveQuoterExtras, saveQuoterQuote, sinNombrePropio, type QLine, type QuoterExtras, type QuoterForm } from '../../data/quoter'
+import { calcQuote, costsFor, guardarAcomodo, linesWithKm, localToUpload, mergeLocalExtras, noCaben, pricesTouched, quoteMessage, quoterSettings, saveQuoterExtras, saveQuoterQuote, sinNombrePropio, type QLine, type QuoterExtras, type QuoterForm } from '../../data/quoter'
 import { stableKey } from '../../data/stableKey'
 import { getQuote, getQuoteItems, listQuotes } from '../../data/quotes'
 import { calcService, serviceDefaults, serviceOf, type ServState } from '../../data/services'
 import type { Business, Product } from '../../data/types'
 import { haptic } from '../celebrate'
-import { vuelveDe3D } from '../muebles3D'
+import { avisoPrecio, vuelveDe3D } from '../muebles3D'
 import { takeCutReturn, volverACotizar } from '../ToCuts'
 import { conEstilo, conMedida, conSuCalculo, noCabe, otroCalculo, puestasPorApp, usadosEn } from './catalogo'
 import { conCuerpos, cuadrado, enDosCuerpos, precioEnDos } from './cuerpos'
@@ -231,7 +231,8 @@ export function useCotizador(business: Business) {
   function cargar(x0: QuoteInbox, ps: Product[] = products): void {
     // Uno del catálogo regresa hecho piezas libres: sigue siendo el mismo mueble, con lo que cambió al pasarlo.
     const de3D = e.en3D && !solo ? vuelveDe3D(x0, form, cfg) : undefined, suyo3D = de3D?.form ?? form, x1 = deVuelta(x0, e, suyo3D)
-    const x = de3D?.avisos.length && x1 !== x0 ? { ...x1, avisos: de3D.avisos } : x1
+    const i1 = x1.items[0], precio = de3D && x1 !== x0 && i1?.kind === 'form' ? avisoPrecio(c.r0.priceCents, calcQuote(k.cfg, k.types, i1.form, k.mats, k.over).priceCents, money) : []
+    const x = de3D && x1 !== x0 && de3D.avisos.length + precio.length ? { ...x1, avisos: [...precio, ...de3D.avisos] } : x1
     const hoy: Hoy = { draft: antesDe(), form: suyo3D, todo: todoAhora(), vacio: pristine && !lines.length, solo, recienPuesto: tira?.origen === 'biblioteca' && !movida }
     const { draft, tira: t } = entrar(x, hoy, business, ps)
     if (!draft.phone && draft.customer) { const p = customers.find((y) => y.name.localeCompare(String(draft.customer).trim(), 'es', { sensitivity: 'base' }) === 0); if (p?.phone) draft.phone = p.phone }

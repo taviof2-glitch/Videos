@@ -90,7 +90,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const undo = () => { const p = history[history.length - 1]; if (p) { setRoom(p); setHistory(history.slice(0, -1)) } }
   const add = (it: RoomItem) => { change({ ...room, items: [...room.items, it] }); setSel(it.id) }
 
-  const view = useMemo(() => roomBoxes(room, { low, esp: cfg.esp }), [room, low, cfg.esp])
+  const view = useMemo(() => roomBoxes(room, { low, esp: cfg.esp, cfg }), [room, low, cfg])
   const warns = useMemo(() => allWarnings(room), [room])
   const walls = wallsOf(room)
   const selIt = room.items.find((it) => it.id === sel)
@@ -200,7 +200,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
       const base = vs.length > 1 ? { ...room, items: vs[0].items } : room
       const q = await saveHouseQuote(business, { customer, phone, lines: roomLines(base), iva: false, ivaRate: 16, km: 0, m2: area(room) })
       if (vs.length > 1) await saveOptions(q.id, vs.map((v) => ({ name: v.name, priceCents: v.total, desc: v.items.filter((it) => it.mine).map((it) => it.name).join(', ') })))
-      const vb = roomBoxes(base, { esp: cfg.esp })
+      const vb = roomBoxes(base, { esp: cfg.esp, cfg })
       await attachView(q.id, makeView(room.name, vb.boxes, vb, { color: furnHex, wallColor: room.wallColor, floorColor: room.floorColor, view: 'cocina' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
