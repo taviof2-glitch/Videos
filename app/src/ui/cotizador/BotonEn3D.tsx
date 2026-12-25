@@ -6,7 +6,7 @@ import { DESIGN_KEY } from '../../data/design'
 import { baseTitle } from '../../data/bases'
 import { deCotizador3D } from '../muebles3D'
 import { dudasDe } from '../piezas'
-import { DEL_COTIZADOR, pendiente3D } from '../quoterDraft'
+import { DEL_COTIZADOR, id3D, pendiente3D } from '../quoterDraft'
 import { crear3D, sinPiezas } from '../../data/crear3D'
 import type { Cot } from './useCotizador'
 
@@ -54,9 +54,9 @@ export function CrearEn3D({ c }: { c: Cot }) {
 /** Lleva ese mueble al editor 3D. Si ahí quedaron cambios suyos sin pasar, sigue con ellos y lo dice. */
 export function Ir3D({ c, base, className = 'btn ghost' }: { c: Cot; base: BaseState; className?: string }) {
   // El Cotizador se queda montado mientras se está en el 3D: `useLocation` lo vuelve a revisar al regresar.
-  const { key } = useLocation()
+  const { key } = useLocation(), id = id3D(c.e)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sigue = useMemo(() => pendiente3D(c.business.id, base), [c.business.id, base, key])
+  const sigue = useMemo(() => pendiente3D(c.business.id, base, id), [c.business.id, base, id, key])
   return (
     <>
       <Link className={className} to="/disenar" state={DEL_COTIZADOR} onClick={(ev) => { if (!c.abrirEn3D(base)) ev.preventDefault() }}><Box size={18} aria-hidden /> {sigue ? 'Seguir en 3D' : 'Editar en 3D'}</Link>

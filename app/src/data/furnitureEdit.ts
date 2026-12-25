@@ -203,6 +203,8 @@ export type VistaPrevia = {
   avisos: string[]
   /** Consejos del taller (puertas anchas, piezas que no caben en la hoja): van aparte para que no tapen lo importante. */
   normas: string[]
+  /** Tiene obra: ahí se puede anotar la diferencia como cambio pedido. */
+  obra?: true
   /** No se puede guardar así, y por qué. */
   error?: string
   /** No cambió nada: no hay qué guardar. */
@@ -277,7 +279,7 @@ export async function vistaPrevia(q: Quote, business: Business, slot: Slot, nuev
       out.avisos.push(...a.avisos)
       if (q.options?.length) out.avisos.push('Tiene opciones para el cliente con su precio: revísalas.')
     }
-    if (obra) out.avisos.push(...avisosObra(obra.job, antes, taller))
+    if (obra) { out.obra = true; out.avisos.push(...avisosObra(obra.job, antes, taller)) }
     if (q.contract?.signature) out.avisos.push('El cliente ya firmó el contrato con el mueble de antes: avísale del cambio.')
     else if (q.acceptedOnline || q.status === 'accepted' || q.status === 'converted') out.avisos.push('El cliente ya la aceptó con el mueble de antes: avísale del cambio.')
     if (q.view3d && vistaCon(despues, q.quoter)?.de !== firmaMuebles(quoter)) out.avisos.push('El 3D del cliente es de todo el cuarto: puede estar atrasado.')

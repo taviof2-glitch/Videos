@@ -418,8 +418,8 @@ export type Estado = {
   tv?: 2 | 3; propio?: Propio
   /** La distancia de la obra antes de un mueble de precio fijo (sin flete). */
   kmAntes?: string
-  /** Se fue a editar a su diseñador 3D: lo que regrese es este mismo mueble. */
-  en3D?: boolean
+  /** Se fue a editar a su diseñador 3D: lo que regrese es este mismo mueble. Dice cuál (ver `id3D`); los borradores de antes solo `true`. */
+  en3D?: boolean | string
   /** El acomodo en hojas que se ve en pantalla. No cuenta como cambio de la cotización. */
   plan?: SavedPlan
   /** Una guardada de antes: su mueble con veta y el liso siguen en las mismas hojas. */
@@ -456,7 +456,7 @@ export function leerBorrador(d: QuoterDraft, k: Conf, px: QuoterExtras = {}, ser
     board: pick(d, 'board', DEFAULT_BOARD), tablas: pick(d, 'tablas', DEFAULT_TABLAS), recep: pick(d, 'recep', DEFAULT_RECEPTION), nido: pick(d, 'nido', DEFAULT_BASE),
     picnic: startSpec(d, 'picnic', DEFAULT_PICNIC, px.picnic), tapiz: startSpec(d, 'tapiz', DEFAULT_TAPIZ, px.tapiz), tarima: startSpec(d, 'tarima', DEFAULT_TARIMA, px.tarima), anuncio: startSpec(d, 'anuncio', DEFAULT_ANUNCIO, px.anuncio),
     baseSnap: pick<BaseState | undefined>(d, 'baseSnap', undefined), serv: sv && SERVICES.some((x) => x.key === sv.key) ? sv : { key: uno.key, values: serviceDefaults(uno) }, servSnap: pick<ServState | undefined>(d, 'servSnap', undefined), partsSnap: pick<Part[] | undefined>(d, 'partsSnap', undefined),
-    sinPasar: sinPasarDe(d, k.cfg), partido: pick<Partido | undefined>(d, 'partido', undefined), mine: pick<Estado['mine']>(d, 'mine', undefined), sinFondo: pick(d, 'sinFondo', false), tv: tvDe(d), propio: pick<Propio | undefined>(d, 'propio', undefined), kmAntes: pick<string | undefined>(d, 'kmAntes', undefined), plan: pick<SavedPlan | undefined>(d, 'plan', undefined), en3D: pick<boolean | undefined>(d, 'en3D', undefined), ...(d.juntas === true && d.quoteId ? { juntas: true } : {}), ...(Array.isArray(d.notas) && { notas: d.notas as string[] }),
+    sinPasar: sinPasarDe(d, k.cfg), partido: pick<Partido | undefined>(d, 'partido', undefined), mine: pick<Estado['mine']>(d, 'mine', undefined), sinFondo: pick(d, 'sinFondo', false), tv: tvDe(d), propio: pick<Propio | undefined>(d, 'propio', undefined), kmAntes: pick<string | undefined>(d, 'kmAntes', undefined), plan: pick<SavedPlan | undefined>(d, 'plan', undefined), en3D: pick<Estado['en3D']>(d, 'en3D', undefined), ...(d.juntas === true && d.quoteId ? { juntas: true } : {}), ...(Array.isArray(d.notas) && { notas: d.notas as string[] }),
   }
   // Los de antes no guardaban el material del puro mueble: se saca de sus piezas.
   if (!e.propio && d.f) e.propio = propioDe({ type: f.type, xmat: num(f.xmat), xhrs: num(f.xhrs), base: e.baseSnap, serv: e.servSnap, parts: e.partsSnap }, k.cfg, k.serv)
@@ -623,7 +623,7 @@ export function conMueble(e: Estado, c: Cuentas, { cfg }: Conf, st0: BaseState, 
   const st = nuevo ? sellarBase(st0, 3) : e.tv ? sellarBase(st0, e.tv) : sinTvBase(st0)
   const br = calcBase(st, cfg), suyo = { mat: br.material, hrs: br.hours }
   return {
-    ...NUEVO, ...(nuevo && { tv: 3 as const, mat: '', partido: undefined }), propio: suyo, baseSnap: st, servSnap: undefined, partsSnap: undefined, desc: nuevo ? '' : descDe(e.baseSnap, st, e.desc),
+    ...NUEVO, ...(nuevo && { tv: 3 as const, mat: '', partido: undefined, en3D: undefined }), propio: suyo, baseSnap: st, servSnap: undefined, partsSnap: undefined, desc: nuevo ? '' : descDe(e.baseSnap, st, e.desc),
     f: { ...e.f, type: 'otro', q: '1', ...conExtras(suyo, nuevo ? { mat: 0, hrs: 0 } : c.extra), pint: false, cub: false, suave: st.opts.suave },
   }
 }
@@ -758,7 +758,7 @@ export function apartadoInicial(businessId: string, llega: boolean, abre: boolea
   return t && { tira: t, sig: '-' }
 }
 
-type En3D = { color?: string; state?: BaseState; enviado?: string; /** Con qué mueble del Cotizador se abrió (`marca3D`): si se vuelve a entrar con el mismo, sigue lo que quedó a medias. */ desde?: string }
+type En3D = { color?: string; state?: BaseState; enviado?: string; /** De qué cotización (`id3D`) y mueble (`marca3D`) se abrió: si se vuelve a entrar con el mismo, sigue lo que quedó a medias. */ desde?: string }
 /** El `state` del enlace al editor 3D desde el Cotizador: allá se sabe que es de ese mueble y a dónde regresar. */
 export const DEL_COTIZADOR = { from: '/cotizador', cotizador: true }
 const clave3D = (businessId: string, state: BaseState) => `${state.key === DESIGN_KEY ? 'houselite-diseno' : 'houselite-cocina3d'}-${businessId}`
@@ -767,21 +767,26 @@ const lee3D = (key: string) => JSON.parse(localStorage.getItem(key) ?? 'null') a
 const marca3D = (b: BaseState) => stableKey({ ...sinTvBase(b), key: undefined }).replace(/"id":"[^"]*"/g, '')
 const sinPasar3D = (h: En3D) => !!h.state && h.enviado !== huella3D(h.state, h.color ?? 'Blanco')
 
-/** En el diseñador 3D quedaron cambios de este mismo mueble que no se han pasado al Cotizador. */
-export function pendiente3D(businessId: string, state: BaseState): boolean {
-  try { const h = lee3D(clave3D(businessId, state)); return !!h?.desde && sinPasar3D(h) && h.desde === marca3D(state) } catch { return false }
+/** De qué cotización es lo que se lleva al 3D: la guardada, o el borrador desde que se abrió ahí. Una nueva no tiene. */
+export const id3D = (e: Pick<Estado, 'en3D' | 'quoteId'>): string | undefined => (typeof e.en3D === 'string' ? e.en3D : e.quoteId)
+const desde3D = (id: string, b: BaseState) => `${id} ${marca3D(b)}`
+
+/** En el diseñador 3D quedaron cambios de este mismo mueble, de esta misma cotización, que no se han pasado al Cotizador. */
+export function pendiente3D(businessId: string, state: BaseState, id: string | undefined): boolean {
+  if (!id) return false
+  try { const h = lee3D(clave3D(businessId, state)); return !!h?.desde && sinPasar3D(h) && h.desde === desde3D(id, state) } catch { return false }
 }
 /**
  * Deja el mueble de pantalla abierto en su diseñador 3D (con el color que ya tenía ahí). Si ahí quedaron cambios de este mismo,
  * sigue con ellos; si hay otro que no se ha pasado al Cotizador, antes pregunta.
  */
-export function llevarA3D(businessId: string, state: BaseState, pregunta: () => boolean): boolean {
+export function llevarA3D(businessId: string, state: BaseState, id: string, pregunta: () => boolean): boolean {
   const key = clave3D(businessId, state)
   try {
-    if (pendiente3D(businessId, state)) return true
+    if (pendiente3D(businessId, state, id)) return true
     const hay = lee3D(key), color = hay?.color ?? 'Blanco'
     if (hay?.state && sinPasar3D(hay) && marca3D(hay.state) !== marca3D(state) && !pregunta()) return false
-    localStorage.setItem(key, JSON.stringify({ state, color, enviado: huella3D(state, color), ...(state.key === DESIGN_KEY && { desde: marca3D(state) }) } satisfies En3D))
+    localStorage.setItem(key, JSON.stringify({ state, color, enviado: huella3D(state, color), ...(state.key === DESIGN_KEY && { desde: desde3D(id, state) }) } satisfies En3D))
   } catch { return false }
   return true
 }

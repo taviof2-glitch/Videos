@@ -66,7 +66,9 @@ describe.skipIf(!PG_URL)('calendario de Google en la base (0024)', () => {
     expect(w.connections[0].rows[0]).toMatchObject({ kind: 'recordatorio', who: 'Marta', sig: null, deleted: false })
     expect(w.connections[0].rows[0].title).toContain('Closet')
     expect(w.connections[0].rows[0].address).toContain('Morelos 12')
-    expect(JSON.stringify(w.connections[0].rows)).not.toMatch(/5,000|4567|900|debe|López|1112233/)
+    // Sin identificadores ni horas: al azar pueden traer «900» o «debe» adentro.
+    const dicho = JSON.stringify(w.connections[0].rows).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4}-\d\d-\d\d[T ][\d:.]+/g, '')
+    expect(dicho).not.toMatch(/5,000|4567|900|debe|López|1112233/)
     expect(await done(c.id, w.connections[0].lease, [{ id: a1, sig: 'x', day: day(3) }], [], 'cal1')).toBe(true)
   })
 
