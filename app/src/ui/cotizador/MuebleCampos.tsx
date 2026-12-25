@@ -1,6 +1,8 @@
+import { esNotaFijo } from '../../data/altos'
+import { AvisoFijo } from '../ClosetPrecio'
 import { Star } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
-import { altosDe, calcBase, fieldCount, fieldMm, fieldShown, fieldWide, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
+import { altosDe, calcBase, fieldCount, fieldMm, fieldShown, fieldWide, opcionesDe, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
 import { DESIGN_KEY } from '../../data/design'
 import { removeFavorite } from '../../data/favorites'
 import { formDeBase } from '../../data/ficha'
@@ -147,7 +149,7 @@ export function Conteo({ c, st, fd }: { c: Cot; st: BaseState; fd: Field }) {
     <label className={fieldWide(fd) ? 'wide' : undefined}>
       <span>{fd.label}</span>
       <select id={`cot-${fd.k}`} value={v} onChange={(e) => c.ponerValor(st, fd.k, Number(e.target.value))}>
-        {fd.choices!.map(([x, l]) => <option key={x} value={x}>{l}</option>)}
+        {opcionesDe(fd, c.form.tv ?? 0).map(([x, l]) => <option key={x} value={x}>{l}</option>)}
       </select>
     </label>
   )
@@ -161,10 +163,11 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
   const [, setVisto] = useState(0)
   const revisadas = (() => { try { return localStorage.getItem(clave) === '1' } catch { return true } })()
   const ligados = altosLigados(st), pon = (x: BaseState) => { c.visto('alto'); c.ponerMueble(x) }
-  const campos = t.fields.filter((fd) => fieldShown(fd, st.values)), mide = campos.filter((fd) => fieldMm(fd) && !deVez(fd) && !(ligados && fd.k === 'alto')), resto = campos.filter((fd) => !fieldMm(fd))
+  const campos = t.fields.filter((fd) => fieldShown(fd, st.values, c.form.tv ?? 0)), mide = campos.filter((fd) => fieldMm(fd) && !deVez(fd) && !(ligados && fd.k === 'alto')), resto = campos.filter((fd) => !fieldMm(fd))
   const val = (fd: Field) => st.values[fd.k] ?? fd.def
   const tres = mide.length === (ligados ? 2 : 3) && !mide.some((fd) => fd.label.length > 12)
   const avisos = br?.built.notes.filter((n) => n.startsWith(STD_NOTE) && !(c.grande && n.includes('no cabe en una hoja'))) ?? []
+  const fijo = br?.built.notes.find(esNotaFijo), aparte = t.fields.some((fd) => fd.k === 'maletero')
   const conteos = (
     <>
         {resto.filter((fd) => !deVez(fd)).map((fd) => <Conteo key={fd.k} c={c} st={st} fd={fd} />)}
@@ -188,6 +191,7 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
           {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { c.visto(...Object.keys(ps.v)); c.ponerMueble(conSugerida(st, ps)) }}>{enCm(ps.name)}</button>)}
         </div>
       )}
+      <AvisoFijo nota={fijo} onAparte={aparte ? () => c.ponerMueble({ ...st, values: { ...st.values, maletero: 2 } }) : undefined} />
       {avisos.length > 0 && <div className="notice warn cot-avisos" role="note">{avisos.map((n) => <span key={n}>{n.slice(STD_NOTE.length)}</span>)}</div>}
     </>
   )

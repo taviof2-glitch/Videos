@@ -395,6 +395,8 @@ a.alert:active { transform: scale(.985); }
 /* Segmentado (2 a 4 opciones). La elegida se marca con aria-selected="true" o con la clase .on: se ven igual. */
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); background: var(--fill); padding: .22rem; border-radius: var(--radius-ctl); }
 .seg.three { grid-template-columns: repeat(3, 1fr); }
+.closet-op { display: grid; justify-items: center; font-variant-numeric: tabular-nums; }
+.closet-op small { font-weight: 600; color: inherit; }
 .seg.three-seg { grid-template-columns: repeat(4, 1fr); }
 .seg button { all: unset; box-sizing: border-box; display: grid; place-items: center; text-align: center; min-height: var(--tap); padding: .3rem .4rem; border-radius: var(--r-sm); font-weight: 600; line-height: 1.15; text-wrap: balance; color: var(--muted); cursor: pointer; transition: background-color var(--t-base) var(--ease-out), color var(--t-base) ease; }
 .seg.three button, .seg.three-seg button { font-size: var(--fs-md); }

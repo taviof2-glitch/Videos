@@ -468,3 +468,12 @@ Los de dinero viven en `app/src/ui/words.ts`; úsalos de ahí en vez de escribir
 ## Claves de la nube (`app/src/data/claves.ts`)
 
 Toda fila que se sincroniza lleva UUID: con otra clave la nube la rechaza y sale «Error al sincronizar». Pasó con los despieces nuevos y los cortes de caja; `arreglaClaves` corrige los guardados al abrir la app y al restaurar una copia. Para una clave que debe salir igual en los dos teléfonos: `claveNube(texto)`. Los fallos de los teléfonos se ven en la tabla `app_diag`.
+
+## Clósets, más de 2.44 m y cajas (reglas `tv` 4)
+
+- **Precios por metro del clóset** (`data/precioMetro.ts`, `Paredes`): empotrado `closetMl` 6,250; con paredes `closetPar` 7,000; más difícil `closetDif` 7,500. Se cambian en «Mis costos». `dosPrecios` (`bases.ts`) y `dosPreciosDe` (`quoter.ts`) dan por metro y por material y cuál conviene; se enseñan con `ui/ClosetPrecio.tsx` y se escoge con `cobro`.
+- **`tv` 4** sella las cotizaciones nuevas; lo guardado con `tv` 3 o menos no cambia de precio ni de piezas (`conTope`).
+- **Más de 2.44 m** (`data/altos.ts`): puerta del máximo de la hoja con «Fijo de arriba», o maletero aparte de 50 cm con sus puertas (`maletero: 2`, `aparte`). Lo que no cabe sale en partes (`aLaHoja`).
+- **Tarja**: `avisoTarja` avisa si el mueble no da el fondo (53 cm) o el ancho.
+- **El mueble crece** (`agranda` en `designEdit.ts`): pedir más de lo que cabe agranda el mueble y recorre lo de junto (`empuja`). En un empotrado manda el hueco.
+- **Cajas** (`agregaCaja`): el mueble pasa a varias `cuerpos` con `nueva: true`, cada una con sus medidas.

@@ -1,11 +1,12 @@
 import { useMemo, type ReactNode } from 'react'
-import { calcBase, conTablero, TABLERO_LABEL, type Tablero } from '../../data/bases'
+import { calcBase, conTablero, TABLERO_LABEL, type BaseState, type Tablero } from '../../data/bases'
 import { NIDO_MATERIAL, type NidoMaterial } from '../../data/nido'
 import { saveOptions } from '../../data/quoteOptions'
 import {
-  ANUNCIO_KEY, BOARD_KEY, BOARD_WOOD_LABEL, boardUnitCents, calcQuote, DOOR_KEY, DOOR_STD, LED_LABEL, NIDO_KEY, opcionesQueCuentan, PICNIC_KEY, RECEPTION_KEY, receptionState, SIMPLE_KEY, TABLAS_KEY, tablasCalc, TAPIZ_KEY, TARIMA_KEY, unitName,
+  ANUNCIO_KEY, BOARD_KEY, BOARD_WOOD_LABEL, boardUnitCents, calcQuote, DOOR_KEY, DOOR_STD, dosPreciosDe, LED_LABEL, NIDO_KEY, opcionesQueCuentan, PICNIC_KEY, RECEPTION_KEY, receptionState, SIMPLE_KEY, TABLAS_KEY, tablasCalc, TAPIZ_KEY, TARIMA_KEY, unitName,
   type BoardWood, type ReceptionSpec, type TablasSpec,
 } from '../../data/quoter'
+import ClosetPrecio from '../ClosetPrecio'
 import AnuncioFields from '../AnuncioFields'
 import LiveNum from '../LiveNum'
 import MedFields, { CampoCm, Contador, NORMAL, pasaDe } from '../MedFields'
@@ -59,7 +60,7 @@ export default function TrabajoCampos({ c, showCosts }: { c: Cot; showCosts: boo
       )}
       {isMed && medKind && (
         <>
-          <MedFields kind={medKind} form={med} cuantos={cuantos} onChange={(med) => set({ med })} avisos={{ largo: <AvisoHoja c={c} k="largo" />, alto: <AvisoHoja c={c} k="alto" />, fondo: <AvisoHoja c={c} k={c.grande && !['largo', 'alto'].includes(c.grande.k) ? c.grande.k : 'fondo'} /> }} />
+          <MedFields kind={medKind} tv={c.form.tv ?? 0} form={med} cuantos={cuantos} onChange={(med) => set({ med })} avisos={{ largo: <AvisoHoja c={c} k="largo" />, alto: <AvisoHoja c={c} k="alto" />, fondo: <AvisoHoja c={c} k={c.grande && !['largo', 'alto'].includes(c.grande.k) ? c.grande.k : 'fondo'} /> }} />
         </>
       )}
       {isTablas && (() => {
@@ -250,4 +251,13 @@ export function Material({ c }: { c: Cot }) {
       {type.cub ? <label className="check"><input type="checkbox" checked={f.cub} onChange={(x) => set({ f: { ...f, cub: x.target.checked } })} /><span>Incluye cubierta</span></label> : null}
     </div>
   )
+}
+
+/** Un clóset, por metro y por material: los dos precios y cuál conviene. */
+export function PrecioCloset({ c }: { c: Cot }) {
+  const { e, set, form, solo, cfg, money } = c, x = useMemo(() => { if (solo || c.miss) return undefined; try { return dosPreciosDe(form, cfg) } catch { return undefined } }, [form, solo, c.miss, cfg]), st = form.base
+  if (!x) return null
+  if (x.aprox) return <ClosetPrecio x={x} money={money} onParedes={(paredes) => set({ paredes })} onMedidas={() => set({ byMed: true, f: { ...e.f, q: '1' }, med: { ...e.med, largo: String(Math.round(form.q * 1000) / 10), costados: form.paredes ? '2' : '0', dificil: form.paredes === 2 || undefined, cobro: 'material' } })} />
+  const opt = (p: Partial<BaseState['opts']>) => st && c.ponerMueble({ ...st, opts: { ...st.opts, ...p } })
+  return <ClosetPrecio x={x} money={money} onCobro={(cobro) => (st ? opt({ cobro }) : set({ med: { ...e.med, cobro } }))} onDificil={(si) => (st ? opt({ dificil: si || undefined }) : set({ med: { ...e.med, dificil: si || undefined } }))} />
 }

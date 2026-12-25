@@ -1,6 +1,7 @@
 // Asistente de cocinas: reparte cada pared en módulos de medidas estándar (máximo 1 m) respetando fregadero, estufa y refri,
 // y avisa de los errores de diseño más comunes. Medidas en mm.
 import type { BaseOpts, BaseState } from './bases'
+import { avisoTarja } from './accesorios'
 import { cmTexto } from './medida'
 
 export type Forma = 'lineal' | 'L' | 'U' | 'paralela'
@@ -21,7 +22,7 @@ export type KitchenState = {
   /** La lista editada a mano; si falta, se reparte sola. */
   modules?: KModule[]
   /** 2 = los aparatos nunca se enciman con el esquinero ni la fila rebasa la pared (ver carpentry.ts). Sin esto, el reparto de siempre. */
-  tv?: 2 | 3
+  tv?: 2 | 3 | 4
 }
 
 export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'esquinero' | 'ajuste' | 'alacena' | 'torre'
@@ -277,6 +278,8 @@ export function kitchenWarnings(k: KitchenState): string[] {
   const clash = (a?: Spot, b?: Spot) => !!a && !!b && a.pared === b.pared && a.pos < b.pos + b.ancho && b.pos < a.pos + a.ancho
   if (clash(spots.fregadero, spots.estufa)) out.push('El fregadero y la estufa se enciman: muévelos.')
   if (clash(spots.fregadero, spots.refri) || clash(spots.estufa, spots.refri)) out.push('El refri se encima con otro aparato: muévelo.')
+  const tarja = spots.fregadero && avisoTarja(spots.fregadero.ancho, 550)
+  if (tarja) out.push(tarja)
   if (spots.refri && spots.refri.ancho < 750) out.push('Para un refri de 70 cm deja un hueco de 75.')
   return out
 }

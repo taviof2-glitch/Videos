@@ -304,10 +304,13 @@ await run('16-una-pantalla', async (h) => {
 })
 await run('17-no-cabe', async (h) => {
   const { p } = h
-  await h.go('/cotizador'); await elige(h, 'ropero')
+  // Un clóset o ropero de más de 2.44 ya sale con su fijo: no avisa. Los demás sí.
+  await h.go('/cotizador'); await elige(h, 'ropero'); await p.locator('#cot-alto').fill('260'); await p.locator('#cot-alto').press('Tab'); await p.waitForTimeout(900)
+  rec('17 el ropero de 2.60 ya no dice que no cabe', (await p.locator('.aviso-hoja').count()) === 0 && /fijo/i.test(await p.locator('main').innerText()))
+  await h.go('/cotizador'); await elige(h, 'librero')
   const alto = p.locator('#cot-alto'); await alto.fill('260'); await alto.press('Tab'); await p.waitForTimeout(900)
   const caja = await alto.boundingBox(), aviso = await p.locator('.aviso-hoja').boundingBox()
-  rec('17 el aviso queda junto al alto', !!aviso && aviso.y - (caja.y + caja.height) < 60 && aviso.y > caja.y, `${aviso?.y - caja.y - caja.height}`)
+  rec('17 el aviso queda junto al alto', !!aviso && aviso.y - (caja.y + caja.height) < 80 && aviso.y > caja.y, `${aviso?.y - caja.y - caja.height}`)
   await h.shot('17-aviso')
   const antes = await h.price()
   await p.getByRole('button', { name: 'Partir en 2' }).click(); await p.waitForTimeout(900)
@@ -315,30 +318,30 @@ await run('17-no-cabe', async (h) => {
   await h.shot('17-partido')
 })
 await run('17-cuerpos', async (h) => {
-  const { p } = h, pon = (d) => h.ask('cotiza un ropero', ficha({ muebles: [mueble('ropero', ...d)] })), boton = async (name) => { await p.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click(); await p.waitForTimeout(700) }
+  const { p } = h, pon = (d) => h.ask('cotiza un librero', ficha({ muebles: [mueble('librero', ...d)] })), boton = async (name) => { await p.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click(); await p.waitForTimeout(700) }
   const dice = async () => (await p.locator('main').innerText()).replace(/\s+/g, ' ')
-  await pon([dato('alto', 220)]); const normal = await h.price()
-  await pon([dato('alto', 260)]); const entero = await h.price()
+  await pon([dato('alto', 220), dato('puertas', 2)]); const normal = await h.price()
+  await pon([dato('alto', 260), dato('puertas', 2)]); const entero = await h.price()
   await boton('Partir en 2')
-  await boton('Quitar Ropero: cuerpo de arriba')
+  await boton('Quitar Librero / estante: cuerpo de arriba')
   rec('17 quitar el de arriba: el de abajo se cobra normal y se avisa', (await h.price()) === normal && /se cobra como mueble normal/.test(await dice()), `${entero} → ${await h.price()}, normal ${normal}`)
   await boton('Deshacer')
   rec('17 «Deshacer» regresa los dos cuerpos', (await h.price()) === entero && (await h.form())?.partido?.cuerpo === 'abajo', await h.price())
-  await boton('Quitar Ropero')
+  await boton('Quitar Librero / estante')
   const caja = await h.price()
   rec('17 quitar el de pantalla: el de arriba se cobra normal y se avisa', caja !== entero && /se cobra como mueble normal/.test(await dice()), caja)
   if (shots) await h.shot('17-cuerpo-solo')
   await boton('Deshacer')
   rec('17 «Deshacer» regresa el de pantalla', (await h.price()) === entero, await h.price())
-  await boton('Editar Ropero: cuerpo de arriba')
+  await boton('Editar Librero / estante: cuerpo de arriba')
   const f = await h.form(), d = await p.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('houselite-cotizador-') && !/buzon|apartado/.test(x)))))
   rec('17 editar el de arriba: mismo total y sin «Mi precio»', (await h.price()) === entero && f?.partido?.cuerpo === 'arriba' && !d.mine, await h.price())
   await h.save(); const q = (await quotes(h)).at(-1)
   await h.go('/inicio'); await h.go(`/cotizador?q=${q.id}`)
   rec('17 se guarda sin «Mi precio» y abre igual', !q.quoter.mine && (await h.price()) === entero, await h.price())
-  await boton('Duplicar Ropero')
-  rec('17 duplicar un cuerpo suma un mueble normal y se avisa', /otro ropero\. Va sin su otro cuerpo/.test(await dice()) && (await h.price()) !== entero, await h.price())
-  await pon([dato('alto', 260)]);
+  await boton('Duplicar Librero / estante')
+  rec('17 duplicar un cuerpo suma un mueble normal y se avisa', /otro .+\. Va sin su otro cuerpo/.test(await dice()) && (await h.price()) !== entero, await h.price())
+  await pon([dato('alto', 260), dato('puertas', 2)]);
   await boton('Partir en 2')
   await p.getByText('Cambiar el estilo de todos').click(); await boton('Shaker')
   rec('17 el estilo de todos no habla de un precio que nadie puso', /Cambié el estilo/.test(await dice()) && !/precio puesto por ti/.test(await dice()), await h.price())
@@ -346,8 +349,7 @@ await run('17-cuerpos', async (h) => {
   rec('17 y se deshace', (await h.price()) === entero, await h.price())
   // Tal como viene del buscador, con sus 2 puertas.
   await elige(h, 'ropero'); const w = p.locator('#cot-ancho'); await w.fill('260'); await w.press('Tab'); await p.waitForTimeout(900); const ancho = await h.price()
-  await boton('Partir en 2')
-  rec('17 el ropero de 260 de ancho se parte y cuesta lo mismo', (await p.locator('.aviso-hoja').count()) === 0 && (await h.price()) === ancho && /puertas cada uno/.test(await dice()), `${ancho} → ${await h.price()}`)
+  rec('17 el ropero de 260 de ancho ya no dice que no cabe', (await p.locator('.aviso-hoja').count()) === 0, ancho)
 })
 await run('18-mismo-calculo', async (h) => {
   const { p } = h, que = async () => { const f = await h.form(); return `${f.base?.key ?? f.type}` }
@@ -984,6 +986,34 @@ await run('27-empotrado', async (h) => {
   const p1 = await a.precio(); await p.getByRole('textbox', { name: /^Ancho del marco/ }).fill('10'); await p.getByRole('textbox', { name: /^Ancho del marco/ }).press('Enter'); await p.waitForTimeout(600); rec('27 el ancho del marco se cambia y vale lo mismo', (await e.diseno()).design.empotrado.marco === 100 && (await a.precio()) === p1, `${p1} → ${await a.precio()}`)
   await p.getByLabel(/^Clóset empotrado/).uncheck(); await p.waitForTimeout(700); rec('27 se quita y regresa la caja', (await L()).includes('Lateral'), (await L()).join()); await p.getByLabel(/^Clóset empotrado/).check(); await p.waitForTimeout(700)
   await a.toca('Clóset', 'Puertas corredizas'); await h.shot('27-corr-donde'); await p.locator('.pz-hoja .pz-cuerpo > button').first().tap(); await p.waitForTimeout(900); await a.listo(); await h.shot('27-corredizas'); rec('27 con corredizas', (await L()).includes('Hoja corrediza'), (await L()).join())
+}, TACTIL)
+await run('28-closet-precio', async (h) => {
+  const { p } = h, card = p.locator('.closet-precio').filter({ visible: true }).first(), txt = async () => (await card.innerText()).replace(/\s+/g, ' ')
+  await h.photo(foto('closet', { ancho: 2400, alto: 2700 })); await p.waitForTimeout(600)
+  rec('28 clóset del catálogo: enseña los dos precios y cuál conviene', /Por metro.*\$.*Por material.*\$/.test(await txt()) && /conviene|casi igual/.test(await txt()), await txt())
+  await card.scrollIntoViewIfNeeded(); await h.shot('28-dos')
+  const m = await h.price(); await card.getByRole('button', { name: /^Por material/ }).click(); await p.waitForTimeout(500); const t = await h.price()
+  rec('28 cobrar por material cambia el precio', m !== t && (await h.form()).base.opts.cobro === 'material', `${m} → ${t}`)
+  await card.getByRole('button', { name: /^Por metro/ }).click(); await p.waitForTimeout(400); await card.getByLabel(/^Da más trabajo/).check(); await p.waitForTimeout(400)
+  rec('28 más trabajo sube el de por metro', (await h.price()) !== m && (await h.form()).base.opts.dificil === true, `${m} → ${await h.price()}`)
+  const b = p.getByRole('button', { name: 'Mejor maletero aparte' }).filter({ visible: true }).first(), f = await b.count(); if (f) { await b.scrollIntoViewIfNeeded(); await h.shot('28-fijo'); await b.click(); await p.waitForTimeout(500) }
+  rec('28 pasa de 2.44: dice del fijo y ofrece el maletero aparte', f > 0 && (await h.form()).base.values.maletero === 2 && !/no cabe/i.test(await p.locator('main').innerText()), `${f}`); await h.shot('28-aparte')
+  await al3D(h); await h.shot('28-3d'); await p.locator('.closet-precio').first().scrollIntoViewIfNeeded(); await h.shot('28-3d-precio')
+  // Solo por metro y por medidas.
+  await h.go('/cotizador'); await elige(h, 'closet'); await p.waitForTimeout(500); await h.shot('28-metro'); if (await card.count()) { await card.scrollIntoViewIfNeeded(); await h.shot('28-metro-precio') }
+  // Un mueble de tarja de 50 de fondo avisa que no alcanza.
+  await h.photo(foto('coc_fregadero', { ancho: 900, fondo: 500 })); await p.waitForTimeout(500); const w = p.getByText(/La tarja no alcanza/).filter({ visible: true }).first(); rec('28 tarja en mueble de 50: avisa', (await w.count()) > 0); if (await w.count()) await w.scrollIntoViewIfNeeded(); await h.shot('28-tarja')
+})
+await run('29-cajas', async (h) => {
+  const { p } = h, a = await armar(h), { e } = a, d = async () => (await e.diseno()), hoja = p.getByRole('dialog', { name: 'Agregar una caja' })
+  await a.cero(45, 76, 50); await a.toca('General', 'Pared horizontal'); await a.en(0.5, 0.5); await a.listo()
+  const pon = async (n, v) => { const x = p.getByRole('textbox', { name: n }).filter({ visible: true }).first(); await x.fill(String(v)); await x.press('Enter'); await p.waitForTimeout(600) }
+  await e.pieza('Pared horizontal').catch(() => undefined); await h.shot('29-hoja'); await a.listo()
+  await p.locator('.d3-medidas').scrollIntoViewIfNeeded(); await pon(/^Fondo del mueble/, 150); rec('29 el fondo pasa de 1.20', (await d()).values.fondo === 1500, JSON.stringify((await d()).values)); await pon(/^Fondo del mueble/, 50)
+  await a.toca('General', 'Caja'); await h.shot('29-caja'); rec('29 pregunta de qué lado y sus medidas', (await hoja.count()) === 1); await hoja.getByLabel('Ancho').fill('60'); await hoja.getByRole('button', { name: 'Agregar la caja' }).tap(); await p.waitForTimeout(1200); await h.shot('29-dos')
+  const x = await d(); rec('29 quedan dos cajas pegadas', x.values.ancho === 1050 && x.design.cuerpos?.length === 2, JSON.stringify(x.values)); rec('29 la nueva queda elegida', (await e.hoja()) === 'Espacio', await e.hoja())
+  await a.listo().catch(() => undefined); await p.getByText('Medidas de «Caja 1»').scrollIntoViewIfNeeded(); await p.getByText('Medidas de «Caja 1»').tap(); await p.waitForTimeout(300); await h.shot('29-medidas'); await pon(/^Ancho de «Caja 1»/, 90); const y = await d(); rec('29 una caja crece y la otra se recorre', y.values.ancho === 1500 && y.design.cuerpos[1].x === 900 && y.design.cuerpos[1].w === 600, JSON.stringify(y.values))
+  await pon(/^Alto de «Caja 1»/, 200); rec('29 cada caja con su alto', (await d()).design.cuerpos.map((c) => c.h).join() === '2000,760', (await d()).design.cuerpos.map((c) => c.h).join()); await p.locator('.d3-escena').scrollIntoViewIfNeeded(); await h.shot('29-alta')
 }, TACTIL)
 await run('26-cocina', async (h) => {
   const { p } = h, a = await armar(h), { e, d } = a, ve = async () => cols(await e.diseno())

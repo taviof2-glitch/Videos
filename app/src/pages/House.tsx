@@ -103,7 +103,7 @@ export default function House({ business }: { business: Business }) {
   }
   const applyPlan = (replace: boolean) => {
     if (!plan) return
-    const got: HouseLine[] = plan.lines.map((l) => ({ id: crypto.randomUUID(), on: true, type: l.type in types || l.type === 'puerta' ? l.type : 'otro', name: l.name, place: l.place, ancho: l.ancho, alto: l.alto, tv: 3, qty: l.qty, note: l.note, ...(l.corners ? { corners: l.corners } : {}) }))
+    const got: HouseLine[] = plan.lines.map((l) => ({ id: crypto.randomUUID(), on: true, type: l.type in types || l.type === 'puerta' ? l.type : 'otro', name: l.name, place: l.place, ancho: l.ancho, alto: l.alto, tv: 4, qty: l.qty, note: l.note, ...(l.corners ? { corners: l.corners } : {}) }))
     setLines(replace ? got : [...lines, ...got])
     if (plan.m2 > 0) setM2(String(plan.m2))
     setPlan(undefined); setMsg(`Se agregaron ${got.length} renglones del plano. Revisa las medidas.`)

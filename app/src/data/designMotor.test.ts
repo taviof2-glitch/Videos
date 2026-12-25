@@ -157,7 +157,8 @@ describe('piezas sueltas y otros cuerpos', () => {
     const a = cambiaCampo(s, ancho, 300, cfg)
     expect(a.base.design!.cuerpos![0]).toMatchObject({ x: 900, w: 300, design: { zoclo: 60 } })
     revisa(a.base)
-    expect(cambiaCampo(s, ancho, 700, cfg).ok).toBe(false)
+    // Con más de lo que cabe, el escritorio crece.
+    const g = cambiaCampo(s, ancho, 700, cfg); expect(g.ok, g.avisos.join()).toBe(true); revisa(g.base)
   })
   it('cambiar el tamaño al azar: o se arma bien o dice por qué no; con el mismo tamaño no se toca nada', () => {
     const r = azar(7)

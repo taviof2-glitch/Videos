@@ -76,7 +76,7 @@ export function useCotizador(business: Business) {
   const propioHoy = useMemo(() => (e.f.type === 'otro' && e.baseSnap ? propioDe({ type: 'otro', base: e.baseSnap, xmat: 0, xhrs: 0 }, cfg) : undefined), [e.f.type, e.baseSnap, cfg])
   if (!e.quoteId && propioHoy && e.propio && (Math.abs(propioHoy.mat - e.propio.mat) > 0.001 || Math.abs(propioHoy.hrs - e.propio.hrs) > 0.001)) set({ propio: propioHoy, f: { ...e.f, ...conExtras(propioHoy, extrasDe(e.f, e.propio)) } })
   // El cliente, la entrega y el acomodo en hojas no mueven el precio: no se vuelve a calcular por ellos.
-  const c0 = useMemo(() => calcular(e, k), [k, e.f, e.simple, e.desk, e.door, e.byMed, e.med, e.cutPrefs, e.mat, e.sumMore, e.lines, e.soloKey, e.soloMoved, e.held, e.iva, e.quoteId, e.board, e.tablas, e.recep, e.picnic, e.nido, e.tapiz, e.tarima, e.anuncio, e.baseSnap, e.servSnap, e.partsSnap, e.mine, e.sinFondo, e.tv, e.propio, e.partido]) // eslint-disable-line react-hooks/exhaustive-deps
+  const c0 = useMemo(() => calcular(e, k), [k, e.f, e.paredes, e.simple, e.desk, e.door, e.byMed, e.med, e.cutPrefs, e.mat, e.sumMore, e.lines, e.soloKey, e.soloMoved, e.held, e.iva, e.quoteId, e.board, e.tablas, e.recep, e.picnic, e.nido, e.tapiz, e.tarima, e.anuncio, e.baseSnap, e.servSnap, e.partsSnap, e.mine, e.sinFondo, e.tv, e.propio, e.partido]) // eslint-disable-line react-hooks/exhaustive-deps
   const c = useMemo(() => (c0.pristine && elegido ? { ...c0, pristine: false } : c0), [c0, elegido])
   const { form, solo, pristine, project } = c, { f, lines } = e
   if (e.held?.key === '*') set({ held: { ...e.held, key: c.heldKey } })

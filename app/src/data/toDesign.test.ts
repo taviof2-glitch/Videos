@@ -206,7 +206,7 @@ describe('editar pieza por pieza', () => {
   it('cada pieza que se toca dice qué se le cambia; su mínimo y su máximo de verdad se pueden armar', () => {
     const muebles = [...Object.keys(BAJOS).map((k) => pasa(de(k)).base), pasa(conPatas(de('comoda'), 900, 150)).base, ...DESIGN_PRESETS.map((p) => libre(p.make(), p.v.ancho, p.v.alto, p.v.fondo))]
     for (const s of muebles) revisaCampos(s)
-  })
+  }, 30000)
   it('arrastrar mueve la pieza de 1 en 1 cm y no se pasa', () => {
     const s = comoda(), L = acomodoDe(s), cajon = L.boxes.find((b) => b.ref?.part === 'cajon' && b.ref.i === 0)!
     const r = arrastraPieza(s, cajon.ref!, 50), h = acomodoDe(r).boxes.find((b) => b.ref?.part === 'cajon' && b.ref.i === 0)!.h

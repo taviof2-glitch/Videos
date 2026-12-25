@@ -82,9 +82,9 @@ describe('escritorio en L', () => {
 
 describe('un módulo vale lo mismo en Biblioteca, Bases y Cotizar', () => {
   const { cfg, types, mats, over } = quoterSettings({})
-  const st = (key: string): BaseState => { const t = templateOf(key); return sellarBase({ key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, 3) }
+  const st = (key: string): BaseState => { const t = templateOf(key); return sellarBase({ key, values: defaultValues(t), opts: defaultOpts(cfg, t) }, 4) }
   const enBases = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return priceFromCost(cfg, r.material, r.hours, km, s.opts.suave, baseStd(r)).priceCents }
-  const enCotizar = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return calcQuote(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s, tv: 3 }, mats, over).priceCents }
+  const enCotizar = (s: BaseState, km: number) => { const r = calcBase(s, cfg); return calcQuote(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s, tv: 4 }, mats, over).priceCents }
 
   it.each(['coc_bajo', 'coc_caj', 'alacena', 'ropero'])('%s: mismo precio sin flete y con flete', (key) => {
     const s = st(key)

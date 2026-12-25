@@ -101,7 +101,7 @@ export default function RoomPlanner({ business }: { business: Business }) {
   const casaHere = casa?.lines.filter((l) => l.on && l.place.trim().toLowerCase() === room.name.trim().toLowerCase()) ?? []
   const kitchenDraft = readJson<{ state: BaseState }>(`houselite-cocina3d-${business.id}`)
   const designDraft = readJson<{ state: BaseState }>(`houselite-diseno-${business.id}`)
-  const designPrice = (st: BaseState) => { try { const r = calcBase(sellarBase(st, 3), cfg); return priceFromCost(cfg, r.material, r.hours, 0, st.opts.suave, baseStd(r)).priceCents } catch { return 0 } }
+  const designPrice = (st: BaseState) => { try { const r = calcBase(sellarBase(st, 4), cfg); return priceFromCost(cfg, r.material, r.hours, 0, st.opts.suave, baseStd(r)).priceCents } catch { return 0 } }
 
   // ---- Arrastrar en el plano ----
   const toPlan = (e: React.PointerEvent) => {

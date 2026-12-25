@@ -16,7 +16,7 @@ import MuebleOpciones from '../ui/cotizador/MuebleOpciones'
 import MuebleTaller, { Guia } from '../ui/cotizador/MuebleTaller'
 import { AvisosPrecio } from '../ui/cotizador/Precio'
 import Productos from '../ui/cotizador/Productos'
-import TrabajoCampos, { Material } from '../ui/cotizador/TrabajoCampos'
+import TrabajoCampos, { Material, PrecioCloset } from '../ui/cotizador/TrabajoCampos'
 import { useCotizador, type Cot } from '../ui/cotizador/useCotizador'
 import Library from '../ui/Library'
 import QuoteCoach from '../ui/QuoteCoach'
@@ -80,6 +80,7 @@ export default function Quoter({ business }: { business: Business }) {
               {armando && <>
                 <MuebleMedidas c={c} />
                 <TrabajoCampos c={c} showCosts={canSeeCosts} />
+                <PrecioCloset c={c} />
                 <OtroCalculo c={c} />
                 <div className="cot-lineas"><Material c={c} /><MuebleOpciones c={c} /></div>
               </>}
@@ -117,7 +118,7 @@ function PorEstilo({ c, cerrar }: { c: Cot; cerrar: () => void }) {
     <Library business={business} cfg={cfg} types={types} mats={mats} over={over} km={km} money={money}
       onOpenBase={(st) => {
         cerrar()
-        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(st, 3), business, km), label: baseTitle(st) }], entendi: templateOf(st.key).name })
+        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(st, 4), business, km), label: baseTitle(st) }], entendi: templateOf(st.key).name })
         requestAnimationFrame(() => setTimeout(() => document.getElementById('cot-taller')?.scrollIntoView({ block: 'start' }), 150))
       }}
       onQuote={(states, more) => {
@@ -125,7 +126,7 @@ function PorEstilo({ c, cerrar }: { c: Cot; cerrar: () => void }) {
         cerrar()
         // El primer módulo queda como el mueble principal, con los km del formulario: el flete se cobra una vez.
         const [first, ...rest] = states
-        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(first, 3), business, km), label: baseTitle(first) }], ...(rest.length && { lines: more.slice(1) }), entendi: rest.length ? `Tu proyecto de ${states.length} módulos` : templateOf(first.key).name })
+        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(first, 4), business, km), label: baseTitle(first) }], ...(rest.length && { lines: more.slice(1) }), entendi: rest.length ? `Tu proyecto de ${states.length} módulos` : templateOf(first.key).name })
       }} />
   )
 }

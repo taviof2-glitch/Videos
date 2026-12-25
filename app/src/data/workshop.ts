@@ -1334,6 +1334,8 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
    * la puerta la tapa y empieza 6 mm más arriba. Si no llega hasta ahí no se marca: se presenta la puerta.
    */
   const empotrado = pieces.some((p) => /^Marco de lado/i.test(p.n))
+  // Con fijo, maletero aparte o tablas en dos partes, la puerta no empieza donde la tabla: se presenta en su lugar.
+  const apiladas = pieces.some((p) => /^(Fijo de arriba|Puerta de maletero)/i.test(p.n))
   for (const p of pieces) {
     if (p.mdf) continue
     const n = p.n
@@ -1354,7 +1356,8 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
       const holes: Hole[] = []
       const notes = [`Línea de herrajes a ${LINE_37} mm del canto del frente (bases de bisagra y correderas).`]
       const h = doorHeights.find((d) => Math.abs(d - p.l) <= 160)
-      if (h && empotrado && Math.abs(p.l - h) > 20) notes.push('Bases de bisagra: presenta la puerta en su lugar y marca donde caen sus cazoletas.')
+      if (doorHeights.length && ((apiladas && p.l > 1250) || /\((abajo|arriba)\)$/.test(n))) notes.push('Bases de bisagra: presenta cada puerta en su lugar y marca donde caen sus cazoletas.')
+      else if (h && empotrado && Math.abs(p.l - h) > 20) notes.push('Bases de bisagra: presenta la puerta en su lugar y marca donde caen sus cazoletas.')
       else if (h) {
         const off = !empotrado ? Math.round((p.l - h) / 2) : /^Marco|con saque/i.test(n) ? 5 : -6
         for (const y of hingePositions(h)) holes.push({ x: y + off, y: LINE_37, d: 5, label: `${y + off}` })
@@ -1400,12 +1403,12 @@ export function assemblySteps(d: ShopData): AssemblyStep[] {
   add('Revisa y separa', 'Junta las piezas por etiqueta y revisa que no falte ninguna. Marca cuál es el frente de cada lateral.', [], [], true)
   add('Perfora antes de armar', 'Haz cazoletas, bases de bisagra, línea de correderas y barrenos de repisas con las piezas todavía sueltas (ve el plano de perforaciones).', [], d.hw.bis ? [`${d.hw.bis} bisagras`] : [], d.hw.bis > 0 || pares.length > 0)
   if (emp) add('Pon el marco', 'Fija las tablas del marco al muro y al techo con taquete y tornillo, de canto y al ras del frente. Revísalas a plomo y a nivel: si el muro está chueco, calza atrás de la tabla. Los costados contra el muro van atrás del marco, al ras de él.', box, ['Taquetes y tornillos para muro', ...(suyo ? [] : apoyos)])
-  else add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.', box, ['Tornillos 4 × 50', ...(suyo ? [] : apoyos)])
+  else add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.' + (d.pieces.some((p) => /\(arriba\)$/.test(p.n)) ? ' Antes, junta cada tabla de abajo con la de arriba y ponles un refuerzo por atrás.' : ''), box, ['Tornillos 4 × 50', ...(suyo ? [] : apoyos)])
   add('Zoclo y apoyos', suyo && otros.length ? `Fija ${zoclo.length ? 'el zoclo y ' : ''}${otros.map((a) => (a.tipo === 'ruedas' ? 'las ruedas' : `las ${apoyoNombre(a).toLowerCase()}`)).join(' y ')} con el mueble acostado, bien firmes. Páralo entre dos: no lo arrastres sobre ${otros.some((a) => a.tipo !== 'ruedas') ? 'las patas' : 'las ruedas'}.` : 'Fija el zoclo o las patas con el mueble acostado.', zoclo, suyo ? [...(niveladoras ? [`${niveladoras} patas niveladoras`] : []), ...apoyos] : [])
   add('Divisiones y repisas fijas', 'Mide desde abajo en los dos lados para que queden a nivel.', group(/^(Divisi[oó]n|Vertical|Repisa|Entrepa[ñn]o|Maletero)/i), d.hw.sop ? [`${d.hw.sop} soportes`] : [])
   add('Fondo', 'Antes de clavar, mide las dos diagonales: si miden igual, el mueble está a escuadra. Clavo o grapa cada 12 cm.', group(/^(Fondo(?! de caj)|Respaldo|Panel trasero)/i), ['Clavos o grapas'])
   add('Cajones', 'Arma cada cajón (laterales, frente y contrafrente, fondo en su ranura) y revisa escuadra. Atornilla las correderas al mueble y al cajón, y al final la tapa con 2 mm de luz.', group(/caj[oó]n/i), pares.map(([l, n]) => `${n} pares de correderas de ${l} mm`))
-  add('Puertas', 'Mete las bisagras en sus cazoletas, cuelga la puerta y ajusta: tornillo de enfrente = izquierda/derecha, el de atrás = adentro/afuera, la base = arriba/abajo. Deja 3 mm de luz pareja.', group(/^Puerta/i), [...(d.hw.bis ? [`${d.hw.bis} bisagras`] : []), ...(d.hw.riel ? [`${d.hw.riel} m de riel`] : []), ...(d.hw.piston ? [`${d.hw.piston} pistones`] : [])])
+  add('Puertas', 'Mete las bisagras en sus cazoletas, cuelga la puerta y ajusta: tornillo de enfrente = izquierda/derecha, el de atrás = adentro/afuera, la base = arriba/abajo. Deja 3 mm de luz pareja.' + (d.pieces.some((p) => /^Fijo de arriba/i.test(p.n)) ? ' El fijo de arriba va primero, atornillado desde adentro.' : ''), group(/^(Puerta|Hoja corrediza|Fijo de arriba)/i), [...(d.hw.bis ? [`${d.hw.bis} bisagras`] : []), ...(d.hw.riel ? [`${d.hw.riel} m de riel`] : []), ...(d.hw.piston ? [`${d.hw.piston} pistones`] : [])])
   add('Jaladeras y tubos', 'Usa una plantilla para que todas las jaladeras queden a la misma altura.', [], [...(d.jalas?.length ? [cualesJalas(d.jalas)] : d.hw.jal ? [`${d.hw.jal} jaladeras`] : []), ...(d.hw.tubo ? [`${Math.round(d.hw.tubo * 10) / 10} m de tubo`] : [])])
   const accs = (d.accesorios ?? []).filter((c) => !esJala(c.name)), ojo = [...new Set(accs.map((c) => notaDe(c.name)).filter(Boolean))]
   add('Accesorios', `Ponlos con el mueble ya armado y a nivel.${ojo.length ? ` ${ojo.join(' ')}` : ''}`, [], accs.map(compradoTexto))

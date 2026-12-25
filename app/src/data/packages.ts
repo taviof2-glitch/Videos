@@ -14,7 +14,7 @@ export function packageLines(cfg: QuoterConfig, types: Record<string, JobType>, 
   return pk.items
     .filter((i) => types[i.type])
     .map((i) => {
-      const form: QuoterForm = { ...DEFAULT_FORM, type: i.type, q: i.q, tv: 3, ...(i.type === 'cocina_sup' && { conBajos: true }) }
+      const form: QuoterForm = { ...DEFAULT_FORM, type: i.type, q: i.q, tv: 4, ...(i.type === 'cocina_sup' && { conBajos: true }) }
       const l = lineOf(cfg, types, form, mats, over)
       const priceCents = Math.round((l.priceCents * (100 - pk.off)) / 10000) * 100
       return { ...l, priceCents, detail: [l.detail, `paquete «${pk.name}», ${pk.off}% menos`].filter(Boolean).join(', ') }

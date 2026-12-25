@@ -34,7 +34,7 @@ export function FrontDraw({ state, cfg, big = false }: { state: BaseState; cfg: 
   const d = useMemo(() => {
     try {
       const { W, cuerpo: H, patas, D } = medidas(state)
-      const b = calcBaseOnce(sellarBase(state, 3), cfg).built
+      const b = calcBaseOnce(sellarBase(state, 4), cfg).built
       return { W, H, patas, D, front: b.front ?? [], toe: toeOf(b.pieces) }
     } catch { return undefined }
   }, [state, cfg])
@@ -106,7 +106,7 @@ export default function Library({ business, cfg, types, mats, over, km, money, o
     const s = edit.state
     const t = templateOf(s.key)
     let r: BaseResult | undefined
-    try { r = calcBaseOnce(sellarBase(s, 3), cfg) } catch { r = undefined }
+    try { r = calcBaseOnce(sellarBase(s, 4), cfg) } catch { r = undefined }
     const line = r ? moduleLine(s, cfg, types, mats, over) : undefined
     const pcs = r ? r.built.pieces.reduce((a, p) => a + p.q, 0) : 0
     const abre = s.opts.gola ? 'gola' : s.opts.pushOpen ? 'push' : 'jaladera'

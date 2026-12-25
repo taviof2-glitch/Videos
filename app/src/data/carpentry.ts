@@ -81,7 +81,7 @@ export function cutSizeOf(p: BPiece, canto: { d: number; g: number; descontar: b
 export const PRECIO_NUEVO = new Set<string>()
 
 /** 2 = piezas corregidas al precio de siempre. 3 = mueble nuevo: además el clóset y la cocina se cobran por metro (precioMetro.ts). */
-export type Tv = 2 | 3
+export type Tv = 2 | 3 | 4
 export const sellarBase = (b: BaseState, tv: Tv = b.opts.tv ?? 2): BaseState => ({ ...b, opts: { ...b.opts, tv }, ...(b.kitchen && { kitchen: { ...b.kitchen, tv } }) })
 export const sellarSpec = (s: CutSpec, tv: Tv = s.tv ?? 2): CutSpec => ({ ...s, tv })
 /** Pone las piezas corregidas sin mover el precio. Nunca se le aplica a algo guardado sin que el dueño lo pida. */
@@ -94,7 +94,7 @@ export function sellar(form: QuoterForm, tv: Tv = form.tv ?? 2): QuoterForm {
   }
 }
 /** Marca un mueble NUEVO: piezas corregidas y precios de hoy. */
-export const nuevo = (form: QuoterForm): QuoterForm => sellar(form, 3)
+export const nuevo = (form: QuoterForm): QuoterForm => sellar(form, 4)
 
 /** Lo mismo sin el candado, para armar la versión de siempre (con ella se saca el dinero). */
 export function sinTvBase(b: BaseState): BaseState {

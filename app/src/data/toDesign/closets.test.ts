@@ -29,7 +29,7 @@ describe('clósets, roperos, zapateras, lockers y gabinetes altos al 3D', () => 
   })
   it('con cualquier medida, o se pasa bien y el de por metro vale lo mismo, o dice por qué no', () => {
     const r = azar(77), en = (a: number, b: number) => Math.round(a + r() * (b - a)), bien: Record<string, number> = {}
-    for (let q = 0; q < 60 * CLAVES.length; q++) {
+    for (let q = 0; q < 80 * CLAVES.length; q++) {
       const key = CLAVES[q % CLAVES.length], v = Object.fromEntries(templateOf(key).fields.map((f) => [f.k, f.choices ? f.choices[en(0, f.choices.length - 1)][0] : en(f.min ?? 0, f.max ?? 4)]))
       const s = de(key, { ...v, ...(key === 'cubo' && { cantidad: 1 }) }, { esp: r() < 0.3 ? 18 : 15, fondo: (['embutido', 'sobrepuesto', 'ninguno'] as const)[en(0, 2)], ...(key === 'ropero_infantil' && { patas: 200 }), ...(key === 'ropero' && r() < 0.5 && { estilo: 'B' as const }) })
       const d = toDesign(s, cfg), que = `${key} ${JSON.stringify([s.values, s.opts])}`
@@ -86,25 +86,25 @@ describe('clósets, roperos, zapateras, lockers y gabinetes altos al 3D', () => 
   })
 })
 
-describe('crear el 3D de un clóset cotizado sin piezas', () => {
-  const cotiza = (f: Partial<QuoterForm>) => calcQuote(cfg, DEFAULT_TYPES, { ...DEFAULT_FORM, type: 'closet', q: 1, tv: 3, ...f } as QuoterForm).priceCents
+describe.each([3, 4] as const)('crear el 3D de un clóset cotizado sin piezas (reglas %i)', (tv) => {
+  const cotiza = (f: Partial<QuoterForm>) => calcQuote(cfg, DEFAULT_TYPES, { ...DEFAULT_FORM, type: 'closet', q: 1, tv, ...f } as QuoterForm).priceCents
   const igual = (d: Creado3D, f: Partial<QuoterForm>, que: string) => {
     if ('no' in d) return false
     revisa(d.base, que)
     expect(d.avisos[0], que).toContain('se armó nuevo')
-    expect(cotiza({ type: 'otro', q: 1, base: sellarBase(d.base, 3) }), que).toBe(cotiza(f))
+    expect(cotiza({ type: 'otro', q: 1, base: sellarBase(d.base, tv) }), que).toBe(cotiza(f))
     return true
   }
   it('por metro: el clóset completo de ese largo, al mismo precio', () => {
-    for (const m of [0.5, 1, 1.5, 2.4, 2.75, 3.6, 6]) for (const suave of [false, true]) expect(igual(closetPorMetro(m, cfg, { suave }), { q: m, suave }, `${m} m`)).toBe(true)
+    for (const m of [0.5, 1, 1.5, 2.4, 2.75, 3.6, 6]) for (const suave of [false, true]) expect(igual(closetPorMetro(m, cfg, { suave, tv }), { q: m, suave }, `${m} m`)).toBe(true)
     expect(closetPorMetro(0, cfg)).toHaveProperty('no')
   })
   it('por medidas: mide lo mismo, lleva lo mismo y vale lo mismo', () => {
     const r = azar(5), en = (a: number, b: number) => Math.round(a + r() * (b - a))
     let bien = 0
     for (let i = 0; i < 200; i++) {
-      const med: CutSpec = { ...DEFAULT_SPECS.closet, tv: 3, ...(i && { largo: en(60, 500), alto: en(180, 280), fondo: en(40, 65), puertas: en(0, 8), cajones: en(0, 5), entrepanos: en(0, 7), divisiones: en(0, 4), tubos: en(0, 4), puertaTipo: r() < 0.4 ? 'corrediza' as const : 'abatible' as const, maletero: r() < 0.6, sinFondo: r() < 0.2, costados: en(0, 2) }) }
-      const d = closetPorMedidas(med, cfg, { suave: true }), que = JSON.stringify(med)
+      const med: CutSpec = { ...DEFAULT_SPECS.closet, tv, ...(i && { largo: en(60, 500), alto: en(180, 280), fondo: en(40, 65), puertas: en(0, 8), cajones: en(0, 5), entrepanos: en(0, 7), divisiones: en(0, 4), tubos: en(0, 4), puertaTipo: r() < 0.4 ? 'corrediza' as const : 'abatible' as const, maletero: r() < 0.6, sinFondo: r() < 0.2, costados: en(0, 2) }) }
+      const d = closetPorMedidas(med, cfg, { suave: true, tv }), que = JSON.stringify(med)
       if (igual(d, { med, suave: true, ...(med.sinFondo && { sinFondo: true }) }, que)) bien++
       if (!('no' in d)) expect(medidas(d.base), que).toMatchObject({ W: med.largo * 10, total: med.alto * 10, D: med.fondo * 10 })
     }
@@ -112,12 +112,12 @@ describe('crear el 3D de un clóset cotizado sin piezas', () => {
     expect(closetPorMedidas(DEFAULT_SPECS.librero, cfg)).toHaveProperty('no')
   })
   it('el de por medidas también se edita pieza por pieza', () => {
-    for (const med of [DEFAULT_SPECS.closet, { ...DEFAULT_SPECS.closet, puertas: 4 }]) { const d = closetPorMedidas(med, cfg); if ('no' in d) throw new Error(d.no); revisaCampos(d.base, 'cot_closet') }
+    for (const med of [DEFAULT_SPECS.closet, { ...DEFAULT_SPECS.closet, puertas: 4 }]) { const d = closetPorMedidas({ ...med, tv }, cfg, { tv }); if ('no' in d) throw new Error(d.no); revisaCampos(d.base, 'cot_closet') }
   }, 60_000)
   it('el sencillo sale de sus piezas y vale lo mismo', () => {
     const d = sencilloPorMedidas(DEFAULT_SIMPLE, cfg)
     if ('no' in d) throw new Error(d.no)
     revisa(d.base)
-    expect(cotiza({ type: 'otro', base: sellarBase(d.base, 3) })).toBe(cotiza({ type: SIMPLE_KEY, simple: DEFAULT_SIMPLE }))
+    expect(cotiza({ type: 'otro', base: sellarBase(d.base, tv) })).toBe(cotiza({ type: SIMPLE_KEY, simple: DEFAULT_SIMPLE }))
   })
 })

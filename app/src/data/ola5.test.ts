@@ -127,13 +127,13 @@ describe('«abierto» de una parte o de todo, en clóset y ropero', () => {
   const PARTE = ['abierto de un lado', 'abierto en medio', 'abierto abajo para zapatos', 'la mitad abierto', 'abierto a la mitad', 'con cajonera abierta', 'sin puertas en la zapatera', 'sin puertas de un lado', 'abajo abierto', 'lo de arriba sin puertas', 'abierto del lado derecho', 'abierto por en medio', 'abierto un lado']
   const TODO = ['abierto', 'todo abierto', 'abierto con tubos', 'abierto con nicho para tele', 'abierto de arriba a abajo', 'abierto para la recámara', 'de 2 metros y medio abierto']
   it.each(['cot_closet', 'closet', 'ropero'])('%s', (clave) => {
-    for (const d of PARTE) { const x = pide(clave, [d]); expect([x.precio, x.botones], d).toEqual([15000, ['Sin puertas']]) }
+    for (const d of PARTE) { const x = pide(clave, [d]); expect([x.precio, x.botones], d).toEqual([clave === 'ropero' ? 16800 : 15000, ['Sin puertas']]) }
     for (const d of TODO) {
       const x = pide(clave, [d])
-      expect(x.precio, d).toBeLessThan(11000)
+      expect(x.precio, d).toBeLessThan(clave === 'ropero' ? 12000 : 11000)
       expect(x.botones, d).toEqual(['Con puertas'])
       const c = contestar({ modo: 'puesto', origen: 'asistente', lugares: ['*'], antes: {}, preguntas: x.r.preguntas }, 0, x.r.preguntas[0].botones[0].cambios, {}, x.form, false, biz)!
-      expect(calcQuote(DUENO, types, { ...c.form!, km: 0 }).priceCents, d).toBe(1500000)
+      expect(calcQuote(DUENO, types, { ...c.form!, km: 0 }).priceCents, d).toBe(clave === 'ropero' ? 1680000 : 1500000)
     }
     expect(pide(clave, ['sin puertas']).botones).toEqual([])
   })
@@ -154,7 +154,7 @@ describe('la tira habla solo de lo que hay', () => {
     const e = llega('cot_closet'), dice = (t = e.tira, f = e.form) => linea(tiraDeAhora(t, [], precioDe(f), 'MXN'))!
     expect(dice()).toMatchObject({ nivel: 'info', texto: expect.stringContaining('15,050') })
     const sin = responde(e, 'Sin puertas')
-    expect(dice(sin.tira, sin.form)).toMatchObject({ nivel: 'revisar', texto: expect.stringContaining('10,400') })
+    expect(dice(sin.tira, sin.form)).toMatchObject({ nivel: 'revisar', texto: expect.stringContaining('10,500') })
     const chico = { ...e.form, med: { ...e.form.med!, largo: 180 } }
     expect(dice(e.tira, chico).texto).toContain(new Intl.NumberFormat('es-MX').format(precioDe(chico) / 100))
     const ab = llega('cot_closet', ['abierto por favor']), con = responde(ab, 'Con puertas')

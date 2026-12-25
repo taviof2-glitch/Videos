@@ -9,9 +9,10 @@ import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, 
 import { PRECIO_NUEVO, sellarBase, sellarSpec, sinTv, sinTvSpec, usableSheet } from './carpentry'
 import { createContact, findContactByPhone, getContact, listContacts, updateContact } from './contacts'
 import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, deFabrica, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
-import { alacenaPorMetro, bajoPorMetro, baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, precioRef, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
+import { cualConviene, dosPrecios, type DosPrecios, alacenaPorMetro, bajoPorMetro, baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, precioRef, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
 import { reglaDe, RIEL_DOBLE_J } from './corredizas'
-import { precioCloset, type Closet } from './precioMetro'
+import { closetPorMl, precioCloset, type Closet, type Paredes } from './precioMetro'
+import { conTope } from './altos'
 import { serviceTitle } from './services'
 import { isVanity } from './vanity-sketch'
 import { addDays, dayKey, isValidDayKey } from './dates'
@@ -64,6 +65,9 @@ export type QuoterConfig = {
   cantoML: number
   /** Lo que se cobra por metro: clóset y ropero completos, y cocina con bajos, alacenas y cubierta (0 = por m² y herrajes, como lo demás). */
   closetMl: number
+  /** Lo mismo, con sus paredes de melamina, y con paredes y más trabajo. */
+  closetPar: number
+  closetDif: number
   /** Cajones por metro que lleva el clóset completo. */
   closetCaj: number
   cocinaMl: number
@@ -162,7 +166,7 @@ export const DEFAULT_CONFIG: QuoterConfig = {
   deskHBase: 4, deskHCajon: 1.5, deskFaldon: 35, deskCajonM2: 0.45, deskExtra: 0, deskLista: 0,
   medHBase: 2, medHM2: 1.2, medHPuerta: 0.5, medHModulo: 0.5, medModuloExtra: 0, tuboML: 120, rielML: 350, cantoML: 8,
   m2Precio: 1000, m2Herr: 20, m2Min: 400,
-  closetMl: 6250, closetCaj: 2, cocinaMl: 6750, corrAlto: 50, corrAncho: 50, corrRiel: 5,
+  closetMl: 6250, closetPar: 7000, closetDif: 7500, closetCaj: 2, cocinaMl: 6750, corrAlto: 50, corrAncho: 50, corrRiel: 5,
   esp: 15, hojaL: 2440, hojaA: 1220, sierra: 2, refile: 0, tcD: 6, tcG: 18, pata: 15, sop: 25, tor: 0.6, piston: 180, hPieza: 0.15, hCajon: 0.6, hPuerta: 0.3, hInst: 1.5, holgCajon: 20, tapa: 0.4, clavo: 0.15, deslz: 4, cubPiedra: 2800, cubSolido: 3500, tor30: 0.4, tor17: 0.25, angulo: 1.5, push: 45, pataMadera: 60, rueda: 35, hojaMdf: 750, hojaMadera: 2400, barnizM2: 160, hBarniz: 0.6, tablaPino: 0.16, tablaParota: 0.2, tablaCedro: 0.2, tablaRedonda: 10, may1Q: 15, may1Pct: 5, may2Q: 50, may2Pct: 10, may3Q: 100, may3Pct: 15, ledML: 180, ledFuente: 350, hLed: 0.4, lambrinM2: 650, hLambrin: 1, vidrioM2: 950, espejoM2: 700, golaML: 280, hGola: 0.5, corrOculta: 520, golaLuz: 24, golaC: 26, golaUnero: 20, shakerMarco: 70,
 }
 
@@ -175,7 +179,7 @@ export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
   anticipo: 'Anticipo (%)', km: 'Gasolina por km ($)',
   deskHBase: 'Horas base del escritorio (sin cajones)', deskHCajon: 'Horas por cada cajón (en cualquier mueble)', deskFaldon: 'Alto del faldón trasero (cm)',
   deskCajonM2: 'Melamina por cajón (m²)', deskExtra: 'Material extra por escritorio ($): tornillos, canto, etc.', deskLista: 'Tu precio de lista por escritorio ($, 0 si no tienes)',
-  closetMl: 'Clóset o ropero completo, por metro ($; 0 = cobrar por m²)', closetCaj: 'Cajones por metro que ya incluye ese clóset', cocinaMl: 'Cocina por metro ($): bajos, alacenas y cubierta (0 = cobrar por m²)',
+  closetMl: 'Clóset empotrado completo, por metro ($; 0 = cobrar por m²)', closetPar: 'Clóset con paredes, por metro ($)', closetDif: 'Clóset con paredes y más difícil, por metro ($)', closetCaj: 'Cajones por metro que ya incluye ese clóset', cocinaMl: 'Cocina por metro ($): bajos, alacenas y cubierta (0 = cobrar por m²)',
   corrAlto: 'Corredizas: la hoja mide menos que el alto del hueco (mm)', corrAncho: 'Corredizas: lo que cada hoja pasa de la mitad del ancho (mm)', corrRiel: 'Corredizas: el riel mide menos que el ancho del hueco (mm)',
   medHBase: 'Horas base por mueble (trazar, armar, instalar)', medHM2: 'Horas por cada m² de melamina', medHPuerta: 'Horas por cada puerta',
   medHModulo: 'Cocina: horas por cada módulo (armar y unir)', medModuloExtra: 'Cocina: material extra por módulo ($): patas, tornillos, uniones',
@@ -192,7 +196,7 @@ export const CONFIG_LABELS: Record<keyof QuoterConfig, string> = {
 export const ACC_COST_KEYS = [...(Object.keys(ACC_PRECIOS) as AccPrecio[]), 'hAcc'] as const satisfies readonly (keyof QuoterConfig)[]
 
 /** Los costos de los muebles que se cotizan por medidas. */
-export const MEASURED_COST_KEYS = ['closetMl', 'closetCaj', 'cocinaMl', 'corrAlto', 'corrAncho', 'corrRiel', 'medHBase', 'medHM2', 'medHPuerta', 'medHModulo', 'medModuloExtra', 'tuboML', 'rielML', 'cantoML'] as const satisfies readonly (keyof QuoterConfig)[]
+export const MEASURED_COST_KEYS = ['closetMl', 'closetPar', 'closetDif', 'closetCaj', 'cocinaMl', 'corrAlto', 'corrAncho', 'corrRiel', 'medHBase', 'medHM2', 'medHPuerta', 'medHModulo', 'medModuloExtra', 'tuboML', 'rielML', 'cantoML'] as const satisfies readonly (keyof QuoterConfig)[]
 
 /** Los costos de la pestaña Bases (despiece en milímetros). */
 export const BASE_COST_KEYS = ['m2Precio', 'm2Herr', 'm2Min', 'esp', 'hojaL', 'hojaA', 'sierra', 'refile', 'tcD', 'tcG', 'pata', 'sop', 'tor', 'piston', 'hPieza', 'hCajon', 'hPuerta', 'hInst', 'holgCajon', 'tapa', 'clavo', 'deslz', 'cubPiedra', 'cubSolido', 'tor30', 'tor17', 'angulo', 'push', 'pataMadera', 'rueda', 'hojaMdf', 'hojaMadera', 'barnizM2', 'hBarniz', 'ledML', 'ledFuente', 'hLed', 'lambrinM2', 'hLambrin', 'vidrioM2', 'espejoM2', 'golaML', 'hGola', 'corrOculta', 'golaLuz', 'golaC', 'golaUnero', 'shakerMarco'] as const satisfies readonly (keyof QuoterConfig)[]
@@ -434,7 +438,7 @@ export const DEFAULT_RECEPTION: ReceptionSpec = { largo: 240, alto: 110, fondo: 
 export const LED_LABEL = ['Sin luz', 'Abajo del frente', 'Abajo del frente y bajo la cubierta alta']
 
 /** El mueble de Bases que corresponde (mm), con «cuántos iguales» = la cantidad. */
-export function receptionState(r: ReceptionSpec, cfg: QuoterConfig, q = 1, suave = true, tv?: 2 | 3): import('./bases').BaseState {
+export function receptionState(r: ReceptionSpec, cfg: QuoterConfig, q = 1, suave = true, tv?: 2 | 3 | 4): import('./bases').BaseState {
   const t = templateOf('recepcion')
   const s: BaseState = {
     key: 'recepcion',
@@ -549,7 +553,7 @@ export function medSummary(s: CutSpec): string {
     if (s.cajones > 0) parts.push(plural(s.cajones, 'cajón', 'cajones') + each)
     if (s.entrepanos > 0) parts.push(plural(s.entrepanos, 'entrepaño', 'entrepaños') + each)
     if ((s.tubos ?? 0) > 0) parts.push(plural(s.tubos!, 'tubo', 'tubos'))
-    parts.push(hasMaletero(s) ? 'con maletero' : 'sin maletero')
+    parts.push(hasMaletero(s) ? s.aparte && conTope(s.tv) ? 'maletero aparte con sus puertas' : 'con maletero' : 'sin maletero')
     parts.push(outerSides(s) === 0 ? 'empotrado' : plural(outerSides(s), 'costado exterior', 'costados exteriores'))
     return parts.join(', ')
   }
@@ -617,8 +621,10 @@ const unitCost = (t: JobType, cfg: QuoterConfig, o: { suave?: boolean; sinFondo?
  * El mueble de fábrica sale igual por medidas que por metro, y otras medidas u opciones se mueven en proporción a su costo.
  */
 export function anchoredJob(spec: CutSpec, cfg: QuoterConfig, base: JobType | undefined, o: { suave?: boolean; sinFondo?: boolean; conBajos?: true } = {}): JobType {
+  // Un clóset que él quiso cobrar por material: sus m² con su ganancia, sin la lista por metro.
+  if (spec.kind === 'closet' && spec.cobro === 'material' && conTope(spec.tv)) return porMaterial(spec, cfg, base)
   const t = measuredJob(spec, cfg, base)
-  const nuevo = spec.tv === 3 ? precioMedidas(spec, cfg, o) : undefined
+  const nuevo = (spec.tv ?? 0) >= 3 ? precioMedidas(spec, cfg, o) : undefined
   // Ya se cobra con el precio por metro de «Mis costos»: el de la lista de antes no viene al caso.
   if (nuevo != null) return { ...t, precio: nuevo, lista: 0 }
   if (t.precio != null || !base?.lista || base.u !== 'metros lineales') return t
@@ -629,10 +635,29 @@ export function anchoredJob(spec: CutSpec, cfg: QuoterConfig, base: JobType | un
   return { ...t, precio: unitCost(t, cfg, o) * k * (1 + cfg.margen / 100) }
 }
 
+export type DosDeForm = DosPrecios & { /** Cotizado solo por metro: lo de material es un aproximado y para cobrarlo así se piden sus medidas. */ aprox?: true }
+/** El clóset de pantalla cobrado de las dos formas, para enseñárselas al dueño; nada si no es un clóset. */
+export function dosPreciosDe(f: QuoterForm, cfg: QuoterConfig): DosDeForm | undefined {
+  if (f.type === 'otro') return f.base && dosPrecios(f.base, cfg)
+  if (f.type !== 'closet' || !conTope(f.tv) || !(closetPorMl(cfg) > 0)) return undefined
+  const o = { suave: f.suave, sinFondo: f.sinFondo }
+  const de = (s: CutSpec, va: 'metro' | 'material'): DosPrecios | undefined => {
+    const metro = precioMedidas(s, cfg, o), material = porMaterial(s, cfg).precio, paredes = closetDeMedidas(s).paredes ?? 0
+    return metro && material ? { metro: a50(metro), material: a50(material), va, mejor: cualConviene(metro, material), paredes } : undefined
+  }
+  if (f.med) return de({ ...f.med, tv: f.tv, ...(f.sinFondo && { sinFondo: true }) }, f.med.cobro ?? 'metro')
+  // Solo se saben sus metros: el clóset completo de ese largo, de 2.40 de alto.
+  const largo = Math.round(f.q * 1000) / 10, torres = Math.max(1, Math.round(largo / 120))
+  if (!(largo >= 40)) return undefined
+  const x = de({ ...DEFAULT_SPECS.closet, tv: f.tv, largo, alto: 240, divisiones: torres - 1, puertas: Math.max(1, Math.round(largo / 60)), cajones: Math.max(1, Math.round((cfg.closetCaj * largo) / 100 / torres)), costados: f.paredes ? 2 : 0, ...(f.paredes === 2 && { dificil: true }), ...(f.sinFondo && { sinFondo: true }) }, 'metro')
+  const metro = a50(closetPorMl(cfg, f.paredes ?? 0) * f.q)
+  return x && { ...x, metro, mejor: cualConviene(metro, x.material), aprox: true }
+}
+const porMaterial = (spec: CutSpec, cfg: QuoterConfig, base?: JobType): JobType => measuredJob(spec, cfg, base && { ...base, lista: 0 })
 /** Un closet por medidas como lo ve la cuenta por metro (en el despiece, cajones y entrepaños van por torre). */
 export function closetDeMedidas(s: CutSpec): Closet {
   const { n } = closetLayout(s)
-  return { ancho: s.largo * 10, alto: s.alto * 10, fondo: s.fondo * 10, puertas: Math.max(0, Math.round(s.puertas || 0)), corrediza: s.puertaTipo === 'corrediza', cajones: n * Math.max(0, Math.round(s.cajones || 0)), repisas: n * Math.max(0, Math.round(s.entrepanos || 0)), tubos: s.tubos ?? 0, sinFondo: s.sinFondo }
+  return { ancho: s.largo * 10, alto: s.alto * 10, fondo: s.fondo * 10, puertas: Math.max(0, Math.round(s.puertas || 0)), corrediza: s.puertaTipo === 'corrediza', cajones: n * Math.max(0, Math.round(s.cajones || 0)), repisas: n * Math.max(0, Math.round(s.entrepanos || 0)), tubos: s.tubos ?? 0, sinFondo: s.sinFondo, ...(conTope(s.tv) && { paredes: outerSides(s) ? (s.dificil ? 2 : 1) : 0 }) }
 }
 
 const a50 = (x: number) => Math.ceil(x / 50 - 1e-9) * 50
@@ -663,7 +688,7 @@ function precioMedidas(spec: CutSpec, cfg: QuoterConfig, o: { suave?: boolean; s
 }
 
 /** El trabajo que se cotiza: uno de la lista (por metro o por medidas) o el escritorio a la medida. */
-export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple' | 'tapiz' | 'tarima' | 'anuncio'> & Partial<Pick<QuoterForm, 'q' | 'suave' | 'sinFondo' | 'tv' | 'conBajos'>>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
+export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type' | 'desk' | 'med' | 'simple' | 'tapiz' | 'tarima' | 'anuncio'> & Partial<Pick<QuoterForm, 'q' | 'suave' | 'sinFondo' | 'tv' | 'conBajos' | 'paredes'>>, cfg: QuoterConfig = DEFAULT_CONFIG): JobType | undefined {
   if (f.type === RECEPTION_KEY && !types[RECEPTION_KEY]) return { n: 'Barra de recepción', u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === TAPIZ_KEY && !types[TAPIZ_KEY]) return { n: tapizName(f.tapiz ?? DEFAULT_TAPIZ), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
   if (f.type === ANUNCIO_KEY && !types[ANUNCIO_KEY]) return { n: anuncioName(f.anuncio ?? DEFAULT_ANUNCIO), u: 'piezas', h: 0, f: 0, b: 0, c: 0, j: 0, m: 0, hr: 0, fr: 0, cub: 0, lista: 0, pint: 1 }
@@ -675,14 +700,14 @@ export function jobOf(types: Record<string, JobType>, f: Pick<QuoterForm, 'type'
   if (f.type === DESK_KEY && !types[DESK_KEY]) return deskJob(f.desk ?? DEFAULT_DESK, cfg)
   if (f.type === SIMPLE_KEY && !types[SIMPLE_KEY]) return simpleJob(f.simple ?? DEFAULT_SIMPLE, cfg)
   if (isMeasured(types, f)) return anchoredJob(f.med!, cfg, types[f.type], f)
-  const metro = f.tv === 3 ? precioPorMetro(f.type, cfg, f.conBajos ? undefined : f.q) : undefined
+  const metro = (f.tv ?? 0) >= 3 ? precioPorMetro(f.type, cfg, f.conBajos ? undefined : f.q, conTope(f.tv) ? f.paredes : undefined) : undefined
   if (metro != null && types[f.type]?.u === 'metros lineales') return { ...types[f.type], precio: metro, lista: 0 }
   return perMetre(types, f.type, cfg) ?? types[f.type]
 }
 
 /** «Por metro» de lo nuevo: clóset completo, muebles de abajo de cocina (la cubierta se suma aparte) y alacenas. `metros`: los de una alacena suelta, que vale su despiece. */
-function precioPorMetro(key: string, cfg: QuoterConfig, metros?: number): number | undefined {
-  if (key === 'closet') return cfg.closetMl > 0 ? cfg.closetMl : undefined
+function precioPorMetro(key: string, cfg: QuoterConfig, metros?: number, paredes?: Paredes): number | undefined {
+  if (key === 'closet') return closetPorMl(cfg, paredes) || undefined
   if (!(cfg.cocinaMl > 0)) return undefined
   return key === 'cocina_inf' ? bajoPorMetro(cfg) : key !== 'cocina_sup' ? undefined : metros && metros > 0 ? alacenaSuelta(cfg, { ...DEFAULT_SPECS.alacena, largo: Math.round(metros * 1000) / 10 }) / metros : alacenaPorMetro(cfg)
 }
@@ -710,9 +735,11 @@ export type QuoterForm = {
   /** El mueble no lleva fondo trasero. */
   sinFondo?: boolean
   /** 2 = piezas corregidas (`sellar`, en carpentry.ts); 3 = mueble nuevo, además con el precio por metro (`nuevo`). Sin esto, lo de siempre. */
-  tv?: 2 | 3
+  tv?: 2 | 3 | 4
   /** Alacenas de una cocina que lleva sus bajos (paquete, casa, proyecto): por metro, para que la cocina completa valga su precio. Suelta, vale su despiece. */
   conBajos?: true
+  /** Clóset por metro: con sus paredes (1), o con paredes y más trabajo (2). Sin esto, empotrado. */
+  paredes?: 1 | 2
   /** Material elegido (nombre en la lista de materiales). */
   mat?: string
   /** Tabla de picar (cm). */
@@ -1076,7 +1103,7 @@ const KIND_TYPE: Record<string, string> = { bajo: 'cocina_inf', alacena: 'cocina
 export type ProjectExtra = { spec: CutSpec; name: string; summary: string; result: QuoterResult }
 
 /** Lo que decide el precio de un mueble del proyecto: sus medidas y las opciones del principal que también lleva. */
-const huellaDe = (s: CutSpec, f: Pick<QuoterForm, 'type' | 'suave' | 'pint' | 'cub' | 'mat' | 'sinFondo'>): string => stableKey([s.kind, s.largo, s.alto, s.fondo, s.puertas, drawerModules(s) || !isKitchen(s.kind) ? s.cajones : 0, s.entrepanos, s.divisiones, modules(s), drawerModules(s), s.puertaTipo ?? 'abatible', s.tubos ?? 0, hasMaletero(s), outerSides(s), s.retorno ?? 0, f.type === 'cocina_inf', !!f.suave, !!f.pint, !!f.cub, f.mat ?? '', !!f.sinFondo])
+const huellaDe = (s: CutSpec, f: Pick<QuoterForm, 'type' | 'suave' | 'pint' | 'cub' | 'mat' | 'sinFondo'>): string => stableKey([s.kind, s.largo, s.alto, s.fondo, s.puertas, drawerModules(s) || !isKitchen(s.kind) ? s.cajones : 0, s.entrepanos, s.divisiones, modules(s), drawerModules(s), s.puertaTipo ?? 'abatible', s.tubos ?? 0, hasMaletero(s), outerSides(s), ...(s.aparte || s.dificil || s.cobro ? [!!s.aparte, !!s.dificil, s.cobro ?? ''] : []), s.retorno ?? 0, f.type === 'cocina_inf', !!f.suave, !!f.pint, !!f.cub, f.mat ?? '', !!f.sinFondo])
 /** El mueble del proyecto con lo que ya se cobró por él: se respeta mientras no se le cambie nada. */
 const conCobrado = (s: CutSpec, f: QuoterForm, cents: number): CutSpec => ({ ...s, cobrado: { cents, de: huellaDe(s, f) } })
 /** Al regresar del despiece los muebles vuelven sin su precio cobrado: se le devuelve al que sigue igual. */
@@ -1585,7 +1612,7 @@ function armar(business: Pick<Business, 'quoter' | 'timezone'>, f0: QuoterForm, 
   const lines = x.lines ?? []
   const price = r.priceCents + extras.reduce((a, e) => a + e.result.priceCents, 0) + lines.reduce((a, l) => a + l.priceCents, 0)
   const total = Math.round(price * (1 + taxRate / 100))
-  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, ...(!(f.km > 0) && x.kmAntes !== undefined && { kmAntes: x.kmAntes }), xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.tv && { tv: f.tv }), ...(f.base && { base: f.base }), ...(f.partido && { partido: f.partido }), ...(std ? { std: { mat: std.material, hrs: std.hours } } : f.serv && x.propio && { std: x.propio }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...moreOf(f, x.cutPrefs?.more)], x.cutPrefs?.girar ?? true) }), ...(x.sheetPlan && { sheetPlan: x.sheetPlan }), ...(!x.juntas && { vetaAparte: true }) }
+  const snapshot: QuoterSnapshot = { ...(r !== r0 && { mine: { cents: r.priceCents, sugCents: r0.priceCents, ...(x.myExtras?.length && { extras: x.myExtras }) } }), type: f.type, q: f.q, suave: f.suave, pint: f.pint, cub: f.cub, km: f.km, ...(!(f.km > 0) && x.kmAntes !== undefined && { kmAntes: x.kmAntes }), xmat: f.xmat, xhrs: f.xhrs, desc: x.description.trim(), delivery: x.delivery.trim(), ...auto, iva: x.iva, costCents: r.costCents + extras.reduce((a, e) => a + e.result.costCents, 0) + lines.reduce((a, l) => a + l.costCents, 0), ...(lines.length && { lines }), ...(f.mat && { mat: f.mat }), ...(f.sinFondo && { sinFondo: true }), ...(f.paredes && { paredes: f.paredes }), ...(f.tv && { tv: f.tv }), ...(f.base && { base: f.base }), ...(f.partido && { partido: f.partido }), ...(std ? { std: { mat: std.material, hrs: std.hours } } : f.serv && x.propio && { std: x.propio }), ...(f.serv && { serv: f.serv }), ...(f.parts?.length && { parts: f.parts }), ...(x.sumMore === false && { sumMore: false }), ...(f.type === DESK_KEY && f.desk && { desk: f.desk }), ...(f.type === DOOR_KEY && f.door && { door: f.door }), ...(f.type === BOARD_KEY && f.board && { board: f.board }), ...(f.type === TABLAS_KEY && f.tablas && { tablas: f.tablas }), ...(f.type === RECEPTION_KEY && f.recep && { recep: f.recep }), ...(f.type === PICNIC_KEY && f.picnic && { picnic: f.picnic }), ...(f.type === NIDO_KEY && f.nido && { nido: f.nido }), ...(f.type === TAPIZ_KEY && f.tapiz && { tapiz: f.tapiz }), ...(f.type === TARIMA_KEY && f.tarima && { tarima: f.tarima }), ...(f.type === ANUNCIO_KEY && f.anuncio && { anuncio: f.anuncio }), ...(f.type === SIMPLE_KEY && f.simple && { simple: f.simple }), ...(isMeasured(types, f) && { med: f.med }), ...((cutSpec || (f.type === SIMPLE_KEY && f.simple) || isVanity(f.base?.key)) && x.sketch && { sketch: true }), ...(cutSpec && { cut: buildCut([cutSpec, ...moreOf(f, x.cutPrefs?.more)], x.cutPrefs?.girar ?? true) }), ...(x.sheetPlan && { sheetPlan: x.sheetPlan }), ...(!x.juntas && { vetaAparte: true }) }
   // Un mueble de Bases se llama como el mueble (Buró, Cómoda…), no «Otro a la medida».
   // El artículo lleva las mismas medidas y opciones que el mensaje (sale de la misma función).
   const sum = jobSummary(types, f).replace(/^medidas /, '')

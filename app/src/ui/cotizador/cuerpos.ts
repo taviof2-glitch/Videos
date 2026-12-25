@@ -75,7 +75,7 @@ export function enDosCuerpos(form: QuoterForm, x: NoCabe, business: Business): E
 export function precioEnDos(x: EnDos, nombre: string, business: Business): { form: QuoterForm; linea?: QLine } | undefined {
   const { cfg, types, mats, over } = quoterSettings(business)
   if (!x.arriba) return { form: { ...x.abajo, partido: { ...x.partido, menosCents: 0 } } }
-  const suelto = (f: QuoterForm) => calcQuote(cfg, types, { ...f, km: 0 }, mats, over).priceCents, par = crypto.randomUUID(), caja = sellar(x.arriba, 3), a = suelto(x.abajo), b = suelto(caja)
+  const suelto = (f: QuoterForm) => calcQuote(cfg, types, { ...f, km: 0 }, mats, over).priceCents, par = crypto.randomUUID(), caja = sellar(x.arriba, 4), a = suelto(x.abajo), b = suelto(caja)
   const g = deAcuerdo({ ...x.abajo, partido: { ...x.partido, menosCents: 0, par, cuerpo: 'abajo', parte: b / Math.max(1, a + b) } }, { ...caja, partido: { clave: clavePartido(caja), veces: 1, suma: {}, menosCents: 0, par, cuerpo: 'arriba', nombre: `${nombre}: cuerpo de arriba` } }, 'abajo', { mat: 0, hrs: 0 }, business)
   return g && { form: g.abajo, linea: conId(lineOf(cfg, types, g.arriba, mats, over)) }
 }

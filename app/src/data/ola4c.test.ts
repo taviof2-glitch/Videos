@@ -113,7 +113,7 @@ describe('«abierto» en el clóset', () => {
     expect(pide(['sin puertas'], [], 'ropero').r.entendi).toMatch(/sin puertas(?! abatibles)/)
   })
   it('la nota del pedido en línea se lee igual', () => {
-    expect(pide([], datosDeNota('lo quiero abierto, sin puertas')).precio).toBe(10350)
+    expect(pide([], datosDeNota('lo quiero abierto, sin puertas')).precio).toBe(10450)
     expect(pide([], datosDeNota('Con 2 puertas por favor')).med.puertas).toBe(2)
     expect(pide([], datosDeNota('con dos puertas y sin cajones')).med).toMatchObject({ puertas: 2, cajones: 0 })
     expect(datosDeNota('es para el cuarto de 2.40, urge')).toEqual([])

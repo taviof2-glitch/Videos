@@ -158,7 +158,7 @@ export function formDeIntent(i: PhotoIntent, business: Business): EntradaItem {
         const v = i.state.values
         return nueva(RECEPTION_KEY, { recep: { largo: (v.ancho || 2400) / 10, alto: (v.alto || 1100) / 10, fondo: (v.fondo || 600) / 10, retorno: (v.retorno || 0) / 10, cajoneras: v.cajoneras ?? 1, cajones: v.cajones || 3, led: v.led ?? 1, lambrin: v.lambrin !== 0 } })
       }
-      return { kind: 'form', label: i.label, form: nuevo(formDeBase(sellarBase(i.state, 3), business)) }
+      return { kind: 'form', label: i.label, form: nuevo(formDeBase(sellarBase(i.state, 4), business)) }
     }
   }
 }

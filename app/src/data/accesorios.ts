@@ -74,6 +74,7 @@ const pza = (precio: AccPrecio, por: 'uno' | 'n' = 'uno'): Compra => ({ precio, 
 const de = (min: number, max: number): Medida => ({ min, max })
 
 export const CATALOGO: CatItem[] = [
+  a('caja', 'mueble', ['general', 'closet', 'cocina'], 'Caja', 'A un lado o arriba'),
   a('pared_v', 'lugar', ['general'], 'Pared vertical', 'Divide a lo ancho'), a('pared_h', 'lugar', ['general'], 'Pared horizontal', 'Repisa fija que divide'),
   a('repisa', 'lugar', ['general'], 'Repisa', 'Se puede mover'), a('repisa_vidrio', 'lugar', ['general'], 'Repisa de vidrio', 'Vidrio de 6 mm'),
   a('cajon', 'lugar', ['general', 'closet', 'cocina'], 'Cajón', 'Con su corredera'), a('cajones', 'lugar', ['general', 'closet', 'cocina'], '3 cajones', 'Llenan el espacio'),
@@ -184,3 +185,10 @@ const sinMm = (n: string) => n.replace(/ de \d+ mm$/, '')
 export const esJala = (name: string): boolean => JALADERAS.some((j) => sinMm(nombreJala({ k: j.id })) === sinMm(name))
 /** Lo que hay que saber al armarlo, por su nombre en la lista. */
 export const notaDe = (name: string): string | undefined => CATALOGO.find((c): c is AccItem => c.tipo === 'acc' && nombreCompra(c) === name)?.nota ?? JALADERAS.find((j) => j.precio && sinMm(nombreJala({ k: j.id })) === sinMm(name))?.nota
+
+/** Lo menos que tiene que medir un mueble de fregadero para que la tarja alcance (mm); nada si alcanza. */
+export function avisoTarja(ancho: number, fondo: number, esp = 15): string | undefined {
+  const t = accDe('tarja')!.abajo!, pide = Math.ceil(t.w + 2 * esp), cm = (mm: number) => Math.round(mm) / 10
+  const mal = [fondo < t.fondo && `de fondo mide ${cm(fondo)} cm y necesita ${cm(t.fondo)}`, ancho < pide && `de ancho mide ${cm(ancho)} cm y necesita ${cm(pide)}`].filter(Boolean)
+  return mal.length ? `La tarja no alcanza en este mueble: ${mal.join('; ')}. Hazlo más grande o pon la tarja en otro mueble.` : undefined
+}

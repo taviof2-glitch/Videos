@@ -35,10 +35,12 @@ export type Para3D = { form: QuoterForm; avisos: string[]; /** Lo que vale hoy a
 export const sinPiezas = (form: QuoterForm): boolean => !form.base && !form.serv && !form.parts?.length && !!(form.med || form.simple || form.desk || form.nido || (form.type === RECEPTION_KEY && form.recep) || form.type in MEASURED_KIND)
 const nuevo = (por: 'medidas' | 'metro') => `Se cotizó por ${por}, así que este 3D se armó nuevo con sus mismas medidas. Revisa dónde quedó cada cosa antes de cortar.`
 
+/** Lo ya guardado con el precio por metro de antes conserva sus reglas: abrir su 3D no le mueve el precio. */
+const tvDe3D = (form: QuoterForm): 3 | 4 => (form.tv === 3 ? 3 : 4)
 function arma(form: QuoterForm, cut: CutSpec | undefined, business: Business, prefs?: { grosor: number; girar: boolean }): Creado3D {
   const { cfg, types } = quoterSettings(business), suave = form.suave
   if (form.type === SIMPLE_KEY && form.simple) return sencilloPorMedidas(form.simple, cfg)
-  if (form.type === 'closet') return form.med && cut ? closetPorMedidas(cut, cfg, { suave }) : closetPorMetro(form.q, cfg, { suave, sinFondo: form.sinFondo })
+  if (form.type === 'closet') return form.med && cut ? closetPorMedidas(cut, cfg, { suave, tv: tvDe3D(form) }) : closetPorMetro(form.q, cfg, { suave, tv: tvDe3D(form), sinFondo: form.sinFondo, paredes: form.paredes })
   // La barra de recepción ya sale con sus piezas: se pasa tal cual.
   if (form.type === RECEPTION_KEY && form.recep) { const d = toDesign(receptionState(form.recep, cfg, form.q, suave), cfg); return 'no' in d ? d : { base: d.base, avisos: d.perdidas } }
   const suelto = form.type === DESK_KEY && form.desk ? { a: escritorioMedido(form.desk, cfg.esp), key: 'cot_escritorio', nombre: 'Escritorio' } : form.type === NIDO_KEY && form.nido ? { a: baseCamaMedida(form.nido, cfg.esp), key: 'cot_base_nido', nombre: 'Base de cama' } : undefined
@@ -51,9 +53,9 @@ function arma(form: QuoterForm, cut: CutSpec | undefined, business: Business, pr
   const kind = MEASURED_KIND[form.type], esp = Math.max(form.med?.grosor || cfg.esp, prefs?.grosor ?? 0)
   if (!kind) return { no: 'Está cotizado por medidas; ese todavía no se edita en 3D.' }
   if (!form.med && !(form.q >= 0.3)) return { no: 'Para armar su 3D dile primero cuántos metros mide (de 30 cm en adelante).' }
-  const s: CutSpec = { ...(form.med ? cut ?? form.med : { ...DEFAULT_SPECS[kind], largo: Math.round(form.q * 1000) / 10 }), kind, tv: 3 }
+  const s: CutSpec = { ...(form.med ? cut ?? form.med : { ...DEFAULT_SPECS[kind], largo: Math.round(form.q * 1000) / 10 }), kind, tv: tvDe3D(form) }
   const cub = form.cub && (types[form.type]?.cub ?? (kind === 'bajo' ? 1 : 0)) > 0 ? { mat: 'post' as const, esp: CUBIERTA_ESP.post, vuelo: { f: 20, i: 0, d: 0 } } : undefined
-  const a = muebleMedido(s, esp, { cubierta: cub, sinFondo: form.sinFondo }), base = armaDiseno(a, { key: `cot_${kind}`, nombre: types[form.type]?.n ?? KIND_LABEL[kind], values: { ancho: a.mide!.ancho }, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave, esp, ...((form.sinFondo || s.sinFondo) && { fondo: 'ninguno' as const }) }, mide: a.mide! })
+  const a = muebleMedido(s, esp, { cubierta: cub, sinFondo: form.sinFondo }), base = armaDiseno(a, { key: `cot_${kind}`, nombre: types[form.type]?.n ?? KIND_LABEL[kind], values: { ancho: a.mide!.ancho }, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave, esp, ...((form.sinFondo || s.sinFondo) && { fondo: 'ninguno' as const }), tv: tvDe3D(form) }, mide: a.mide! })
   const L = acomodoDe(base, cfg), mal = [...new Set([...L.faltas.map((f) => f.texto), ...Object.values(fieldIssues(base, {}, cfg)).filter((i) => i.level === 'error').map((i) => i.text)])]
   if (!L.ok || mal.length) return { no: `Con estas medidas no se puede armar pieza por pieza. ${mal.join(' ')}`.trim() }
   const van = (re: RegExp) => cutList(s).filter((p) => re.test(p.name)).reduce((n, p) => n + p.qty, 0), puertas = van(/^Puerta/), cajones = van(/^Frente de cajón/), repisas = van(/^Repisa|^Entrepaño/), divisiones = van(/^División/), cuantas = (...partes: string[]) => L.boxes.filter((b) => partes.includes(b.ref?.part ?? '')).length, tiene = cuantas('repisa', 'repisa_fija'), parte = cuantas('division')
@@ -67,7 +69,7 @@ export function crear3D(form: QuoterForm, cut: CutSpec | undefined, business: Bu
   const d = arma(form, cut, business, prefs)
   if ('no' in d) return d
   const { cfg, types, mats, over } = quoterSettings(business), iguales = !form.med && form.type in MEASURED_KIND ? 1 : Math.max(1, Math.round(form.q))
-  const base = sellarBase({ ...d.base, opts: { ...d.base.opts, iguales } }, 3), x = conLoMismo(form, { ...DEFAULT_FORM, type: 'otro', q: 1, tv: 3, base }, business, prefs)
+  const tv = tvDe3D(form), base = sellarBase({ ...d.base, opts: { ...d.base.opts, iguales } }, tv), x = conLoMismo(form, { ...DEFAULT_FORM, type: 'otro', q: 1, tv, base }, business, prefs)
   const cents = (f: QuoterForm) => calcQuote(cfg, types, f, mats, over).priceCents
   return { form: x.form, avisos: [...d.avisos, ...(x.falta.length ? [`No lleva: ${x.falta.join(', ')}.`] : [])], antesCents: cents(form), ahoraCents: cents(x.form) }
 }

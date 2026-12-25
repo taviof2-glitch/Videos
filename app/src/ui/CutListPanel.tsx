@@ -47,12 +47,14 @@ export default function CutListPanel({ business, initial, initialMore, initialGi
   const [msg, setMsg] = useState('')
 
   const g = num(grosor) || 15
-  const specs = useMemo(() => items.map((it) => toSpec(it, g)), [items, g])
+  const specs = useMemo(() => items.map((it) => toSpec(it, g)), [items, g]), tv = initial?.tv
+  // Las piezas se enseñan con las mismas reglas con que se cotizó.
+  const verlos = useMemo(() => (tv ? specs.map((s) => ({ ...s, tv })) : specs), [specs, tv])
   useEffect(() => onSpecs?.(specs, girar), [specs, girar]) // eslint-disable-line react-hooks/exhaustive-deps
   const labels = furnitureLabels(specs)
   const cur = items[Math.min(sel, items.length - 1)]
   const idx = items.indexOf(cur)
-  const hasPieces = projectPieces(specs).length > 0
+  const hasPieces = projectPieces(verlos).length > 0
   const patch = (fn: (it: Item) => Item) => { setItems(items.map((it, i) => (i === idx ? fn(it) : it))); setMsg('') }
 
   return (
@@ -71,8 +73,8 @@ export default function CutListPanel({ business, initial, initialMore, initialGi
             {(Object.keys(KIND_LABEL) as FurnitureKind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
           </select>
         </label>
-        <MedFields kind={cur.kind} form={cur.f} onChange={(f) => patch((it) => ({ ...it, f }))} />
-        <Sketch spec={specs[idx]} />
+        <MedFields kind={cur.kind} tv={tv ?? 0} form={cur.f} onChange={(f) => patch((it) => ({ ...it, f }))} />
+        <Sketch spec={verlos[idx]} />
         {items.length > 1 && (
           <button type="button" className="btn danger-text" onClick={() => { setItems(items.filter((_, i) => i !== idx)); setSel(Math.max(0, idx - 1)); setMsg('') }}>Quitar este mueble del proyecto</button>
         )}
@@ -85,7 +87,7 @@ export default function CutListPanel({ business, initial, initialMore, initialGi
         <label className="check"><input type="checkbox" checked={!girar} onChange={(e) => { setGirar(!e.target.checked); setMsg('') }} /><span>Respetar la veta (no girar piezas)</span></label>
       </section>
 
-      <CutListResults business={business} specs={specs} girar={girar} quote={quote} />
+      <CutListResults business={business} specs={verlos} girar={girar} quote={quote} />
       {onSave && hasPieces && (
         <button type="button" className="btn primary" onClick={() => void onSave(specs, girar).then(() => setMsg(`Despiece guardado en la cotización${specs.length > 1 ? ` (${specs.length} muebles)` : ''}.`), (e) => setMsg(e instanceof Error ? e.message : 'No se pudo guardar'))}>Guardar despiece en la cotización</button>
       )}

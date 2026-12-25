@@ -18,6 +18,8 @@ const ROLES: [RegExp, string, string][] = [
   [/^(Hoja corrediza|Puerta corrediza)/i, 'Frente del mueble, corre en el riel', 'Rodajas arriba y guías abajo; una hoja pasa por delante de la otra.'],
   [/^Puerta abatible hacia arriba/i, 'Frente del mueble, abre hacia arriba', 'Bisagras en el canto de arriba y un pistón por lado.'],
   [/^Frente abatible/i, 'Frente del mueble, gira por abajo', 'Lleva su canasta atornillada por dentro y el herraje de giro abajo.'],
+  [/^Fijo de arriba/i, 'Al frente, arriba de las puertas', 'Va atornillado desde adentro: no abre. Deja 3 mm de luz con la puerta de abajo; si va en partes, la unión cae sobre un lateral o una división.'],
+  [/^Puerta de maletero/i, 'Frente del maletero, arriba de las otras puertas', 'Cazoletas del lado que cuelga; 3 mm de luz con la puerta de abajo.'],
   [/^Puerta/i, 'Frente del mueble, colgada de un lateral o división', 'Cazoletas del lado que cuelga y jaladera del lado contrario; 3 mm de luz pareja.'],
   [/^Marco shaker/i, 'Pegado sobre la puerta o la tapa', 'Largueros a todo el alto y travesaños entre ellos; se pega, se resana y se pinta.'],
   [/^Marco de (lado|arriba)/i, 'Marco del clóset empotrado, de canto y pegado al muro', 'Canto al frente. Va con taquete y tornillo, a plomo; ahí se cuelgan las puertas.'],

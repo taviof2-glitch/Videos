@@ -1,6 +1,7 @@
 // Para las pruebas de cada familia: arma un mueble, lo pasa al 3D y revisa que caja, despiece y precio salgan de lo mismo.
 import { expect } from 'vitest'
 import { acomodoDe, buildBase, defaultOpts, defaultValues, medidas, templateOf, type BaseState, type BPiece } from '../bases'
+import { aLaHoja, conTope } from '../altos'
 import { DESIGN_KEY, type Box, type Design, type DNode } from '../design'
 import { cambiaCampo, piezaDe } from '../designEdit'
 import { DEFAULT_CONFIG as cfg } from '../quoter'
@@ -52,7 +53,9 @@ export function revisa(s: BaseState, que = '') {
   const lado = alto('lateral')[0], base = alto('base')[0], techo = alto('techo')[0] ?? alto('amarre').find((b) => (b.ref!.i ?? 0) > 0)
   suma(s.design!.root, W - 2 * e, (techo?.y ?? lado.y + lado.h) - (base ? base.y + e : lado.y))
   // El cotizador, el despiece y el 3D salen de lo mismo.
-  expect(buildBase({ ...s, opts: { ...s.opts, corredera: 'tele', frente: 'liso' } }, cfg).pieces.reduce((a, p) => a + p.q, 0), que).toBe(L.pieces.reduce((a, p) => a + p.q, 0) * (s.opts.iguales || 1))
+  // Lo que no cabe en la hoja sale en partes: se cuenta igual de los dos lados.
+  const suman = (ps: BPiece[]) => ps.reduce((a, p) => a + p.q, 0), hechas = suman(buildBase({ ...s, opts: { ...s.opts, corredera: 'tele', frente: 'liso' } }, cfg).pieces), veces = s.opts.iguales || 1
+  expect(conTope(s.opts.tv) ? [suman(L.pieces) * veces, suman(aLaHoja(L.pieces).pieces) * veces] : [suman(L.pieces) * veces], que).toContain(hechas)
   return L
 }
 
@@ -69,7 +72,11 @@ export function revisaCampos(s: BaseState, nombre = s.design?.origen?.key ?? '')
         expect(r.ok, `${que} ${c.k}=${v} (${c.min} a ${c.max}): ${r.avisos.join(' ')}`).toBe(true)
         if (c.k !== 'cubierta') revisa(r.base, `${que} ${c.k}=${v}`)
       }
-      if (c.tipo === 'mm') expect(cambiaCampo(s, c, c.max + 50, cfg)).toMatchObject({ ok: false, base: s })
+      if (c.tipo !== 'mm') continue
+      // Con más de lo que cabe, el mueble crece y sigue armándose; lo que no crece, se queda como estaba.
+      const r = cambiaCampo(s, c, c.max + 50, cfg)
+      if (c.crece && r.ok) revisa(r.base, `${que} ${c.k} crece`)
+      else expect(r).toMatchObject({ ok: false, base: s })
     }
   }
 }

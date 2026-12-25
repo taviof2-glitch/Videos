@@ -2,6 +2,7 @@
 // Todo en centímetros. Es una guía de taller: las fórmulas son las de un mueble de melamina armado «costados por fuera».
 
 import { tablaKey, type BPiece, type SheetSpec } from './bases'
+import { aLaHoja, conTope, corredizaConFijo, FIJO, MALETERO_MM, puertaYFijo, tirasFijo } from './altos'
 import type { OptLayout } from './cutOptimizer'
 import { hojaCorrediza, type ReglaCorrediza } from './corredizas'
 import { PIEZA } from './pieceNames'
@@ -57,7 +58,13 @@ export type CutSpec = {
   /** Lo que ya se cobró por este mueble de un proyecto (centavos), mientras siga igual (`de`: su huella, ver `projectExtras`). */
   cobrado?: { cents: number; de: string }
   /** 2 = arma las piezas corregidas (ver carpentry.ts). Sin esto, el despiece de siempre. */
-  tv?: 2 | 3
+  tv?: 2 | 3 | 4
+  /** Closet: el maletero va aparte, con sus propias puertas. */
+  aparte?: true
+  /** Closet con costados que da más trabajo: se cobra al precio por metro más alto. */
+  dificil?: true
+  /** Closet: cómo se cobra, si él lo escogió; sin esto, por metro. */
+  cobro?: 'metro' | 'material'
   /** Closet corredizo: la regla de las hojas del taller, si no es la de fábrica (mm). */
   corr?: ReglaCorrediza
 }
@@ -76,7 +83,7 @@ export const DEFAULT_SPECS: Record<FurnitureKind, CutSpec> = {
   barra: { kind: 'barra', largo: 150, alto: 105, fondo: 45, puertas: 0, cajones: 0, entrepanos: 1, divisiones: 1, grosor: 15 },
 }
 /** El mueble de fábrica con que se hizo un trabajo: antes (sin `tv: 3`) la alacena era de 32 de fondo; así lo guardado no cambia de precio ni de piezas. */
-export const deFabrica = (kind: FurnitureKind, tv?: 2 | 3): CutSpec => (kind === 'alacena' && tv !== 3 ? { ...DEFAULT_SPECS.alacena, fondo: 32 } : DEFAULT_SPECS[kind])
+export const deFabrica = (kind: FurnitureKind, tv: 2 | 3 | 4 = 2): CutSpec => (kind === 'alacena' && tv < 3 ? { ...DEFAULT_SPECS.alacena, fondo: 32 } : DEFAULT_SPECS[kind])
 
 /** Lo que mide la cubierta del retorno de un escritorio en L (lo que sobresale del fondo del principal); 0 si es recto. */
 export const deskReturn = (s: { retorno?: number; fondo: number }) => { const r = Math.max(0, s.retorno ?? 0) - Math.max(0, s.fondo); return r >= 30 ? r : 0 }
@@ -104,8 +111,8 @@ export const drawerModules = (s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'c
 export const towers = (s: Pick<CutSpec, 'divisiones'>) => int(s.divisiones) + 1
 /** Ancho y fondo de cada torre de closet: siempre 60 cm, para dejar espacio libre a los lados. */
 export const TORRE = 60
-/** Alto del maletero de un closet (cm). */
-export const MALETERO = 40
+/** Alto del maletero de un closet (cm): lo normal son 50; lo guardado antes de `tv: 4` conserva sus 40. */
+export const altoMaletero = (s: { tv?: number }) => (conTope(s.tv) ? MALETERO_MM / 10 : 40)
 export const hasMaletero = (s: Pick<CutSpec, 'maletero'>) => s.maletero !== false
 /** Costados exteriores de un closet: 0 (empotrado), 1 o 2. */
 export const outerSides = (s: Pick<CutSpec, 'costados'>) => Math.min(2, int(s.costados ?? 0))
@@ -214,6 +221,11 @@ export function modulesSummary(s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | '
   return m.length > 1 ? `${m.length} módulos: ${m.map((x) => String(r1(x))).join(' + ')} cm` : ''
 }
 
+/** Cuántas puertas lleva el maletero cuando va aparte: las mismas de abajo; con corredizas, de unos 60 cm. */
+export const puertasMaletero = (s: Pick<CutSpec, 'largo' | 'puertas' | 'puertaTipo'>) => (s.puertaTipo === 'corrediza' ? Math.max(1, Math.round(s.largo / 60)) : int(s.puertas))
+/** Lo que no cabe en la hoja, en partes (las puertas ya van con su fijo). */
+const partidas = (ps: Piece[]): Piece[] => ps.flatMap((p) => (p.material === 'tubo' || Math.max(p.largo, p.ancho) <= SHEET.largo && Math.min(p.largo, p.ancho) <= SHEET.ancho ? [p] : aLaHoja([{ n: p.name, l: p.largo * 10, a: p.ancho * 10, q: p.qty, e: '----', ...(p.material === 'fondo' && { mdf: true }) }]).pieces.map((x): Piece => ({ ...p, name: x.n, qty: x.q, largo: r1(x.l / 10), ancho: r1(x.a / 10) }))))
+
 /**
  * Las piezas de un mueble. Se omiten las que salen sin medida.
  * - Cocina: se arma por módulos (ver `modules`). Hay módulos con puertas (con sus entrepaños) y módulos con cajones
@@ -269,8 +281,12 @@ export function cutList(s: CutSpec): Piece[] {
     const { n, ancho, espacio } = closetLayout(s)
     const D = TORRE
     const interior = ancho - 2 * t
+    const fijo = (l: number, a: number) => { const x = tirasFijo(l * 10, a * 10); add(FIJO, x.q, x.l / 10, x.a / 10) }
     // Con maletero las torres llegan hasta su piso; sin él, de piso a techo.
+    const alto = conTope(s.tv), MALETERO = altoMaletero(s), aparte = alto && !!s.aparte && hasMaletero(s)
     const HT = hasMaletero(s) ? H - MALETERO - t : H
+    // Las puertas de abajo tapan media tabla del maletero y las de arriba, la otra media.
+    const HP = aparte ? HT + t / 2 : H
     add(`${PIEZA.lateral} de torre`, 2 * n, HT, D)
     add(`${PIEZA.base} de torre`, n, interior, D)
     add(`${PIEZA.techo} de torre`, n, interior, D)
@@ -278,9 +294,18 @@ export function cutList(s: CutSpec): Piece[] {
     const puertas = int(s.puertas)
     if (s.puertaTipo === 'corrediza' && puertas) {
       const k = Math.max(2, puertas)
-      if (s.tv) { const hoja = hojaCorrediza(L * 10, H * 10, k, s.corr); add('Puerta corrediza', k, hoja.h / 10, hoja.w / 10) }
+      if (s.tv) {
+        const hoja = alto ? corredizaConFijo(L * 10, (aparte ? HT : H) * 10, k, s.corr) : { ...hojaCorrediza(L * 10, H * 10, k, s.corr), fijo: 0 }
+        add('Puerta corrediza', k, hoja.h / 10, hoja.w / 10)
+        if (hoja.fijo) fijo(L, hoja.fijo / 10)
+      }
       else add('Puerta corrediza', k, H - RIEL, (L + TRASLAPE * (k - 1)) / k)
-    } else if (puertas) add('Puerta', puertas, H - LUZ, L / puertas - LUZ)
+    } else if (puertas) {
+      const x = alto ? puertaYFijo((HP - LUZ) * 10) : { puerta: (H - LUZ) * 10, fijo: 0 }
+      add('Puerta', puertas, x.puerta / 10, L / puertas - LUZ)
+      if (x.fijo) fijo(L - LUZ, x.fijo / 10)
+    }
+    if (aparte && puertas) { const n = puertasMaletero(s); add('Puerta de maletero', n, MALETERO + t / 2 - LUZ, L / n - LUZ) }
     if (cajones) {
       const caja = interior - 2 * CORREDERA
       add('Frente de cajón', cajones * n, interior - LUZ, FRENTE_CAJON - LUZ)
@@ -297,7 +322,8 @@ export function cutList(s: CutSpec): Piece[] {
     add(`${PIEZA.lateral} exterior`, outerSides(s), H, D)
     const tubos = int(s.tubos ?? 0)
     if (tubos && espacio > 1) raw.push({ name: 'Tubo para colgar', qty: tubos, largo: r1(espacio - 0.5), ancho: 0, material: 'tubo', modulo })
-    return raw.map(({ modulo: _m, ...p }) => p)
+    const todas = raw.map(({ modulo: _m, ...p }) => p)
+    return alto ? partidas(todas) : todas
   }
 
   const bajo = s.kind === 'bajo'

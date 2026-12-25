@@ -32,7 +32,7 @@ export default function BarraPrecio({ c, showCosts }: { c: Cot; showCosts: boole
   useEffect(() => { if (!msg?.guardada) quedo.current = false; else if (!c.sucio) quedo.current = true; else if (quedo.current) setMsg(undefined) }, [msg, c.sucio, setMsg])
   const km = Math.max(solo ? 0 : form.km, 0, ...lines.map((l) => l.form.km)), luz = showCosts ? semaforo(c) : undefined
   const cuantos = solo ? lines.length : lines.length + 1 + project.length
-  const metro = !solo && form.tv === 3 && form.base?.key === 'cocina' ? (form.base.opts.cubierta ? 'incluye cubierta' : 'sin cubierta') : '', conCub = metro === 'incluye cubierta' && km > 0
+  const metro = !solo && (form.tv ?? 0) >= 3 && form.base?.key === 'cocina' ? (form.base.opts.cubierta ? 'incluye cubierta' : 'sin cubierta') : '', conCub = metro === 'incluye cubierta' && km > 0
   const pie = [cuantos > 1 ? `${cuantos} productos` : '', e.iva && `con IVA ${IVA_RATE} %`, !conCub && metro, conCub ? `incluye cubierta y flete ${km} km` : km > 0 ? `incluye flete ${km} km` : 'sin flete'].filter(Boolean).join(' · ')
   const nada = c.pristine && !lines.length
   // Lo que salió de una foto y nadie ha confirmado: se dice antes de mandárselo al cliente.

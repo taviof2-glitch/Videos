@@ -9,7 +9,7 @@ import { createQuote, DEFAULT_VALIDITY_DAYS, getQuote, quoteLineNet, updateQuote
 import { drumDoor } from './shopCalc3'
 import type { Business, HouseLine, Quote, QuoteItem } from './types'
 
-const line = (type: string, name: string, place: string, ancho: number, alto: number, on = true): HouseLine => ({ id: crypto.randomUUID(), on, type, name, place, ancho, alto, qty: 1, note: '', tv: 3 })
+const line = (type: string, name: string, place: string, ancho: number, alto: number, on = true): HouseLine => ({ id: crypto.randomUUID(), on, type, name, place, ancho, alto, qty: 1, note: '', tv: 4 })
 
 /** Lo que normalmente lleva una casa; se apaga lo que no se va a poner y se corrigen las medidas. */
 export function houseTemplate(): HouseLine[] {
@@ -48,13 +48,13 @@ export const vaConBajos = (l: HouseLine, todos: HouseLine[]) => l.type === 'coci
 /** El renglón en el Cotizador. Una alacena sola vale su despiece, así que varias iguales se cotizan una por una. */
 function calcular(business: Business, l: HouseLine, todos: HouseLine[], q: number): { priceCents: number; hours: number; materialCents: number } {
   const { cfg, types, mats, over } = quoterSettings(business), junta = vaConBajos(l, todos)
-  const n = l.type === 'cocina_sup' && l.tv === 3 && !junta ? Math.max(1, l.qty || 1) : 1
+  const n = l.type === 'cocina_sup' && (l.tv ?? 0) >= 3 && !junta ? Math.max(1, l.qty || 1) : 1
   const r = calcQuote(cfg, types, { type: l.type, q: q / n, km: 0, suave: true, pint: false, cub: !!types[l.type].cub, xmat: 0, xhrs: 0, ...(l.tv && { tv: l.tv }), ...(junta && { conBajos: true }) }, mats, over)
   return { priceCents: Math.round(r.priceCents * n), hours: r.hours * n, materialCents: Math.round(r.materialCents * n) }
 }
 
 /** Lo que decide el precio de un renglón (en los de antes, las alacenas valen lo mismo con o sin muebles bajos). */
-const huella = (l: HouseLine, todos: HouseLine[]) => JSON.stringify([l.type, l.ancho, l.alto, l.qty, l.corners ?? 0, l.tv ?? 0, l.manualCents ?? null, l.tv === 3 && vaConBajos(l, todos)])
+const huella = (l: HouseLine, todos: HouseLine[]) => JSON.stringify([l.type, l.ancho, l.alto, l.qty, l.corners ?? 0, l.tv ?? 0, l.manualCents ?? null, (l.tv ?? 0) >= 3 && vaConBajos(l, todos)])
 /** Lo que ya se cobró por el renglón, si no se le ha cambiado nada. */
 const vigente = (l: HouseLine, todos: HouseLine[]) => (l.cobrado?.de === huella(l, todos) ? l.cobrado : undefined)
 

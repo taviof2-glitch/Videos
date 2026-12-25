@@ -23,16 +23,17 @@ const cl = (v: Partial<CutSpec> = {}): CutSpec => ({ ...DEFAULT_SPECS.closet, pu
 const CFGS: [string, QuoterConfig][] = [['costos del dueño', DUENO], ['costos de fábrica', DEFAULT_CONFIG]]
 
 describe.each(CFGS)('clóset y ropero por metro (%s)', (_, cfg) => {
-  it('2.40 m completo = $15,000 por los cinco caminos', () => {
+  it('2.40 m completo: $15,000 empotrado y $16,800 con sus paredes, por los cinco caminos', () => {
     expect(porMetro(cfg, 'closet', 2.4)).toBe(15000)
     expect(deMed(cfg, 'closet', cl())).toBe(15000)
-    expect(deBase(cfg, est('closet', { torres: 4, alto: 2400, puertas: 1, cajones: 1 }))).toBe(15000)
-    expect(deBase(cfg, est('ropero', { ancho: 2400, alto: 2400, fondo: 600, puertas: 4, cajones: 4 }))).toBe(15000)
-    expect(deBase(cfg, est('closet_corredizo', { ancho: 2400, alto: 2400, cajones: 4 }))).toBe(15000)
+    expect(deBase(cfg, est('closet', { torres: 4, alto: 2400, puertas: 1, cajones: 1 }))).toBe(16800)
+    expect(deMed(cfg, 'closet', cl({ costados: 2 }))).toBe(16800)
+    expect(deBase(cfg, est('ropero', { ancho: 2400, alto: 2400, fondo: 600, puertas: 4, cajones: 4 }))).toBe(16800)
+    expect(deBase(cfg, est('closet_corredizo', { ancho: 2400, alto: 2400, cajones: 4 }))).toBe(16800)
   })
-  it('ropero de 1.20 con 2 puertas y 2 cajones = $7,500', () => expect(deBase(cfg, est('ropero'))).toBe(7500))
+  it('ropero de 1.20 con 2 puertas y 2 cajones = $8,400', () => expect(deBase(cfg, est('ropero'))).toBe(8400))
   it('la Biblioteca y la casa dicen lo mismo que el Cotizador', () => {
-    expect(moduleLine(est('ropero'), cfg, DEFAULT_TYPES).priceCents).toBe(750000)
+    expect(moduleLine(est('ropero'), cfg, DEFAULT_TYPES).priceCents).toBe(840000)
     const biz = { id: 'b', name: 'T', quoter: { cfg } } as unknown as Business
     expect(houseTotal(biz, [{ ...newHouseLine('closet', 'Closet'), ancho: 2.4, alto: 2.4 }])).toBe(1500000)
     expect(houseTotal(biz, [{ ...newHouseLine('cocina_inf', 'Bajos'), ancho: 3 }, { ...newHouseLine('cocina_sup', 'Alacenas'), ancho: 3 }])).toBe(2025000)
@@ -47,7 +48,7 @@ describe.each(CFGS)('clóset y ropero por metro (%s)', (_, cfg) => {
     expect(calcQuote(cfg, DEFAULT_TYPES, { ...f, mat: 'Fina' }, mats).priceCents).toBeGreaterThan(1500000)
     expect(pesos(cfg, { ...f, xmat: 300 })).toBeGreaterThan(15000)
     expect(pesos(cfg, { ...f, km: 20 })).toBeGreaterThan(15000)
-    expect(deBase(cfg, est('ropero', {}, { opts: { ...est('ropero').opts, frente: 'shaker', corredera: 'oculta' } }))).toBeGreaterThan(7500)
+    expect(deBase(cfg, est('ropero', {}, { opts: { ...est('ropero').opts, frente: 'shaker', corredera: 'oculta' } }))).toBeGreaterThan(8400)
   })
   it('con el precio por metro en 0 se cobra como siempre', () => {
     const c = { ...cfg, closetMl: 0, cocinaMl: 0 }

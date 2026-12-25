@@ -21,14 +21,14 @@ export function CampoPieza({ c, onValor, mal }: { c: Campo; onValor: (v: Valor) 
   if (c.tipo === 'opcion') return <div className="pz-campo"><label>{c.label}<select value={c.valor} onChange={(e) => onValor(e.target.value)}>{c.opciones?.map((o) => <option key={o.v} value={o.v}>{o.label}</option>)}</select></label>{error}</div>
   const v = Number(c.valor), corto = c.label.replace(/\s*\(.*\)$/, '').toLowerCase()
   // De un centímetro cerrado al siguiente: de 23.4 sube a 24 y baja a 23.
-  const paso = (k: 1 | -1) => onValor(Math.max(c.min, Math.min(c.max, k > 0 ? Math.floor(v / 10 + 1.0001) * 10 : Math.ceil(v / 10 - 1.0001) * 10)))
+  const tope = c.crece ? Infinity : c.max, paso = (k: 1 | -1) => onValor(Math.max(c.min, Math.min(tope, k > 0 ? Math.floor(v / 10 + 1.0001) * 10 : Math.ceil(v / 10 - 1.0001) * 10)))
   return (
     <div className="pz-campo" role="group" aria-label={c.label}>
       <span className="pz-tit"><span>{c.label}</span>{c.auto && (c.fijo ? <button type="button" className="chip" aria-label={`Se reparte: ${corto}`} onClick={() => onValor(null)}>Se reparte</button> : <small className="muted">se reparte {/^altura/i.test(c.label) ? 'sola' : 'solo'}</small>)}</span>
       <span className="pz-mide">
         <button type="button" className="btn ghost small" aria-label={`Menos: ${corto}`} disabled={v <= c.min} onClick={() => paso(-1)}>−</button>
-        <CampoCm nombre={c.label} mm={v} rango={c.max <= 400 ? [5, 400] : [50, Math.max(3000, c.max)]} normal={v || undefined} placeholder="0" alSalir alVacio={() => { if (c.auto) onValor(null); else if (c.min <= 0) onValor(0) }} onChange={onValor} />
-        <button type="button" className="btn ghost small" aria-label={`Más: ${corto}`} disabled={v >= c.max} onClick={() => paso(1)}>+</button>
+        <CampoCm nombre={c.label} mm={v} rango={c.crece ? [Math.min(50, c.min), 3000] : c.max <= 400 ? [5, 400] : [50, Math.max(3000, c.max)]} normal={v || undefined} placeholder="0" alSalir alVacio={() => { if (c.auto) onValor(null); else if (c.min <= 0) onValor(0) }} onChange={onValor} />
+        <button type="button" className="btn ghost small" aria-label={`Más: ${corto}`} disabled={v >= tope} onClick={() => paso(1)}>+</button>
       </span>
       {error}
     </div>
@@ -41,7 +41,7 @@ export function CamposPieza({ base, campos, holg, onCambio }: { base: BaseState;
   const clave = (c: Campo) => `${c.k} ${c.cuerpo ?? ''} ${c.node ?? ''} ${c.i ?? ''} ${c.label}`
   const pon = (c: Campo, v: Valor) => {
     // Del mueble completo se dice qué es lo que ya no cabe, no solo hasta dónde puede.
-    const chico = !c.cuerpo && typeof v === 'number' && v < c.min && (c.k === 'ancho' || c.k === 'alto_total' || c.k === 'fondo') ? cambiaMedidas(base, c.k === 'alto_total' ? { total: v } : { [c.k]: v }, holg) : undefined
+    const chico = !c.cuerpo && typeof v === 'number' && (v < c.min || v > c.max) && (c.k === 'ancho' || c.k === 'alto_total' || c.k === 'fondo') ? cambiaMedidas(base, c.k === 'alto_total' ? { total: v } : { [c.k]: v }, holg) : undefined
     const r = cambiaCampo(base, c, v, holg)
     if (r.ok) { setMal(undefined); onCambio(r) } else setMal({ de: base, k: clave(c), texto: [...new Set([...(chico && !chico.ok ? chico.avisos : []), ...r.avisos])].join(' ') })
   }

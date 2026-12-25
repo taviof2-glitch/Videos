@@ -819,7 +819,7 @@ function enFoto(m: FichaMueble, p: Puesto, datos: FichaDato[], mueble: number, c
     if (!(cfg.closetMl > 0) || f.mat) return undefined
     const c = closetDeMedidas(f.med), t = templateOf('closet')
     mide = { ancho: c.ancho, alto: c.alto, fondo: c.fondo }; normal = c
-    b = { ...initialBase(cfg), key: p.clave, values: mide, opts: { ...defaultOpts(cfg, t), suave: f.suave, iguales: Math.min(MAX_IGUALES, Math.max(1, Math.round(f.q))), tv: 3, ...(c.sinFondo && { fondo: 'ninguno' as const }) } }
+    b = { ...initialBase(cfg), key: p.clave, values: mide, opts: { ...defaultOpts(cfg, t), suave: f.suave, iguales: Math.min(MAX_IGUALES, Math.max(1, Math.round(f.q))), tv: 4, ...(c.sinFondo && { fondo: 'ninguno' as const }) } }
   }
   if (!b || !esCaja(b)) return undefined
   // Los conteos van como se dijeron, no como cupieron en la plantilla.

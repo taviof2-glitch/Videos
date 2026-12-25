@@ -1,6 +1,6 @@
 // Boceto 2D (vista de frente) de un mueble a partir de sus medidas. Solo geometría, en centímetros;
 // la pantalla lo dibuja como SVG. Es una muestra para platicar con el cliente, no un plano de taller.
-import { closetLayout, drawerModules, hasMaletero, isKitchen, MALETERO, modules, outerSides, towers, type CutSpec } from './cutlist'
+import { closetLayout, drawerModules, hasMaletero, isKitchen, altoMaletero, modules, outerSides, towers, type CutSpec } from './cutlist'
 
 export type Shape =
   | { t: 'rect'; x: number; y: number; w: number; h: number; role: 'body' | 'door' | 'drawer' | 'zoclo' | 'top' | 'ghost' }
@@ -87,7 +87,7 @@ export function sketch(s: CutSpec): Sketch {
     const puertas = int(s.puertas)
     rect('ghost', 0, 0, L, H)
     // Con maletero las torres empiezan debajo de su piso.
-    const top = hasMaletero(s) ? Math.min(MALETERO, H / 3) : 0
+    const top = hasMaletero(s) ? Math.min(altoMaletero(s), H / 3) : 0
     const HT = H - top
     const paso = n === 1 ? 0 : ancho + espacio
     for (let i = 0; i < n; i++) {

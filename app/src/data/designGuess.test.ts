@@ -159,7 +159,8 @@ describe('clósets: por metro', () => {
   it('el mismo clóset vale lo mismo por medidas que armado de la foto', () => {
     const v = lee('cot_closet', [...datos, d('puertas', 4), d('cajones', 4)], undefined), f = lee('cot_closet', [...datos, d('puertas', 4), d('cajones', 4)], cerrado)
     expect(v.form.med).toBeTruthy(); expect(f.base.key).toBe('disenador')
-    expect(Math.abs(f.r.precioCents - v.r.precioCents) / v.r.precioCents).toBeLessThan(0.01)
+    // El de la foto lleva paredes ($7,000 el metro) y el de por medidas va empotrado ($6,250).
+    expect(Math.abs(f.r.precioCents - (v.r.precioCents * 7000) / 6250) / v.r.precioCents).toBeLessThan(0.01)
   })
   it('con menos cajones baja y con más sube', () => {
     const p = (n: number) => lee('cot_closet', [...datos, d('puertas', 4), d('cajones', n)], cerrado).r.precioCents

@@ -51,7 +51,7 @@ describe('piezas corregidas (tv) en el borrador', () => {
     const f = aForm(draft)
     expect(f.base?.opts.iguales || 1).toBe(1)
     expect(f.q).toBe(1)
-    expect([f.tv, f.base?.opts.tv]).toEqual([3, 3])
+    expect([f.tv, f.base?.opts.tv]).toEqual([4, 4])
     expect(calcQuote(cfg, DEFAULT_TYPES, f).priceCents).toBe(calcQuote(cfg, DEFAULT_TYPES, trabajo(estado('comoda'))).priceCents)
   })
   it('un borrador de antes no trae tv y se arma como siempre; cambiarlo tampoco se lo pone', () => {
@@ -59,7 +59,7 @@ describe('piezas corregidas (tv) en el borrador', () => {
     expect(aForm(viejo).tv).toBeUndefined()
     const { draft } = entrar(buzon(trabajo(estado('comoda')), 'cambiar'), { ...hoy(viejo) }, biz, [])
     expect(aForm(draft).tv).toBeUndefined()
-    expect(aForm(entrar(buzon(trabajo(estado('buro')), 'cambiar'), hoy(viejo), biz, []).draft).tv).toBe(3)
+    expect(aForm(entrar(buzon(trabajo(estado('buro')), 'cambiar'), hoy(viejo), biz, []).draft).tv).toBe(4)
   })
   it('un producto del inventario entra como renglón, con su costo para el anticipo', () => {
     const p = { id: 'p', name: 'Sala', priceCents: 900000, costCents: 500000 } as Product
@@ -93,7 +93,7 @@ describe('«Mis muebles de siempre»', () => {
     expect('lines' in d || 'quoteId' in d || 'customer' in d).toBe(false)
     const f = aForm(d)
     expect(f.xmat).toBeCloseTo(calcBase(a.base!, caro).material + 300, 2)
-    expect([f.km, f.tv, f.base?.opts.tv]).toEqual([12, 3, 3])
+    expect([f.km, f.tv, f.base?.opts.tv]).toEqual([12, 4, 4])
   })
   it('los guardados antes (por medidas) llevan el precio de hoy, con sus extras', () => {
     const form: QuoterForm = { ...DEFAULT_FORM, type: 'closet', q: 1, xmat: 200, med: DEFAULT_SPECS.closet }

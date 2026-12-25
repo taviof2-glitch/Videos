@@ -52,7 +52,7 @@ export default function Costs({ business }: { business: Business }) {
   const tvPreview = calcQuote(liveCfg, types, { type: 'tv' in types ? 'tv' : Object.keys(types)[0], q: 1, km: 0, suave: true, pint: false, cub: false, xmat: 0, xhrs: 0, med: DEFAULT_SPECS.tv })
 
   const kitchenSample: CutSpec = { ...DEFAULT_SPECS.bajo, largo: 250 }
-  const kitchenPreview = calcQuote(liveCfg, types, { type: 'cocina_inf' in types ? 'cocina_inf' : Object.keys(types)[0], q: 1, km: 0, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, tv: 3, med: kitchenSample })
+  const kitchenPreview = calcQuote(liveCfg, types, { type: 'cocina_inf' in types ? 'cocina_inf' : Object.keys(types)[0], q: 1, km: 0, suave: true, pint: false, cub: true, xmat: 0, xhrs: 0, tv: 4, med: kitchenSample })
 
   const setField = (k: string, field: keyof JobType, v: number) => setTypes({ ...types, [k]: { ...types[k], [field]: v } })
 

@@ -76,10 +76,10 @@ export function dimsText(s: BaseState): string {
  */
 export function moduleLine(s0: BaseState, cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides, km = 0): QLine {
   // Lo que sale de la Biblioteca es nuevo: el mismo precio que tendrá en el Cotizador.
-  const s = sellarBase(s0, 3)
+  const s = sellarBase(s0, 4)
   const r = calcBaseOnce(s, cfg)
   const n = Math.max(1, Math.round(s.opts.iguales || 1))
-  const l = lineOf(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s, tv: 3 }, mats, over)
+  const l = lineOf(cfg, types, { type: 'otro', q: 1, km, suave: s.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: s, tv: 4 }, mats, over)
   return { ...l, name: baseTitle(s), detail: [n > 1 ? `${n} iguales` : '', styleText(s.opts)].filter(Boolean).join(', ') }
 }
 
@@ -107,7 +107,7 @@ export type ProjTotals = {
 
 /** Todo el proyecto junto: precio por módulo, un solo despiece y las hojas que pide acomodando todas las piezas juntas. */
 export function projectTotals(mods: ProjMod[], cfg: QuoterConfig, types: Record<string, JobType>, mats: Mat[] = [], over?: JobOverrides, km = 0): ProjTotals {
-  const results = mods.map((m) => calcBaseOnce(sellarBase(m.state, 3), cfg))
+  const results = mods.map((m) => calcBaseOnce(sellarBase(m.state, 4), cfg))
   const lines = mods.map((m) => moduleLine(m.state, cfg, types, mats, over))
   const built = combineBuilt(results.map((r) => r.built))
   const veta = mods.some((m) => m.state.opts.veta)

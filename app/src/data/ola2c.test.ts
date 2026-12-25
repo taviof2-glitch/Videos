@@ -107,9 +107,9 @@ describe('clóset sin decir nada de puertas', () => {
     expect(pide([ancho, dato('cajones', 0)]).med.cajones).toBe(0)
   })
   it('el ropero y el corredizo de 2.40 también entran completos', () => {
-    expect(pide([ancho], [], 'ropero').precio).toBe(15000)
+    expect(pide([ancho], [], 'ropero').precio).toBe(16800)
     expect(pide([ancho], ['sin puertas'], 'ropero').form.base!.values.puertas).toBe(0)
-    expect(pide([ancho], [], 'closet_corredizo').precio).toBe(15000)
+    expect(pide([ancho], [], 'closet_corredizo').precio).toBe(16800)
   })
   it('en cualquier ancho da lo del clóset completo por metro', () => {
     for (const m of [1.2, 1.8, 2, 2.4, 3, 3.6]) expect(Math.abs(pide([dato('ancho', m, 'm')]).precio - Math.ceil(m * 125) * 50), `${m} m`).toBeLessThanOrEqual(700)

@@ -103,7 +103,7 @@ describe('productos', () => {
   const nuevo = () => leerBorrador({ f: f({ type: 'cocina_inf', q: '2' }) }, k())
   it('elegir un mueble del buscador lo deja con precio, sin arrastrar nada del anterior', () => {
     const e = { ...nuevo(), mat: 'MDF' }, x = { ...e, ...conElegido(e, calcular(e, k()), k(), 'base:buro')!.pon } as Estado
-    expect([x.baseSnap?.key, x.tv, x.mat, x.f.q]).toEqual(['buro', 3, '', '1'])
+    expect([x.baseSnap?.key, x.tv, x.mat, x.f.q]).toEqual(['buro', 4, '', '1'])
     expect(calcular(x, k()).price).toBeGreaterThan(0)
   })
   it('las partidas de Servicios se suman cobrando el flete una sola vez', () => {

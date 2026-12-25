@@ -182,7 +182,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
   const saved = useDocs<Saved>(business.id, 'design').filter((x) => x.state.kitchen)
   const k = state.kitchen ?? DEFAULT_KITCHEN
   const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
-  const r = useMemo(() => calcBase(de ? state : sellarBase(state, 3), cfg), [state, cfg, de])
+  const r = useMemo(() => calcBase(de ? state : sellarBase(state, 4), cfg), [state, cfg, de])
   const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
@@ -308,7 +308,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
       else await downloadBlob(b, f.name)
     } finally { setBusy(false) }
   }
-  const formDe = (): QuoterForm => ({ type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: sellarBase({ ...state, kitchen: { ...k, modules: mods } }, 3), tv: 3 })
+  const formDe = (): QuoterForm => ({ type: 'otro', q: 1, km: 0, suave: state.opts.suave, pint: false, cub: false, xmat: r.material, xhrs: r.hours, base: sellarBase({ ...state, kitchen: { ...k, modules: mods } }, 4), tv: 4 })
   const descripcion = () => `${resumenMueble(state)}${swatch ? `. Color ${swatch.name}` : color !== 'Blanco' ? `. Color ${color}` : ''}`
   /** Lo abre en el Cotizador con el precio que se ve aquí (sin flete). */
   function toCotizador() {
