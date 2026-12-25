@@ -46,8 +46,9 @@ export function muebleMedido(s: CutSpec, e: number, o: { cubierta?: Cubierta; si
   return { root: leaf(), zoclo: 0, mide, resto: { sinCaja: true, fondo: false, armado, cuerpos, ...(libres.length && { libres }), ...conCub } }
 }
 
-/** El bajo de siempre de ese largo (mm), sin cubierta: vale justo su precio por metro y con él se compara el que se editó en 3D. */
-export function bajoDeSiempre(ancho: number, opts: BaseState['opts']): BaseState {
-  const { root, resto, mide } = muebleMedido({ ...DEFAULT_SPECS.bajo, largo: ancho / 10, tv: 3 }, opts.esp)
-  return { key: DESIGN_KEY, values: { ...mide! }, opts, design: { v: 2, root, zoclo: 0, fondo: false, ...resto } }
+/** El bajo de siempre de ese largo (mm), sin cubierta: vale justo su precio por metro y con él se compara el que se editó en 3D. `de`: el largo con que
+ *  se cotizó; lleva los módulos de ese largo, estirados, para que un centímetro más nunca lo abarate por cambiar de módulos. */
+export function bajoDeSiempre(ancho: number, opts: BaseState['opts'], de = ancho): BaseState {
+  const { root, resto, mide } = muebleMedido({ ...DEFAULT_SPECS.bajo, largo: de / 10, tv: 3 }, opts.esp), m = mide!
+  return { key: DESIGN_KEY, values: { ...m, ancho }, opts, design: { v: 2, root, zoclo: 0, fondo: false, ...resto, para: { W: m.ancho, H: m.alto, D: m.fondo } } }
 }

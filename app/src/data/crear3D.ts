@@ -33,19 +33,19 @@ export function conLoMismo(de: QuoterForm, a: QuoterForm, business: Business, pr
 export type Para3D = { form: QuoterForm; avisos: string[]; /** Lo que vale hoy así y lo que valdría en 3D (centavos). */ antesCents: number; ahoraCents: number }
 /** Ese trabajo se cotiza sin piezas pero sí es un mueble: se le puede ofrecer su 3D. */
 export const sinPiezas = (form: QuoterForm): boolean => !form.base && !form.serv && !form.parts?.length && !!(form.med || form.simple || form.desk || form.nido || (form.type === RECEPTION_KEY && form.recep) || form.type in MEASURED_KIND)
-const NUEVO = 'Se cotizó sin piezas, así que este 3D se armó nuevo con sus mismas medidas. Revisa dónde quedó cada cosa antes de cortar.'
+const nuevo = (por: 'medidas' | 'metro') => `Se cotizó por ${por}, así que este 3D se armó nuevo con sus mismas medidas. Revisa dónde quedó cada cosa antes de cortar.`
 
 function arma(form: QuoterForm, cut: CutSpec | undefined, business: Business, prefs?: { grosor: number; girar: boolean }): Creado3D {
   const { cfg, types } = quoterSettings(business), suave = form.suave
   if (form.type === SIMPLE_KEY && form.simple) return sencilloPorMedidas(form.simple, cfg)
-  if (form.type === 'closet') return form.med && cut ? closetPorMedidas(cut, cfg, { suave }) : closetPorMetro(form.q, cfg, { suave })
+  if (form.type === 'closet') return form.med && cut ? closetPorMedidas(cut, cfg, { suave }) : closetPorMetro(form.q, cfg, { suave, sinFondo: form.sinFondo })
   // La barra de recepción ya sale con sus piezas: se pasa tal cual.
   if (form.type === RECEPTION_KEY && form.recep) { const d = toDesign(receptionState(form.recep, cfg, form.q, suave), cfg); return 'no' in d ? d : { base: d.base, avisos: d.perdidas } }
   const suelto = form.type === DESK_KEY && form.desk ? { a: escritorioMedido(form.desk, cfg.esp), key: 'cot_escritorio', nombre: 'Escritorio' } : form.type === NIDO_KEY && form.nido ? { a: baseCamaMedida(form.nido, cfg.esp), key: 'cot_base_nido', nombre: 'Base de cama' } : undefined
   if (suelto) {
     if ('no' in suelto.a) return suelto.a
     const base = armaDiseno(suelto.a, { key: suelto.key, nombre: suelto.nombre, values: {}, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave }, mide: suelto.a.mide! }), L = acomodoDe(base, cfg)
-    return L.ok && !L.faltas.length ? { base, avisos: [NUEVO] } : { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }
+    return L.ok && !L.faltas.length ? { base, avisos: [nuevo('medidas')] } : { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }
   }
   // Los demás por medidas (cocina, TV, librero, baño, barra): sus mismos módulos, puertas, cajones y repisas. Por metro solo se sabe el largo.
   const kind = MEASURED_KIND[form.type], esp = Math.max(form.med?.grosor || cfg.esp, prefs?.grosor ?? 0)
@@ -53,12 +53,12 @@ function arma(form: QuoterForm, cut: CutSpec | undefined, business: Business, pr
   if (!form.med && !(form.q >= 0.3)) return { no: 'Para armar su 3D dile primero cuántos metros mide (de 30 cm en adelante).' }
   const s: CutSpec = { ...(form.med ? cut ?? form.med : { ...DEFAULT_SPECS[kind], largo: Math.round(form.q * 1000) / 10 }), kind, tv: 3 }
   const cub = form.cub && (types[form.type]?.cub ?? (kind === 'bajo' ? 1 : 0)) > 0 ? { mat: 'post' as const, esp: CUBIERTA_ESP.post, vuelo: { f: 20, i: 0, d: 0 } } : undefined
-  const a = muebleMedido(s, esp, { cubierta: cub, sinFondo: form.sinFondo }), base = armaDiseno(a, { key: `cot_${kind}`, nombre: types[form.type]?.n ?? KIND_LABEL[kind], values: {}, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave, esp, ...((form.sinFondo || s.sinFondo) && { fondo: 'ninguno' as const }) }, mide: a.mide! })
+  const a = muebleMedido(s, esp, { cubierta: cub, sinFondo: form.sinFondo }), base = armaDiseno(a, { key: `cot_${kind}`, nombre: types[form.type]?.n ?? KIND_LABEL[kind], values: { ancho: a.mide!.ancho }, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave, esp, ...((form.sinFondo || s.sinFondo) && { fondo: 'ninguno' as const }) }, mide: a.mide! })
   const L = acomodoDe(base, cfg), mal = [...new Set([...L.faltas.map((f) => f.texto), ...Object.values(fieldIssues(base, {}, cfg)).filter((i) => i.level === 'error').map((i) => i.text)])]
   if (!L.ok || mal.length) return { no: `Con estas medidas no se puede armar pieza por pieza. ${mal.join(' ')}`.trim() }
-  const van = (re: RegExp) => cutList(s).filter((p) => re.test(p.name)).reduce((n, p) => n + p.qty, 0), puertas = van(/^Puerta/), cajones = van(/^Frente de cajón/), repisas = van(/^Repisa|^Entrepaño/), tiene = L.boxes.filter((b) => b.ref?.part === 'repisa' || b.ref?.part === 'repisa_fija').length
+  const van = (re: RegExp) => cutList(s).filter((p) => re.test(p.name)).reduce((n, p) => n + p.qty, 0), puertas = van(/^Puerta/), cajones = van(/^Frente de cajón/), repisas = van(/^Repisa|^Entrepaño/), divisiones = van(/^División/), cuantas = (...partes: string[]) => L.boxes.filter((b) => partes.includes(b.ref?.part ?? '')).length, tiene = cuantas('repisa', 'repisa_fija'), parte = cuantas('division')
   if (L.puertas !== puertas || L.cajones !== cajones) return { no: `Con estas medidas no caben sus ${puertas} puertas y ${cajones} cajones: corrige las medidas y vuelve a intentar.` }
-  return { base, avisos: [NUEVO, ...(form.med ? [] : [`Solo se sabían sus metros: se puso de ${cmTexto(s.alto * 10)} cm de alto y ${cmTexto(s.fondo * 10)} de fondo. Cámbialo a sus medidas de verdad.`]), ...(tiene !== repisas ? [`Repisas: por medidas llevaba ${repisas}, en 3D lleva ${tiene}.`] : [])] }
+  return { base, avisos: [nuevo(form.med ? 'medidas' : 'metro'), ...(form.med ? [] : [`Solo se sabían sus metros: se puso de ${cmTexto(s.alto * 10)} cm de alto y ${cmTexto(s.fondo * 10)} de fondo. Cámbialo a sus medidas de verdad.`]), ...(tiene !== repisas ? [`Repisas: por medidas llevaba ${repisas}, en 3D lleva ${tiene}.`] : []), ...(parte !== divisiones ? [`Divisiones: por medidas llevaba ${divisiones}, en 3D lleva ${parte}.`] : [])] }
 }
 /** El mueble en pantalla armado en 3D con lo que ya se le había escogido, qué hay que saber y su precio de antes y de ahora. */
 export function crear3D(form: QuoterForm, cut: CutSpec | undefined, business: Business, prefs?: { grosor: number; girar: boolean }): Para3D | { no: string } | undefined {
@@ -80,6 +80,7 @@ export function crearGuardado(s: QuoterSnapshot | undefined, line: number | unde
   const antes: QuoterForm = !f.med && cut && f.type in MEASURED_KIND ? { ...f, med: cut.spec } : f
   if (!sinPiezas(antes)) return undefined
   if (cut?.more?.length) return { no: 'Va junto con otros muebles por medidas en el mismo despiece. Ábrela en el Cotizador y cotízalos aparte para editarlos en 3D.' }
-  const x = crear3D(antes, antes.med, business, cut && { grosor: cut.spec.grosor, girar: cut.girar })
+  // El despiece guardado manda: si se corrigieron ahí sus medidas, `med` se quedó con las de antes. El precio sigue siendo el de lo guardado.
+  const x = crear3D(cut && f.type in MEASURED_KIND ? { ...antes, med: cut.spec } : antes, cut?.spec ?? antes.med, business, cut && { grosor: cut.spec.grosor, girar: cut.girar })
   return !x || 'no' in x ? x : { form: x.form, base: x.form.base!, avisos: x.avisos, antes }
 }

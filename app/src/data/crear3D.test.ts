@@ -76,6 +76,25 @@ describe('crear el 3D de lo que se cotizó sin piezas', () => {
     expect(calcBase(sin, cfg).porMetro).toBe(true)
     expect(calcBase(sin, cfg).precio!).toBeLessThan(calcBase(solo.form.base!, cfg).precio!)
   })
+  it('un bajo más ancho nunca sale más barato ni más angosto más caro', () => {
+    for (const largo of [100, 120, 200, 240]) {
+      const med = { ...DEFAULT_SPECS.bajo, tv: 3 as const, largo }, x = crear3D(f({ type: 'cocina_inf', q: 1, med }), med, b)!; if ('no' in x) throw new Error(x.no)
+      const base = x.form.base!, p = [-20, -1, 0, 1, 5, 20, 40, 100].map((cm) => calcBase({ ...base, values: { ...base.values, ancho: (largo + cm) * 10 } }, cfg).precio!)
+      p.slice(1).forEach((y, i) => expect(y, `${largo}: ${p.map(Math.round)}`).toBeGreaterThan(p[i]))
+    }
+  })
+  it('el clóset por metro cotizado sin fondo se arma sin fondo', () => {
+    const x = crear3D(f({ type: 'closet', q: 2, sinFondo: true }), undefined, b)!; if ('no' in x) throw new Error(x.no)
+    expect(x.form.base!.design!.fondo).toBe(false); expect(buildBase(x.form.base!, cfg).pieces.some((p) => p.n === 'Fondo')).toBe(false)
+  })
+  it('dice cuántas divisiones se quedan fuera y si se cotizó por medidas o por metro', () => {
+    const med = { ...DEFAULT_SPECS.bajo, tv: 3 as const, largo: 180, cajones: 3, divisiones: 1 }, x = crear3D(f({ type: 'cocina_inf', q: 1, med }), med, b)!; if ('no' in x) throw new Error(x.no)
+    const lleva = acomodoDe(x.form.base!, cfg).boxes.filter((y) => y.ref?.part === 'division').length, eran = cutList(med).filter((p) => /^División/.test(p.name)).reduce((a, p) => a + p.qty, 0)
+    expect(lleva).toBeLessThan(eran)
+    expect(x.avisos).toContain(`Divisiones: por medidas llevaba ${eran}, en 3D lleva ${lleva}.`)
+    expect(x.avisos[0]).toMatch(/^Se cotizó por medidas/)
+    const m = crear3D(f({ type: 'cocina_inf', q: 2 }), undefined, b)!; expect('no' in m ? m.no : m.avisos[0]).toMatch(/^Se cotizó por metro/)
+  })
   it('dos clósets por medidas iguales siguen siendo dos', () => {
     const med = { ...DEFAULT_SPECS.closet, tv: 3 as const }, x = crear3D(f({ type: 'closet', q: 2, med }), med, b)!; if ('no' in x) throw new Error(x.no)
     expect(x.form.base!.opts.iguales).toBe(2); expect(Math.abs(x.ahoraCents - x.antesCents)).toBeLessThanOrEqual(5000)

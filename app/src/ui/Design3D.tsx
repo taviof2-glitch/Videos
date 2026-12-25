@@ -56,7 +56,7 @@ function grain(color: THREE.Color): THREE.Texture {
   grains.set(key, t)
   return t
 }
-import { mismaRef, type Box, type BoxRef } from '../data/design'
+import { esRueda, mismaRef, type Box, type BoxRef } from '../data/design'
 import { trasCorrediza, trasOtro } from './piezas'
 
 /** Piso de duela clara: da contraste al mueble (sobre todo si es blanco) sin cargar fotos. */
@@ -569,8 +569,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         s.group.add(holder); objs.push(holder)
         continue
       }
-      const geo = new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d))
-      const look = b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : b.role === 'piso' ? piso : b.role === 'vidrio' ? glass : b.role === 'ref' ? ref : b.role === 'colchon' ? white : b.role === 'tela' ? fabric : b.role === 'madera' ? wood : mat
+      const rueda = esRueda(b), geo = rueda ? new THREE.CylinderGeometry(m(b.h / 2), m(b.h / 2), m(b.w), 20).rotateZ(Math.PI / 2) : new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d))
+      const look = rueda ? cook : b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : b.role === 'piso' ? piso : b.role === 'vidrio' ? glass : b.role === 'ref' ? ref : b.role === 'colchon' ? white : b.role === 'tela' ? fabric : b.role === 'madera' ? wood : mat
       let use: THREE.Material = look
       if (b.role === 'pared' && b.face) {
         const wm = wall.clone()

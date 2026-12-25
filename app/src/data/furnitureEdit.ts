@@ -1,11 +1,11 @@
 // Cambiar un mueble ya cotizado o en obra (editor 3D). Cada mueble de la cotización tiene su lugar (`Slot`): de ahí se lee, se
 // ve qué pasaría y se guarda. La cotización, el 3D y el despiece salen siempre del mismo mueble, y un precio ya acordado no se mueve.
 import type { SobraAviso } from './avisoSobrantes'
-import { acomodoDe, baseTitle, calcBaseOnce, defaultValues, fieldIssues, faltaPatas, medidas, nombreBase, templateOf, type BaseState, type Taller } from './bases'
+import { acomodoDe, baseTitle, calcBaseOnce, defaultValues, fieldIssues, faltaPatas, LISTA_NOTE, medidas, nombreBase, STD_NOTE, templateOf, type BaseState, type Taller } from './bases'
 import { sellarBase, sinTvBase } from './carpentry'
 import { crearGuardado } from './crear3D'
 import { db } from './db'
-import { DESIGN_KEY } from './design'
+import { conRuedas, DESIGN_KEY, jaladeraDe } from './design'
 import { firmaMuebles, stamped } from './edits'
 import { mutateJob } from './jobs'
 import { DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, modDoors, modDrawers, modHeight, modulesOf, walls, type KitchenState, type KModule } from './kitchen'
@@ -16,6 +16,7 @@ import { getQuoteItems, quoteLock, quoteTotals } from './quotes'
 import { descDe } from './resumenMueble'
 import { conSobrantes } from './sobrantes'
 import { stableKey } from './stableKey'
+import { toDesign } from './toDesign'
 import type { Business, Quote, QuoteItem, QuoteJob, QuoterSnapshot, View3D } from './types'
 import { makeView } from './view3d'
 import { cambiosDe, cambiosHerrajes, conOtroMueble, shopData, stateOf, tallerNuevo, type ShopData } from './workshop'
@@ -45,7 +46,7 @@ function hoyEn(s: QuoterSnapshot | undefined, slot: Slot, business?: Business): 
   if (base) return { base, huella: huellaMueble(base) }
   const c = business && l && l.part === undefined ? crearGuardado(s, l.line, business) : undefined
   // Su 3D se arma de nuevo cada vez: la huella es la de lo que está guardado.
-  return !c || 'no' in c ? undefined : { base: c.base, huella: stableKey([c.antes.type, c.antes.q, c.antes.med, c.antes.simple, c.antes.desk, c.antes.nido, c.antes.recep]), creado: c }
+  return !c || 'no' in c ? undefined : { base: c.base, huella: stableKey([c.antes.type, c.antes.q, c.antes.med, c.antes.simple, c.antes.desk, c.antes.nido, c.antes.recep, c.antes.cub, c.antes.pint, c.antes.mat, c.antes.sinFondo, c.antes.suave, ...(slot === 'main' ? [s?.cut?.spec, s?.cut?.girar] : [])]), creado: c }
 }
 
 /** Todos los muebles de la cotización que se pueden cambiar en 3D, con su nombre. */
@@ -189,15 +190,19 @@ async function obraDe(q: Quote): Promise<Obra | undefined> {
 export type VistaPrevia = {
   /** Qué piezas y herrajes cambian, en palabras del taller. Vacío: nada que cortar cambia. */
   cambios: string[]
-  /** Qué medidas del mueble completo cambian: «Ancho: 130 cm (antes 150)». */
+  /** Lo mismo pero solo por lo que él movió, si además el mueble se acaba de pasar a piezas. */
+  suyos?: string[]
+  /** Qué medidas del mueble completo movió: «Ancho: 130 cm (antes 150)». */
   mide: string[]
   /** El total de hoy y el que quedaría al guardar (con IVA). Con el precio ya acordado son iguales. */
   antesCents: number; ahoraCents: number
   /** Por qué el precio no se mueve. */
   precioFijo?: string
-  /** Con el precio fijo: cuánto más (o menos) valdría hoy el mueble cambiado, sin IVA, por si se cobra aparte como cambio. */
+  /** Con el precio fijo: cuánto más (o menos) valdría hoy por lo que él le cambió, sin IVA, por si se cobra aparte. Lo que sube o baja solo por pasarlo a piezas no cuenta. */
   diferenciaCents: number
   avisos: string[]
+  /** Consejos del taller (puertas anchas, piezas que no caben en la hoja): van aparte para que no tapen lo importante. */
+  normas: string[]
   /** No se puede guardar así, y por qué. */
   error?: string
   /** No cambió nada: no hay qué guardar. */
@@ -221,37 +226,51 @@ function cambiaLaCocina(a: KitchenState, b: KitchenState): string[] {
   return [...out, ...(entra.length ? [`Módulos que entran: ${entra.join(', ')}`] : []), ...(sale.length ? [`Módulos que salen: ${sale.join(', ')}`] : [])]
 }
 /** Las medidas de afuera que cambian, del piso hasta arriba, en centímetros. */
-function cambiaDeMedida(antes: BaseState, ahora: BaseState): string[] {
+export function cambiaDeMedida(antes: BaseState, ahora: BaseState): string[] {
   if (antes.key === 'cocina' && ahora.key === 'cocina') return cambiaLaCocina(antes.kitchen ?? DEFAULT_KITCHEN, ahora.kitchen ?? DEFAULT_KITCHEN)
   const a = medidas(antes), b = medidas(ahora)
   return ([['Ancho', a.W, b.W], ['Alto', a.total, b.total], ['Fondo', a.D, b.D]] as const).flatMap(([n, x, y]) => (x === y ? [] : [`${n}: ${cmTexto(y)} cm (antes ${cmTexto(x)})`]))
 }
 
 /** Cómo se anota el cambio en la obra, que es lo que el cliente acepta: primero las medidas y, si no cambian, las piezas. */
-export const textoCambio = (nombre: string, v: Pick<VistaPrevia, 'mide' | 'cambios'>): string => `${nombre}: ${v.mide.join('. ') || v.cambios[0] || 'cambio en el mueble'}`
+export const textoCambio = (nombre: string, v: Pick<VistaPrevia, 'mide' | 'cambios' | 'suyos'>): string => `${nombre}: ${v.mide.join('. ') || (v.suyos ?? v.cambios)[0] || 'cambio en el mueble'}`
+
+/** Las notas del mueble que hay que leer antes de guardar y, aparte, los consejos del taller. Lo que dicen dos se dice una vez. */
+export function separaNotas(notas: string[]): { avisos: string[]; normas: string[] } {
+  const hay = (re: RegExp) => notas.some((n) => re.test(n)), puerta = /^Una puerta queda de/, hoja = /^El mueble mide más que una hoja/, deNorma = (n: string) => n.startsWith(STD_NOTE)
+  const sin = notas.filter((n) => !(deNorma(n) && n.startsWith(`${STD_NOTE}Puerta de`) && hay(puerta)) && !(hoja.test(n) && notas.some((x) => deNorma(x) && x.includes('no cabe en una hoja'))))
+  const norma = (n: string) => deNorma(n) || puerta.test(n) || hoja.test(n)
+  return { avisos: sin.filter((n) => !norma(n)), normas: sin.filter(norma).map((n) => (deNorma(n) ? n.slice(STD_NOTE.length) : n)) }
+}
 
 /** Qué pasaría al guardar ese mueble: piezas, precio y lo que hay que saber antes. No escribe nada. */
 export async function vistaPrevia(q: Quote, business: Business, slot: Slot, nuevo: BaseState): Promise<VistaPrevia> {
-  const out: VistaPrevia = { cambios: [], mide: [], antesCents: q.totalCents, ahoraCents: q.totalCents, diferenciaCents: 0, avisos: [] }
+  const out: VistaPrevia = { cambios: [], mide: [], antesCents: q.totalCents, ahoraCents: q.totalCents, diferenciaCents: 0, avisos: [], normas: [] }
   const h = hoyEn(q.quoter, slot, business)
   if (!h) return { ...out, error: YA_NO }
   const viejo = h.base, creado = h.creado, base = conSuSello(viejo, nuevo)
   if (!creado && stableKey(base) === stableKey(viejo)) return { ...out, igual: true }
-  out.mide = cambiaDeMedida(viejo, base)
-  const k = quoterSettings(business), mal = problema(base, k)
+  // Contra el mueble recién pasado a piezas, sin moverle nada: así lo que él cambió no se revuelve con lo que cambia por pasarlo.
+  const k = quoterSettings(business), d = !creado && viejo.key !== DESIGN_KEY && base.key === DESIGN_KEY ? toDesign(viejo, k.cfg) : undefined, pasado = d && !('no' in d) ? conSuSello(viejo, d.base) : creado && viejo
+  out.mide = cambiaDeMedida(pasado ?? viejo, base)
+  const mal = problema(base, k)
   if (mal) return { ...out, error: mal }
   try {
     const obra = await obraDe(q), pago = await quoteLock(q)
     const quoter = quoterFijo(q.quoter!, slot, base, k, creado), despues: Quote = { ...q, quoter }
     const antes = shopData(q, business, obra?.job), taller = tallerNuevo(despues, business, obra?.job)
     out.cambios = [...cambiosHerrajes(antes, taller), ...cambiosDe(antes.pieces, taller.pieces, true)]
+    if (pasado) { const t = tallerNuevo({ ...q, quoter: quoterFijo(q.quoter!, slot, pasado, k, creado) }, business, obra?.job); out.suyos = [...cambiosHerrajes(t, taller), ...cambiosDe(t.pieces, taller.pieces, true)] }
     const cfg = costsFor(k.cfg, k.over, 'otro'), ya = creado ? [] : calcBaseOnce(viejo, cfg).built.notes
-    out.avisos.push(...calcBaseOnce(base, cfg).built.notes.filter((n) => !ya.includes(n)))
+    // Con el precio ya acordado, el de lista no viene al caso.
+    const notas = separaNotas(calcBaseOnce(base, cfg).built.notes.filter((n) => !ya.includes(n) && !((obra || pago) && n.startsWith(LISTA_NOTE))))
+    out.avisos.push(...notas.avisos); out.normas = notas.normas
     if (obra || pago) {
       out.precioFijo = pago ? 'Ya tiene pagos o venta: el precio no cambia.' : 'Ya es una obra: el precio no cambia.'
       const { line, part } = lugar(slot)!, precio = (f: QuoterForm) => calcQuote(k.cfg, k.types, f, k.mats, k.over).priceCents
       const f = creado?.antes ?? (line === undefined ? formMain(q.quoter!) : q.quoter!.lines![line].form)
-      out.diferenciaCents = precio(conBase(creado?.form ?? (line === undefined ? { ...f, std: q.quoter!.std } as QuoterForm : f), part, base, k)) - precio(alDia(line === undefined ? { ...f, std: q.quoter!.std } as QuoterForm : f, k))
+      const hoy = line === undefined ? { ...f, std: q.quoter!.std } as QuoterForm : f, con = (b: BaseState) => precio(conBase(creado?.form ?? hoy, part, b, k))
+      out.diferenciaCents = con(base) - (pasado ? con(pasado) : precio(alDia(hoy, k)))
     } else {
       const a = abierta(q, await getQuoteItems(q.id), business, slot, base, k, creado)
       out.ahoraCents = a.totalCents
@@ -339,9 +358,9 @@ export function vistaCon(q: Pick<Quote, 'view3d' | 'quoter'>, antes: QuoterSnaps
   if (!v || !s) return v
   const viejo: View3D = { ...v, de: v.de ?? firmaMuebles(antes) }, todos = mueblesDe(q), b = todos[0]?.base
   if (todos.length !== 1 || (s.lines?.length ?? 0) + (s.soloLineas ? 0 : 1) !== 1 || (s.parts?.length ?? 0) > 1 || v.wallColor || v.floorColor) return viejo
-  const look = { color: v.color, ...(v.counterColor && { counterColor: v.counterColor }), handle: b.opts.pushOpen || b.opts.gola ? 'ninguna' as const : b.opts.jaladera ?? 'barra' as const, shaker: b.opts.frente === 'shaker' }
+  const look = { color: v.color, ...(v.counterColor && { counterColor: v.counterColor }), handle: jaladeraDe(b), shaker: b.opts.frente === 'shaker' }
   const con = (n: View3D): View3D => ({ ...n, ...(v.token && { token: v.token }), de: firmaMuebles(s) })
-  if (b.key === DESIGN_KEY && v.view === 'frente') { const d = dibujaDiseno(b); return con(makeView(`Mueble ${d.W}×${d.H}×${d.D}`, d.boxes, d, look)) }
+  if (b.key === DESIGN_KEY && v.view === 'frente') { const d = dibujaDiseno(b); return con(makeView(`Mueble ${d.W}×${d.H}×${d.D}`, conRuedas(d.boxes, b.opts.apoyo, d.W, d.D), d, look)) }
   // El de un cuarto o una casa también se ve como cocina: el de la cocina sola lleva su nombre.
   if (b.key === 'cocina' && v.view === 'cocina' && /^Cocina (lineal|paralela|en \S+) \d/.test(v.title)) { const n = b.kitchen ?? DEFAULT_KITCHEN, l = layoutKitchen(n, b.opts.esp); return con(makeView(kitchenTitle(n), l.boxes, l, { ...look, view: 'cocina' })) }
   return viejo

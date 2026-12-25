@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { baseTitle, precioRef } from '../../data/bases'
+import { baseTitle, listaCambiada, precioRef } from '../../data/bases'
 import { hasMarks } from '../../data/workshop'
 import { fixNotes } from '../../data/carpentry'
 import { cutHabits, forgetPrompt, learnedFor, learnPrices, parseSuggestions } from '../../data/priceLearning'
@@ -98,7 +98,7 @@ export default function Precio({ c, showCosts }: { c: Cot; showCosts: boolean })
             ))}
           </ul>
           </details>
-          {varios || (r.profitCents < 0 && form.base && precioRef(form.base)) ? null : r.profitCents >= 0
+          {varios || (r.profitCents < 0 && form.base && precioRef(form.base) && !listaCambiada(form.base)) ? null : r.profitCents >= 0
             ? <div className="kv"><span>No bajes de</span><strong>{money(r.costCents)}</strong></div>
             : (
               r.priceCents >= r.materialCents + r.shopCents ? (

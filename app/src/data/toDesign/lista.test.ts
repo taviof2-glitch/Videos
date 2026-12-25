@@ -1,8 +1,9 @@
 // Lo que tiene precio de lista (el carrito de $1,299, la tele, la barra…) no brinca de precio por pasarlo al 3D.
 import { describe, expect, it } from 'vitest'
-import { calcBase, defaultValues, medidas, precioRef, templateOf, TEMPLATES, type BaseState } from '../bases'
+import { calcBase, defaultValues, listaCambiada, medidas, precioRef, templateOf, TEMPLATES, type BaseState } from '../bases'
 import { sellarBase } from '../carpentry'
-import { cambiaMedidas } from '../designEdit'
+import { cambiaMedidas, setCubierta, setLed } from '../designEdit'
+import type { DNode } from '../design'
 import { formDeBase, leerFicha, resolverFicha } from '../ficha'
 import { calcQuote, DEFAULT_CONFIG as cfg, quoterSettings } from '../quoter'
 import type { Business } from '../types'
@@ -50,6 +51,23 @@ describe('precio de lista en 3D', () => {
         a.slice(1).forEach((y, i) => expect(y.c, `${t.key} ${k} ${y.x}`).toBeGreaterThanOrEqual(a[i].c))
         expect(a.at(-1)!.c, `${t.key} ${k}`).toBeGreaterThan(a[0].c)
       }
+    }
+  })
+  it('la luz, la piedra y el vidrio van aparte: nunca suben menos de lo que cuestan, y quitarlos regresa al mismo precio', () => {
+    const { cfg: c, types, mats, over } = quoterSettings(b), va = (s: BaseState) => { const r = calcQuote(c, types, formDeBase(sellarBase(s, 3), b), mats, over); return { precio: r.priceCents, costo: r.costCents } }
+    const conVidrio = (n: DNode): DNode => (n.kind === 'split' ? { ...n, parts: n.parts.map(conVidrio) } : { ...n, ...(n.fill === 'abierto' && { fill: 'repisas' as const, n: 1 }), vidrio: true })
+    for (const t of LISTA) {
+      const { base } = pasa(de(t.key)), hoy = va(base), d = base.design!
+      expect(listaCambiada(base), t.key).toBe(false)
+      const repisas = (vidrio: boolean): BaseState => { const pon = (n: DNode): DNode => { const x = conVidrio(n); const quita = (y: DNode): DNode => (y.kind === 'split' ? { ...y, parts: y.parts.map(quita) } : { ...y, vidrio: undefined }); return vidrio ? x : quita(x) }; return { ...base, design: { ...d, root: pon(d.root), ...(d.cuerpos && { cuerpos: d.cuerpos.map((x) => ({ ...x, design: { ...x.design, root: pon(x.design.root) } })) }) } } }
+      const casos: [string, BaseState, BaseState][] = [['luz', base, { ...base, design: setLed(d, 5, base.values.ancho) }], ['piedra', base, { ...base, design: setCubierta(d, { mat: 'piedra', vuelo: { f: 20, i: 0, d: 0 } }, 15) }], ['vidrio', repisas(false), repisas(true)]]
+      for (const [n, sin, con] of casos) {
+        const a = va(sin), z = va(con)
+        if (z.costo <= a.costo) continue
+        expect(z.precio - a.precio, `${t.key} ${n} ${JSON.stringify([a, z])}`).toBeGreaterThanOrEqual(z.costo - a.costo)
+        expect(listaCambiada(con)).toBe(true)
+      }
+      expect(va({ ...base, design: setLed(setLed(d, 5, base.values.ancho), 0, base.values.ancho) }).precio, t.key).toBe(hoy.precio)
     }
   })
   it('un diseño guardado antes, sin su precio de lista, sigue por material', () => {

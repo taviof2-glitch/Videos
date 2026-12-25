@@ -6,7 +6,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState,
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
 import { acomodoDe, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
-import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, findNode, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type DNode, type Region } from '../data/design'
+import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conRuedas, findNode, jaladeraDe, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type DNode, type Region } from '../data/design'
 import { arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, libreNueva, ponLibre, setDentro, type Cambio, type Campo } from '../data/designEdit'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
 import { cmTexto } from '../data/medida'
@@ -89,7 +89,7 @@ export default function Designer({ business }: { business: Business }) {
 /** Abre el mueble de la cotización. Si es del catálogo, primero dice qué cambia al pasarlo a piezas libres y él decide. Aquí no se guarda nada. */
 function DeCotizacion({ business, id, slot }: { business: Business; id: string; slot: Slot }) {
   const { to } = useBack(`/cotizaciones/${id}`), navigate = useNavigate()
-  const [x, setX] = useState<{ no: string } | { cocina: true } | { ofrece: Cotizado; perdidas: string[]; vista: VistaPrevia } | { abierto: Cotizado }>(), [vez, setVez] = useState(0)
+  const [x, setX] = useState<{ no: string } | { cocina: true } | { ofrece: Cotizado; perdidas: string[]; vista: VistaPrevia; /** Las medidas de afuera que en piezas se cuentan distinto. */ afuera: string[] } | { abierto: Cotizado }>(), [vez, setVez] = useState(0)
   useEffect(() => {
     let vivo = true
     const abre = async (): Promise<NonNullable<typeof x>> => {
@@ -104,7 +104,7 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
       const c: Cotizado = { quote, slot, nombre: api.mueblesDe(quote).find((y) => y.slot === slot)?.nombre ?? nombreBase(m.base), huella: m.huella, inicial: d.base, state: antes.state ?? d.base, sigue: !!antes.state, pasado, api, ...(antes.viejo && { aviso: 'Lo que tenías a medias ya no sirve: el mueble cambió en la cotización.' }) }
       if (!pasado || antes.state) return { abierto: c }
       const vista = await api.vistaPrevia(quote, business, slot, d.base)
-      return !perdidas.length && !vista.error && vista.antesCents === vista.ahoraCents && !vista.diferenciaCents ? { abierto: c } : { ofrece: c, perdidas, vista }
+      return !perdidas.length && !api.cambiaDeMedida(m.base, d.base).length && !vista.error && vista.antesCents === vista.ahoraCents && !vista.diferenciaCents ? { abierto: c } : { ofrece: c, perdidas, vista, afuera: api.cambiaDeMedida(m.base, d.base) }
     }
     abre().then((y) => { if (vivo) setX(y) }, (e) => { if (vivo) setX({ no: explicar(e, 'abrir el mueble') }) })
     return () => { vivo = false }
@@ -114,13 +114,14 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
   if ('cocina' in x) return <Navigate to={`/cocina-3d?q=${id}&pieza=${slot}`} replace />
   if ('no' in x) return <>{cabeza}<section className="card form"><p className="notice warn" role="status">{x.no}</p><button type="button" className="btn ghost" onClick={() => navigate(to)}>Regresar</button></section></>
   if ('abierto' in x) return <Editor key={vez} business={business} de={x.abierto} otraVez={() => { setX(undefined); setVez(vez + 1) }} />
-  const { ofrece, perdidas, vista } = x, money = (c: number) => formatMoney(c, business.currency)
+  const { ofrece, perdidas, vista, afuera } = x, money = (c: number) => formatMoney(c, business.currency)
   return (
     <>
       {cabeza}
       <section className="card form d3-pasar">
         <h2>{ofrece.nombre}</h2>
-        <p>Para cambiarlo pieza por pieza hay que pasarlo a piezas libres. Queda de las mismas medidas, pero esto cambia:</p>
+        <p>Para cambiarlo pieza por pieza hay que pasarlo a piezas libres. {afuera.length ? 'Es el mismo mueble, pero ahora se cuenta lo que de verdad mide por fuera, y esto cambia:' : 'Queda de las mismas medidas, pero esto cambia:'}</p>
+        {afuera.length > 0 && <ul className="d3-cambios d3-mide">{afuera.map((t) => <li key={t}>{t}</li>)}</ul>}
         {perdidas.length > 0 ? <ul className="warn-list">{perdidas.map((t) => <li key={t}>{t}</li>)}</ul> : <p className="muted">Sus piezas quedan iguales; solo cambia el precio.</p>}
         <Precios v={vista} money={money} />
         {vista.error && <p className="error" role="alert">{vista.error}</p>}
@@ -141,6 +142,11 @@ function Cambios({ v, plegado }: { v: VistaPrevia; plegado?: boolean }) {
       {!lista ? !v.error && <p className="muted">Las piezas que se cortan no cambian.</p> : plegado ? <details className="mini-fold"><summary>Piezas y herrajes que cambian ({n})</summary>{lista}</details> : lista}
     </>
   )
+}
+
+/** Lo que hay que saber antes de guardar y, plegados, los consejos del taller. */
+function Avisos({ v }: { v: VistaPrevia }) {
+  return <>{v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}{v.normas.length > 0 && <details className="mini-fold"><summary>Consejos del taller ({v.normas.length})</summary><ul className="warn-list">{v.normas.map((t) => <li key={t}>{t}</li>)}</ul></details>}</>
 }
 
 /** Precio de antes y de ahora; con el precio acordado, cuánto valdría el cambio aparte. */
@@ -168,10 +174,10 @@ function Revisar({ v, dudas, nombre, money, busy, err, obra, yaQuedo, onGuardar,
         <div className="d3-rev-cuerpo">
         <h2>{nombre}: así queda</h2>
         <Precios v={v} money={money} />
-        {dudas && <p className="notice warn" role="status">{dudas} Puedes guardarlo así, pero confírmalo antes de cortar.</p>}
-        {v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
         <Cambios v={v} plegado />
         {!yaQuedo && obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
+        {dudas && <p className="notice warn" role="status">{dudas} Puedes guardarlo así, pero confírmalo antes de cortar.</p>}
+        <Avisos v={v} />
         </div>
         <div className="d3-rev-pie">
           {err && <p className="error" role="alert">{err}</p>}
@@ -240,7 +246,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const selCaja = sel?.t === 'pieza' ? layout.boxes.find((b) => mismaRef(b.ref, sel.ref)) : undefined
   // Si al deshacer la pieza ya no está, la hoja se cierra.
   const elegido = sel?.t === 'lista' || (sel?.t === 'pieza' && selCaja) || (sel?.t === 'espacio' && selRegion) ? sel : undefined
-  const handle: 'barra' | 'boton' | 'ninguna' = state.opts.pushOpen || state.opts.gola ? 'ninguna' : state.opts.jaladera ?? 'barra'
+  const handle = jaladeraDe(state), dibujo = useMemo(() => conRuedas(layout.boxes, ver.opts.apoyo, W, D), [layout, ver.opts.apoyo, W, D])
   const [allModels, setAllModels] = useState(false)
 
   useEffect(() => {
@@ -426,7 +432,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
     try {
       const win = await deliveryNow(business, r.hours)
       const q = await saveQuoterQuote(business, formDe(), { customer, phone, description: descripcion(), delivery: win.text, deliveryWin: win, iva: false, ivaRate: 16 })
-      await attachView(q.id, makeView(`Mueble ${W}×${total}×${D}`, layout.boxes, { W, H: total, D }, { color: swatch ? MELAMINA_FALLBACK : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
+      await attachView(q.id, makeView(`Mueble ${W}×${total}×${D}`, dibujo, { W, H: total, D }, { color: swatch ? MELAMINA_FALLBACK : colorHex, handle, shaker: state.opts.frente === 'shaker' })).catch(() => undefined)
       navigate(`/cotizaciones/${q.id}`, { state: { nueva: true } })
     } catch (e) { setErr(e instanceof Error ? e.message : 'No se pudo guardar') }
   }
@@ -486,7 +492,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       <section ref={escena} className="card form split-stage d3-escena">
         <h2 className="sr-only">En 3D</h2>
         <Suspense fallback={<div className="design-3d"><p className="loading">Cargando el 3D…</p></div>}>
-          <Design3D boxes={layout.boxes} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} agarraEje={agarraEje} huecos dudas={rojos} />
+          <Design3D boxes={dibujo} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open ? undefined : knobs} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} agarraEje={agarraEje} huecos dudas={rojos} />
         </Suspense>
         <div className="chips scroll-x" role="group" aria-label="Ver el mueble">
           <button type="button" className={`chip ${elegido?.t === 'lista' ? 'on' : ''}`} aria-pressed={elegido?.t === 'lista'} onClick={() => (elegido?.t === 'lista' ? setSel(undefined) : elige({ t: 'lista' }))}><LayoutList size={16} aria-hidden /> Piezas</button>
@@ -588,8 +594,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
           {!alDia ? <p className="muted" role="status">Calculando…</p> : alDia.igual ? <p className="muted">Está como en la cotización. Toca una pieza o cambia una medida.</p> : (
             <>
               <Precios v={alDia} money={money} />
-              {alDia.avisos.length > 0 && <ul className="warn-list">{alDia.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
               <Cambios v={alDia} />
+              <Avisos v={alDia} />
             </>
           )}
           <button type="button" className="btn ghost" onClick={dejar}>Dejar como estaba</button>
@@ -600,7 +606,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       {!de && <section className="card form">
         <h2>Precio y despiece</h2>
         <div className="fixed-totals">
-          <div><small className="muted">Precio</small><strong>{sizeOk ? money(price.priceCents) : '—'}</strong></div>
+          <div><small className="muted">Precio sin flete</small><strong>{sizeOk ? money(price.priceCents) : '—'}</strong></div>
           <div><small className="muted">Hojas</small><strong>{r.board.sheets.length + r.board.tooBig.length}</strong></div>
           <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
         </div>
@@ -639,7 +645,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         <PasosBtns undo={undo} redo={redo} />
         <span className="d3-precio" role="status" aria-label="Precio">
           {de ? <><small className="muted">{alDia?.precioFijo ? 'Precio acordado' : !alDia || alDia.igual ? 'Precio' : `Antes ${money(alDia.antesCents)}`}</small><strong>{alDia ? money(alDia.ahoraCents) : '…'}</strong></>
-            : <><small className="muted">Precio</small><strong>{sizeOk ? money(price.priceCents) : '—'}</strong></>}
+            : <><small className="muted">Precio sin flete</small><strong>{sizeOk ? money(price.priceCents) : '—'}</strong></>}
         </span>
         {de && <button type="button" className="btn primary small" disabled={!alDia || !!alDia.error || alDia.igual || !!cambiado} onClick={() => { setErr(''); say(''); setRevisa(true) }}>Guardar</button>}
         {delCotizador && <button type="button" className="btn primary small" aria-label="Pasar al Cotizador" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar</button>}

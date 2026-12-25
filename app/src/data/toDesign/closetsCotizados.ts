@@ -15,12 +15,12 @@ import { conPuertas, int, juntos, reparte } from './comun'
 export type Creado3D = { base: BaseState; /** Lo que hay que decirle al dueño antes de guardarlo; la primera línea dice que es nuevo. */ avisos: string[] } | { no: string }
 type Opts = Partial<Pick<BaseState['opts'], 'suave' | 'veta' | 'esp'>>
 
-const NUEVO = 'Se cotizó sin piezas, así que este 3D se armó nuevo con sus mismas medidas, puertas y cajones. Revisa dónde quedó cada cosa antes de cortar.'
+const nuevo = (por: 'medidas' | 'metro') => `Se cotizó por ${por}, así que este 3D se armó nuevo con sus mismas medidas, puertas y cajones. Revisa dónde quedó cada cosa antes de cortar.`
 /** Una columna: su ancho por dentro (nada = lo que sobre) y lo que lleva. */
 type Columna = { ancho: number | null; cajones: number; repisas: number; tubos: number }
 
 /** Arma el clóset y revisa que quepa, que lleve lo mismo y que valga lo mismo. */
-function crea(x: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, o: Opts, nombre: string): Creado3D {
+function crea(x: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, o: Opts, nombre: string, por: 'medidas' | 'metro'): Creado3D {
   // Son las opciones de siempre: con otras, el precio por metro subiría por algo que no se cotizó.
   const opts: BaseState['opts'] = { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), ...o, fondo: x.sinFondo ? 'ninguno' : 'sobrepuesto' }, e = opts.esp
   const corr = x.corrediza && x.puertas > 0, k = corr ? Math.max(2, x.puertas) : x.puertas, arriba = maletero ? maletero - e : 0, alto = x.alto - 2 * e - (arriba ? arriba + e : 0)
@@ -32,7 +32,7 @@ function crea(x: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, o
   if (!L.ok || mal.length) return { no: `Con lo que se cotizó no se puede armar un clóset pieza por pieza. ${mal.join(' ')}`.trim() }
   const y = closetDe(base)!, precio = calcBase(sellarBase(base, 3), cfg).precio, antes = precioCloset({ ...x, puertas: k }, cfg)
   if (y.puertas !== k || y.cajones !== x.cajones || y.tubos !== x.tubos || (antes != null && Math.abs((precio ?? 0) - antes) > 0.5)) return { no: 'Con estas medidas el 3D no sale igual a lo que se cotizó: corrige sus medidas y vuelve a intentar.' }
-  return { base, avisos: [NUEVO] }
+  return { base, avisos: [nuevo(por)] }
 }
 
 /** El 3D de un clóset cotizado por medidas (`cutSpecOf`): torres de 60 a los lados con sus cajones y repisas, y los tubos en lo que queda libre. */
@@ -46,17 +46,17 @@ export function closetPorMedidas(s: CutSpec, cfg: QuoterConfig, o: Opts = {}, no
     cols.push({ ancho: libres ? 600 - 2 * e : null, cajones: c, repisas: r, tubos: libres ? 0 : ts[i] })
     if (i < libres) cols.push({ ancho: null, cajones: 0, repisas: 0, tubos: ts[i] })
   }
-  const d = crea({ ...x, tubos: t }, cols, hasMaletero(s) ? MALETERO * 10 : 0, cfg, { ...o, esp: e }, nombre)
+  const d = crea({ ...x, tubos: t }, cols, hasMaletero(s) ? MALETERO * 10 : 0, cfg, { ...o, esp: e }, nombre, 'medidas')
   if ('no' in d) return d
   return { ...d, avisos: [...d.avisos, ...(outerSides(s) < 2 ? ['Se cotizó empotrado entre muros; en el 3D lleva sus dos laterales.'] : []), ...(t && !libres ? ['No queda espacio libre para colgar: los tubos van dentro de las torres.'] : [])] }
 }
 
 /** El 3D de un clóset cotizado solo por metro: el clóset completo de ese largo, de 2.40 de alto y 60 de fondo. */
-export function closetPorMetro(metros: number, cfg: QuoterConfig, o: Opts = {}, nombre = 'Clóset'): Creado3D {
+export function closetPorMetro(metros: number, cfg: QuoterConfig, { sinFondo, ...o }: Opts & { sinFondo?: boolean } = {}, nombre = 'Clóset'): Creado3D {
   const ancho = Math.round(metros * 1000)
   if (!(ancho >= 400)) return { no: 'Para armar su 3D dile primero cuántos metros mide (de 40 cm en adelante).' }
   const x = closetCompleto({ ancho, alto: 2400, fondo: 600, puertas: 1, corrediza: false, cajones: 0, repisas: 0, tubos: 0 }, cfg), n = Math.max(1, Math.round(ancho / 900)), cs = reparte(x.cajones, n)
-  const d = crea({ ...x, tubos: n }, cs.map((c) => ({ ancho: null, cajones: c, repisas: 0, tubos: 1 })), MALETERO * 10, cfg, o, nombre)
+  const d = crea({ ...x, tubos: n, sinFondo }, cs.map((c) => ({ ancho: null, cajones: c, repisas: 0, tubos: 1 })), MALETERO * 10, cfg, o, nombre, 'metro')
   return 'no' in d ? d : { ...d, avisos: [...d.avisos, `Solo se sabían sus metros: se puso de ${cmTexto(2400)} cm de alto y ${cmTexto(600)} de fondo. Cámbialo a sus medidas de verdad.`] }
 }
 

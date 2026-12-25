@@ -28,12 +28,16 @@ const MISMA: Record<string, string[]> = { ...MISMA_PIEZA, ...MISMA_PIEZA_MESAS, 
   'Amarre de arriba': ['Amarre'], 'Amarre para colgar': ['Amarre'], 'Amarre a muro': ['Amarre'], 'Trasera para fijar a la pared': ['Amarre'], 'Base y entrepaño del micro': ['Base', 'Repisa'], 'Base, techo y repisa': ['Repisa'], 'Piso de la base': ['Base'], Barra: ['Cubierta'], 'Cubierta de melamina': ['Cubierta'],
   'Cubierta del bajo': ['Repisa'], 'Base del hueco': ['Repisa'], 'Piso del hueco': ['Repisa'], 'Charola de arriba': ['Repisa'], 'Entrepaño fijo': ['Repisa'], 'Entrepaño bajo el horno': ['Repisa'], 'Entrepaño sobre el horno': ['Repisa'],
 }
+/** Lo que en un mueble hace el lugar de otra pieza: sus travesaños son los costados de la caja de cajones, por ejemplo. */
+const MISMA_EN: Record<string, Record<string, string[]>> = {
+  cama_baja: { 'Travesaño': ['Lateral'] }, cama_sofa: { 'Travesaño': ['Lateral'] }, sobre_wc: { 'Techo y base del gabinete': ['Repisa', 'Cubierta'] }, vanity_maquillaje: { 'Repisa fija': ['Amarre de la cajonera'] }, escritorio_L: { 'División de cajonera': ['Lateral'] },
+}
 /** El nombre sin decir de qué parte del mueble es: «Lateral de la cajonera» y «Repisa (con muescas)» son un lateral y una repisa. */
 const sinDonde = (n: string) => n.replace(/ \((buró|con [^)]*|lleva espejo|en \d+ partes)\)$/, '').replace(/^(Lateral|Base|Base y techo|Techo y base|Fondo|División|Repisa|Puerta) (de la base|de la caja|de la cajonera|de cajonera|del gabinete|del bajo|de bodega|de cava|de arriba)$/, '$1')
-function comparables(ps: BPiece[]): Map<string, BPiece[]> {
+function comparables(ps: BPiece[], key: string): Map<string, BPiece[]> {
   const out = new Map<string, BPiece[]>()
   for (const p of ps) {
-    const n0 = sinDonde(p.n), nombres = MISMA[p.n] ?? MISMA[n0] ?? [n0]
+    const n0 = sinDonde(p.n), nombres = MISMA_EN[key]?.[p.n] ?? MISMA[p.n] ?? MISMA[n0] ?? [n0]
     // Una y una: así ninguna se pierde aunque no alcance para repartir parejo.
     for (let i = 0; i < p.q; i++) { const n = p.n === 'Lateral y división' ? (i < 2 ? 'Lateral' : 'División vertical') : nombres[i % nombres.length]; out.set(n, [...(out.get(n) ?? []), { ...p, q: 1 }]) }
   }
@@ -47,8 +51,8 @@ const describe = (l: BPiece[] | undefined): string => {
   return `${[...c].map(([m, q]) => `${q} de ${m}`).join(' y ')} cm`
 }
 /** Lo que cambia entre dos despieces, renglón por renglón; lo de menos de 6 mm va junto en uno solo. */
-export function diferencias(antes: Built, ahora: Built): string[] {
-  const a = comparables(antes.pieces), b = comparables(ahora.pieces), out: string[] = [], poco: string[] = [], canto: string[] = []
+export function diferencias(antes: Built, ahora: Built, key = ''): string[] {
+  const a = comparables(antes.pieces, key), b = comparables(ahora.pieces, key), out: string[] = [], poco: string[] = [], canto: string[] = []
   for (const n of new Set([...a.keys(), ...b.keys()])) {
     const x = a.get(n) ?? [], y = b.get(n) ?? []
     const dif = x.length !== y.length ? Infinity : Math.max(0, ...x.map((p, i) => Math.max(Math.abs(p.l - y[i].l), Math.abs(p.a - y[i].a))))
@@ -113,7 +117,7 @@ export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { h
   if (faltan.length) { base = { ...base, design: { ...base.design!, extras: [...(base.design!.extras ?? []), ...faltan] } }; ahora = uno(base) }
   if (antes.puertas !== ahora.puertas || antes.cajones !== ahora.cajones) return { no: `Con estas medidas no caben sus ${antes.puertas} puertas y ${antes.cajones} cajones: corrige las medidas y vuelve a intentar.` }
   if (t.lista || t.ref) base = amarra(base, s.values, base)
-  return { base, perdidas: diferencias(antes, ahora) }
+  return { base, perdidas: diferencias(antes, ahora, s.key) }
 }
 /** Regresa al mueble del catálogo del que salió, como estaba antes de pasarlo al 3D. Nada si no era del catálogo. */
 export function comoEstaba(s: BaseState): BaseState | undefined {

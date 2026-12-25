@@ -9,11 +9,11 @@ import { DEFAULT_DESIGN, DESIGN_KEY, setSize, split, leaf, type Design } from '.
 import { firmaMuebles, mergeEdits, mergeStaleQuote } from './edits'
 import { DEFAULT_SPECS } from './cutlist'
 import { DESK_KEY, DEFAULT_DESK, DEFAULT_RECEPTION, RECEPTION_KEY } from './quoter'
-import { cambiarMueble, huellaMueble, leerMueble, MuebleCambiado, mueblesDe, textoCambio, vistaPrevia, type Slot } from './furnitureEdit'
+import { cambiaDeMedida, cambiarMueble, huellaMueble, leerMueble, MuebleCambiado, mueblesDe, separaNotas, textoCambio, vistaPrevia, type Slot } from './furnitureEdit'
 import { DEFAULT_KITCHEN, kitchenTitle } from './kitchen'
 import { listJobs, mutateJob, setJobStage, startJob } from './jobs'
 import { convertQuote, getQuoteItems } from './quotes'
-import { conId, DEFAULT_CONFIG as cfg, DEFAULT_FORM, displayName, lineOf, quoterSettings, saveQuoterQuote, type QuoterForm } from './quoter'
+import { conId, DEFAULT_CONFIG as cfg, DEFAULT_FORM, displayName, lineOf, quoterSettings, saveQuoteCut, saveQuoterQuote, type QuoterForm } from './quoter'
 import { quoteItems } from './materialNeeds'
 import { materialCount } from './standards'
 import { sellarBase } from './carpentry'
@@ -450,6 +450,29 @@ describe('un mueble editado en 3D entra al taller', () => {
   })
 })
 
+describe('pasar a piezas uno del catálogo que ya es obra', () => {
+  it('sin moverle nada el cambio vale $0, no dice medidas que él no movió y no trae el precio de lista', async () => {
+    for (const key of ['cama_baja', 'tv', 'comoda']) {
+      const id = await obra(sellarBase(st(key), 3)), q = await lee(id), viejo = leerMueble(q, 'main')!.base, d = toDesign(viejo, cfg)
+      if ('no' in d) throw new Error(d.no)
+      const v = await vistaPrevia(q, await negocio(), 'main', d.base)
+      expect([v.diferenciaCents, v.mide, v.suyos], key).toEqual([0, [], []])
+      expect([...v.avisos, ...v.normas].join(), key).not.toMatch(/Precio amarrado/)
+      expect(cambiaDeMedida(viejo, d.base).length > 0, key).toBe(key === 'cama_baja')
+      const mas = await vistaPrevia(q, await negocio(), 'main', ancho(d.base, d.base.values.ancho + 100))
+      expect(mas.mide, key).toHaveLength(1); expect(mas.diferenciaCents, key).toBeGreaterThanOrEqual(0); expect(mas.diferenciaCents, key).toBeLessThan(100000)
+    }
+  })
+  it('lo que se anota en la obra es lo que él movió, no lo que cambia por pasarlo', () => {
+    expect(textoCambio('Tele', { mide: [], cambios: ['Lateral: 2 de 40 × 35 cm'], suyos: ['Repisa: 1 más'] })).toBe('Tele: Repisa: 1 más')
+    expect(textoCambio('Tele', { mide: [], cambios: ['Lateral: 2 de 40 × 35 cm'], suyos: [] })).toBe('Tele: cambio en el mueble')
+  })
+  it('los consejos del taller van aparte y lo que dicen dos notas se dice una vez', () => {
+    const e = 'Aviso de estándar: ', no = '«Lateral» de 250 × 60 cm no cabe en una hoja: pártela en 2 o cambia la medida.', puerta = 'Una puerta queda de 75 cm de ancho: mejor ponle 2 puertas.'
+    expect(separaNotas([puerta, 'El mueble mide más que una hoja (2.44 m): los laterales o la base van en dos partes.', 'Sin jaladeras.', `${e}Puerta de 75 cm de ancho: lo estándar es máximo 60 cm.`, `${e}${no}`])).toEqual({ avisos: ['Sin jaladeras.'], normas: [puerta, no] })
+  })
+})
+
 describe('lo cotizado sin piezas se edita en 3D ya guardado', () => {
   const medido = (type: string, med?: object, x: object = {}) => ({ ...DEFAULT_FORM, type, q: 1, km: 0, tv: 3, ...(med && { med }), ...x }) as QuoterForm
   const casos: [string, () => QuoterForm][] = [
@@ -481,6 +504,30 @@ describe('lo cotizado sin piezas se edita en 3D ya guardado', () => {
     expect(n(v.d.pieces)).toBe(n(calcBaseOnce(leerMueble(await lee(q.id), 'main')!.base, cfg).built.pieces))
     // Ya guardado, es un mueble en 3D como cualquiera.
     expect((await abre(q.id, 'main')).nuevo).toBeUndefined()
+  })
+  it('la medida corregida en el despiece es la que se abre, y lo que cambió otro teléfono no se encima', async () => {
+    const q = await saveQuoterQuote(biz, casos[0][1](), extra), m = await abre(q.id, 'main')
+    await saveQuoteCut(q.id, { ...DEFAULT_SPECS.tv, tv: 3, cajones: 2, largo: 210 }, true)
+    const y = await abre(q.id, 'main')
+    expect([m.base.values.ancho, y.base.values.ancho]).toEqual([DEFAULT_SPECS.tv.largo * 10, 2100])
+    await expect(cambiarMueble(biz, q.id, 'main', ancho(m.base, 1900), { huella: m.huella })).rejects.toBeInstanceOf(MuebleCambiado)
+    // Guardar sin moverle el ancho no lo regresa al de antes.
+    await cambiarMueble(biz, q.id, 'main', { ...y.base, values: { ...y.base.values, fondo: y.base.values.fondo + 20 } }, { huella: y.huella })
+    expect((await lee(q.id)).quoter!.base!.values.ancho).toBe(2100)
+  })
+  it('la huella cuenta cubierta, pintura, tablero, fondo y cierre', async () => {
+    const q = await saveQuoterQuote(biz, casos[1][1](), extra), h = (await abre(q.id, 'main')).huella, s = (await lee(q.id)).quoter!
+    for (const x of [{ cub: false }, { pint: true }, { mat: 'MDF' }, { sinFondo: true }, { suave: !s.suave }]) expect(leerMueble({ quoter: { ...s, ...x } }, 'main', biz)!.huella, JSON.stringify(x)).not.toBe(h)
+  })
+  it('en obra «El cambio vale» solo cuenta lo que él movió, no lo que brinca por pasarlo a piezas', async () => {
+    const vale = async (f: QuoterForm, mas: number) => { const q = await saveQuoterQuote(biz, f, extra); await startJob(q.id); const m = await abre(q.id, 'main'); return vistaPrevia(await lee(q.id), await negocio(), 'main', ancho(m.base, m.base.values.ancho + mas)) }
+    const base = (type: string, kind: 'tv' | 'bano', x: object = {}) => medido(type, { ...DEFAULT_SPECS[kind], tv: 3, ...x })
+    for (const [f, mas] of [[base('tv', 'tv', { largo: 180 }), 200], [base('bano', 'bano', { largo: 90 }), 100], [casos[4][1](), 100]] as const) {
+      const quieto = await vale(f, 0), v = await vale(f, mas)
+      expect([quieto.diferenciaCents, quieto.mide, quieto.suyos]).toEqual([0, [], []])
+      expect(quieto.avisos.join()).not.toMatch(/Precio amarrado/)
+      expect(v.diferenciaCents, f.type).toBeGreaterThan(0); expect(v.diferenciaCents, f.type).toBeLessThanOrEqual(40000)
+    }
   })
   it('en un producto de la lista también, y si otro ya lo cambió no se encima', async () => {
     const k = quoterSettings(biz), l = conId(lineOf(k.cfg, k.types, casos[0][1](), k.mats, k.over)), q = await cotiza(dis(), { lines: [l] }), m = await abre(q.id, 'line:0')

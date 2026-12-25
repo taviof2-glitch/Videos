@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { acomodoDe, baseTitle, buildBase, calcBase, closetDe, conPatas, fieldIssues, medidas, templateOf, TEMPLATES, type BaseState } from './bases'
 import { sellarBase } from './carpentry'
-import { DESIGN_KEY, DESIGN_PRESETS, findNode, internos, leaf, split, type Design, type Leaf } from './design'
+import { conRuedas, DESIGN_KEY, DESIGN_PRESETS, esRueda, findNode, internos, jaladeraDe, leaf, split, type Design, type Leaf } from './design'
 import { arrastraPieza, cambiaCampo, cambiaMedidas, piezaDe, setAltoCajon, setAlturaRepisa, setCubierta, setEspacio, setPuertas, setRepisas } from './designEdit'
 import { DEFAULT_CONFIG as cfg } from './quoter'
 import { pieceRole } from './standards'
@@ -91,7 +91,34 @@ describe('pasar un mueble del catálogo al 3D editable', () => {
     }
   })
   it('las piezas que solo cambian de nombre no se dicen como perdidas', () => {
+    for (const [key, re] of [['cama_baja', /Travesaño|Lateral: antes ninguna/], ['cama_sofa', /Travesaño|Lateral: antes ninguna/], ['sobre_wc', /ningun[ao]/], ['vanity_maquillaje', /ningun[ao]/], ['escritorio_L', /División vertical/]] as const) expect(pasa(de(key)).perdidas.filter((p) => re.test(p)), key).toEqual([])
     for (const key of ['escritorio', 'closet_corredizo', 'coc_bajo', 'alacena', 'barra', 'cabecera_buros']) expect(pasa(de(key)).perdidas.filter((p) => /ningun[ao]/.test(p)), key).toEqual([])
+  })
+})
+
+describe('lo que no lleva jaladeras', () => {
+  it('el carrito y el locker siguen sin ellas y sin cobrarlas; al escoger una, llegan', () => {
+    for (const [key, n] of [['carrito', 3], ['locker', 6]] as const) {
+      const { base, perdidas } = pasa(de(key)), jal = (o: Partial<BaseState['opts']>) => buildBase({ ...base, opts: { ...base.opts, ...o } }, cfg)
+      expect(jal({}).hw.jal, key).toBe(0); expect(perdidas.join()).not.toMatch(/Jaladeras/)
+      expect(jal({}).notes.join()).toMatch(/^Sin jaladeras/)
+      expect(jaladeraDe(base)).toBe('ninguna')
+      expect(jal({ jaladera: 'barra' }).hw.jal).toBe(n); expect(jal({ pushOpen: true }).hw.jal).toBe(n)
+      expect(jaladeraDe({ ...base, opts: { ...base.opts, jaladera: 'boton' } })).toBe('boton')
+    }
+  })
+  it('las 4 ruedas del carrito se dibujan sin ser piezas, y no se dibujan donde el mueble llega al piso', () => {
+    const { base } = pasa(de('carrito')), L = acomodoDe(base, cfg), v = base.values, todo = conRuedas(L.boxes, base.opts.apoyo, v.ancho, v.fondo), ruedas = todo.filter(esRueda)
+    expect(ruedas).toHaveLength(4)
+    for (const x of ruedas) { expect([x.y, x.h]).toEqual([0, 50]); expect(x.x >= 0 && x.x + x.w <= v.ancho && x.z >= 0 && x.z + x.d <= v.fondo).toBe(true) }
+    expect(unpackBoxes(packBoxes(todo)).filter(esRueda)).toHaveLength(4)
+    expect(L.boxes.some(esRueda)).toBe(false)
+    expect(conRuedas(L.boxes, undefined, v.ancho, v.fondo)).toBe(L.boxes)
+    const c = pasa(de('comoda')).base; expect(conRuedas(acomodoDe(c, cfg).boxes, 'ruedas', c.values.ancho, c.values.fondo).some(esRueda)).toBe(false)
+  })
+  it('el faldón de un escritorio se llama faldón al tocarlo', () => {
+    const { base } = pasa(de('escritorio')), b = acomodoDe(base, cfg).boxes.find((x) => x.ref?.part === 'trasera')!
+    expect(piezaDe(base, b.ref!)!.nombre).toBe(b.name); expect(b.name).toBe('Faldón')
   })
 })
 

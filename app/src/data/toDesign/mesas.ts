@@ -230,6 +230,7 @@ export const MESAS_OTRA_MEDIDA: Familia = {
     // Los costados suben alrededor de la charola: la ceja es de 6 cm, lo menos que puede medir un espacio.
     const partes: [DNode, number | null][] = [[leaf(), CEJA], ...(!nc || nicho > 0 ? [[leaf(), nc ? nicho : null] as [DNode, number | null]] : []), ...(nc ? [[leaf('cajones', nc), null] as [DNode, null]] : [])]
     return suelto({
+      sinJaladeras: true,
       cuerpos: [caja('carrito', 'Carrito', [0, RUEDA, 0], [v.ancho, Hb, v.fondo], { root: split('row', partes.map((p) => p[0]), partes.map((p) => p[1])), arriba: 'abierto', ...conFondo(s) }, { x: 'e', y: 'e', z: 'e' })],
       libres: [tabla('respaldo', 'Respaldo de la charola', 'z', [e, v.alto - CEJA, s.opts.fondo === 'embutido' ? 22 : 0], [v.ancho - 2 * e, CEJA, e], 'D---', { ancla: { x: 'e', y: 'f', z: 'i' } })],
     })

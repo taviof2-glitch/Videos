@@ -2,7 +2,7 @@ import { huella3D, resumenMueble } from '../data/resumenMueble'
 import { sellarBase } from '../data/carpentry'
 import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Copy, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
 import { calcBase, nombreBase, conVetaDeMadera, CUBIERTA_LABEL, edgeText, piezasDe, type BaseState, type CubiertaTipo } from '../data/bases'
@@ -111,8 +111,8 @@ function DeCotizacion({ business, id, slot }: { business: Business; id: string; 
   return <Editor key={vez} business={business} de={x} otraVez={() => { setX(undefined); setVez(vez + 1) }} />
 }
 
-/** Precio de antes y de ahora (o el acordado y lo que vale el cambio), lo que hay que saber y las piezas que cambian. */
-function QueCambia({ v, money }: { v: VistaPrevia; money: (c: number) => string }) {
+/** Precio de antes y de ahora (o el acordado y lo que vale el cambio), qué cambia y lo que hay que saber. */
+function QueCambia({ v, money, children }: { v: VistaPrevia; money: (c: number) => string; /** Lo que va después de los cambios y antes de los avisos. */ children?: ReactNode }) {
   const d = v.diferenciaCents, n = v.cambios.length
   return (
     <>
@@ -121,9 +121,11 @@ function QueCambia({ v, money }: { v: VistaPrevia; money: (c: number) => string 
         <div><small className="muted">{v.precioFijo ? 'El cambio vale' : 'Ahora'}</small><strong>{v.precioFijo ? `${d > 0 ? '+' : d < 0 ? '−' : ''}${money(Math.abs(d))}` : money(v.ahoraCents)}</strong></div>
       </div>
       {v.precioFijo && <small className="muted">{v.precioFijo}{d ? ' Lo que vale el cambio va sin IVA y no se cobra solo.' : ''}</small>}
-      {v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
       {v.mide.length > 0 && <ul className="d3-cambios d3-mide">{v.mide.map((t) => <li key={t}>{t}</li>)}</ul>}
       {n > 0 ? <details className="mini-fold"><summary>Piezas y herrajes que cambian ({n})</summary><ul className="d3-cambios">{v.cambios.map((t) => <li key={t}>{t}</li>)}</ul></details> : !v.error && <p className="muted">Las piezas que se cortan no cambian.</p>}
+      {children}
+      {v.avisos.length > 0 && <ul className="warn-list">{v.avisos.map((t) => <li key={t} className="warn">{t}</li>)}</ul>}
+      {v.normas.length > 0 && <details className="mini-fold"><summary>Consejos del taller ({v.normas.length})</summary><ul className="warn-list">{v.normas.map((t) => <li key={t}>{t}</li>)}</ul></details>}
     </>
   )
 }
@@ -137,8 +139,9 @@ function Revisar({ v, nombre, money, busy, err, obra, yaQuedo, onGuardar, onClos
       <div ref={box} className="sheet d3-revisar">
         <div className="d3-rev-cuerpo">
           <h2>{nombre}: así queda</h2>
-          <QueCambia v={v} money={money} />
-          {!yaQuedo && obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
+          <QueCambia v={v} money={money}>
+            {!yaQuedo && obra && v.precioFijo && v.diferenciaCents > 0 && <label className="check"><input type="checkbox" checked={cobrar} onChange={(e) => setCobrar(e.target.checked)} /><span>Anotar {money(v.diferenciaCents)} como cambio pedido en la obra (falta que el cliente lo acepte)</span></label>}
+          </QueCambia>
         </div>
         <div className="d3-rev-pie">
           {err && <p className="error" role="alert">{err}</p>}
@@ -444,7 +447,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
         <h2>{de ? 'Qué cambia' : 'Precio y despiece'}</h2>
         {de ? !alDia ? <p className="muted" role="status">Calculando…</p> : alDia.igual ? <p className="muted">Está como en la cotización. Toca un módulo o cambia una medida.</p> : <QueCambia v={alDia} money={money} />
           : <div className="fixed-totals">
-            <div><small className="muted">Precio</small><strong>{money(price.priceCents)}</strong></div>
+            <div><small className="muted">Precio sin flete</small><strong>{money(price.priceCents)}</strong></div>
             <div><small className="muted">Hojas</small><strong>{r.board.sheets.length + r.board.tooBig.length}</strong></div>
             <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
           </div>}

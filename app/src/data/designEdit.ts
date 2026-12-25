@@ -417,7 +417,7 @@ export function piezaDe(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza |
   }
   const mueble = camposMueble(s, holgCajon), del = (...k: CampoK[]) => mueble.filter((c) => k.includes(c.k)), i = ref.i ?? 0
   const n = ref.node ? findNode(d.root, ref.node) : undefined, campos: Campo[] = []
-  let nombre = NOMBRE[ref.part], nota = NOTA[ref.part]
+  let nombre = ref.part === 'trasera' ? caja.name : NOMBRE[ref.part], nota = NOTA[ref.part]
   const vidrio = (label: string): Campo => ({ k: 'vidrio', label, tipo: 'si', valor: (n as Leaf).vidrio ? 1 : 0, min: 0, max: 1, fijo: true, auto: false, node: n!.id })
   // El ancho y el alto del espacio donde está; si no está partido en esa dirección, los del mueble.
   const respaldo: Campo = { k: 'respaldo', label: 'Lleva fondo', tipo: 'si', valor: d.fondo ? 1 : 0, min: 0, max: 1, fijo: true, auto: false }

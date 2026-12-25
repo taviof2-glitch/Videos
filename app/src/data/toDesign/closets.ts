@@ -108,7 +108,7 @@ export const CLOSETS: Familia = {
   },
   locker: (v) => {
     const n = Math.max(1, int(v.columnas)), per = Math.max(1, int(v.porColumna))
-    return { mide: { ancho: n * v.ancho + (n + 1) * 15, alto: v.alto, fondo: v.fondo }, zoclo: 80, root: juntos('col', Array.from({ length: n }, () => juntos('row', Array.from({ length: per }, () => leaf('puerta'))))) }
+    return { mide: { ancho: n * v.ancho + (n + 1) * 15, alto: v.alto, fondo: v.fondo }, zoclo: 80, root: juntos('col', Array.from({ length: n }, () => juntos('row', Array.from({ length: per }, () => leaf('puerta'))))), resto: { sinJaladeras: true } }
   },
   multiusos8: (v) => { const r = Math.max(2, int(v.niveles)) - 1; return { zoclo: 0, root: split('col', [leaf('repisas', r), leaf('repisas', r)]) } },
   gabinete_multiusos: (v, s) => {

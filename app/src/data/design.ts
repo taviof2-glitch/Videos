@@ -68,6 +68,8 @@ export type Design = {
   sinBase?: true
   /** Qué lleva arriba en lugar del techo: dos amarres de 10 cm (bajos de cocina y baño) o nada. */
   arriba?: 'amarres' | 'abierto'
+  /** El del catálogo no lleva jaladeras: no se cuentan ni se cobran hasta que él escoja una. */
+  sinJaladeras?: true
   libres?: PiezaLibre[]
   cuerpos?: Cuerpo[]
   /** Las medidas del mueble (sin patas) con que se escribieron `libres` y `cuerpos`: con otras se acomodan solos (`estira`). */
@@ -620,10 +622,22 @@ export function frontDe(L: DesignLayout, H: number, patas = 0): FrontPart[] {
   ].sort((a, b) => a.x - b.x || a.y - b.y)
 }
 
+/** Qué jaladera lleva un mueble en 3D. */
+export const jaladeraDe = (s: { opts: Pick<BaseOpts, 'pushOpen' | 'gola' | 'jaladera'>; design?: Design }): 'barra' | 'boton' | 'ninguna' => (s.opts.pushOpen || s.opts.gola ? 'ninguna' : s.opts.jaladera ?? (s.design?.sinJaladeras ? 'ninguna' : 'barra'))
+/** Las cajas con sus 4 ruedas, solo para dibujarlo: se compran, no son piezas. Van en el hueco que el mueble deja en el piso; si no lo deja, no se dibujan. */
+export function conRuedas(boxes: Box[], apoyo: BaseOpts['apoyo'], W: number, D: number): Box[] {
+  const h = apoyo === 'ruedas' ? Math.min(...boxes.map((b) => b.y)) : 0
+  return h >= 20 && h <= 200 ? [...boxes, ...[25, D - 25 - h].flatMap((z) => [25, W - 47].map((x): Box => ({ name: 'Rueda', role: 'aparato', x, y: 0, z, w: 22, h, d: h })))] : boxes
+}
+/** Una rueda de `conRuedas`; en el link del cliente las cajas llegan sin nombre. */
+export const esRueda = (b: Box): boolean => b.role === 'aparato' && !b.face && !b.ref && b.w === 22 && b.h === b.d
+
 /** Para Bases: el mueble diseñado como cualquier otro (piezas, herrajes y conteos). */
 export function designBuild(d: Design, v: Record<string, number>, o: BaseOpts): Built {
   const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas, reglaDe({ corrAlto: v.__corrAlto, corrAncho: v.__corrAncho, corrRiel: v.__corrRiel }))
-  return { pieces: L.pieces, hw: L.hw, puertas: L.puertas, cajones: L.cajones, notes: L.notes, ...(L.extras && { extras: L.extras }), ...(d.v === 2 && { front: frontDe(L, v.alto || 1000, o.patas) }) }
+  const sin = !!d.sinJaladeras && !o.pushOpen && !o.jaladera && L.puertas + L.cajones > 0
+  const notes = !sin ? L.notes : [...L.notes, ...(L.cajones ? ['Sin jaladeras: los cajones se abren por el canto de arriba de la tapa (deja 3 mm entre tapas).'] : []), ...(L.puertas ? [`Sin jaladeras: chapas o portacandados: ${L.puertas} (se compran aparte).`] : [])]
+  return { pieces: L.pieces, hw: sin ? { ...L.hw, jal: 0 } : L.hw, puertas: L.puertas, cajones: L.cajones, notes, ...(L.extras && { extras: L.extras }), ...(d.v === 2 && { front: frontDe(L, v.alto || 1000, o.patas) }) }
 }
 
 /** Resumen corto para el título. */

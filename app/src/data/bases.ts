@@ -162,6 +162,7 @@ export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', '
 
 import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinVidrio, type Design, type DesignLayout } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
+import { stableKey } from './stableKey'
 import { readNumber } from './number'
 
 // ——— Reglas generales ———
@@ -3125,10 +3126,17 @@ export function calcBaseOnce(s: BaseState, cfg: QuoterConfig): BaseResult {
   return r
 }
 
-const LISTA_NOTE = 'Precio amarrado a tu precio de lista'
+export const LISTA_NOTE = 'Precio amarrado a tu precio de lista'
 /** El precio de referencia del mueble (el carrito de $1,299, que va sin flete): el del catálogo y ese mismo ya pasado al 3D. */
 export const precioRef = (s: Pick<BaseState, 'key' | 'design'>) => templateOf(s.key === DESIGN_KEY && s.design?.origen?.lista ? s.design.origen.key : s.key).ref
-type EnLista = { /** Lo que vale en el catálogo ($). */ lista: number; /** Lo que da por m² recién pasado al 3D ($). */ igual: number }
+/** Uno con precio de lista ya pasado al 3D al que se le movió algo: su precio ya no es el del catálogo. */
+export function listaCambiada(s: BaseState): boolean {
+  const o = s.key === DESIGN_KEY ? s.design?.origen : undefined
+  if (!o?.lista) return false
+  const { origen: _o, ...d } = s.design!, que = ({ tv: _t, iguales: _n, ...x }: BaseOpts) => x
+  return stableKey([d, s.values, que(s.opts)]) !== stableKey([o.lista.design, o.lista.mide, que(o.opts)])
+}
+type EnLista = { /** Lo que vale en el catálogo ($). */ lista: number; /** Lo que da por m² recién pasado al 3D ($): completo y sin lo que va aparte. */ igual: number; solo: number; /** Lo que cuesta lo que ya traía aparte ($). */ aparte: number }
 const listas = new WeakMap<QuoterConfig, WeakMap<object, Map<string, EnLista | undefined>>>()
 /** Contra qué se compara un diseño que salió de un mueble con precio de lista. No depende de lo que se le mueva: al arrastrar se saca una sola vez. */
 function listaEn3D(s: BaseState, cfg: QuoterConfig): EnLista | undefined {
@@ -3138,8 +3146,8 @@ function listaEn3D(s: BaseState, cfg: QuoterConfig): EnLista | undefined {
   let m = por.get(o)
   if (!m) por.set(o, (m = new Map()))
   if (!m.has(key)) {
-    const lista = calcListed({ key: o.key, values: l.de, opts }, cfg).precio, igual = calcBaseRaw({ key: DESIGN_KEY, values: l.mide, opts, design: l.design }, cfg).precio
-    m.set(key, lista != null && igual! > 0 ? { lista, igual: igual! } : undefined)
+    const lista = calcListed({ key: o.key, values: l.de, opts }, cfg).precio, base: BaseState = { key: DESIGN_KEY, values: l.mide, opts, design: l.design }, igual = calcBaseRaw(base, cfg).precio, solo = calcBaseRaw({ ...base, design: soloMueble(l.design) }, cfg).precio
+    m.set(key, lista != null && igual! > 0 && solo! > 0 ? { lista, igual: igual!, solo: solo!, aparte: costoAparte(base, cfg) } : undefined)
   }
   return m.get(key)
 }
@@ -3167,8 +3175,10 @@ function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
   if (s.key === DESIGN_KEY && s.design?.origen?.lista) {
     const k = r.precio == null ? undefined : listaEn3D(s, cfg)
     if (!k) return r
-    const o = s.design.origen, note = `${LISTA_NOTE}: $${Math.round(k.lista).toLocaleString('es-MX')} «${templateOf(o.key).name}» como estaba en el catálogo. Lo que le cambies sube o baja en proporción a su material; por m² (sin lista) este saldría en $${a50(r.precio!).toLocaleString('es-MX')}.`
-    return { ...r, precio: k.lista * (r.precio! / k.igual), built: { ...r.built, notes: [...r.built.notes, note] } }
+    const o = s.design.origen, note = `${LISTA_NOTE}: $${Math.round(k.lista).toLocaleString('es-MX')} «${templateOf(o.key).name}» como estaba en el catálogo. Lo que le cambies sube o baja en proporción a su material; la luz, el vidrio y la cubierta comprada van a su costo con tu ganancia. Por m² (sin lista) este saldría en $${a50(r.precio!).toLocaleString('es-MX')}.`
+    // Lo que va aparte no lleva el descuento de la lista: a su costo con su ganancia. Si se le quita algo que ya traía, baja lo que ahí valía.
+    const mas = (1 + cfg.margen / 100) * (costoAparte(s, cfg) - k.aparte), solo = calcBaseRaw({ ...s, design: soloMueble(s.design) }, cfg).precio!
+    return { ...r, precio: Math.max(0, k.lista * (solo / k.solo) + mas * (mas < 0 ? Math.min(1, k.lista / k.igual) : 1)), built: { ...r.built, notes: [...r.built.notes, note] } }
   }
   const t = templateOf(s.key)
   const anchor = t.ref ?? (t.lista ? { v: {}, pesos: t.lista } : undefined)
@@ -3182,6 +3192,8 @@ function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
 
 /** Lo que cuesta un mueble con su despiece: material y horas, en pesos. */
 const costoRaw = (s: BaseState, cfg: QuoterConfig) => { const r = calcBaseRaw(s, cfg); return r.material + r.hours * costoHora(cfg) }
+/** Lo que cuesta lo que un diseño lleva aparte del puro mueble. */
+const costoAparte = (s: BaseState, cfg: QuoterConfig) => costoRaw(s, cfg) - costoRaw({ ...s, design: soloMueble(s.design!) }, cfg)
 
 /** Los que se cobran por metro aunque se editen en 3D: `origen.key` de su diseño (`cot_closet` es el cotizado por medidas). */
 export const CLOSET_POR_METRO = ['closet', 'ropero', 'closet_corredizo', 'cot_closet']
@@ -3231,10 +3243,10 @@ export const bajoPorMetro = (cfg: QuoterConfig): number | undefined => (cfg.coci
 /** `origen.key` de los bajos de cocina cotizados por medidas o por metro que se editan en 3D: siguen cobrándose por metro. */
 export const BAJO_POR_METRO = 'cot_bajo'
 
-/** Un clóset sin lo que no va en el metro: LED, vidrio, cubierta comprada y las piezas que él le agregó. Eso se cobra aparte. */
-function soloCloset({ extras: _e, cubierta, ...d }: Design): Design {
+/** El puro mueble, sin lo que no va en el metro ni en el precio de lista: LED, vidrio, cubierta comprada y las piezas que él le agregó. Eso se cobra aparte. */
+function soloMueble({ extras: _e, cubierta, ...d }: Design): Design {
   const libres = d.libres?.filter((p) => !p.nueva)
-  return { ...d, ...(cubierta?.mat === 'tablero' && { cubierta }), ...(libres && { libres }), ...(!d.sinCaja && { root: sinVidrio(d.root) }) }
+  return { ...d, ...(cubierta?.mat === 'tablero' && { cubierta }), ...(libres && { libres }), ...(d.cuerpos && { cuerpos: d.cuerpos.map((c) => ({ ...c, design: soloMueble(c.design) })) }), ...(!d.sinCaja && { root: sinVidrio(d.root) }) }
 }
 
 /** El precio por metro de «Mis costos» (clóset completo, cocina con todo) aplicado a este mueble; nada si no va por metro. */
@@ -3246,14 +3258,14 @@ function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
     const precio = precioCloset(closet, cfg)
     if (precio == null) return undefined
     // Tablero, frentes, correderas o patas distintas de las normales: lo que cuesten de más, con su ganancia.
-    const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }, ...(s.key === DESIGN_KEY && s.design && { design: soloCloset(s.design) }) }
+    const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }, ...(s.key === DESIGN_KEY && s.design && { design: soloMueble(s.design) }) }
     return n * precio + gana * Math.max(0, costoRaw(s, cfg) - costoRaw(normal, cfg))
   }
   if (s.key === DESIGN_KEY && s.design?.origen?.key === BAJO_POR_METRO && cfg.cocinaMl > 0) {
     // Los bajos por medidas que ya se editan en 3D: el de siempre de ese largo vale su metro y este, en proporción a lo que cuesta. La cubierta,
     // el vidrio, la luz, otro tablero y lo que él agregó van aparte, a su costo con su ganancia.
     const d = s.design, cub = cubiertaMl(s) * cubPrice(cfg, d.cubierta?.mat as CubiertaTipo) * n, opts: BaseOpts = { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }
-    const solo = costoRaw({ ...s, opts, design: { ...soloCloset(d), ...(d.cubierta && { cubierta: d.cubierta }) } }, cfg), ref = costoRaw(bajoDeSiempre(s.values.ancho, opts), cfg)
+    const solo = costoRaw({ ...s, opts, design: { ...soloMueble(d), ...(d.cubierta && { cubierta: d.cubierta }) } }, cfg), ref = costoRaw(bajoDeSiempre(s.values.ancho, opts, d.origen!.values.ancho), cfg)
     return ref > 0 ? (bajoPorMetro(cfg)! * s.values.ancho * n * (solo - cub)) / ref / 1000 + gana * (cub + Math.max(0, costoRaw(s, cfg) - solo)) : undefined
   }
   if (s.key !== 'cocina' || !(cfg.cocinaMl > 0)) return undefined
