@@ -155,7 +155,12 @@ export const jalaDe = (id?: string): JalaItem => JALADERAS.find((j) => j.id === 
 /** Como se escribe en la lista de compras: «Jaladera arco de 128 mm». Mismo nombre = mismo renglón. */
 export const nombreJala = (j: Jala): string => { const it = jalaDe(j.k), c = j.c ?? it.centros[0]; return `${/^(Perfil|Tirador|Argolla)/.test(it.nombre) ? it.nombre : `Jaladera ${it.nombre.toLowerCase()}`}${c ? ` de ${c} mm` : ''}` }
 
+/** Cómo se llaman la tira de luz y su fuente: mismo nombre = mismo renglón. */
+export const LED = 'Tira LED con perfil y difusor', FUENTE = 'Fuente para LED'
 /** Cómo se llama en la lista de compras y en la obra. Los que se compran por cada uno de sus `n` se llaman por su pieza: «Gancho para colgar». */
-export const nombreCompra = (it: AccItem): string => (it.compra?.por === 'n' && it.compra.precio in ACC_PRECIOS ? ACC_PRECIOS[it.compra.precio as AccPrecio].label.replace(/ \(.*\)$/, '') : it.nombre)
+export const nombreCompra = (it: AccItem): string => (it.id === 'luz' ? LED : it.compra?.por === 'n' && it.compra.precio in ACC_PRECIOS ? ACC_PRECIOS[it.compra.precio as AccPrecio].label.replace(/ \(.*\)$/, '') : it.nombre)
+const sinMm = (n: string) => n.replace(/ de \d+ mm$/, '')
+/** Es una jaladera especial, por su nombre en la lista. */
+export const esJala = (name: string): boolean => JALADERAS.some((j) => sinMm(nombreJala({ k: j.id })) === sinMm(name))
 /** Lo que hay que saber al armarlo, por su nombre en la lista. */
-export const notaDe = (name: string): string | undefined => CATALOGO.find((c): c is AccItem => c.tipo === 'acc' && nombreCompra(c) === name)?.nota ?? JALADERAS.find((j) => j.precio && nombreJala({ k: j.id }).replace(/ de \d+ mm$/, '') === name.replace(/ de \d+ mm$/, ''))?.nota
+export const notaDe = (name: string): string | undefined => CATALOGO.find((c): c is AccItem => c.tipo === 'acc' && nombreCompra(c) === name)?.nota ?? JALADERAS.find((j) => j.precio && sinMm(nombreJala({ k: j.id })) === sinMm(name))?.nota

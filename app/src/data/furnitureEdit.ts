@@ -365,7 +365,7 @@ export function vistaCon(q: Pick<Quote, 'view3d' | 'quoter'>, antes: QuoterSnaps
   if (!v || !s) return v
   const viejo: View3D = { ...v, de: v.de ?? firmaMuebles(antes) }, todos = mueblesDe(q), b = todos[0]?.base
   if (todos.length !== 1 || (s.lines?.length ?? 0) + (s.soloLineas ? 0 : 1) !== 1 || (s.parts?.length ?? 0) > 1 || v.wallColor || v.floorColor) return viejo
-  const look = { color: v.color, ...(v.counterColor && { counterColor: v.counterColor }), handle: jaladeraDe(b), shaker: b.opts.frente === 'shaker' }
+  const look = { color: v.color, ...(v.counterColor && { counterColor: v.counterColor }), handle: jaladeraDe(b), ...(b.design?.jala && !b.opts.pushOpen && !b.opts.gola && { jala: b.design.jala }), shaker: b.opts.frente === 'shaker' }
   const con = (n: View3D): View3D => ({ ...n, ...(v.token && { token: v.token }), de: firmaMuebles(s) })
   if (b.key === DESIGN_KEY && v.view === 'frente') { const d = dibujaDiseno(b); return con(makeView(`Mueble ${d.W}×${d.H}×${d.D}`, conRuedas(d.boxes, b.opts.apoyo, d.W, d.D), d, look)) }
   // El de un cuarto o una casa también se ve como cocina: el de la cocina sola lleva su nombre.

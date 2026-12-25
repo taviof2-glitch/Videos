@@ -255,7 +255,7 @@ function CutOrder({ sheet }: { sheet: CutSheet }) {
 export default function WorkCuts({ item, business, onError }: { item: JobItem; business: Business; onError: (m: string) => void }) {
   const plan = useMemo(() => cutPlan(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
   const data = useMemo(() => shopData(item.quote, business, item.job, item.hint ?? item.title), [item.quote, business, item.job, item.hint ?? item.title])
-  const drill = useMemo(() => new Map(drillPlans(data.pieces, data.source === 'medidas' && !data.hw.jal).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [data])
+  const drill = useMemo(() => new Map(drillPlans(data.pieces, data.source === 'medidas' && !data.hw.jal && !data.jalas?.length, data.jalas).map((d) => [`${d.name}|${d.l}|${d.a}`, d])), [data])
   const [filter, setFilter] = useState<Filter>('todas')
   const [open, setOpen] = useState<number | null>(null)
   // De dónde se escogió la pieza: tocando el dibujo sale su ficha justo debajo de la hoja; tocando la lista se abre ahí.

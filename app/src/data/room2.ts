@@ -271,7 +271,8 @@ const FACES = ['+z', '-z', '+x', '-x'] as const
 export type Packed = number[][]
 /** Cajas en números redondos y cortos: [rol, x, y, z, w, h, d, cara, bisagra(1=der), cajón] y, solo en la hoja corrediza, cuánto se recorre. */
 export function packBoxes(boxes: Box[]): Packed {
-  return boxes.map((b) => [ROLES.indexOf(b.role), Math.round(b.x), Math.round(b.y), Math.round(b.z), Math.round(b.w), Math.round(b.h), Math.round(b.d), b.face ? FACES.indexOf(b.face) : -1, b.hinge === 'r' ? 1 : 0, b.drawer ? 1 : 0, ...(b.corre != null ? [Math.round(b.corre)] : [])])
+  // Lo que va pegado a una puerta no se manda: al abrirla se quedaría en el aire.
+  return boxes.filter((b) => !b.acc?.pega).map((b) => [ROLES.indexOf(b.role), Math.round(b.x), Math.round(b.y), Math.round(b.z), Math.round(b.w), Math.round(b.h), Math.round(b.d), b.face ? FACES.indexOf(b.face) : -1, b.hinge === 'r' ? 1 : 0, b.drawer ? 1 : 0, ...(b.corre != null ? [Math.round(b.corre)] : [])])
 }
 export function unpackBoxes(p: Packed): Box[] {
   return p.map(([r, x, y, z, w, h, d, f, hi, dr, co]) => ({ name: '', role: ROLES[r] ?? 'casco', x, y, z, w, h, d, ...(f >= 0 && { face: FACES[f] }), ...(hi && { hinge: 'r' as const }), ...(dr && { drawer: true }), ...(co != null && { corre: co }) }))

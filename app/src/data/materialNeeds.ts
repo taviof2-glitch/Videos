@@ -1,13 +1,13 @@
 // Material necesario: cuánto piden las obras por cortar (y, si se quiere, las cotizaciones aceptadas), cuánto hay en
 // «Material del taller», qué falta comprar y qué obras ya pueden cortarse. Toma el despiece del Cotizador y también
 // los muebles de Bases. El material se reparte a las obras en orden de fecha de entrega (la más cercana primero).
-import { calcBase, cubiertaDe, cubiertaNombre, type BaseState } from './bases'
+import { calcBase, comprados, cubiertaDe, cubiertaNombre, type BaseState } from './bases'
 import { listContacts } from './contacts'
 import { addDays } from './dates'
 import { listJobs, type JobItem } from './jobs'
 import { hardwareItems, type ShoppingItem } from './jobProfit'
 import { cutList } from './cutlist'
-import { apoyoNombre, herrajesFijos, newSheets, quoteBases } from './workshop'
+import { apoyoNombre, herrajesFijos, newSheets, quoteBases, sumaAccesorios } from './workshop'
 import { bestPrice, listMaterials } from './materials'
 import { findMaterial, withColor, withColorName } from './materialUse'
 import { sameUnit } from './quantity'
@@ -40,7 +40,7 @@ export function baseItems(s: BaseState, cfg: QuoterConfig): ShoppingItem[] {
   add('Soportes de tubo', r.built.hw.sop, 'piezas')
   add('Riel para puertas corredizas', r.built.hw.riel, 'metros')
   add('Pistones', r.built.hw.piston, 'piezas')
-  for (const x of r.built.extras ?? []) add(x.name, x.qty, x.unit === 'm²' ? 'metros' : x.unit)
+  for (const x of comprados(r.built)) add(x.name, x.qty, x.unit === 'm²' ? 'metros' : x.unit)
   // Las patas de madera (con su alto) y las ruedas van en lugar de las niveladoras.
   if (r.apoyo.n) add(apoyoNombre(r.apoyo), r.apoyo.n, 'piezas')
   else add('Patas niveladoras', r.built.hw.pata, 'piezas')
@@ -84,6 +84,17 @@ export function quoteItems(q: Quote, business: Business): NeedItem[] {
   const suyas: ShoppingItem[] = fijo ? [...(fijo.apoyo?.otros ?? []).map((a) => ({ name: apoyoNombre(a), qty: a.n, unit: 'piezas' })), ...[fijo.apoyo?.niveladoras ?? fijo.hw.pata].filter((n) => n > 0).map((qty) => ({ name: 'Patas niveladoras', qty, unit: 'piezas' })), ...(fijo.cubiertas ?? []).map((c) => ({ name: cubiertaNombre(c.tipo), qty: c.m, unit: 'metros' }))] : []
   const cuenta = (l: ShoppingItem[]) => { const m = new Map<string, number>(); for (const i of l) m.set(i.name, (m.get(i.name) ?? 0) + i.qty); return [...m].sort().join() }
   items.push(...(fijo && bases.length && cuenta(bases.filter(esApoyo)) !== cuenta(suyas) ? [...bases.filter((i) => !esApoyo(i)), ...suyas] : bases))
+  // Los accesorios y las jaladeras también son los que quedaron fijos en la obra.
+  if (fijo?.accesorios) {
+    const hoy = new Map<string, number>(), unidad = (u: string) => (u === 'm²' ? 'metros' : u)
+    for (const c of sumaAccesorios(quoteBases(q, cfg).map((b) => calcBase(b, cfg).built))) hoy.set(c.name, c.qty)
+    if (cuenta([...hoy].map(([name, qty]) => ({ name, qty, unit: '' }))) !== cuenta(fijo.accesorios)) {
+      for (const i of items) { const n = i.est ? 0 : Math.min(i.qty, hoy.get(i.name) ?? 0); if (n) { i.qty = r1(i.qty - n); hoy.set(i.name, hoy.get(i.name)! - n) } }
+      items.push(...fijo.accesorios.map((c) => ({ ...c, qty: r1(c.qty), unit: unidad(c.unit) })))
+      if (fijo.jalas) { const deEllos = items.filter((i) => i.name === 'Jaladeras' && bases.includes(i)); deEllos.forEach((i, k) => { i.qty = k ? 0 : fijo.hw.jal }); if (!deEllos.length && fijo.hw.jal) items.push({ name: 'Jaladeras', qty: fijo.hw.jal, unit: 'piezas' }) }
+      items.splice(0, items.length, ...items.filter((i) => i.qty > 0))
+    }
+  }
   const add = (name: string, per: number, n: number, unit: string, whole = true) => { const v = per * n; if (v > 0) items.push({ name, qty: whole ? Math.ceil(v - 1e-9) : r1(v), unit, est: true }) }
   const propio = (f: QuoterForm, principal: boolean) => {
     const n = f.q || 1

@@ -161,7 +161,7 @@ export type Template = {
 
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
-import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinVidrio, type Design, type DesignLayout, type JalaPuesta } from './design'
+import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinAcc, sinJalas, sinVidrio, type Design, type DesignLayout, type JalaPuesta } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
 import { stableKey } from './stableKey'
 import { readNumber } from './number'
@@ -2706,7 +2706,8 @@ export function cuerpoMin(s: ConOpts): number {
 export type Taller = Partial<Pick<QuoterConfig, 'holgCajon' | 'corrAlto' | 'corrAncho' | 'corrRiel'>>
 /** El acomodo en 3D de un mueble con diseño, con sus patas y la holgura de «Mis costos»: las mismas cajas y piezas que cotiza `buildBase`. */
 export function acomodoDe(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Taller): DesignLayout {
-  return layoutDesign(s.design ?? DEFAULT_DESIGN, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s), reglaDe(cfg ?? {}))
+  const d = s.design ?? DEFAULT_DESIGN
+  return layoutDesign(s.opts.pushOpen || s.opts.gola ? sinJalas(d) : d, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s), reglaDe(cfg ?? {}))
 }
 
 export type FieldIssue = { level: 'error' | 'warn'; text: string }
@@ -2774,7 +2775,7 @@ function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'hol
   const extras: Extra[] = []
   for (const x of all.flatMap((b) => b.extras ?? [])) {
     const same = extras.find((y) => y.name === x.name)
-    if (same) same.qty = Math.round((same.qty + x.qty) * 100) / 100
+    if (same) { same.qty = Math.round((same.qty + x.qty) * 100) / 100; if (x.hrs) same.hrs = (same.hrs ?? 0) + x.hrs; if (x.quita) same.quita = (same.quita ?? 0) + x.quita }
     else extras.push({ ...x })
   }
   return {
@@ -2920,7 +2921,8 @@ export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & S
     hw: scaleHw(b.hw, n), puertas: b.puertas * n, cajones: b.cajones * n, notes: b.notes,
     ...(front && { front }),
     ...(patas > 0 && { patas }),
-    ...(b.extras?.length && { extras: b.extras.filter((x) => x.qty > 0).map((x) => ({ ...x, qty: Math.round(x.qty * n * 10) / 10 })) }),
+    ...(b.extras?.length && { extras: b.extras.filter((x) => x.qty > 0).map((x) => ({ ...x, qty: Math.round(x.qty * n * 10) / 10, ...(x.hrs && { hrs: x.hrs * n }), ...(x.quita && { quita: x.quita * n }) })) }),
+    ...(b.jalas && { jalas: b.jalas.map((x) => ({ ...x, q: x.q * n })) }),
   }
 }
 
@@ -3244,8 +3246,9 @@ export const bajoPorMetro = (cfg: QuoterConfig): number | undefined => (cfg.coci
 /** `origen.key` de los bajos de cocina cotizados por medidas o por metro que se editan en 3D: siguen cobrándose por metro. */
 export const BAJO_POR_METRO = 'cot_bajo'
 
-/** El puro mueble, sin lo que no va en el metro ni en el precio de lista: LED, vidrio, cubierta comprada y las piezas que él le agregó. Eso se cobra aparte. */
-function soloMueble({ extras: _e, cubierta, ...d }: Design): Design {
+/** El puro mueble, sin lo que no va en el metro ni en el precio de lista: LED, vidrio, accesorios, jaladeras especiales, cubierta comprada y las piezas que él le agregó. Eso se cobra aparte. */
+function soloMueble(dis: Design): Design {
+  const { extras: _e, cubierta, ...d } = sinAcc(sinJalas(dis))
   const libres = d.libres?.filter((p) => !p.nueva)
   return { ...d, ...(cubierta?.mat === 'tablero' && { cubierta }), ...(libres && { libres }), ...(d.cuerpos && { cuerpos: d.cuerpos.map((c) => ({ ...c, design: soloMueble(c.design) })) }), ...(!d.sinCaja && { root: sinVidrio(d.root) }) }
 }
@@ -3374,18 +3377,21 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
   const installs = s.key === 'cocina' ? modulesOf(s.kitchen ?? DEFAULT_KITCHEN).filter((m) => moduleState(m, s.opts)).length : 1
   // Las piezas de la caja del cajón no se cuentan aparte: su trabajo ya va en las horas por cajón.
   const loose = built.pieces.reduce((a, p) => a + (/^(Lateral de cajón|Frente y contrafrente de cajón|Fondo de cajón|Tapa de cajón)/.test(p.n) ? 0 : p.q), 0)
+  // Lo que lleva poner los accesorios. La jaladera especial va en lugar de una normal: al precio solo se le suma la diferencia.
+  const hrsAcc = (built.extras ?? []).reduce((a, x) => a + (x.hrs ?? 0), 0) * cfg.hAcc, normales = (built.extras ?? []).reduce((a, x) => a + (x.quita ?? 0), 0) * cfg.jal, deJal = (built.extras ?? []).reduce((a, x) => a + (x.quita && x.price ? Math.min(x.qty * cfg[x.price], x.quita * cfg.jal) : 0), 0)
   // Instalar o entregar: completo de 4 m² de tablero para arriba; un mueble chico se lleva una parte (mínimo la cuarta).
   const instK = Math.min(1, Math.max(0.25, m2 / (n * installs) / 4))
-  const hours = loose * cfg.hPieza + built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta + cfg.hInst * n * installs * instK + finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0)
+  const hours = loose * cfg.hPieza + built.cajones * cfg.hCajon + built.puertas * cfg.hPuerta + cfg.hInst * n * installs * instK + finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0) + hrsAcc
   // Estándar del taller: tanto por m² de tablero. Ya incluye canto, tornillos, pegamento, fondos y herrajes hasta un tope;
   // los herrajes y el trabajo de cajones y puertas que pasan del tope, y lo que no es tablero (cubierta, LED, lambrín, pintura, tablero más caro) se suman a costo + ganancia.
   let precio: number | undefined
   if (cfg.m2Precio > 0) {
-    const sum = (re: RegExp) => parts.reduce((a, [name, v]) => a + (re.test(name) ? v : 0), 0)
-    const herr = sum(/^(Bisagras|Correderas|Push-open|Jaladeras|Patas|Ruedas|Patas de madera|Soportes y colgadores|Tubo|Riel|Pistones)/)
+    const accs = new Set((built.extras ?? []).filter((x) => x.acc).map((x) => x.name))
+    const sum = (re: RegExp) => parts.reduce((a, [name, v]) => a + (re.test(name) && !accs.has(name) ? v : 0), 0)
+    const herr = sum(/^(Bisagras|Correderas|Push-open|Jaladeras|Patas|Ruedas|Patas de madera|Soportes y colgadores|Tubo|Riel|Pistones)/) + normales
     const extraNames = new Set(['Pintura o laca y sellador', 'Barniz o tinta', 'Cubierta', ...(built.extras ?? []).map((x) => x.name)])
-    const extra = parts.reduce((a, [name, v]) => a + (extraNames.has(name) ? v : 0), 0) + Math.max(0, sheetsUsed * (sheetPrice - cfg.hoja))
-    const extraHrs = finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0)
+    const extra = parts.reduce((a, [name, v]) => a + (extraNames.has(name) ? v : 0), 0) + Math.max(0, sheetsUsed * (sheetPrice - cfg.hoja)) - deJal
+    const extraHrs = finishM2 * (tablero === 'mdf' ? cfg.hPint : tablero === 'madera' ? cfg.hBarniz : 0) + (built.extras ?? []).reduce((a, x) => a + (x.hours ? x.qty * cfg[x.hours] : 0), 0) + hrsAcc
     const perHour = (cfg.sueldo + cfg.gastos) / (cfg.dias * cfg.hDia || 1)
     const base = m2 * cfg.m2Precio
     // Cajones y puertas son el trabajo de más: sus horas cuentan junto con los herrajes contra el tope.
@@ -3394,6 +3400,9 @@ function calcBaseRaw(s: BaseState, cfg: QuoterConfig): SinHojas {
   }
   return { built, boardIdx, mdfIdx, edge, tornillos, screws, angulos, tramos, apoyo: { tipo: apoyo, n: especiales, ...(built.patas && { alto: built.patas }) }, tapas, clavos, deslizadores, material, parts: parts.filter(([, v]) => v > 0), hours, m2, ...(precio != null && { precio }) }
 }
+
+/** Lo que se compra aparte de un mueble: el hueco del horno solo cuenta horas, no se compra. */
+export const comprados = (b: Pick<Built, 'extras'>): Extra[] => (b.extras ?? []).filter((x) => x.price)
 
 /** Metros de cubierta comprada de un mueble editado en 3D, con lo que vuela a los lados; 0 si no lleva o es de tablero. */
 export function cubiertaMl(s: Pick<BaseState, 'key' | 'values' | 'design'>): number {
@@ -3471,7 +3480,7 @@ export function cutText(s: BaseState, r: BaseResult, cfg: Pick<QuoterConfig, 'ho
     '',
     `Hojas de ${cfg.hojaL}×${cfg.hojaA}: ${r.board.sheets.length}`,
     r.mdf.sheets.length ? `Hojas de fondo 3 mm: ${r.mdf.sheets.length}` : '',
-    ...(r.built.extras ?? []).map((x) => `${x.name}: ${x.qty} ${x.unit}`),
+    ...comprados(r.built).map((x) => `${x.name}: ${x.qty} ${x.unit}`),
     r.edge.d + r.edge.g > 0 ? `Canto delgado: ${r.edge.d.toFixed(1)} m · Canto grueso: ${r.edge.g.toFixed(1)} m` : '',
   ].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n')
 }

@@ -1,4 +1,5 @@
 // El 3D guardado con la cotización y su link para el cliente (/v/<código>). El link solo se crea cuando el dueño lo manda.
+import type { Jala } from './accesorios'
 import { db } from './db'
 import type { Box } from './design'
 import { firmaMuebles } from './edits'
@@ -6,8 +7,8 @@ import { newTrackToken } from './jobs'
 import { packBoxes } from './room2'
 import type { Quote, View3D } from './types'
 
-export function makeView(title: string, boxes: Box[], dims: { W: number; H: number; D: number }, look: { color: string; wallColor?: string; floorColor?: string; counterColor?: string; view?: 'frente' | 'cocina'; handle?: 'barra' | 'boton' | 'ninguna'; shaker?: boolean }): View3D {
-  return { title, boxes: packBoxes(boxes), W: Math.round(dims.W), H: Math.round(dims.H), D: Math.round(dims.D), color: look.color, view: look.view ?? 'frente', ...(look.wallColor && { wallColor: look.wallColor }), ...(look.floorColor && { floorColor: look.floorColor }), ...(look.counterColor && { counterColor: look.counterColor }), ...(look.handle && look.handle !== 'barra' && { handle: look.handle }), ...(look.shaker && { shaker: true }) }
+export function makeView(title: string, boxes: Box[], dims: { W: number; H: number; D: number }, look: { color: string; wallColor?: string; floorColor?: string; counterColor?: string; view?: 'frente' | 'cocina'; handle?: 'barra' | 'boton' | 'ninguna'; /** La del mueble, si es especial. */ jala?: Jala; shaker?: boolean }): View3D {
+  return { title, boxes: packBoxes(boxes), W: Math.round(dims.W), H: Math.round(dims.H), D: Math.round(dims.D), color: look.color, view: look.view ?? 'frente', ...(look.wallColor && { wallColor: look.wallColor }), ...(look.floorColor && { floorColor: look.floorColor }), ...(look.counterColor && { counterColor: look.counterColor }), ...(look.handle && look.handle !== 'barra' && { handle: look.handle }), ...(look.jala && { jala: look.jala }), ...(look.shaker && { shaker: true }) }
 }
 
 /** Guarda el 3D en la cotización, con la huella de los muebles de los que salió. Si el cliente ya tenía su link, le sigue sirviendo. */

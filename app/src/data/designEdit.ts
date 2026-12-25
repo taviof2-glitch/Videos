@@ -2,10 +2,10 @@
 // Puro: cada función regresa un diseño o un mueble nuevo. Nunca se cambia una pieza de corte: se cambia el espacio, el cajón o el mueble y
 // de ahí salen juntos el 3D, el despiece y el precio (`layoutDesign`). Medidas en mm.
 import { acomodoDe, altosDe, conApoyo, conPatas, CUBIERTA_LABEL, CUERPO_MIN, patasDe, type BaseState, type CubiertaTipo, type Extra, type Taller } from './bases'
-import { jalaDe, type Jala } from './accesorios'
+import { accDe, FUENTE, jalaDe, JALADERAS, LED, type Jala } from './accesorios'
 import {
-  ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, disenoCuerpo, dragDivider, duenoAcc,  ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, parentOf, puertasDe,
-  LED, FUENTE, RIEL_FONDO, seEnciman, setFill, split, tubosDe, type Acc, type Ancla, type Box, type BoxRef, type Cubierta, type Cuerpo, type Design, type DesignLayout, type DNode, type Fill, type Leaf, type Parte, type PiezaLibre, type Split,
+  ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, accsTodos, cambiaAcc, conLoDe, cuantosAcc, cuantosFrentes, disenoCuerpo, dragDivider, duenoAcc, enFrente, frentesDe, conFrentes, jaladeraDe, mismaRef, pideAcc,  ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, parentOf, puertasDe,
+  RIEL_FONDO, seEnciman, sinJalas, setFill, split, tubosDe, type Acc, type Ancla, type Box, type BoxRef, type Cubierta, type Cuerpo, type Design, type DesignLayout, type DNode, type Fill, type Leaf, type Parte, type PiezaLibre, type Split,
   trasDe,
 } from './design'
 
@@ -53,8 +53,8 @@ export function setPuertas(d: Design, id: string, k: number): Design {
   if (n?.kind !== 'leaf') return d
   const q = Math.max(0, Math.round(k)), hay = puertasDe(n) > 0
   if (!q) return !hay ? d : { ...d, root: cambia(d.root, id, () => (n.dentro ? ({ ...n.dentro, id } as DNode) : leafCon(id, 'abierto'))) }
-  const dentro = hay ? n.dentro : n.fill === 'repisas' || n.fill === 'tubo' || n.fill === 'tubo2' ? { ...n, id: leaf().id } : undefined
-  return { ...d, ...((dentro || q > 2) && { v: 2 as const }), root: cambia(d.root, id, () => ({ ...leafCon(id, q === 1 ? 'puerta' : 'puertas', q > 2 ? q : 0), ...(dentro && { dentro }), ...(hay && { ...(n.corrediza && q > 1 && { corrediza: true as const }), ...(n.abatible && { abatible: true as const }), ...(n.vidrio && { vidrio: true as const }) }) })) }
+  const dentro = hay ? n.dentro : n.fill === 'repisas' || n.fill === 'tubo' || n.fill === 'tubo2' || (n.fill === 'abierto' && n.acc?.length) ? { ...n, id: leaf().id } : undefined
+  return { ...d, ...((dentro || q > 2) && { v: 2 as const }), root: cambia(d.root, id, () => conLoDe(hay ? n : leaf(), { ...leafCon(id, q === 1 ? 'puerta' : 'puertas', q > 2 ? q : 0), ...(dentro && { dentro }), ...(hay && { ...(n.corrediza && q > 1 && { corrediza: true as const }), ...(n.abatible && { abatible: true as const }), ...(n.vidrio && { vidrio: true as const }) }) })) }
 }
 const leafCon = (id: string, fill: Leaf['fill'], n = 0): Leaf => ({ id, kind: 'leaf', fill, n })
 /** Cuántas repisas lleva un espacio, a la vista o atrás de sus puertas. 0 = ninguna. */
@@ -62,7 +62,7 @@ export function setRepisas(d: Design, id: string, k: number): Design {
   const n = findNode(d.root, id), q = Math.max(0, Math.round(k))
   if (n?.kind !== 'leaf') return d
   if (!puertasDe(n)) return q ? setFill(d, id, 'repisas', q) : setFill(d, id, 'abierto')
-  if (n.dentro) return q ? setFill(d, n.dentro.id, 'repisas', q) : enHoja(d, id, ({ dentro: _d, ...x }) => x)
+  if (n.dentro) return q ? setFill(d, n.dentro.id, 'repisas', q) : n.dentro.kind === 'leaf' && n.dentro.acc?.length ? setFill(d, n.dentro.id, 'abierto') : enHoja(d, id, ({ dentro: _d, ...x }) => x)
   return q ? enHoja(d, id, (x) => ({ ...x, dentro: leaf('repisas', q) })) : d
 }
 /** Cómo abren las puertas de un espacio: con bisagras a los lados, corredizas (mínimo dos hojas) o hacia arriba con pistones. */
@@ -79,7 +79,10 @@ export const setVidrio = (d: Design, id: string, si: boolean): Design => enHoja(
 export function setDentro(d: Design, id: string, que: Fill | DNode, n = 0): Design {
   const x = findNode(d.root, id)
   if (x?.kind !== 'leaf' || !puertasDe(x)) return d
-  return enHoja(d, id, ({ dentro: _d, ...y }) => ({ ...y, ...(que !== 'abierto' && { dentro: internos(typeof que === 'string' ? leaf(que, n || (que === 'repisas' ? 2 : que === 'cajones' ? 3 : 0)) : que) }) }))
+  return enHoja(d, id, ({ dentro: v, ...y }) => {
+    const nuevo = typeof que === 'string' ? leaf(que, n || (que === 'repisas' ? 2 : que === 'cajones' ? 3 : 0)) : que, r = typeof que === 'string' && v?.kind === 'leaf' ? conLoDe(v, nuevo as Leaf) : nuevo
+    return { ...y, ...((que !== 'abierto' || (r as Leaf).acc) && { dentro: internos(r) }) }
+  })
 }
 /** Fija a qué altura va un tubo (del piso de su espacio a su cara de abajo; `i` = de arriba hacia abajo); null = donde siempre. */
 export function setAlturaTubo(d: Design, id: string, i: number, mm: number | null): Design {
@@ -90,7 +93,7 @@ export function setAlturaTubo(d: Design, id: string, i: number, mm: number | nul
   return enHoja(d, id, ({ pos: _p, ...x }) => ({ ...x, ...(pos.some((a) => a != null) && { pos }) }))
 }
 /** Cuántos tubos lleva un espacio; 0 = queda abierto. Al cambiar cuántos son, se vuelven a repartir. */
-export const setTubos = (d: Design, id: string, k: number): Design => enHoja(d, id, (x) => leafCon(x.id, k < 1 ? 'abierto' : k < 2 ? 'tubo' : 'tubo2', k > 2 ? Math.round(k) : 0))
+export const setTubos = (d: Design, id: string, k: number): Design => enHoja(d, id, (x) => conLoDe(x, leafCon(x.id, k < 1 ? 'abierto' : k < 2 ? 'tubo' : 'tubo2', k > 2 ? Math.round(k) : 0)))
 /** Dónde va el maletero: atrás de las puertas si tapan todo el mueble; si no, arriba de todo. */
 const maleteroDe = (n: DNode): Split | undefined => (n.kind === 'leaf' ? n.dentro && maleteroDe(n.dentro) : n.maletero ? n : undefined)
 /** Pone (de `alto` mm por dentro) o quita la repisa del maletero, a todo lo ancho. Al quitarla se queda lo de abajo. */
@@ -141,12 +144,15 @@ export function minimoDe(n: DNode, dir: 'col' | 'row', esp: number): number {
     if (!f.includes(null)) f[f.length - 1] = null
     return pide(m, f) + esp * (m.length - 1)
   }
-  const k = cuantos(n), adentro = n.dentro ? minimoDe(n.dentro, dir, esp) : 0, corre = abreDe(n) === 'corrediza'
+  const k = cuantos(n), corre = abreDe(n) === 'corrediza'
+  // Los accesorios piden lo suyo; los de una puerta o un cajón, por cada uno.
+  const acc = (n.acc ?? []).reduce((q, a) => { const it = accDe(a.k); if (!it) return q; const m = pideAcc(a, it); return Math.max(q, dir === 'row' ? (n.fill === 'cajones' ? 0 : m.h) : it.va === 'cajon' ? m.w + 26 + 2 * esp : it.va === 'frente' && n.fill !== 'cajones' ? puertasDe(n) * (m.w + 3) - esp + 3 : m.w) }, 0)
+  const adentro = Math.max(acc, n.dentro ? minimoDe(n.dentro, dir, esp) : 0)
   if (dir === 'col') return Math.max(ESPACIO_MIN, adentro, n.fill === 'cajones' ? 86 + 2 * esp : corre ? puertasDe(n) * 200 : puertasDe(n) * 123 - esp + 3)
   if (corre) return Math.max(260, adentro)
   // El frente del cajón tapa por lo menos medio grueso de arriba y de abajo, menos si arriba va la cubierta.
   if (n.fill === 'cajones') { const a = lista(n.altos, k); if (!a.includes(null)) a[k - 1] = null; return a.reduce<number>((s, x) => s + (x ?? CAJON_MIN), 0) + 3 * (k - 1) + 4 - (n.interno ? 0 : Math.floor(esp / 2)) }
-  if (n.fill === 'repisas') { const p = lista(n.pos, k), j = p.reduce<number>((q, x, i) => (x != null ? i : q), -1); return Math.max(ESPACIO_MIN, (j < 0 ? 0 : p[j]! + gruesoRepisa(n, esp)) + (k - 1 - j) * (gruesoRepisa(n, esp) + 1) + 1) }
+  if (n.fill === 'repisas') { const p = lista(n.pos, k), j = p.reduce<number>((q, x, i) => (x != null ? i : q), -1); return Math.max(ESPACIO_MIN, adentro, (j < 0 ? 0 : p[j]! + gruesoRepisa(n, esp)) + (k - 1 - j) * (gruesoRepisa(n, esp) + 1) + 1) }
   const t = tubosDe(n)
   if (t && (n.pos || t > 2)) { const cabe = (h: number) => alturasTubo(n, h).every((y, i, a) => y >= 0 && y + ALTO_TUBO <= (i ? a[i - 1] : h)); let h = 200; while (h < 6000 && !cabe(h)) h += 5; return h }
   return Math.max(t ? 200 : ESPACIO_MIN, adentro)
@@ -157,7 +163,8 @@ function fondoDe(n: DNode, d: Design, esp: number, riel = 0): number {
   const atras = Math.max(d.armado && d.fondo && d.armado.fondo === 'embutido' ? 22 : 0, d.armado?.traseras ? esp : 0)
   if (n.fill === 'cajones') return 250 + (d.armado ? atras : Math.max(20, atras)) + 20 + riel
   const corre = abreDe(n) === 'corrediza' ? RIEL_FONDO : riel
-  return Math.max(100, corre ? atras + corre + 100 : 0, n.dentro ? fondoDe(n.dentro, d, esp, corre) : 0)
+  const acc = (n.acc ?? []).reduce((q, a) => { const it = accDe(a.k); return it && it.va !== 'frente' ? Math.max(q, pideAcc(a, it).d + atras + corre) : q }, 0)
+  return Math.max(100, acc, corre ? atras + corre + 100 : 0, n.dentro ? fondoDe(n.dentro, d, esp, corre) : 0)
 }
 /** Entre uno que no cabe y uno que sí, el último que sí (de 1 en 1 mm). */
 function limite(cabe: (v: number) => boolean, mal: number, bien: number): number {
@@ -178,6 +185,7 @@ export function minimos(s: BaseState, holgCajon?: Holgura): { ancho: number; cue
     ancho: Math.max(ANCHO_MIN, Math.ceil(minimoDe(d.root, 'col', e) + 2 * e)), cuerpo: Math.max(bajo, Math.ceil(Math.max(tras, minimoDe(d.root, 'row', e)) + base + techo + z + gruesoCubierta(d.cubierta, e))),
     fondo: Math.max(fondoDe(d.root, d, e), d.arriba === 'amarres' ? 90 : 0),
   }
+  for (const a of d.acc ?? []) { const it = accDe(a.k), p = it && pideAcc(a, it), tina = a.k === 'tarja'; if (p) { m.ancho = Math.max(m.ancho, p.w + (tina && !d.sinCaja ? 2 * e : 0)); m.fondo = Math.max(m.fondo, p.d + (tina ? 200 : 0)) } }
   if (!suelto(d)) return m
   const prueba = cabeCon(s, holgCajon), { ancho, alto, fondo } = s.values
   return { ancho: limite(prueba('ancho'), Math.min(m.ancho, ancho), ancho), cuerpo: limite(prueba('alto'), Math.min(m.cuerpo, alto), alto), fondo: limite(prueba('fondo'), Math.min(m.fondo, fondo), fondo) }
@@ -253,10 +261,15 @@ function revisa(base: BaseState, extra: string[] = [], holgCajon?: Holgura): Cam
   const L = acomodoDe(base, taller(holgCajon))
   return { base, ok: L.ok && !L.faltas.length, avisos: [...new Set([...L.faltas.map((f) => f.texto), ...extra])] }
 }
+/** Los accesorios que ya no están y él no quitó: se le dice, nada se va callado. */
+export function perdidos(s: BaseState, r: BaseState): string[] {
+  const hay = new Set(accsTodos(r.design ?? DEFAULT_DESIGN).map((a) => a.id))
+  return [...new Set(accsTodos(s.design ?? DEFAULT_DESIGN).filter((a) => !hay.has(a.id)).map((a) => `Se quitó ${(accDe(a.k)?.nombre ?? 'un accesorio').toLowerCase()}: ya no tiene dónde ir.`))]
+}
 /** Lo mismo, contra cómo estaba: si no cabe, regresa el de antes. */
-function revisaCon(s: BaseState, r: BaseState, holgCajon?: Holgura): Cambio {
+function revisaCon(s: BaseState, r: BaseState, holgCajon?: Holgura, extra: string[] = perdidos(s, r)): Cambio {
   const x = revisa(r, [], holgCajon)
-  return x.ok || (acomodoDe(s, taller(holgCajon)).faltas.length >= x.avisos.length && x.avisos.length > 0) ? { ...x, ok: true } : { ...x, base: s, avisos: x.avisos.length ? x.avisos : ['Así no se puede armar.'] }
+  return x.ok || (acomodoDe(s, taller(holgCajon)).faltas.length >= x.avisos.length && x.avisos.length > 0) ? { ...x, ok: true, avisos: [...x.avisos, ...extra] } : { ...x, base: s, avisos: x.avisos.length ? x.avisos : ['Así no se puede armar.'] }
 }
 const cm = (mm: number) => `${Math.round(mm) / 10} cm`
 
@@ -306,7 +319,7 @@ export type Pieza = { ref: BoxRef; nombre: string; /** Lo que mide la pieza ahor
 const NOMBRE: Record<Parte, string> = { lateral: 'Lateral', base: 'Base', techo: 'Techo', zoclo: 'Zoclo', amarre: 'Amarre de atrás', fondo: 'Fondo', cubierta: 'Cubierta', division: 'División', repisa_fija: 'Repisa fija', repisa: 'Repisa', tubo: 'Tubo', puerta: 'Puerta', cajon: 'Cajón', pata: 'Patas', trasera: 'Trasera para fijar a la pared', libre: 'Pieza suelta', accesorio: 'Accesorio' }
 const NOTA: Partial<Record<Parte, string>> = {
   division: 'Al arrastrarla, un lado crece y el otro se encoge.', repisa_fija: 'Al arrastrarla, un nivel crece y el otro se encoge.', cajon: 'Los demás cajones se reparten lo que queda.', puerta: 'La puerta mide lo de su espacio.',
-  repisa: 'Las que no tienen medida se reparten.', pata: 'El alto total no cambia: el mueble se hace más chico o más alto.', tubo: 'Los que no tienen medida van donde siempre.', libre: 'Se mueve hasta topar con otra pieza.',
+  repisa: 'Las que no tienen medida se reparten.', pata: 'El alto total no cambia: el mueble se hace más chico o más alto.', tubo: 'Los que no tienen medida van donde siempre.', libre: 'Se mueve hasta topar con otra pieza.', accesorio: 'Déjalo presionado para llevarlo a otro lado.',
 }
 
 /** El grupo más cercano que parte ese espacio en esa dirección, y cuál de sus partes lo contiene. */
@@ -401,6 +414,7 @@ const conCapas = (s: BaseState, p: PiezaLibre, n: number): PiezaLibre => ({ ...c
 export function piezaDe(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza | undefined {
   const d = s.design ?? DEFAULT_DESIGN, e = s.opts.esp, L = acomodoDe(s, taller(holgCajon))
   const caja = L.boxes.find((b) => b.ref?.part === ref.part && b.ref.node === ref.node && (b.ref.i ?? 0) === (ref.i ?? 0) && b.ref.cuerpo === ref.cuerpo)
+  if (!caja && ref.part === 'accesorio') return piezaAcc(s, L, ref)
   if (!caja) return undefined
   if (ref.part === 'libre') return piezaLibre(s, L, ref, holgCajon)
   if (ref.cuerpo) {
@@ -415,6 +429,7 @@ export function piezaDe(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza |
       return [{ ...f, cuerpo: c.id, label: `${k === 'x' ? 'Ancho' : k === 'y' ? 'Alto' : 'Fondo'} ${que}`, max: Math.max(Number(f.valor), Math.min(f.max, Math.floor(tope(s, c, k, lugar(s, propias, otras, k))))) }]
     }) }
   }
+  if (ref.part === 'accesorio') return piezaAcc(s, L, ref)
   const mueble = camposMueble(s, holgCajon), del = (...k: CampoK[]) => mueble.filter((c) => k.includes(c.k)), i = ref.i ?? 0
   const n = ref.node ? findNode(d.root, ref.node) : undefined, campos: Campo[] = []
   let nombre = ref.part === 'trasera' ? caja.name : NOMBRE[ref.part], nota = NOTA[ref.part]
@@ -474,6 +489,28 @@ export function piezaDe(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza |
   return { ref, nombre, mide: { w: caja.w, h: caja.h, d: caja.d }, campos, ...(nota && { nota }) }
 }
 
+/** Un accesorio: dónde va, cuánto mide y cuántos lleva, dentro de su espacio, su puerta o la cubierta. El de un cajón no se mueve: se quita o se pasa a otro. */
+function piezaAcc(s: BaseState, L: DesignLayout, ref: BoxRef): Pieza | undefined {
+  const d = ref.cuerpo ? alDia(s).cuerpos?.find((c) => c.id === ref.cuerpo)?.design : alDia(s), x = d && duenoAcc(d, ref.node!), it = x && accDe(x.acc.k)
+  const mias = [...L.boxes, ...(L.enCajon ?? [])].filter((b) => b.ref?.part === 'accesorio' && b.ref.node === ref.node && b.ref.cuerpo === ref.cuerpo)
+  if (!x || !it || !mias.length) return undefined
+  const { acc: a, leaf: n } = x, e = s.opts.esp, b = junta3(mias), k = cuantosAcc(a, it), nota = NOTA.accesorio
+  const pega = mias[0].acc?.pega, nombre = pega && it.va === 'cajon' ? `${it.nombre} · cajón ${(pega.i ?? 0) + 1}` : it.nombre, campos: Campo[] = []
+  if (it.va === 'cajon') return { ref, nombre, mide: { w: b.w, h: b.h, d: b.d }, campos, nota: 'Va adentro del cajón y se mueve con él.' }
+  const r = n && [...L.regions, ...L.adentro].find((q) => q.id === n.id), f = pega && L.boxes.find((q) => mismaRef(q.ref, pega)), corta = it.cara === 'dentro' && r
+  const z = f ? { x: corta ? Math.max(f.x, r.x) : f.x, y: corta ? Math.max(f.y, r.y) : f.y, w: corta ? Math.min(f.x + f.w, r.x + r.w) - Math.max(f.x, r.x) : f.w, h: corta ? Math.min(f.y + f.h, r.y + r.h) - Math.max(f.y, r.y) : f.h } : r ?? { x: it.id === 'tarja' && !d.sinCaja ? e : 0, y: b.y, w: s.values.ancho - (it.id === 'tarja' && !d.sinCaja ? 2 * e : 0), h: b.h }
+  const mm = (q: CampoK, label: string, valor: number, min: number, max: number, fijo: boolean): Campo => ({ k: q, label, tipo: 'mm', valor, min: Math.min(valor, Math.ceil(min)), max: Math.max(valor, Math.floor(max)), fijo, auto: true, node: a.id }), rango = (m: number | { min: number; max: number }) => (typeof m === 'number' ? m : m.max)
+  if (it.va === 'lado') campos.push({ k: 'acc_lado', label: 'De qué lado va', tipo: 'opcion', valor: a.lado ?? 'i', min: 0, max: 0, fijo: true, auto: false, node: a.id, opciones: [{ v: 'i', label: 'Izquierda' }, { v: 'd', label: 'Derecha' }] })
+  else if (it.va !== 'llena' && z.w - b.w >= 1) campos.push(mm('acc_x', 'Desde la izquierda', b.x - z.x, 0, z.w - b.w, a.x != null))
+  if (it.va !== 'llena' && it.va !== 'cubierta' && z.h - b.h >= 1) campos.push(mm('acc_y', 'Desde abajo', b.y - z.y, 0, z.h - b.h, a.y != null))
+  const pide = pideAcc(a, it)
+  if (it.edita?.includes('w')) campos.push(mm('acc_w', 'Ancho', b.w, pide.w, Math.min(rango(it.w), it.id === 'espejo' ? z.w - 120 : z.w), a.w != null))
+  if (it.edita?.includes('h')) campos.push(mm('acc_h', 'Alto', b.h, pide.h, Math.min(rango(it.h), z.h), a.h != null))
+  if (it.n && k) { const cabe = (q: number) => !it.paso || q * it.paso <= z.w; let max = it.n.max; while (max > k && !cabe(max)) max--; campos.push({ k: 'acc_n', label: it.n.label, tipo: 'cuenta', valor: k, min: it.n.min, max, fijo: true, auto: false, node: a.id }) }
+  return { ref, nombre, mide: { w: b.w, h: b.h, d: b.d }, campos, ...(nota && { nota }) }
+}
+const junta3 = (bs: Box[]) => { const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y)), z = Math.min(...bs.map((b) => b.z)); return { x, y, z, w: Math.max(...bs.map((b) => b.x + b.w)) - x, h: Math.max(...bs.map((b) => b.y + b.h)) - y, d: Math.max(...bs.map((b) => b.z + b.d)) - z } }
+
 /** Aplica un campo de `piezaDe` (null = automático). Si así no se puede armar, regresa el mueble como estaba, `ok` en falso y por qué. */
 export function cambiaCampo(s: BaseState, c: Campo, valor: number | string | null, holgCajon?: Holgura): Cambio {
   const d = s.design ?? DEFAULT_DESIGN, e = s.opts.esp, no = (t: string): Cambio => ({ base: s, ok: false, avisos: [t] })
@@ -525,8 +562,11 @@ export function cambiaCampo(s: BaseState, c: Campo, valor: number | string | nul
     case 'cajones': r = revisa(con(setFill(d, c.node!, 'cajones', x)), [], holgCajon); break
     case 'repisas': r = revisa(con(setRepisas(d, c.node!, x)), [], holgCajon); break
     case 'puertas': r = revisa(con(setPuertas(d, c.node!, x)), [], holgCajon); break
+    case 'acc_lado': r = revisa(con(cambiaAcc(d, c.node!, ({ lado: _l, ...a }) => ({ ...a, ...(valor === 'd' && { lado: 'd' as const }) }))), [], holgCajon); break
+    case 'acc_x': case 'acc_y': case 'acc_w': case 'acc_h': case 'acc_n': r = revisa(con(cambiaAcc(d, c.node!, (a) => ponAcc(a, { [c.k.slice(4)]: mm ?? undefined }))), [], holgCajon); break
     default: return no('Eso todavía no se puede cambiar.')
   }
+  if (r.ok) r = { ...r, avisos: [...new Set([...r.avisos, ...perdidos(s, r.base)])] }
   // Un mueble que ya traía algo que no cabe se deja arreglar poco a poco.
   const cfg = taller(holgCajon), ya = r.ok ? 0 : acomodoDe(s, cfg).faltas.length
   if (ya && acomodoDe(r.base, cfg).faltas.length <= ya) return { ...r, ok: true }
@@ -570,12 +610,96 @@ export function arrastraPieza(s: BaseState, ref: BoxRef, delta: number, holgCajo
 }
 
 // ── Accesorios, jaladeras y empezar de cero ─────────────────────────────────────────────────────────────────────────
-export const ponAlMueble = (s: BaseState, _que: string, _holg?: Holgura): Cambio => ({ base: s, ok: true, avisos: [] })
-export const ponSuelta = (s: BaseState, que: 'tabla' | 'costado', holg?: Holgura): Cambio & { ref: BoxRef } => ponLibre(s, libreNueva(s, que), holg)
-export const setJala = (s: BaseState, _j: Jala | null, _ref?: BoxRef, _holg?: Holgura): Cambio => ({ base: s, ok: true, avisos: [] })
-export const jalaEn = (s: BaseState, _ref?: BoxRef): Jala => s.design?.jala ?? { k: jalaDe(s.opts.jaladera).id }
-export const setAcc = (s: BaseState, ref: BoxRef, _m: Partial<Omit<Acc, 'id' | 'k'>>, _holg?: Holgura): Cambio => ({ base: s, ok: !!duenoAcc(alDia(s), ref.node!), avisos: [] })
-export const quitaAcc = (s: BaseState, _ref: BoxRef, _holg?: Holgura): Cambio => ({ base: s, ok: true, avisos: [] })
-export const otroAcc = (_s: BaseState, _ref: BoxRef, _holg?: Holgura): (Cambio & { ref: BoxRef }) | undefined => undefined
-/** Una caja vacía de esa medida, lista para agregarle cosas. */
-export const desdeCero = (s: BaseState, m: { ancho: number; total: number; fondo: number }): BaseState => ({ ...s, key: DESIGN_KEY, values: { ...s.values, ancho: m.ancho, alto: m.total, fondo: m.fondo }, design: { root: leaf(), zoclo: 0, fondo: true, v: 2 } })
+/** Cambia el diseño de donde está la pieza: el del mueble o el de una de sus cajas. */
+function enDiseno(s: BaseState, cuerpo: string | undefined, fn: (d: Design) => Design): BaseState {
+  const d = alDia(s)
+  return { ...s, key: DESIGN_KEY, design: cuerpo ? { ...d, v: 2, cuerpos: d.cuerpos?.map((c) => (c.id === cuerpo ? { ...c, design: fn(c.design) } : c)) } : { ...fn(d), v: 2 } }
+}
+/** Sin medida (`undefined`) vuelve a acomodarse solo. */
+const ponAcc = (a: Acc, m: Partial<Omit<Acc, 'id' | 'k'>>): Acc => Object.fromEntries(Object.entries({ ...a, ...m }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, typeof v === 'number' ? Math.round(v) : v])) as Acc
+const noEs = (s: BaseState, t: string): Cambio => ({ base: s, ok: false, avisos: [t] })
+/** Pone de una vez lo que va en todo el mueble (los `mueble` del catálogo). */
+export function ponAlMueble(s: BaseState, que: string, holg?: Holgura): Cambio {
+  const d = alDia(s), e = s.opts.esp, con = (design: Design, r: BaseState = s): BaseState => ({ ...r, key: DESIGN_KEY, design: { ...design, v: 2 } }), op = (o: Partial<BaseState['opts']>): BaseState => ({ ...con(d), opts: { ...s.opts, ...o } })
+  const usa = (r: BaseState) => revisaCon(s, r, holg)
+  switch (que) {
+    case 'cubierta': {
+      if (d.cubierta) return noEs(s, 'Ya lleva cubierta: tócala para cambiarla.')
+      const con1 = setCubierta(d, { mat: 'tablero' }, e), { ancho: W, alto: H, fondo: D } = s.values, g = gruesoCubierta(con1.cubierta, e)
+      return usa(con(suelto(con1) ? { ...estira({ ...con1, para: { W, H, D } }, W, H - g, D), para: { W, H, D } } : con1))
+    }
+    case 'zoclo': return d.sinBase || d.sinCaja ? noEs(s, 'Sin base no lleva zoclo.') : d.zoclo && !patasDe(s) ? noEs(s, 'Ya lleva zoclo.') : usa(con(setZoclo(d, 80), s.opts.apoyo && s.opts.apoyo !== 'normal' ? conApoyo(s, 'normal') : s))
+    case 'patas': return patasDe(s) ? noEs(s, 'Ya lleva patas de madera.') : usa(cambiaPatas(con({ ...d, zoclo: 0 }), 100))
+    case 'ruedas': return s.opts.apoyo === 'ruedas' ? noEs(s, 'Ya lleva ruedas.') : usa(conApoyo(con({ ...d, zoclo: 0 }), 'ruedas'))
+    case 'maletero': return maleteroDe(d.root) ? noEs(s, 'Ya lleva maletero.') : d.sinCaja ? noEs(s, 'Aquí no cabe un maletero.') : usa(con(setMaletero(d, true)))
+    case 'suave': return s.opts.suave ? noEs(s, 'Ya lleva bisagras de cierre suave.') : usa(op({ suave: true }))
+    case 'oculta': return s.opts.corredera === 'oculta' ? noEs(s, 'Ya lleva correderas ocultas.') : usa(op({ corredera: 'oculta' }))
+    case 'push': return s.opts.pushOpen ? noEs(s, 'Ya se abre empujando.') : usa(op({ pushOpen: true, gola: undefined }))
+    default: return noEs(s, 'Eso todavía no se puede agregar.')
+  }
+}
+/** Una tabla o un costado suelto en el primer lugar donde quepa; si no cabe del tamaño normal, más chico. */
+export function ponSuelta(s: BaseState, que: 'tabla' | 'costado', holg?: Holgura): Cambio & { ref: BoxRef } {
+  const p = libreNueva(s, que), mas = [1, 0.7, 0.45, 0.25].map((q) => ({ ...p, w: Math.max(50, Math.round(p.w * q)), h: Math.max(50, Math.round(p.h * q)), d: Math.max(50, Math.round(p.d * q)) }))
+  let r = ponLibre(s, mas[0], holg)
+  for (const m of mas.slice(1)) { if (r.ok) break; const x = ponLibre(s, m, holg); if (x.ok) r = x }
+  return r
+}
+/**
+ * Pone una jaladera: con `ref`, solo en esa puerta o cajón (null = la del mueble); sin `ref`, en todo el mueble. La barra y el botón
+ * normales se guardan como siempre, para que un teléfono sin actualizar vea lo mismo.
+ */
+export function setJala(s: BaseState, j: Jala | null, ref?: BoxRef, holg?: Holgura): Cambio {
+  if (j && !JALADERAS.some((x) => x.id === j.k)) return noEs(s, 'Esa jaladera no está en la lista.')
+  const { pushOpen, gola, ...resto } = s.opts, avisos = pushOpen || gola ? [`Ya no se abre ${pushOpen ? 'empujando' : 'con gola'}: las demás llevan la jaladera del mueble.`] : []
+  if (ref) {
+    const r = enDiseno({ ...s, opts: resto }, ref.cuerpo, (d) => ({ ...d, root: cambia(d.root, ref.node!, (n) => (n.kind === 'leaf' ? conFrentes(n, frentesDe(n).map((f, i) => (i === (ref.i ?? 0) ? { ...f, jala: j } : f))) : n)) }))
+    const d = ref.cuerpo ? r.design!.cuerpos?.find((c) => c.id === ref.cuerpo)?.design : r.design!, n = d && findNode(d.root, ref.node!)
+    if (n?.kind !== 'leaf' || (ref.part !== 'puerta' && ref.part !== 'cajon') || (ref.i ?? 0) >= cuantosFrentes(n)) return noEs(s, 'Esa puerta o cajón ya no está.')
+    return revisaCon(s, r, holg, avisos)
+  }
+  const { jaladera: _j, ...opts } = resto, d = sinJalas(alDia(s)), { sinJaladeras: _s, ...dis } = d, it = jalaDe(j?.k), normal = !j || (!it.precio && j.c == null && !j.o && !j.y)
+  if (j?.k === 'ninguna') return revisaCon(s, { ...s, key: DESIGN_KEY, opts, design: { ...dis, v: 2, sinJaladeras: true } }, holg)
+  return revisaCon(s, { ...s, key: DESIGN_KEY, opts: { ...opts, ...((it.vieja !== 'barra' || j) && { jaladera: it.vieja }) }, design: { ...dis, v: 2, ...(!normal && { jala: j }) } }, holg)
+}
+/** Qué jaladera lleva esa puerta o cajón, o todo el mueble. */
+export function jalaEn(s: BaseState, ref?: BoxRef): Jala {
+  if (s.opts.pushOpen || s.opts.gola) return { k: 'ninguna' }
+  const d = s.design ?? DEFAULT_DESIGN, x = ref?.cuerpo ? d.cuerpos?.find((c) => c.id === ref.cuerpo)?.design : d, n = ref?.node && x ? findNode(x.root, ref.node) : undefined
+  return (n?.kind === 'leaf' && n.jalas?.[ref!.i ?? 0]) || d.jala || { k: jaladeraDe(s) }
+}
+/** Le cambia su lugar, su medida o su cantidad a un accesorio. Lo que va `undefined` vuelve a acomodarse solo. */
+export function setAcc(s: BaseState, ref: BoxRef, m: Partial<Omit<Acc, 'id' | 'k'>>, holg?: Holgura): Cambio {
+  const r = enDiseno(s, ref.cuerpo, (d) => cambiaAcc(d, ref.node!, (a) => ponAcc(a, m)))
+  return accsTodos(alDia(s)).some((a) => a.id === ref.node) ? revisaCon(s, r, holg) : noEs(s, 'Ese accesorio ya no está.')
+}
+export const quitaAcc = (s: BaseState, ref: BoxRef, holg?: Holgura): Cambio => revisaCon(s, enDiseno(s, ref.cuerpo, (d) => cambiaAcc(d, ref.node!, () => undefined)), holg, [])
+/** Otro igual: junto al que ya está o, si ahí no cabe, en otro espacio, puerta o cajón donde sí. */
+export function otroAcc(s: BaseState, ref: BoxRef, holg?: Holgura): (Cambio & { ref: BoxRef }) | undefined {
+  const d0 = alDia(s), d = ref.cuerpo ? d0.cuerpos?.find((c) => c.id === ref.cuerpo)?.design : d0, x = d && duenoAcc(d, ref.node!), it = x && accDe(x.acc.k), cfg = taller(holg)
+  if (!d || !x || !it) return undefined
+  const L0 = acomodoDe(s, cfg), ya = L0.faltas.length, id = ID(), va = (r: BaseState) => { const L = acomodoDe(r, cfg); return L.faltas.length <= ya && (L.ok || !L0.ok) && [...L.boxes, ...(L.enCajon ?? [])].some((b) => b.ref?.node === id) }
+  const { x: _x, y, i: _i, lado, ...base } = x.acc, si = (r: BaseState): (Cambio & { ref: BoxRef }) | undefined => (va(r) ? { ...revisaCon(s, r, holg), ref: { node: id, part: 'accesorio', i: 0, ...(ref.cuerpo && { cuerpo: ref.cuerpo }) } } : undefined)
+  const pasos = (hasta: number) => Array.from({ length: Math.max(1, Math.floor(hasta / 50) + 1) }, (_, i) => i * 50)
+  if (!x.leaf) { for (const q of pasos(s.values.ancho)) { const r = si({ ...s, design: { ...d0, acc: [...(d0.acc ?? []), { ...base, id, x: q }] } }); if (r) return r } return undefined }
+  const pon = (n: Leaf, a: Acc) => si(enDiseno(s, ref.cuerpo, (q) => ({ ...q, root: cambia(q.root, n.id, (m) => (m.kind === 'leaf' ? { ...m, acc: [...(m.acc ?? []), a] } : m)) })))
+  const hojas = (n: DNode): Leaf[] => (n.kind === 'split' ? n.parts.flatMap(hojas) : [n, ...(n.dentro ? hojas(n.dentro) : [])]), todas = hojas(d.root)
+  for (const n of [x.leaf, ...todas.filter((q) => q.id !== x.leaf!.id)]) {
+    const r = [...L0.regions, ...L0.adentro].find((q) => q.id === n.id)
+    if (!r) continue
+    if (enFrente(x.acc)) {
+      const f = frentesDe(n)
+      for (let i = 0; i < f.length; i++) if (!f[i].acc.some((a) => a.k === it.id)) { const o = pon(n, { ...base, id, ...(i && { i }) }); if (o) return o }
+      continue
+    }
+    if (it.va === 'lado') { for (const l of lado === 'd' ? [undefined, 'd' as const] : ['d' as const, undefined]) { const o = pon(n, { ...base, id, ...(l && { lado: l }) }); if (o) return o } continue }
+    // Primero en su mismo renglón, para que queden parejos.
+    for (const h of it.va === 'fondo' ? [y, ...pasos(r.h).map((q) => q * 2).filter((q) => q <= r.h)] : [y]) for (const q of it.va === 'llena' ? [undefined] : [undefined, ...pasos(r.w)]) { const o = pon(n, { ...base, id, ...(q != null && { x: q }), ...(h != null && { y: h }) }); if (o) return o }
+  }
+  return undefined
+}
+/** Una caja vacía de esa medida (`total` = del piso hasta arriba), lista para agregarle cosas. Se queda el tablero que ya tenía elegido. */
+export function desdeCero(s: BaseState, m: { ancho: number; total: number; fondo: number }): BaseState {
+  const { patas: _p, apoyo: _a, pushOpen: _u, gola: _g, jaladera: _j, ...opts } = s.opts, { kitchen: _k, ...r } = s
+  return { ...r, key: DESIGN_KEY, values: { ancho: Math.round(m.ancho), alto: Math.round(m.total), fondo: Math.round(m.fondo) }, opts: { ...opts, cubierta: false }, design: { v: 2, root: leaf(), zoclo: 0, fondo: true } }
+}
