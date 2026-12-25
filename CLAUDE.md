@@ -79,11 +79,11 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 **Branch:** ccr-7a4e6d58-c3itnk
 
 **Recent commits:**
-- e419440 Patas de madera, cierre de la etapa 1: arreglos de la revisión
-- 0a7523d Patas en pantalla: alto total, patas y mueble van ligados, se pregunta si el alto ya las incluye y los dibujos las llevan con su medida
-- 85b2285 Patas de madera en la foto, el texto y la voz: total, mueble y patas
-- 294ab61 Taller: se compran las patas de madera con su alto y las ruedas, el armado las dice y una obra en corte ya no cambia sola de piezas
-- b32202a Patas de madera con su alto: el cuerpo se corta de lo que mide el mueble y el total va del piso hasta arriba
+- 1b60509 Merge branch 'mueble3d-local' into ccr-7a4e6d58-c3itnk
+- 83049e2 Muebles en 3D: en corte no se mueven hojas ni veta, y los avisos y lo que quedó a medias son de quien deben
+- fc0b899 Merge branch 'mueble3d-local' into ccr-7a4e6d58-c3itnk
+- 717f87e Muebles en 3D: arreglos de la revisión en obra, Cotizador, topes, cubierta y pantalla acostada
+- 2bf20e4 Mueble en 3D, editor: tocar cualquier pieza y cambiarla en centímetros, deshacer y rehacer, y editar el mueble de una cotización u obra viendo antes y ahora
 
 **In-progress files (1):**
 - CLAUDE.md
@@ -93,5 +93,5 @@ Se instaló con `npx -y skills add pbakaus/impeccable --agent claude-code`. Actu
 - Run tests before declaring task complete
 - Re-read CLAUDE.md if you're unsure of project conventions
 
-**Hook generated:** 2026-12-25 00:42:37 UTC
+**Hook generated:** 2026-12-25 02:23:20 UTC
 <!-- post-compact-recovery-end -->
