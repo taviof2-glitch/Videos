@@ -329,6 +329,7 @@ export function layoutDesign(d: Design, W: number, H: number, D: number, esp: nu
         ys.forEach((ty, i) => boxes.push({ name: 'Tubo', role: 'tubo', ref: { node: n.id, part: 'tubo', i }, x, y: ty, z: D / 2 - 12, w, h: 25, d: 25 }))
         hw.tubo += (w / 1000) * ys.length
         hw.sop += 2 * ys.length
+        if (h < 120) falta('y', `En ${cmT(h)} de alto no cabe el tubo.`)
         if (fill === 'tubo2' && h < 1800) notes.push('El doble tubo necesita unos 1.80 m de alto para colgar camisas arriba y abajo.')
         break
       }

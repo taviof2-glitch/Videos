@@ -68,6 +68,8 @@ export function setCubierta(d: Design, c: Partial<Cubierta> | null, esp: number)
 export const setZoclo = (d: Design, mm: number): Design => ({ ...d, zoclo: Math.max(0, Math.round(mm) || 0) })
 
 // ── Lo menos que puede medir ────────────────────────────────────────────────────────────────────────────────────────
+/** Lo que piden varias partes: las fijas lo suyo y las automáticas, que siempre son iguales, lo de la más exigente cada una. */
+const pide = (min: number[], fijas: (number | null)[]) => { const autos = min.filter((_, i) => fijas[i] == null); return fijas.reduce<number>((a, x) => a + (x ?? 0), 0) + (autos.length ? autos.length * Math.max(...autos) : 0) }
 /** Lo menos que puede medir un espacio (mm) a lo ancho o a lo alto con lo que lleva y sus medidas fijas. */
 export function minimoDe(n: DNode, dir: 'col' | 'row', esp: number): number {
   if (n.kind === 'split') {
@@ -75,14 +77,14 @@ export function minimoDe(n: DNode, dir: 'col' | 'row', esp: number): number {
     if (n.dir !== dir) return Math.max(...m)
     const f = lista(n.sizes, n.parts.length)
     if (!f.includes(null)) f[f.length - 1] = null
-    return m.reduce((a, x, i) => a + (f[i] ?? x), 0) + esp * (m.length - 1)
+    return pide(m, f) + esp * (m.length - 1)
   }
   const k = cuantos(n), adentro = n.dentro ? minimoDe(n.dentro, dir, esp) : 0
   if (dir === 'col') return Math.max(ESPACIO_MIN, adentro, n.fill === 'cajones' ? 86 + 2 * esp : puertasDe(n) * 123 - esp + 3)
   // El frente del cajón tapa por lo menos medio grueso de arriba y de abajo, menos si arriba va la cubierta.
   if (n.fill === 'cajones') { const a = lista(n.altos, k); if (!a.includes(null)) a[k - 1] = null; return a.reduce<number>((s, x) => s + (x ?? CAJON_MIN), 0) + 3 * (k - 1) + 4 - Math.floor(esp / 2) }
   if (n.fill === 'repisas') { const p = lista(n.pos, k), j = p.reduce<number>((q, x, i) => (x != null ? i : q), -1); return Math.max(ESPACIO_MIN, (j < 0 ? 0 : p[j]! + esp) + (k - 1 - j) * (esp + 1) + 1) }
-  return Math.max(ESPACIO_MIN, adentro)
+  return Math.max(n.fill === 'tubo' || n.fill === 'tubo2' ? 200 : ESPACIO_MIN, adentro)
 }
 /** Lo menos que puede medir el mueble por fuera sin cubierta volada (mm): `cuerpo` sin patas. */
 export function minimos(s: BaseState): { ancho: number; cuerpo: number; fondo: number } {
@@ -162,12 +164,12 @@ function grupo(root: DNode, id: string, dir: 'col' | 'row'): { s: Split; i: numb
   baja(root)
   return mejor
 }
-function campoEspacio(d: Design, L: DesignLayout, s: Split, i: number, esp: number, label?: string): Campo {
+function campoEspacio(L: DesignLayout, s: Split, i: number, esp: number, label?: string): Campo {
   const sz = L.splits[s.id] ?? [], f = lista(s.sizes, s.parts.length), min = minimoDe(s.parts[i], s.dir, esp), libre = sz.reduce((a, x) => a + x, 0)
   const fijo = f[i] != null && !(i === f.length - 1 && !f.includes(null)), prueba = [...f]
   prueba[i] = 0
   suelta(prueba, i)
-  const otros = s.parts.reduce((a, p, k) => a + (k === i ? 0 : prueba[k] ?? minimoDe(p, s.dir, esp)), 0)
+  const otros = pide(s.parts.map((p) => minimoDe(p, s.dir, esp)), prueba)
   const valor = sz[i] ?? min
   return { k: s.dir === 'col' ? 'ancho_espacio' : 'alto_espacio', label: label ?? (s.dir === 'col' ? 'Ancho del espacio (por dentro)' : 'Alto del espacio (por dentro)'), tipo: 'mm', valor, min: Math.min(valor, Math.ceil(min)), max: Math.max(valor, Math.floor(libre - otros)), fijo, auto: true, node: s.parts[i].id }
 }
@@ -202,10 +204,10 @@ export function piezaDe(s: BaseState, ref: BoxRef, holgCajon?: number): Pieza | 
   const n = ref.node ? findNode(d.root, ref.node) : undefined, campos: Campo[] = []
   let nombre = NOMBRE[ref.part], nota = NOTA[ref.part]
   // El ancho y el alto del espacio donde está; si no está partido en esa dirección, los del mueble.
-  const espacio = (id: string) => (['row', 'col'] as const).flatMap((dir): Campo[] => { const g = grupo(d.root, id, dir); return g ? [campoEspacio(d, L, g.s, g.i, e)] : del(dir === 'col' ? 'ancho' : 'alto_total') })
+  const espacio = (id: string) => (['row', 'col'] as const).flatMap((dir): Campo[] => { const g = grupo(d.root, id, dir); return g ? [campoEspacio(L, g.s, g.i, e)] : del(dir === 'col' ? 'ancho' : 'alto_total') })
   if (n?.kind === 'split') {
     const [a, b] = n.dir === 'col' ? ['Ancho a la izquierda', 'Ancho a la derecha'] : ['Alto de arriba', 'Alto de abajo']
-    campos.push(campoEspacio(d, L, n, i, e, a), campoEspacio(d, L, n, i + 1, e, b))
+    campos.push(campoEspacio(L, n, i, e, a), campoEspacio(L, n, i + 1, e, b))
   } else if (n?.kind === 'leaf') {
     const k = cuantos(n)
     if (ref.part === 'cajon') {
