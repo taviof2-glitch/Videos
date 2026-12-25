@@ -87,7 +87,7 @@ export type Design = {
    * Clóset empotrado: los lados, el fondo, el techo y el piso son los de la casa. Solo lleva un marco de canto al frente, pegado al muro
    * (`marco` = su ancho hacia adentro, mm). `antes` = lo que traía, para regresarlo si se quita. Se pone con `setEmpotrado`.
    */
-  empotrado?: { marco: number; antes: Pick<Design, 'zoclo' | 'fondo' | 'sinBase' | 'arriba' | 'armado' | 'cubierta'> }
+  empotrado?: { marco: number; antes: Pick<Design, 'zoclo' | 'fondo' | 'sinBase' | 'arriba' | 'armado' | 'cubierta'> & { /** Las patas o ruedas que traía. */ apoyo?: BaseOpts['apoyo']; patas?: number } }
   /** Qué lleva arriba en lugar del techo: dos amarres de 10 cm (bajos de cocina y baño) o nada. */
   arriba?: 'amarres' | 'abierto'
   /** El del catálogo no lleva jaladeras: no se cuentan ni se cobran hasta que él escoja una. */

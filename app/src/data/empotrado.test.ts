@@ -43,6 +43,14 @@ describe('clóset empotrado', () => {
     const ds = drillPlans(L.pieces), puerta = ds.find((d) => d.name === 'Puerta')!, marco = ds.find((d) => d.name === 'Marco de lado')!, div = ds.find((d) => /^División/.test(d.name))!
     expect(marco.holes.map((h) => h.x)).toEqual(puerta.holes.map((h) => h.x + 5)); expect(div.holes.map((h) => h.x)).toEqual(marco.holes.map((h) => h.x))
   })
+  it('las bisagras caen en su lugar con maletero, y si la puerta no llega arriba no se marcan mal', () => {
+    for (const alto of [350, 100]) {
+      const L = acomodoDe(emp({ v: 2, zoclo: 0, fondo: true, root: { ...split('row', [leaf(), split('col', [leaf('puertas', 2), leaf('puertas', 2)])], [alto, null]), maletero: true } }), cfg)
+      const ds = drillPlans(L.pieces), cups = ds.find((d) => d.name === 'Puerta')!.holes.map((h) => h.x), div = L.boxes.find((b) => b.ref?.part === 'division')!, p = L.boxes.find((b) => b.ref?.part === 'puerta')!, baja = div.y + div.h - p.y - p.h
+      const xs = ds.find((d) => /^División/.test(d.name))!.holes.map((h) => h.x); expect(xs).toHaveLength(cups.length); xs.forEach((x, i) => expect(Math.abs(x - cups[i] - baja)).toBeLessThan(1))
+      expect(ds.find((d) => d.name === 'Marco de lado')!.holes).toEqual([])
+    }
+  })
   it('vale lo mismo por metro que con su caja, y al quitarlo regresa igual', () => {
     const o = { ...closet(), origen: { key: 'cot_closet', values: {}, opts: defaultOpts(cfg, templateOf(DESIGN_KEY)) } }, s = base(o)
     expect(precio(emp(o))).toBeCloseTo(precio(s)!, 2)
@@ -66,6 +74,8 @@ describe('clóset empotrado', () => {
   it('con patas de madera se quitan y el hueco mide el alto total', () => {
     const s = base(closet()), p: BaseState = { ...s, values: { ...s.values, alto: 2200 }, opts: { ...s.opts, apoyo: 'madera', patas: 200 } }
     expect(setEmpotrado(p, true).values.alto).toBe(2400)
+    const r = setEmpotrado(setEmpotrado(p, true), false); expect(r.values).toEqual(p.values); expect(r.opts).toEqual(p.opts)
+    const w: BaseState = { ...s, opts: { ...s.opts, apoyo: 'ruedas' } }; expect(setEmpotrado(setEmpotrado(w, true), false).opts).toEqual(w.opts)
   })
   it('de cero, un teléfono viejo y la hoja de armado', () => {
     const s = desdeCero(base(closet()), { ancho: 1800, total: 2400, fondo: 600, empotrado: true })

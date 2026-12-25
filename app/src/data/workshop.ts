@@ -1329,7 +1329,10 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
   const pieces = todas.map((p) => (p.a > p.l ? { ...p, l: p.a, a: p.l } : p))
   // La que sube lleva sus bisagras en el canto de arriba, no en los costados.
   const doorHeights = [...new Set(pieces.filter((p) => /^Puerta/i.test(p.n) && !/corrediza|abatible/i.test(p.n)).map((p) => p.l))]
-  // En un clóset empotrado la puerta queda a 5 mm del techo, no centrada en su costado.
+  /**
+   * Empotrado, cuánto baja la puerta desde la punta de arriba de esa tabla: queda a 5 mm del techo; si la división va abajo de una tabla fija,
+   * la puerta la tapa y empieza 6 mm más arriba. Si no llega hasta ahí no se marca: se presenta la puerta.
+   */
   const empotrado = pieces.some((p) => /^Marco de lado/i.test(p.n))
   for (const p of pieces) {
     if (p.mdf) continue
@@ -1351,8 +1354,9 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
       const holes: Hole[] = []
       const notes = [`Línea de herrajes a ${LINE_37} mm del canto del frente (bases de bisagra y correderas).`]
       const h = doorHeights.find((d) => Math.abs(d - p.l) <= 160)
-      if (h) {
-        const off = empotrado ? 5 : Math.round((p.l - h) / 2)
+      if (h && empotrado && Math.abs(p.l - h) > 20) notes.push('Bases de bisagra: presenta la puerta en su lugar y marca donde caen sus cazoletas.')
+      else if (h) {
+        const off = !empotrado ? Math.round((p.l - h) / 2) : /^Marco|con saque/i.test(n) ? 5 : -6
         for (const y of hingePositions(h)) holes.push({ x: y + off, y: LINE_37, d: 5, label: `${y + off}` })
         notes.push(`Bases de bisagra a la misma altura que las cazoletas de la puerta (${holes.map((x) => x.label).join(', ')} mm desde arriba).`)
       }

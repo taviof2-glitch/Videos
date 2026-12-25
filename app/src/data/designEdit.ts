@@ -120,9 +120,9 @@ export const cabeEmpotrar = (s: BaseState): boolean => { const d = s.design ?? D
 export function setEmpotrado(s: BaseState, si: boolean): BaseState {
   const d = s.design ?? DEFAULT_DESIGN
   if (!!d.empotrado === si) return s
-  if (!si) { const { empotrado, sinBase: _b, arriba: _a, armado: _r, cubierta: _c, ...r } = d; return { ...s, design: { ...r, ...empotrado!.antes } } }
+  if (!si) { const { empotrado, sinBase: _b, arriba: _a, armado: _r, cubierta: _c, ...r } = d, { apoyo, patas, ...antes } = empotrado!.antes, x: BaseState = { ...s, design: { ...r, ...antes } }; return !apoyo ? x : apoyo === 'madera' && patas ? conPatas(x, x.values.alto, patas) : conApoyo(x, apoyo) }
   const { sinBase, arriba, armado, cubierta, zoclo, fondo, ...r } = d
-  const antes = { zoclo, fondo, ...(sinBase && { sinBase }), ...(arriba && { arriba }), ...(armado && { armado }), ...(cubierta && { cubierta }) }
+  const antes = { zoclo, fondo, ...(sinBase && { sinBase }), ...(arriba && { arriba }), ...(armado && { armado }), ...(cubierta && { cubierta }), ...(s.opts.apoyo && s.opts.apoyo !== 'normal' && { apoyo: s.opts.apoyo }), ...(patasDe(s) > 0 && { patas: patasDe(s) }) }
   return { ...(s.opts.apoyo && s.opts.apoyo !== 'normal' ? conApoyo(s, 'normal') : s), key: DESIGN_KEY, design: { ...r, v: 2, zoclo: 0, fondo: false, sinBase: true, empotrado: { marco: MARCO, antes } } }
 }
 
