@@ -87,7 +87,7 @@ export default function Shop({ business }: { business: Business }) {
           {err && <p className="error" role="alert">{err}</p>}
           {tab === 'corte' && <CutMode item={item} data={data} sheets={plan.sheets} tooBig={plan.tooBig.map((u) => `#${u.no} ${u.name}`)} />}
           {tab === 'piezas' && <Pieces item={item} data={data} units={units} sheets={plan.sheets} title={title} onError={setErr} />}
-          {tab === 'perforar' && <Drilling plans={drillPlans(data.pieces)} />}
+          {tab === 'perforar' && <Drilling plans={drillPlans(data.pieces, data.source === 'medidas' && !data.hw.jal)} />}
           {tab === 'armado' && <Assembly item={item} business={business} onError={setErr} />}
           {tab === 'material' && <Material item={item} business={business} sheets={plan.sheets} title={title} />}
         </>

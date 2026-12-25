@@ -58,6 +58,9 @@ describe('taller de la obra', () => {
   it('bisagras: a 100 mm de cada extremo', () => {
     expect(hingePositions(700)).toEqual([100, 600])
     expect(hingePositions(1200)).toEqual([100, 600, 1100])
+    const cajon = [{ n: 'Tapa de cajón', l: 400, a: 200, q: 3, e: 'GGGG' }]
+    expect(drillPlans(cajon)[0].holes).toHaveLength(2)
+    expect(drillPlans(cajon, true)[0]).toMatchObject({ holes: [], notes: [expect.stringMatching(/^Sin jaladera/), expect.anything()] })
     const d = drillPlans([{ n: 'Puerta', l: 700, a: 397, q: 2, e: 'GGGG' }, { n: 'Lateral', l: 720, a: 560, q: 2, e: 'D---' }])
     expect(d[0].holes).toHaveLength(2)
     expect(d[1].holes.map((h) => h.x)).toEqual([110, 610])

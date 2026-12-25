@@ -1280,7 +1280,8 @@ export const CUP_CENTER = 22
 /** Línea de tornillos de bases de bisagra y correderas desde el frente del lateral (sistema 32). */
 export const LINE_37 = 37
 
-export function drillPlans(todas: BPiece[]): DrillPlan[] {
+/** `sinJaladera`: el mueble no lleva jaladeras (se abre por el canto): no se perfora para ellas. */
+export function drillPlans(todas: BPiece[], sinJaladera = false): DrillPlan[] {
   const out: DrillPlan[] = []
   // Los barrenos se miden sobre el lado largo, aunque la pieza se haya escrito ancho × alto.
   const pieces = todas.map((p) => (p.a > p.l ? { ...p, l: p.a, a: p.l } : p))
@@ -1290,9 +1291,9 @@ export function drillPlans(todas: BPiece[]): DrillPlan[] {
     const n = p.n
     if (/^Puerta/i.test(n) && !/corrediza/i.test(n)) {
       const ys = hingePositions(p.l)
-      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: ys.map((y) => ({ x: y, y: CUP_CENTER, d: 35, label: `${y}` })), notes: [`${ys.length} cazoletas de 35 mm, a 12.5 mm de profundidad, con el centro a ${CUP_CENTER} mm del canto.`, `Desde arriba: ${ys.join(', ')} mm.`, 'Jaladera del lado contrario, a la altura que acostumbres (normal: a 60 mm de la orilla).'] })
+      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: ys.map((y) => ({ x: y, y: CUP_CENTER, d: 35, label: `${y}` })), notes: [`${ys.length} cazoletas de 35 mm, a 12.5 mm de profundidad, con el centro a ${CUP_CENTER} mm del canto.`, `Desde arriba: ${ys.join(', ')} mm.`, sinJaladera ? 'Sin jaladera.' : 'Jaladera del lado contrario, a la altura que acostumbres (normal: a 60 mm de la orilla).'] })
     } else if (/^(Tapa de caj[oó]n|Frente de caj[oó]n)/i.test(n)) {
-      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [{ x: p.l / 2 - 48, y: p.a / 2, d: 5, label: '' }, { x: p.l / 2 + 48, y: p.a / 2, d: 5, label: '' }], notes: ['Jaladera al centro: dos barrenos de 5 mm separados 96 mm (o lo que mida tu jaladera).', 'La tapa se fija desde dentro del cajón con 4 tornillos de 30 mm.'] })
+      out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: sinJaladera ? [] : [{ x: p.l / 2 - 48, y: p.a / 2, d: 5, label: '' }, { x: p.l / 2 + 48, y: p.a / 2, d: 5, label: '' }], notes: [sinJaladera ? 'Sin jaladera: se abre por el canto, no la perfores al frente.' : 'Jaladera al centro: dos barrenos de 5 mm separados 96 mm (o lo que mida tu jaladera).', 'La tapa se fija desde dentro del cajón con 4 tornillos de 30 mm.'] })
     } else if (/^Lateral de caj[oó]n/i.test(n)) {
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [35, p.l / 2, p.l - 35].map((x) => ({ x, y: p.a / 2, d: 4, label: '' })), notes: ['Corredera al centro del alto, al ras del frente del lateral.', p.ranura ? 'Ranura de 4 × 8 mm a 18 mm del borde de abajo para el fondo.' : 'Fondo clavado por abajo.'] })
     } else if (SIDE_RE.test(n) || /^Vertical|^Divisi[oó]n/i.test(n)) {
