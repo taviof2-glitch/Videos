@@ -52,7 +52,7 @@ export function usePedido({ business, products, onIntent }: { business: Business
     setGuess(undefined); setSaved(undefined); setOtra(undefined); setTicket(undefined)
     try {
       const fotos = await prepararFotos(photos.map((p) => p.file))
-      const g = await analyzeFurniture({ ...(fotos.length > 0 && { images: fotos.map((p) => p.data), mediaType: 'image/jpeg' }), text: pide, catalog: await listaParaFotos(business, products), ficha: 1, ...(clase && { clase }) })
+      const g = await analyzeFurniture({ ...(fotos.length > 0 && { images: fotos.map((p) => p.data), mediaType: 'image/jpeg' }), text: pide, catalog: await listaParaFotos(business, products), ficha: 1, diseno: 1, ...(clase && { clase }) })
       if (g.clase === 'ticket' || g.clase === 'otro') { setOtra({ clase: g.clase, explica: g.explanation }); return }
       const entrada = await fotoAEntrada(g, business, products, g.clase === 'chat' ? 'chat' : 'foto')
       if (!entrada) throw new Error('El asistente eligió algo que ya no está en la lista. Vuelve a intentar.')

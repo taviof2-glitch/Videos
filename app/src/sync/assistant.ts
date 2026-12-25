@@ -39,7 +39,7 @@ export type FurnitureGuess = { /** Solo con `ficha: 1`. */ clase?: ClaseFoto; /*
 export type CatalogItem = { key: string; name: string; group?: string; fields: { k: string; label: string; def: number; choices?: [number, string][] }[] }
 
 /** Manda la foto (base64 sin encabezado) y las medidas; regresa qué mueble es y cómo llenarlo. */
-export async function analyzeFurniture(input: { image?: string; images?: string[]; mediaType?: string; text: string; catalog: CatalogItem[]; /** Pide la ficha y qué clase de foto es. */ ficha?: 1; /** El dueño corrigió qué es. */ clase?: ClaseFoto }): Promise<FurnitureGuess> {
+export async function analyzeFurniture(input: { image?: string; images?: string[]; mediaType?: string; text: string; catalog: CatalogItem[]; /** Pide la ficha y qué clase de foto es. */ ficha?: 1; /** Pide también cómo está repartido, para armarlo en 3D. */ diseno?: 1; /** El dueño corrigió qué es. */ clase?: ClaseFoto }): Promise<FurnitureGuess> {
   if (!navigator.onLine) throw new AssistantError('Sin conexión. El asistente necesita internet.')
   const token = await sessionToken().catch(() => undefined)
   if (!token) throw new AssistantError('Entra a tu cuenta en «Cuenta y nube» para usar el asistente.')

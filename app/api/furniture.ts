@@ -99,6 +99,21 @@ Patas de madera (solo en las claves que traen el campo "patas"): si el mueble ll
 - Si se ven o piden patas y no dicen cuánto miden, manda "patas" con lo que estimes por proporción y origen "calculado", y dilo en "supuestos". Si no lleva, no mandes "patas"; si piden quitarlas, manda 0.
 - Las patas niveladoras, el zoclo y las patas de panel de un escritorio o mesa no son patas de madera.`
 
+/** Solo si la app sabe armarlo en 3D (`diseno: 1`). */
+const DISENO = `
+
+Además, "diseno" de cada mueble: cómo está repartido visto de frente, para dibujarlo en 3D. Todo en porcentajes; nunca milímetros ni centímetros.
+- Solo muebles de caja recta (clóset, ropero, cómoda, buró, librero, mueble de TV, credenza, alacena, vitrina…). En mesas, escritorios, camas, esquineros, cocinas completas, servicios y productos deja "partes" vacío y todo en 0.
+- "acomodo": "columnas" si lo parten tablas verticales de arriba a abajo; "niveles" si lo parten tablas de lado a lado y cada nivel se divide distinto (por ejemplo un cajón ancho arriba y dos abajo).
+- "partes": cada columna de izquierda a derecha, o cada nivel de arriba hacia abajo. "mide" es su % del ancho (columnas) o del alto (niveles). "espacios": lo de esa columna de arriba hacia abajo, o lo de ese nivel de izquierda a derecha, con su %. No cuentes patas, zoclo ni maletero.
+- Cada espacio: "lleva" y "cuantos" (tablas sueltas, tubos, cajones o puertas; 0 en abierto). Unas repisas iguales son un solo espacio con "cuantos" repisas, no varios espacios. Una cajonera es un solo espacio; si sus cajones no son iguales, "cajones" lleva el % de cada uno de arriba hacia abajo.
+- Con puertas: "abre" (si no es normal), "vidrio" y "adentro": lo que se ve atrás o lo que se dijo, con "atras" = cuántos. Si están cerradas y nadie lo dijo, "no_se_ve". No lo adivines.
+- "maletero": espacio de lado a lado hasta arriba, "mide" en % del alto, con sus puertas; 0 si no hay.
+- "frente": puertas que tapan el mueble completo, como las corredizas de un clóset; en "partes" va lo de adentro si se ve o se dijo y vacío si no. 0 si no hay.
+- "base": en qué se apoya y su % del alto total. "cubierta": "tablero" si la tapa de arriba sobresale. "fondo": si tiene respaldo.
+- "duda" de un espacio: solo si algo de ahí no se distingue, en pocas palabras («No se ve si es cajón o puerta»).
+- Si solo hay texto o voz, reparte lo que se dijo de la forma más sencilla. Los totales de "datos" y de "diseno" deben coincidir.`
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export async function POST(request: Request): Promise<Response> {
@@ -124,7 +139,7 @@ export async function POST(request: Request): Promise<Response> {
 
 }
 
-export type AnalyzeBody = { image?: string; images?: string[]; mediaType?: string; text?: string; catalog?: CatalogItem[]; /** La app sabe leer la ficha. */ ficha?: unknown; /** El carpintero corrigió qué es la foto. */ clase?: unknown }
+export type AnalyzeBody = { image?: string; images?: string[]; mediaType?: string; text?: string; catalog?: CatalogItem[]; /** La app sabe leer la ficha. */ ficha?: unknown; /** La app sabe armarlo en 3D. */ diseno?: unknown; /** El carpintero corrigió qué es la foto. */ clase?: unknown }
 
 /** Lo que hace la función ya con la sesión comprobada (se puede probar aparte). */
 export async function analyze(body: AnalyzeBody): Promise<Response> {
@@ -148,7 +163,7 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
   for (const data of images) content.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })
   content.push({ type: 'text', text: `<muebles>\n${list}\n</muebles>\n\nMedidas y detalles que da el carpintero: ${text.trim() || '(no dio medidas)'}` })
 
-  if (body.ficha === 1) return conFicha(images, mediaType, list, text.trim(), catalog, body.clase === 'mueble' || body.clase === 'ticket' || body.clase === 'chat' ? body.clase : undefined)
+  if (body.ficha === 1) return conFicha(images, mediaType, list, text.trim(), catalog, body.clase === 'mueble' || body.clase === 'ticket' || body.clase === 'chat' ? body.clase : undefined, body.diseno === 1)
 
   const schema = {
     type: 'object',
@@ -209,7 +224,7 @@ function falla(error: unknown): Response {
 type Dato = { campo: string; valor: number; unidad: string; dicho: string; origen: string }
 type Salida = {
   clase: string
-  muebles: { clave: string; cantidad: number; datos: Dato[]; color: string; material: string; detalles: string[] }[]
+  muebles: { clave: string; cantidad: number; datos: Dato[]; color: string; material: string; detalles: string[]; diseno?: unknown }[]
   tablas: { largo: number; ancho: number; unidad: string; cantidad: number; canto: number }[]
   falta: string[]; supuestos: string[]; explicacion: string; confianza: string
   cliente?: Record<string, unknown>
@@ -219,6 +234,22 @@ const texto = { type: 'string' }, numero = { type: 'number' }, textos = { type: 
 const cerrado = (properties: Record<string, unknown>) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false })
 const UNIDAD = { type: 'string', enum: ['mm', 'cm', 'm', 'pulgada', 'pieza', 'sin_unidad'] }
 const DATO = cerrado({ campo: texto, valor: numero, unidad: UNIDAD, dicho: texto, origen: { type: 'string', enum: ['dicho', 'visto', 'calculado'] } })
+
+/** Lo que casi nunca hace falta no es obligatorio: así la respuesta sale corta. */
+const ESPACIO = {
+  type: 'object', additionalProperties: false, required: ['mide', 'lleva', 'cuantos'],
+  properties: {
+    mide: numero, lleva: { type: 'string', enum: ['abierto', 'repisas', 'tubo', 'cajones', 'puertas'] }, cuantos: numero, cajones: { type: 'array', items: numero }, abre: { type: 'string', enum: ['normal', 'corrediza', 'arriba'] }, vidrio: { type: 'boolean' },
+    adentro: { type: 'string', enum: ['no_se_ve', 'vacio', 'repisas', 'tubo', 'cajones'] }, atras: numero, duda: texto,
+  },
+}
+const REPARTO = cerrado({
+  acomodo: { type: 'string', enum: ['columnas', 'niveles'] }, partes: { type: 'array', items: cerrado({ mide: numero, espacios: { type: 'array', items: ESPACIO } }) },
+  maletero: cerrado({ mide: numero, puertas: numero }), frente: cerrado({ puertas: numero, corredizas: { type: 'boolean' } }), base: cerrado({ tipo: { type: 'string', enum: ['no_se_ve', 'zoclo', 'patas', 'piso', 'colgado', 'ruedas'] }, mide: numero }),
+  cubierta: { type: 'string', enum: ['no', 'tablero', 'postformado', 'piedra'] }, fondo: { type: 'string', enum: ['no_se_ve', 'si', 'no'] },
+})
+/** El reparto tal cual, si de verdad es un objeto y no viene enorme: la app lo revisa pieza por pieza. */
+const repartoDe = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) && JSON.stringify(x).length < 12_000 ? x : undefined)
 
 /** Los campos con la medida del frente: sin ella el precio no sirve. */
 const PRINCIPAL = ['ancho', 'largo', 'frente', 'paredA', 'lado', 'cama', 'colchonA']
@@ -242,13 +273,13 @@ const modelo = (client: Anthropic, o: { system: string; schema: object; content:
   }, ajustes)
 const leido = (r: { content: Anthropic.Beta.BetaContentBlock[] }) => JSON.parse(r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')) as unknown
 
-async function conFicha(images: string[], mediaType: 'image/png' | 'image/jpeg', list: string, dicho: string, catalog: CatalogItem[], clase?: 'mueble' | 'ticket' | 'chat'): Promise<Response> {
+async function conFicha(images: string[], mediaType: 'image/png' | 'image/jpeg', list: string, dicho: string, catalog: CatalogItem[], clase?: 'mueble' | 'ticket' | 'chat', en3D = false): Promise<Response> {
   const inicio = Date.now()
   // Cada foto con su nombre y antes del texto: así se sabe de cuál salió cada cosa.
   const fotos: Anthropic.Beta.BetaContentBlockParam[] = images.flatMap((data, i) => [{ type: 'text' as const, text: `Foto ${i + 1}:` }, { type: 'image' as const, source: { type: 'base64' as const, media_type: mediaType, data } }])
   const schema = cerrado({
     clase: { type: 'string', enum: ['mueble', 'chat', 'ticket', 'otro'] },
-    muebles: { type: 'array', items: cerrado({ clave: { type: 'string', enum: catalog.map((c) => c.key) }, cantidad: numero, datos: { type: 'array', items: DATO }, color: texto, material: texto, detalles: textos }) },
+    muebles: { type: 'array', items: cerrado({ clave: { type: 'string', enum: catalog.map((c) => c.key) }, cantidad: numero, datos: { type: 'array', items: DATO }, color: texto, material: texto, detalles: textos, ...(en3D && { diseno: REPARTO }) }) },
     tablas: { type: 'array', items: cerrado({ largo: numero, ancho: numero, unidad: UNIDAD, cantidad: numero, canto: numero }) },
     falta: textos, supuestos: textos, explicacion: texto, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
     cliente: cerrado({ nombre: texto, telefono: texto, cuando: texto, fecha: texto, direccion: texto, resumen: texto }),
@@ -256,7 +287,7 @@ async function conFicha(images: string[], mediaType: 'image/png' | 'image/jpeg',
   const client = new Anthropic()
   try {
     const response = await modelo(client, {
-      system: catalog.some((c) => c.fields.some((f) => f.k === 'patas')) ? SYSTEM_FICHA + PATAS : SYSTEM_FICHA, schema, tokens: 6000, effort: 'medium',
+      system: (catalog.some((c) => c.fields.some((f) => f.k === 'patas')) ? SYSTEM_FICHA + PATAS : SYSTEM_FICHA) + (en3D ? DISENO : ''), schema, tokens: en3D ? 9000 : 6000, effort: 'medium',
       content: [...fotos, { type: 'text', text: `<muebles>\n${list}\n</muebles>\n\n${clase ? `El carpintero aclara: ${clase === 'ticket' ? 'es un ticket de compra' : clase === 'chat' ? 'es un chat con un cliente' : 'es un mueble para cotizar, no un ticket'}.\n\n` : ''}Medidas y detalles que da el carpintero: ${dicho || '(no dio medidas)'}` }],
     })
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No pude analizar esa foto. Prueba con otra.' }, 200)
@@ -276,7 +307,8 @@ async function conFicha(images: string[], mediaType: 'image/png' | 'image/jpeg',
         if (!bien) avisos.push(`No pude usar la medida de «${corto(d.campo, 30)}» en ${item.name.replace(/ \(.*$/, '')}${d.dicho ? `: «${corto(d.dicho, 60)}»` : ''}.`)
         return bien
       })
-      return [{ clave: item.key, cantidad: Number.isFinite(m.cantidad) && m.cantidad > 0 ? Math.round(m.cantidad) : 1, datos, color: corto(m.color, 60), material: corto(m.material, 60), detalles: (Array.isArray(m.detalles) ? m.detalles : []).slice(0, 8) }]
+      const diseno = en3D ? repartoDe(m.diseno) : undefined
+      return [{ clave: item.key, cantidad: Number.isFinite(m.cantidad) && m.cantidad > 0 ? Math.round(m.cantidad) : 1, datos, color: corto(m.color, 60), material: corto(m.material, 60), detalles: (Array.isArray(m.detalles) ? m.detalles : []).slice(0, 8), ...(diseno && { diseno }) }]
     })
     // Una lista de medidas va primero: sus renglones viajan en `values`.
     muebles.sort((a, b) => Number(b.clave === 'tablas_melamina') - Number(a.clave === 'tablas_melamina'))

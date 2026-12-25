@@ -3,6 +3,7 @@
 import { nuevo, sellar } from './carpentry'
 import { altosDe, calcBase, clampCounts, CON_PATAS, conApoyo, conPatas, CUERPO_MIN, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, PATA_NORMAL, patasDe, TEMPLATES, templateOf, type BaseState } from './bases'
 import { closetLayout, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
+import { camposDeFoto, contestaFoto, disenoDeFoto, esCaja, leerDiseno, type DeFoto, type DisenoFoto } from './designGuess'
 import { DEFAULT_KITCHEN, MAX_WALL, MIN_WALL, walls, type Forma, type KitchenState } from './kitchen'
 import { DEFAULT_BASE } from './nido'
 import { DEFAULT_PICNIC } from './picnic'
@@ -24,7 +25,7 @@ import type { Business, Product } from './types'
 export type Origen = 'dicho' | 'visto' | 'calculado' | 'normal'   // 'normal' solo lo pone el código
 export type Unidad = 'mm' | 'cm' | 'm' | 'pulgada' | 'pieza' | 'sin_unidad'
 export type FichaDato = { campo: string; valor: number; unidad: Unidad; dicho: string; origen: Origen }
-export type FichaMueble = { clave: string; cantidad: number; datos: FichaDato[]; color: string; material: string; detalles: string[] }
+export type FichaMueble = { clave: string; cantidad: number; datos: FichaDato[]; color: string; material: string; detalles: string[]; /** Cómo está repartido, si se mandó una foto o descripción: con esto se arma en 3D. */ diseno?: DisenoFoto; /** Se pidió el reparto (aunque no se haya podido leer). */ en3D?: true }
 /** `cuando` es texto. Solo llena la entrega si `fecha` (AAAA-MM-DD) se pudo sacar; si no, va a la descripción. */
 export type FichaCliente = { nombre?: string; telefono?: string; cuando?: string; fecha?: string; direccion?: string; resumen?: string; km?: number }
 export type FichaCambio = { mueble: number; campo: string; op: 'poner' | 'sumar' | 'quitar'; valor?: number; unidad?: Unidad; texto?: string }
@@ -81,7 +82,8 @@ export function leerFicha(raw: unknown): { ficha: Ficha; avisos: FichaAviso[] } 
       if (o === 'normal') return []
       return [{ campo, valor, unidad: unidadDe(d.unidad), dicho: txt(d.dicho, 120), origen: o === 'visto' || o === 'calculado' ? o : 'dicho' }]
     })
-    return [{ clave, cantidad: enteroDe(m.cantidad, 1, 99999), datos, color: txt(m.color, 60), material: txt(m.material, 60), detalles: lista(m.detalles).map((d) => txt(d, 160)).filter(Boolean).slice(0, 8) }]
+    const diseno = m.diseno ? leerDiseno(m.diseno) : undefined
+    return [{ clave, cantidad: enteroDe(m.cantidad, 1, 99999), datos, color: txt(m.color, 60), material: txt(m.material, 60), detalles: lista(m.detalles).map((d) => txt(d, 160)).filter(Boolean).slice(0, 8), ...(diseno && { diseno }), ...(!!m.diseno && typeof m.diseno === 'object' && { en3D: true as const }) }]
   })
   const cambios = lista(r.cambios).slice(0, 20).flatMap((x): FichaCambio[] => {
     const c = obj(x)
@@ -394,17 +396,19 @@ function abrir(form: QuoterForm, business: Business): Abierto | undefined {
     }
     const now = { ...defaultValues(templateOf(b.key)), ...b.values }
     const { campos, valores } = plantilla(b.key, now), hoy = altosDe({ ...b, values: now })
+    // Lo que se le contesta a un mueble armado de una foto; los demás no traen estos campos.
+    const { cfg } = quoterSettings(business), foto = camposDeFoto(b, cfg)
     // Repisas, cubos y puertas sueltas traen su propia cantidad.
     const propia = templateOf(b.key).fields.some((f) => f.k === 'cantidad')
     return {
-      clave: b.key, campos: [...campos, ...camposPatas(b.key)],
-      valores: { ...valores, cantidad: propia ? now.cantidad * iguales : iguales, ...(CON_PATAS.includes(b.key) && { alto: hoy.total, patas: hoy.patas, altoSinPatas: hoy.cuerpo }) },
+      clave: b.key, campos: [...campos, ...camposPatas(b.key), ...('repisasAdentro' in foto ? [cuenta('repisasAdentro', 'Repisas adentro', 10)] : []), ...('puertas' in foto ? [cuenta('puertas', 'Puertas')] : [])],
+      valores: { ...valores, ...foto, cantidad: propia ? now.cantidad * iguales : iguales, ...(CON_PATAS.includes(b.key) && { alto: hoy.total, patas: hoy.patas, altoSinPatas: hoy.cuerpo }) },
       con: (v, tocados, sigue) => {
         const r = valoresBase(b.key, now, v, tocados, sigue)
         if (propia && tocados.has('cantidad')) r.values.cantidad = Math.max(1, Math.round(v.cantidad))
         const p = ponerPatas({ ...b, values: r.values, opts: propia ? { ...b.opts, ...(tocados.has('cantidad') && { iguales: 1 }) } : opts(v) }, { ...(tocados.has('alto') && { alto: v.alto }), ...(tocados.has('patas') && { patas: v.patas }), ...(tocados.has('altoSinPatas') && { cuerpo: v.altoSinPatas }) }, hoy, sigue)
         const aviso = [r.aviso, p.aviso].filter(Boolean).join(' ')
-        return { form: conBase(p.base), ...(aviso && { aviso }), ...(p.altos && { altos: p.altos }) }
+        return { form: conBase(contestaFoto(b, p.base, v, tocados, cfg)), ...(aviso && { aviso }), ...(p.altos && { altos: p.altos }) }
       },
     }
   }
@@ -572,7 +576,7 @@ function ponerDatos(form: QuoterForm, datos: Dicho[], mueble: number, business: 
   if (dudas.length) avisos.push({ mueble, nivel: 'info', texto: dudas.length === 1 ? dudas[0] : `Tomé las medidas así: ${dudas.map((x) => x.replace(/^Tomé (.*)\.$/, '$1')).join('; ')}.` })
   const r: ReturnType<Abierto['con']> = tocados.size ? a.con(v, tocados, sigue) : { form }
   if (r.aviso) avisos.push({ mueble, nivel: 'revisar', texto: r.aviso })
-  const valores = abrir(r.form, business)?.valores ?? v, conSus = a.campos.some((c) => c.k === 'patas') && (tocados.has('patas') || tocados.has('altoSinPatas'))
+  const valores: Record<string, number> = { ...(abrir(r.form, business)?.valores ?? v), ...(v.repisasAdentro !== undefined && { repisasAdentro: v.repisasAdentro }) }, conSus = a.campos.some((c) => c.k === 'patas') && (tocados.has('patas') || tocados.has('altoSinPatas'))
   if (conSus) {
     const de = (k: string) => [...datos].reverse().find((d) => buscaCampo(a.campos, d.campo)?.k === k)?.origen
     // Patas que se ven pero nadie midió: van, y se pide revisarlas.
@@ -802,10 +806,51 @@ function preguntaDe(falta: string, p: Puesto[]): Pregunta | undefined {
   return { texto: `¿Cuánto mide de ${c.label.toLowerCase()}? Puse la medida normal.`, botones: [] }
 }
 
+const vePuertas = (d: DisenoFoto) => d.frente.puertas > 0 || d.maletero.puertas > 0 || d.partes.some((p) => p.espacios.some((e) => e.lleva === 'puertas'))
+/**
+ * Arma en 3D el mueble de la foto con sus medidas de verdad y deja en `p` el trabajo, los conteos y lo que hay que revisar. Regresa lo que
+ * falta preguntar; `undefined` si no se pudo: se queda el del catálogo (que se abre en 3D desde su botón).
+ */
+function enFoto(m: FichaMueble, p: Puesto, datos: FichaDato[], mueble: number, closet: ReturnType<typeof closetPorDecir>, business: Business): Pregunta[] | undefined {
+  const { cfg } = quoterSettings(business), dicho: Record<string, number> = {}, f = p.form
+  let b = f.base, mide: { ancho: number; alto: number; fondo: number } | undefined, normal = f.base && closet && closetDe(f.base)
+  if (p.clave === 'cot_closet' && f.med) {
+    // Un clóset por medidas se sigue cobrando por metro; con un tablero de otro precio se queda como está, para no cambiárselo.
+    if (!(cfg.closetMl > 0) || f.mat) return undefined
+    const c = closetDeMedidas(f.med), t = templateOf('closet')
+    mide = { ancho: c.ancho, alto: c.alto, fondo: c.fondo }; normal = c
+    b = { ...initialBase(cfg), key: p.clave, values: mide, opts: { ...defaultOpts(cfg, t), suave: f.suave, iguales: Math.min(MAX_IGUALES, Math.max(1, Math.round(f.q))), tv: 3, ...(c.sinFondo && { fondo: 'ninguno' as const }) } }
+  }
+  if (!b || !esCaja(b)) return undefined
+  // Los conteos van como se dijeron, no como cupieron en la plantilla.
+  for (const d of datos) if (d.origen === 'dicho') { const c = buscaCampo(p.campos, d.campo), k = c?.k ?? d.campo; if (!c || c.u === 'n') dicho[k === 'hojas' ? 'puertas' : k] = Math.round(d.valor); else dicho[k] = p.valores[k] }
+  const visto = (...ks: string[]) => datos.some((d) => d.origen !== 'calculado' && ks.includes(buscaCampo(p.campos, d.campo)?.k ?? '')), sinAncho = !visto('ancho', 'largo') && !(p.clave === 'closet' && visto('torres'))
+  const lo = { dicho, normal, sinMedida: { ancho: sinAncho, alto: !visto('alto', 'altoSinPatas') }, ...(mide && { mide, nombre: 'Clóset' }) }
+  // Si lo que se vio del clóset no se puede armar, va con lo normal adentro.
+  const r: DeFoto | undefined = disenoDeFoto(m.diseno, b, lo, cfg) ?? (closet && m.diseno ? disenoDeFoto(undefined, b, lo, cfg) : undefined)
+  if (!r) return undefined
+  const t = TEMPLATES.find((x) => x.key === b.key)
+  p.form = nuevo(formDeBase(r.base, business, f.km))
+  // Lo que la plantilla no aguantaba (8 cajones, repisas que no lleva) aquí sí salió.
+  p.avisos = p.avisos.filter((a) => (a.campo ? !/caj|puert|hoja|repis|entrep|tub|column|divis|torre|secc/i.test(a.campo) : !/cajones|puertas/i.test(a.texto) || /no dan/.test(a.texto)))
+  const contado = (k: 'cajones' | 'puertas') => { const d = datos.find((x) => x.origen === 'visto' && buscaCampo(p.campos, x.campo)?.k === k); if (d && Math.round(d.valor) !== r[k]) p.avisos.push({ mueble, campo: k, nivel: 'revisar', texto: `En la foto conté ${quita0(d.valor)} ${k} y en el 3D quedaron ${r[k]}. Revisa.` }) }
+  contado('cajones'); contado('puertas')
+  for (const texto of r.dudas) p.avisos.push({ mueble, nivel: 'revisar', texto })
+  if (t?.lista || t?.ref) p.avisos.push({ mueble, nivel: 'info', texto: 'Se cobra por el material que lleva, ya no por su precio de lista.' })
+  p.valores = { ...p.valores, cajones: r.cajones, puertas: r.puertas }
+  p.puestos = p.puestos.filter((k) => !/^(torres|columnas|secciones|divisiones|repisas|entrepanos|porColumna|puertasBajo|puertasArriba)$/.test(k) || dicho[k] !== undefined)
+  // Lo que falta: el ancho, que mueve el precio, y lo que no se ve adentro.
+  const pone = (texto: string, campo: string, valor: number, unidad: Unidad) => ({ texto, cambios: [{ mueble, campo, op: 'poner' as const, valor, unidad }] }), out: Pregunta[] = []
+  const W = r.base.values.ancho, paso = W < 700 ? 50 : 100, a = (x: number) => Math.round(x / paso) * paso
+  if (sinAncho) out.push({ texto: `¿Cuánto mide de ancho? Puse ${medidaTexto(W)}.`, botones: [...new Set([a(W * 0.8), W, a(W * 1.2)])].map((x) => pone(medidaTexto(x), 'ancho', x, 'mm')) })
+  if (r.sinVer) out.push({ texto: r.sinVer > 1 && !closet ? 'No se ve adentro: ¿cuántas repisas lleva cada espacio?' : 'No se ve adentro: ¿cuántas repisas?', botones: (closet ? [0, 2, 4, 6] : [0, 1, 2, 3]).map((n) => pone(n ? String(n) : 'Ninguna', 'repisasAdentro', n, 'pieza')) })
+  return out
+}
+
 /** De la ficha a muebles listos para el Cotizador, con su precio. `usados`: cuántas guardadas hay por clave (7.4). */
 export function resolverFicha(f: Ficha, business: Business, products: Product[], usados: Record<string, number> = {}): FichaResuelta {
   const { cfg, types, mats, over } = quoterSettings(business)
-  const items: EntradaItem[] = [], avisos: FichaAviso[] = [], preguntas: Pregunta[] = [], entendi: string[] = [], desc: string[] = [], puestos: Puesto[] = [], donde: number[] = []
+  const items: EntradaItem[] = [], avisos: FichaAviso[] = [], preguntas: Pregunta[] = [], entendi: string[] = [], desc: string[] = [], puestos: Puesto[] = [], donde: number[] = [], en3D = new Set<number>()
   let precioCents = 0
   f.muebles.forEach((m, i) => {
     // Si la clave es de un mueble del catálogo, va el mueble con sus medidas aunque haya un producto que se llame igual.
@@ -832,7 +877,8 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
     }
     // «35 más patas de 35»: ese alto es el del mueble sin las patas, aunque quien leyó el mensaje lo haya puesto como total.
     if (datos.some((d) => /^patas?$/i.test(d.campo)) && !datos.some((d) => /^(altoSinPatas|cuerpo)$/i.test(d.campo)) && datos.some((d) => MAS_PATAS.test(llanito(d.dicho)))) datos = datos.map((d) => (/^(alto|altura)$/i.test(d.campo) ? { ...d, campo: 'altoSinPatas' } : d))
-    const clave = elegirClave(c0, datos, business, usados)
+    // Con el reparto de la foto va el de despiece exacto, que es el que se edita en 3D.
+    const clave = elegirClave(c0, datos, business, m.diseno ? {} : usados)
     const base = formInicial(clave, business)!
     const conQ: Dicho[] = m.cantidad > 1 && !datos.some((d) => d.campo === 'cantidad') ? [...datos, { campo: 'cantidad', valor: m.cantidad, unidad: 'pieza' }] : datos
     const closet = closetPorDecir(m, clave, conQ, i, base, business)
@@ -841,12 +887,16 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
     if (closet) {
       // De los cajones que nadie pidió no se avisa cómo se repartieron.
       if (closet.datos.some((d) => d.campo === 'cajones')) p.avisos = p.avisos.filter((a) => a.campo || !/cajones/i.test(a.texto))
-      if (closet.ofrece === 'con') p.preguntas.push({ texto: 'Va abierto, sin puertas. ¿Lo quieres con puertas?', botones: [{ texto: 'Con puertas', cambios: [{ mueble: i, campo: 'puertas', op: 'poner', valor: closet.completas, unidad: 'pieza' }] }] })
-      if (closet.ofrece === 'sin') p.preguntas.push({ texto: `Va completo: ${enPalabras({ ...p, puestos: ['puertas', 'cajones'] }).replace(', ', ' y ')}. ¿Lo quieres abierto?`, botones: [{ texto: 'Sin puertas', cambios: [{ mueble: i, campo: 'puertas', op: 'poner', valor: 0, unidad: 'pieza' }] }] })
     }
     const ac = ponerAcabado(p.form, m.color, m.material, business)
     // Es un mueble nuevo: piezas corregidas y precios de hoy (el que se dice es el que saldrá en el Cotizador).
     p.form = nuevo(ac.form)
+    const foto = m.en3D ? enFoto(m, p, datos, i, closet, business) : undefined
+    if (foto) { p.preguntas.push(...foto); en3D.add(i) }
+    if (closet && !(foto && p.valores.puertas && closet.ofrece === 'sin' && m.diseno && vePuertas(m.diseno))) {
+      if (closet.ofrece === 'con') p.preguntas.push({ texto: 'Va abierto, sin puertas. ¿Lo quieres con puertas?', botones: [{ texto: 'Con puertas', cambios: [{ mueble: i, campo: 'puertas', op: 'poner', valor: closet.completas, unidad: 'pieza' }] }] })
+      if (closet.ofrece === 'sin') p.preguntas.push({ texto: `Va completo: ${enPalabras({ ...p, puestos: ['puertas', 'cajones'] }).replace(', ', ' y ')}. ¿Lo quieres abierto?`, botones: [{ texto: 'Sin puertas', cambios: [{ mueble: i, campo: 'puertas', op: 'poner', valor: 0, unidad: 'pieza' }] }] })
+    }
     puestos[i] = p
     avisos.push(...p.avisos); preguntas.push(...p.preguntas)
     if (f.cliente.km !== undefined) p.form = { ...p.form, km: f.cliente.km }
@@ -865,7 +915,13 @@ export function resolverFicha(f: Ficha, business: Business, products: Product[],
     donde.push(i)
     items.push({ kind: 'form', form: p.form, label: nombre, origen })
   })
-  for (const x of f.falta) { const p = preguntaDe(x, puestos); if (p && !preguntas.some((y) => y.texto === p.texto)) preguntas.push(p) }
+  for (const x of f.falta) {
+    // En uno armado de la foto los conteos ya se saben, y del ancho ya se preguntó.
+    const [, i, campo] = /^(?:(\d+)\.)?([a-z_A-Z]+)$/.exec(x.trim()) ?? []
+    if (campo && en3D.has(Number(i ?? 0)) && !/^(alto|altura|fondo|patas?)$/i.test(campo)) continue
+    const p = preguntaDe(x, puestos)
+    if (p && !preguntas.some((y) => y.texto === p.texto)) preguntas.push(p)
+  }
   // Los avisos y preguntas apuntan a lo que sí se pudo armar, en su orden.
   const lugar = (i: number) => Math.max(0, donde.indexOf(i))
   const alItem = (p: Pregunta): Pregunta => ({ ...p, botones: p.botones.map((b) => ({ ...b, cambios: b.cambios.map((c) => ({ ...c, mueble: lugar(c.mueble) })) })) })

@@ -680,7 +680,7 @@ function Chat({ business, clave }: { business: Business; clave: string }) {
       if (que.clase === 'ticket') { setFoto({ ...f, clase: 'ticket' }); abreTicket(f.fotos, 'Va, la leo como ticket de compra.'); return }
       setFoto({ ...f, clase: undefined })
       const products = await listProducts(business.id)
-      const g = await analyzeFurniture({ ...(f.fotos.length > 0 && { images: f.fotos.map((x) => x.data), mediaType: 'image/jpeg' }), text: f.text, catalog: await listaParaFotos(business, products), ficha: 1, ...(que.clase && { clase: que.clase }) })
+      const g = await analyzeFurniture({ ...(f.fotos.length > 0 && { images: f.fotos.map((x) => x.data), mediaType: 'image/jpeg' }), text: f.text, catalog: await listaParaFotos(business, products), ficha: 1, diseno: 1, ...(que.clase && { clase: que.clase }) })
       const clase = g.clase ?? 'mueble'
       setFoto({ ...f, clase })
       if (clase === 'ticket' && f.fotos.length) { abreTicket(f.fotos, 'Es un ticket de compra: lo leo para que lo revises.'); return }
