@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import type { Business } from '../data/types'
 import { accountError, type BusinessStatus } from '../sync/backend'
 import { accountProblem, businessStatus, connectBusiness, PHASE_TEXT, deviceIsEmpty, downloadBusiness, myBusinesses, resendConfirmation, signIn, signOut, syncNow, useSyncStatus } from '../sync/runner'
+import { currentActor } from '../data/team'
+import { gadgetStatus, revokeGadget, type GadgetStatus } from '../sync/metricsFeed'
 import { formatDateTime } from '../ui/forms'
 import { ChevronLeft } from 'lucide-react'
 
@@ -223,6 +225,7 @@ function Linked({ business }: { business: Business | null }) {
         )}
         <p className="muted small">Versión {__APP_BUILD__}</p>
       </section>
+      {business && <Gadget businessId={business.id} />}
       {confirmOut ? (
         <section className="card confirm">
           <p>
@@ -238,5 +241,54 @@ function Linked({ business }: { business: Business | null }) {
         <button type="button" className="btn danger-text" onClick={() => setConfirmOut(true)}>Cerrar sesión</button>
       )}
     </>
+  )
+}
+
+/** El gadget de la pantalla de inicio lee los totales con un enlace propio: si se pierde el celular, aquí se le quita. */
+function Gadget({ businessId }: { businessId: string }) {
+  const [status, setStatus] = useState<GadgetStatus>()
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ ok: boolean; text: string }>()
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      if ((await currentActor(businessId))?.role !== 'owner') return
+      const s = await gadgetStatus(businessId)
+      if (alive) setStatus(s)
+    })()
+    return () => { alive = false }
+  }, [businessId])
+
+  async function remove() {
+    setBusy(true)
+    try {
+      await revokeGadget(businessId)
+      setStatus(undefined)
+      setNote({ ok: true, text: 'Listo: el gadget ya no puede leer tus números.' })
+    } catch (e) {
+      setNote({ ok: false, text: accountError(e) })
+    }
+    setBusy(false)
+    setAsking(false)
+  }
+
+  if (!status && !note) return null
+  return (
+    <section className="card form">
+      <h2>Gadget del celular</h2>
+      {status && <p className="muted">Enseña los totales del negocio en tu pantalla de inicio. {status.readAt ? `Última vez que los leyó: ${formatDateTime(status.readAt)}.` : 'Todavía no los ha leído.'}</p>}
+      {note && <p className={`notice ${note.ok ? 'ok' : 'bad'}`} role={note.ok ? 'status' : 'alert'}>{note.text}</p>}
+      {status && (asking ? (
+        <>
+          <p>El gadget va a dejar de actualizarse. Para volver a usarlo hay que conectarlo otra vez. ¿Quitarle el acceso?</p>
+          <div className="quick">
+            <button type="button" className="btn ghost" onClick={() => setAsking(false)}>Cancelar</button>
+            <button type="button" className="btn expense" disabled={busy} onClick={() => void remove()}>{busy ? 'Quitando…' : 'Quitar acceso'}</button>
+          </div>
+        </>
+      ) : <button type="button" className="btn ghost" onClick={() => { setNote(undefined); setAsking(true) }}>Quitar acceso</button>)}
+    </section>
   )
 }

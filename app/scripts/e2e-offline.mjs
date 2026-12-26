@@ -73,9 +73,13 @@ async function fakeSupabase(route) {
     case 'sync_get_catalog': return json(null)
     case 'sync_push': return json(push(body.p_changes))
     case 'sync_pull': return json([...rows.values()].filter((r) => r.rev > body.p_after).sort((a, b) => a.rev - b.rev).slice(0, body.p_limit))
+    case 'metrics_feed_status': return json({ count: gadget ? 1 : 0, readAt: null })
+    case 'metrics_feed_revoke': gadget = false; return json(1)
     default: return json({ message: `función no simulada: ${fn}` }, 404)
   }
 }
+
+let gadget = true
 
 // ── Recorrido ───────────────────────────────────────────────────────────────────
 let failed = 0
@@ -104,6 +108,12 @@ try {
   await page.getByRole('button', { name: 'Subir mis datos' }).click()
   await page.getByText('Al día').first().waitFor({ timeout: 10000 })
   check(true, 'cuenta conectada y datos subidos (indicador «Al día»)')
+  await page.getByRole('heading', { name: 'Gadget del celular' }).waitFor()
+  await page.getByRole('button', { name: 'Quitar acceso' }).click()
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true })
+  await page.getByRole('button', { name: 'Quitar acceso' }).click()
+  await page.getByText('el gadget ya no puede leer').waitFor()
+  check(!gadget && !(await page.getByRole('button', { name: 'Quitar acceso' }).count()), 'al gadget del celular se le quita el acceso')
 
   await goto(page, '/inventario/nuevo')
   await page.getByLabel('Nombre', { exact: false }).first().fill('Banca')
