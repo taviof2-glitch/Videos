@@ -2,7 +2,7 @@
 // qué se dijo; aquí se convierten las unidades, se reparten cajones y puertas, se revisan los rangos y sale el precio.
 import { nuevo, sellar } from './carpentry'
 import { altosDe, calcBase, clampCounts, CON_PATAS, conApoyo, conPatas, CUERPO_MIN, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, PATA_NORMAL, patasDe, precioRef, TEMPLATES, templateOf, type BaseState } from './bases'
-import { closetLayout, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
+import { CLOSET_CASA, closetLayout, puertasCasa, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
 import { camposDeFoto, contestaFoto, disenoDeFoto, esCaja, leerDiseno, type DeFoto, type DisenoFoto } from './designGuess'
 import { DEFAULT_KITCHEN, MAX_WALL, MIN_WALL, walls, type Forma, type KitchenState } from './kitchen'
 import { DEFAULT_BASE } from './nido'
@@ -202,8 +202,8 @@ export function repartir(clave: string, values: Record<string, number>, totales:
   if (kind === 'closet') {
     if (pue !== undefined) out.puertas = pue
     if (caj !== undefined) {
-      const largo = values.largo ?? DEFAULT_SPECS.closet.largo
-      const def = closetLayout({ largo, divisiones: Math.max(1, values.torres ?? DEFAULT_SPECS.closet.divisiones + 1) - 1 }).n
+      const largo = values.largo ?? CLOSET_CASA.largo
+      const def = closetLayout({ largo, divisiones: Math.max(1, values.torres ?? CLOSET_CASA.divisiones + 1) - 1, tv: 4 }).n
       const caben = Math.max(1, Math.floor(largo / 60 + 1e-9))
       const n = caj === 0 ? def : (cerca(def, largo > 120 ? 2 : 1, Math.min(caben, Math.max(def, 4))).find((x) => caj % x === 0) ?? def)
       out.cajones = Math.ceil(caj / n)
@@ -651,7 +651,7 @@ export function formInicial(clave: string, business: Business): QuoterForm | und
   }
   if (type === 'otro') return undefined
   const kind = MEASURED_KIND[type]
-  return nueva(type, kind ? { med: structuredClone(DEFAULT_SPECS[kind]) } : {})
+  return nueva(type, kind ? { med: structuredClone(kind === 'closet' ? CLOSET_CASA : DEFAULT_SPECS[kind]) } : {})
 }
 
 /** El modelo a veces cambia una letra de la clave: se busca la que toca antes de rendirse. */
@@ -756,7 +756,9 @@ function closetPorDecir(m: FichaMueble, clave: string, datos: Dicho[], mueble: n
   if (!p || !v) return undefined
   const dicho = leerPuertas([...m.detalles, ...m.datos.map((d) => d.dicho)].join(', ')), abierto = dicho.puertas === 0
   const cuantas = p.puestos.includes('puertas'), tipo = clave === 'closet_corredizo' || p.puestos.some((k) => k.startsWith('corrediza'))
-  const todo = closetCompleto({ ...v, puertas: 1 }, quoterSettings(business).cfg)
+  const todo = closetCompleto({ ...v, puertas: 1 }, quoterSettings(business).cfg), med = p.form.med
+  // Por medidas, las que lo dejan como el clóset de la casa: valen lo mismo por metro.
+  if (med && med.cajones > 0 && todo.cajones) todo.puertas = puertasCasa({ ...med, tv: 4 }) ?? todo.puertas
   // Los cajones van parejos por torre: los del metro o, si no salen, los más cercanos hacia abajo.
   const largo = v.ancho / 10
   let cajones = todo.cajones

@@ -3,7 +3,7 @@
 // mismo cálculo de Bases: el diseño vive en BaseState.design con la clave «disenador»). Medidas en mm.
 import type { BaseOpts, BPiece, Built, CubiertaTipo, Extra, FrontPart, Hardware } from './bases'
 import { accDe, FUENTE, jalaDe, LED, nombreCompra, nombreJala, type AccItem, type Jala, type Medida } from './accesorios'
-import { conTope, corredizaConFijo, FIJO, notaFijo, puertaYFijo, tirasFijo } from './altos'
+import { conTope, corredizaConFijo, FIJO, LUZ_FIJO, notaFijo, PUERTA_CORTA, puertaYFijo, tirasFijo } from './altos'
 import { avisoHojaAncha, hojaCorrediza, reglaDe, type ReglaCorrediza } from './corredizas'
 
 export type Fill = 'abierto' | 'repisas' | 'tubo' | 'tubo2' | 'puerta' | 'puertas' | 'cajones'
@@ -110,10 +110,27 @@ const uid = () => Math.random().toString(36).slice(2, 10)
 export const leaf = (fill: Fill = 'abierto', n = 0): Leaf => ({ id: uid(), kind: 'leaf', fill, n })
 export const split = (dir: 'col' | 'row', parts: DNode[], sizes?: (number | null)[]): Split => ({ id: uid(), kind: 'split', dir, parts, sizes: sizes ?? parts.map(() => null) })
 
+/** Lo normal del marco de un clóset empotrado: de canto y pegado al muro (mm). */
+export const MARCO = 70
+/** La cajonera de un clóset siempre es de 50 cm de ancho con sus tablas: 47 por dentro. */
+export const CAJONERA = 470
+/** Lo que miden de alto sus cajones: 30 cm cada uno; de 3 en adelante, 90 entre todos. */
+export const altoCajonera = (n: number) => 300 * Math.min(3, Math.max(1, n))
+/** Una puerta de clóset con su maletero y lo demás atrás. */
+export const conMaleteroAtras = (puerta: Leaf, abajo: DNode, alto: number): Leaf => ({ ...puerta, dentro: alto ? { ...split('row', [leaf(), abajo], [alto, null]), maletero: true } : abajo })
+/** Cajonera del clóset de la casa: puerta arriba con su maletero y repisas, y los cajones a la vista abajo. */
+export const cajonera = (cajones: number, repisas: number, maletero: number): Split => split('row', [conMaleteroAtras(leaf('puerta'), repisas ? leaf('repisas', repisas) : leaf(), maletero), leaf('cajones', cajones)], [null, altoCajonera(cajones)])
+/** El clóset de la casa: empotrado, cajonera de 50 con su puerta, dos puertas grandes con dos tubos y el fijo corrido arriba de 2.44. */
+export const closetModelo = (): Design => ({
+  v: 2, zoclo: 0, fondo: false, sinBase: true, empotrado: { marco: MARCO, antes: { zoclo: 0, fondo: true } },
+  root: split('col', [cajonera(3, 2, 500), conMaleteroAtras(leaf('puertas'), leaf('tubo2'), 500)], [CAJONERA, null]),
+})
+
 export const DEFAULT_DESIGN: Design = { zoclo: 0, fondo: true, root: split('col', [split('row', [leaf('repisas', 1), leaf('tubo')], [350, null]), split('row', [leaf('repisas', 1), leaf('repisas', 4)], [350, null])]) }
 
 /** Diseños para empezar (medidas sugeridas en `v`). */
 export const DESIGN_PRESETS: { name: string; v: { ancho: number; alto: number; fondo: number }; make: () => Design }[] = [
+  { name: 'Closet Houselite', v: { ancho: 1600, alto: 2600, fondo: 600 }, make: closetModelo },
   { name: 'Closet de 2 torres', v: { ancho: 1800, alto: 2400, fondo: 600 }, make: () => ({ zoclo: 0, fondo: true, root: split('col', [split('row', [leaf('repisas', 1), leaf('tubo')], [350, null]), split('row', [leaf('repisas', 1), leaf('repisas', 4)], [350, null])]) }) },
   { name: 'Closet con cajonera', v: { ancho: 2400, alto: 2400, fondo: 600 }, make: () => ({ zoclo: 0, fondo: true, root: split('col', [split('row', [leaf('repisas', 1), leaf('tubo')], [350, null]), split('row', [leaf('repisas', 1), leaf('repisas', 2), leaf('cajones', 4)], [350, null, 800]), split('row', [leaf('repisas', 1), leaf('tubo2')], [350, null])]) }) },
   { name: 'Ropero con puertas', v: { ancho: 1200, alto: 2000, fondo: 550 }, make: () => ({ zoclo: 80, fondo: true, root: split('row', [leaf('puertas'), leaf('cajones', 2)], [null, 400]) }) },
@@ -560,12 +577,39 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   const saque = (topa: number, F: number) => { if (!topa || F <= PF) return ''; saques = true; return ' (con saque)' }
 
   /** Lo que queda arriba de una puerta que ya va del máximo de la hoja. */
-  const fijoDe = (n: Leaf, x: number, y: number, z: number, w: number, h: number) => {
-    const { q, l } = tirasFijo(w, h)
-    for (let i = 0; i < q; i++) boxes.push({ name: FIJO, role: 'casco', ref: { node: n.id, part: 'fijo', i }, x: x + i * l, y, z, w: l, h, d: esp })
-    piece(FIJO, l, h, 'GGGG', q)
-    notes.push(notaFijo(h))
+  const fijos: { id: string; x: number; y: number; z: number; w: number; h: number }[] = []
+  const fijoDe = (n: Leaf, x: number, y: number, z: number, w: number, h: number) => { fijos.push({ id: n.id, x, y, z, w, h }) }
+  /** El fijo corre parejo por todas las puertas seguidas, no uno por puerta. */
+  const ponFijos = () => {
+    const cerca = (a: number, b: number) => Math.abs(a - b) < 1, juntos: typeof fijos = []
+    for (const f of [...fijos].sort((a, b) => a.x - b.x)) {
+      const con = juntos.find((j) => cerca(j.y, f.y) && cerca(j.h, f.h) && cerca(j.z, f.z) && Math.abs(j.x + j.w - f.x) < 5)
+      if (con) con.w = f.x + f.w - con.x
+      else juntos.push({ ...f })
+    }
+    for (const f of juntos) {
+      const { q, l } = tirasFijo(f.w, f.h)
+      for (let i = 0; i < q; i++) boxes.push({ name: FIJO, role: 'casco', ref: { node: f.id, part: 'fijo', i }, x: f.x + i * l, y: f.y, z: f.z, w: l, h: f.h, d: esp })
+      piece(FIJO, l, f.h, 'GGGG', q)
+      notes.push(notaFijo(f.h))
+    }
   }
+  /** Lo que tapa un frente arriba y abajo de su espacio. */
+  const tapaAlto = (y: number, h: number) => {
+    const ov = (outer: boolean) => (outer ? esp - 1.5 : esp / 2 - 1.5), arriba = Math.abs(y + h - (inner.y + inner.h)) < 1, abajo = Math.abs(y - inner.y) < 1
+    return { arriba, ovB: abajo && !conBase ? (emp ? -10 : -2.5) : ov(abajo), ovT: arriba && emp ? esp - 5 : arriba && !tapa ? -2.5 : ov(arriba) }
+  }
+  /** Alto del fijo que pide la puerta más alta: las demás que llegan hasta arriba terminan en su misma línea, aunque abajo lleven cajones. */
+  const lineaFijo = (n: DNode, y: number, h: number): number => {
+    if (n.kind === 'split') {
+      if (n.dir === 'col') return Math.max(0, ...n.parts.map((p) => lineaFijo(p, y, h)))
+      const sz = sizesOf(h, n.sizes.length === n.parts.length ? n.sizes : n.parts.map(() => null), esp)
+      return n.parts.length ? lineaFijo(n.parts[0], y + h - sz[0], sz[0]) : 0
+    }
+    const { arriba, ovB, ovT } = tapaAlto(y, h)
+    return arriba && puertasDe(n) && !n.corrediza && !n.vidrio && !n.abatible ? puertaYFijo(h + ovB + ovT).fijo : 0
+  }
+  const linea = tope && caja ? lineaFijo(d.root, inner.y, inner.h) : 0
   const place = (n: DNode, x: number, y: number, w: number, h: number, tapado = false, F = D) => {
     if (w <= 0 || h <= 0) { ok = false; falta(w <= 0 ? 'x' : 'y', 'Un espacio se queda sin lugar: quita una medida fija o haz más grande el mueble.'); return }
     if (n.kind === 'split') {
@@ -600,8 +644,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
     // Lo que tapa la puerta o el cajón: el grueso entero por fuera y la mitad sobre divisiones. La cubierta de tablero no se tapa.
     const ov = (outer: boolean) => (outer ? esp - 1.5 : esp / 2 - 1.5)
     const ovL = ov(Math.abs(x - inner.x) < 1), ovR = ov(Math.abs(x + w - (inner.x + inner.w)) < 1)
-    const arriba = Math.abs(y + h - (inner.y + inner.h)) < 1
-    const abajo = Math.abs(y - inner.y) < 1, ovB = abajo && !conBase ? (emp ? -10 : -2.5) : ov(abajo), ovT = arriba && emp ? esp - 5 : arriba && !tapa ? -2.5 : ov(arriba)
+    const { arriba, ovB, ovT } = tapaAlto(y, h)
     // El cajón de atrás de una puerta lleva su frente metido entre los costados.
     const [fx, fy, fw, fh] = tapado ? [x + 2, y + 2, w - 4, h - 4] : [x - ovL, y - ovB, w + ovL + ovR, h + ovB + ovT]
     const m = alMuro(x, y, w, h)
@@ -661,13 +704,17 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
           break
         }
         const dw = k === 1 ? fw : (fw - 3 * (k - 1)) / k
+        // La que llega hasta arriba junto a una más alta que la hoja termina en su misma línea, también la de vidrio y la que sube.
+        const pareja = fh - LUZ_FIJO - linea, sigue = linea > 0 && arriba && pareja >= PUERTA_CORTA
         if (nuevo && n.vidrio) {
-          for (let i = 0; i < k; i++) boxes.push({ name: 'Puerta de vidrio', role: 'vidrio', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + 3), y: fy, z: D, w: dw, h: fh, d: VIDRIO }), frentes.push({ b: boxes[boxes.length - 1] })
-          vidrio(dw, fh, k)
-          notes.push(`Puertas de vidrio: ${k} de ${cmT(dw)} × ${cmT(fh)}. El vidrio ya va en el precio; las bisagras y el marco de aluminio pídelos con tu vidriero.`)
+          const alta = sigue ? pareja : fh
+          if (sigue) fijoDe(n, fx, fy + fh - linea, D, fw, linea)
+          for (let i = 0; i < k; i++) boxes.push({ name: 'Puerta de vidrio', role: 'vidrio', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + 3), y: fy, z: D, w: dw, h: alta, d: VIDRIO }), frentes.push({ b: boxes[boxes.length - 1] })
+          vidrio(dw, alta, k)
+          notes.push(`Puertas de vidrio: ${k} de ${cmT(dw)} × ${cmT(alta)}. El vidrio ya va en el precio; las bisagras y el marco de aluminio pídelos con tu vidriero.`)
         } else {
           const sube = nuevo && !!n.abatible
-          const { puerta: ph, fijo } = tope && !sube ? puertaYFijo(fh) : { puerta: fh, fijo: 0 }
+          const { puerta: ph, fijo } = sigue ? { puerta: pareja, fijo: linea } : !tope || sube ? { puerta: fh, fijo: 0 } : puertaYFijo(fh)
           for (let i = 0; i < k; i++) { boxes.push({ name: 'Puerta', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + 3), y: fy, z: D, w: dw, h: ph, d: esp, hinge: k > 1 && i === k - 1 ? 'r' : 'l', ...(sube && { sube: true as const }) }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, sube ? 'Puerta abatible hacia arriba' : 'Puerta', sube ? 'sube' : 'puerta') }
           piece(sube ? 'Puerta abatible hacia arriba' : 'Puerta', ph, dw, 'GGGG', k)
           if (fijo) fijoDe(n, fx, fy + fh - fijo, D, fw, fijo)
@@ -716,6 +763,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
     if (n.acc?.length) accesorios(n, fill, { x, y, z: atras, w, h, d: F - atras }, desde, frentes, cajon)
   }
   if (caja) place(d.root, inner.x, inner.y, inner.w, inner.h)
+  ponFijos()
   if (saques) notes.push(`Las tablas que dicen «con saque» llegan al frente: córtales la esquina que topa con el marco (${cmT(esp)} × ${cmT(emp!.marco)}).`)
   if (emp && emp.marco < 50 && hw.bis) notes.push('Para colgar puertas el marco debe medir al menos 5 cm: ahí van las bases de las bisagras.')
   for (const c of d.cuerpos ?? []) {

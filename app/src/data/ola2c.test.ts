@@ -87,11 +87,11 @@ describe('clóset sin decir nada de puertas', () => {
     return { r, med: form.med!, form, precio: calcQuote(DUENO, types, { ...form, km: 0 }).priceCents / 100 }
   }
   const ancho = dato('ancho', 2.4, 'm')
-  it('2.40 entra completo: 4 puertas, 4 cajones y $15,000, lo dice y ofrece «Sin puertas»', () => {
+  it('2.40 entra completo: 5 puertas (la de la cajonera de 50 y 4 grandes), 4 cajones y $15,000, lo dice y ofrece «Sin puertas»', () => {
     for (const clave of ['cot_closet', 'closet']) {
       const { r, med, precio } = pide([ancho], [], clave)
-      expect([med.puertas, precio], clave).toEqual([4, 15000])
-      expect(r.entendi).toMatch(/4 puertas/)
+      expect([med.puertas, precio], clave).toEqual([5, 15000])
+      expect(r.entendi).toMatch(/5 puertas/)
       expect(r.entendi).toMatch(/4 cajones/)
       const b = r.preguntas.flatMap((p) => p.botones).filter((k) => k.texto === 'Sin puertas')
       expect(b).toHaveLength(1)
@@ -117,7 +117,7 @@ describe('clóset sin decir nada de puertas', () => {
   it('el buscador también, y entiende «sin puertas»', async () => {
     const f = async (t: string) => { const [h] = await mueblesQueCotizar(biz, t), it = h.entrada!.items[0]; return { h, form: it.kind === 'form' ? it.form : undefined! } }
     const c = await f('closet de 2.40')
-    expect([c.form.med!.puertas, c.h.entrada!.entendi]).toEqual([4, expect.stringMatching(/4 puertas/)])
+    expect([c.form.med!.puertas, c.h.entrada!.entendi]).toEqual([5, expect.stringMatching(/5 puertas/)])
     for (const t of ['closet de 2.40 sin puertas', 'closet abierto de 2.40']) expect((await f(t)).form.med!.puertas, t).toBe(0)
     expect((await f('closet de 2.40 con 3 puertas')).form.med!.puertas).toBe(3)
   })

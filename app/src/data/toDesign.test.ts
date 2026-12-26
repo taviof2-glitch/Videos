@@ -244,7 +244,7 @@ describe('lo que se arma con lo que ya no se veía', () => {
     }
   })
   it('la trasera que ya no cabe sobre la base se dice', () => {
-    const s = libre({ ...DESIGN_PRESETS[0].make(), root: leaf(), zoclo: 0, fondo: false, v: 2, armado: { fondo: 'sobrepuesto', traseras: 1 } }, 600, 400, 300)
+    const s = libre({ ...DESIGN_PRESETS[1].make(), root: leaf(), zoclo: 0, fondo: false, v: 2, armado: { fondo: 'sobrepuesto', traseras: 1 } }, 600, 400, 300)
     expect(acomodoDe(s).faltas).toEqual([])
     expect(acomodoDe({ ...s, values: { ...s.values, alto: 140 } }).faltas.map((f) => f.texto).join()).toContain('No caben las traseras')
   })

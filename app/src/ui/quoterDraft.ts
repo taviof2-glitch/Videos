@@ -3,7 +3,7 @@
 import { calcBase, defaultOpts, defaultValues, fieldIssues, initialBase, faltaPatas, patasDe, planesDe, precioRef, sheetOf, tablaKey, tablerosDe, TEMPLATES, type BaseState, type BPiece, type GrupoTablero } from '../data/bases'
 import { CON_MODULOS, descDe, huella3D } from '../data/resumenMueble'
 import { nuevo as nuevoForm, sellar, sellarBase, sinTvBase } from '../data/carpentry'
-import { DEFAULT_SPECS, lectorPlan, planGuardado, type CutSpec, type LectorPlan } from '../data/cutlist'
+import { CLOSET_CASA, DEFAULT_SPECS, lectorPlan, planGuardado, type CutSpec, type LectorPlan } from '../data/cutlist'
 import { aplicarCambios, formDeBase, type FichaAviso, type FichaCambio, type Pregunta } from '../data/ficha'
 import {
   abrirGuardada, ANUNCIO_KEY, BOARD_KEY, BUILTIN_MEASURED, calcQuote, clavePartido, partidoDe, costsFor, DEFAULT_BOARD, DEFAULT_DESK, DEFAULT_FORM, DEFAULT_RECEPTION, DEFAULT_SIMPLE, DEFAULT_TABLAS, DESK_KEY, displayName, DOOR_KEY, conId, doorFijo, kmSiguiente, pricesTouched, projectLines, fillSpecs, formCut, heldKeyOf, itemKey, jobOf, lineOf, linesWithKm, MEASURED_KIND, NIDO_KEY, PICNIC_KEY, projectExtras, quoterSettings, RECEPTION_KEY, savedPrice, SIMPLE_KEY, sinCobrado, sinNombrePropio, suggestAdvance, sumaCostos, TABLAS_KEY, TAPIZ_KEY, TARIMA_KEY, todayBase, todayParts, withMyPrice,
@@ -649,7 +649,7 @@ export function conElegido(e: Estado, c: Cuentas, k: Conf, v: string): Cambio | 
   }
   if (v.startsWith('base:')) return undefined
   const kind = MEASURED_KIND[v], habia = e.baseSnap || e.servSnap || e.partsSnap
-  return { pon: { ...NUEVO, partido: undefined, f: nextF({ ...e.f, km }, v), kmAntes: undefined, tv: 4, propio: undefined, mat: '', ...(habia && { baseSnap: undefined, servSnap: undefined, partsSnap: undefined, desc: '' }), ...(kind && { med: medForm(DEFAULT_SPECS[kind]) }) } }
+  return { pon: { ...NUEVO, partido: undefined, f: nextF({ ...e.f, km }, v), kmAntes: undefined, tv: 4, propio: undefined, mat: '', ...(habia && { baseSnap: undefined, servSnap: undefined, partsSnap: undefined, desc: '' }), ...(kind && { med: medForm(kind === 'closet' ? CLOSET_CASA : DEFAULT_SPECS[kind]) }) } }
 }
 /** Lo guardado de antes se arma como siempre hasta que el dueño pide las piezas corregidas. El precio no se mueve. */
 export function conCorregidas(e: Estado, c: Cuentas): Cambio {

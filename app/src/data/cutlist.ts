@@ -111,20 +111,44 @@ export const drawerModules = (s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'c
 export const towers = (s: Pick<CutSpec, 'divisiones'>) => int(s.divisiones) + 1
 /** Ancho y fondo de cada torre de closet: siempre 60 cm, para dejar espacio libre a los lados. */
 export const TORRE = 60
+/** De ancho, la torre con cajones de lo nuevo (`tv: 4`) es de 50 cm. */
+export const anchoTorre = (s: { tv?: number }) => (conTope(s.tv) ? 50 : TORRE)
 /** Alto del maletero de un closet (cm): lo normal son 50; lo guardado antes de `tv: 4` conserva sus 40. */
 export const altoMaletero = (s: { tv?: number }) => (conTope(s.tv) ? MALETERO_MM / 10 : 40)
 export const hasMaletero = (s: Pick<CutSpec, 'maletero'>) => s.maletero !== false
 /** Costados exteriores de un closet: 0 (empotrado), 1 o 2. */
 export const outerSides = (s: Pick<CutSpec, 'costados'>) => Math.min(2, int(s.costados ?? 0))
 
+/** El closet con que se empieza: cajonera de 50 con su puerta y 3 cajones, dos puertas grandes, dos tubos y el fijo arriba. */
+export const CLOSET_CASA: CutSpec = { ...DEFAULT_SPECS.closet, largo: 160, alto: 260, puertas: 3, cajones: 3, entrepanos: 2, divisiones: 0 }
+/** Lo más ancho y lo más angosto de una puerta de closet (cm). */
+export const PUERTA_CLOSET = { max: 60, min: 25 }
+/**
+ * El closet de la casa (`tv: 4`): cada torre lleva una puerta corta y abajo sus cajones a la vista; las demás puertas van completas en lo que
+ * queda. Dice cuántas van en cada tramo, cuánto miden de ancho y el alto de los cajones; nada si sus puertas no alcanzan o no salen de buen ancho.
+ */
+export function comoCasa(s: CutSpec): { n: number; tramos: number[]; anchos: number[]; cajones: number } | undefined {
+  const k = int(s.puertas), c = int(s.cajones), { n, ancho } = closetLayout(s), t = n === 1 ? 1 : n - 1
+  if (s.kind !== 'closet' || !conTope(s.tv) || s.puertaTipo === 'corrediza' || !c || k < n + t) return undefined
+  const tramos = Array.from({ length: t }, (_, i) => Math.floor((k - n) / t) + (i < (k - n) % t ? 1 : 0)), libre = (s.largo - ancho * n) / t, anchos = tramos.map((q) => libre / q), cajones = 30 * Math.min(3, c)
+  const alto = s.alto - (s.aparte && hasMaletero(s) ? altoMaletero(s) : 0)
+  return anchos.some((a) => a > PUERTA_CLOSET.max + 0.1 || a < PUERTA_CLOSET.min) || alto - cajones < 100 ? undefined : { n, tramos, anchos, cajones }
+}
+
+/** Con cuántas puertas de buen ancho queda como el de la casa a ese largo; nada si no se puede. */
+export function puertasCasa(s: CutSpec): number | undefined {
+  const { n, ancho } = closetLayout(s), t = n === 1 ? 1 : n - 1, puertas = n + t * Math.max(1, Math.ceil((s.largo - ancho * n) / t / PUERTA_CLOSET.max - 1e-9))
+  return comoCasa({ ...s, puertas }) && puertas
+}
+
 /**
  * Cómo queda un closet: `n` torres de 60 cm (las que quepan) y el resto del largo libre para colgar.
  * Con una torre el espacio libre queda a un lado; con varias, las torres van a los extremos y repartidas, con un espacio entre cada dos.
  */
-export function closetLayout(s: Pick<CutSpec, 'largo' | 'divisiones'>): { n: number; ancho: number; libre: number; espacios: number; espacio: number } {
+export function closetLayout(s: Pick<CutSpec, 'largo' | 'divisiones' | 'tv'>): { n: number; ancho: number; libre: number; espacios: number; espacio: number } {
   const L = Math.max(0, s.largo)
-  const ancho = Math.min(TORRE, L)
-  const n = Math.max(1, Math.min(towers(s), Math.floor(L / TORRE + 1e-9) || 1))
+  const T = anchoTorre(s), ancho = Math.min(T, L)
+  const n = Math.max(1, Math.min(towers(s), Math.floor(L / T + 1e-9) || 1))
   const libre = r1(Math.max(0, L - n * ancho))
   const espacios = libre > 0 ? (n === 1 ? 1 : n - 1) : 0
   return { n, ancho, libre, espacios, espacio: espacios ? r1(libre / espacios) : 0 }
@@ -291,7 +315,7 @@ export function cutList(s: CutSpec): Piece[] {
     add(`${PIEZA.base} de torre`, n, interior, D)
     add(`${PIEZA.techo} de torre`, n, interior, D)
     add(PIEZA.repisa, entrepanos * n, interior - 0.2, D - 2)
-    const puertas = int(s.puertas)
+    const puertas = int(s.puertas), casa = comoCasa(s)
     if (s.puertaTipo === 'corrediza' && puertas) {
       const k = Math.max(2, puertas)
       if (s.tv) {
@@ -302,15 +326,20 @@ export function cutList(s: CutSpec): Piece[] {
       else add('Puerta corrediza', k, H - RIEL, (L + TRASLAPE * (k - 1)) / k)
     } else if (puertas) {
       const x = alto ? puertaYFijo((HP - LUZ) * 10) : { puerta: (H - LUZ) * 10, fijo: 0 }
-      add('Puerta', puertas, x.puerta / 10, L / puertas - LUZ)
+      if (casa) {
+        casa.tramos.forEach((q, i) => add('Puerta', q, x.puerta / 10, casa.anchos[i] - LUZ))
+        add('Puerta sobre los cajones', n, x.puerta / 10 - casa.cajones, ancho - LUZ)
+      } else add('Puerta', puertas, x.puerta / 10, L / puertas - LUZ)
       if (x.fijo) fijo(L - LUZ, x.fijo / 10)
     }
-    if (aparte && puertas) { const n = puertasMaletero(s); add('Puerta de maletero', n, MALETERO + t / 2 - LUZ, L / n - LUZ) }
+    if (aparte && casa) { add('Puerta de maletero', n, MALETERO + t / 2 - LUZ, ancho - LUZ); casa.tramos.forEach((q, i) => add('Puerta de maletero', q, MALETERO + t / 2 - LUZ, casa.anchos[i] - LUZ)) }
+    else if (aparte && puertas) { const n = puertasMaletero(s); add('Puerta de maletero', n, MALETERO + t / 2 - LUZ, L / n - LUZ) }
     if (cajones) {
-      const caja = interior - 2 * CORREDERA
-      add('Frente de cajón', cajones * n, interior - LUZ, FRENTE_CAJON - LUZ)
-      add('Lateral de cajón', cajones * n * 2, D - 5, CAJA_CAJON)
-      add('Frente y trasera de caja', cajones * n * 2, caja - 2 * t, CAJA_CAJON)
+      // A la vista, el frente tapa la torre completa y la caja es más alta.
+      const caja = interior - 2 * CORREDERA, frente = casa ? casa.cajones / cajones - LUZ : FRENTE_CAJON - LUZ, ca = casa ? Math.max(8, Math.min(25, frente - 4)) : CAJA_CAJON
+      add('Frente de cajón', cajones * n, casa ? ancho - LUZ : interior - LUZ, frente)
+      add('Lateral de cajón', cajones * n * 2, D - 5, ca)
+      add('Frente y trasera de caja', cajones * n * 2, caja - 2 * t, ca)
       add('Fondo de cajón', cajones * n, caja - 0.2, D - 5, 'fondo')
     }
     add('Fondo de torre', n, HT - 0.4, ancho - 0.4, 'fondo')

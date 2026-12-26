@@ -472,6 +472,8 @@ Toda fila que se sincroniza lleva UUID: con otra clave la nube la rechaza y sale
 ## Clósets, más de 2.44 m y cajas (reglas `tv` 4)
 
 - **Precios por metro del clóset** (`data/precioMetro.ts`, `Paredes`): empotrado `closetMl` 6,250; con paredes `closetPar` 7,000; más difícil `closetDif` 7,500. Se cambian en «Mis costos». `dosPrecios` (`bases.ts`) y `dosPreciosDe` (`quoter.ts`) dan por metro y por material y cuál conviene; se enseñan con `ui/ClosetPrecio.tsx` y se escoge con `cobro`.
+- **Clóset de la casa (modelo predeterminado)**: cajonera SIEMPRE de 50 cm (puerta arriba con maletero y repisas, 3 cajones a la vista), dos puertas grandes con dos tubos y el fijo corrido a todo lo ancho. `closetModelo` en `design.ts` (primer modelo y arranque del diseñador), `CLOSET_CASA`/`comoCasa` en `cutlist.ts` (por medidas: arranque, despiece y dibujo) y `deLaCasa` en `toDesign/closetsCotizados.ts` («Crear su 3D»). Otros anchos agregan puertas de máximo 60 y otra cajonera cada 6 cajones incluidos, sin mover el precio por metro. Si no caben, sale el acomodo de antes. Pruebas: `closetCasa.test.ts`.
+- **Fijo**: `layoutDesign` saca una sola línea para todas las puertas que llegan arriba (`lineaFijo`) y junta los fijos seguidos en uno (`ponFijos`).
 - **`tv` 4** sella las cotizaciones nuevas; lo guardado con `tv` 3 o menos no cambia de precio ni de piezas (`conTope`).
 - **Más de 2.44 m** (`data/altos.ts`): puerta del máximo de la hoja con «Fijo de arriba», o maletero aparte de 50 cm con sus puertas (`maletero: 2`, `aparte`). Lo que no cabe sale en partes (`aLaHoja`).
 - **Tarja**: `avisoTarja` avisa si el mueble no da el fondo (53 cm) o el ancho.

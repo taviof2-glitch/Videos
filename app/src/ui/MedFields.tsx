@@ -1,6 +1,6 @@
 import { FIJO, notaFijo } from '../data/altos'
 import { AvisoFijo } from './ClosetPrecio'
-import { cutList, closetLayout, DEFAULT_SPECS, drawerModules, hasMaletero, altoMaletero, modules, outerSides, isKitchen, modulesSummary, PUERTA_LABEL, REPARTO_LABEL, towers, type CutSpec, type FurnitureKind, type PuertaTipo, type Reparto } from '../data/cutlist'
+import { cutList, closetLayout, comoCasa, puertasCasa, DEFAULT_SPECS, drawerModules, hasMaletero, altoMaletero, modules, outerSides, isKitchen, modulesSummary, PUERTA_LABEL, REPARTO_LABEL, towers, type CutSpec, type FurnitureKind, type PuertaTipo, type Reparto } from '../data/cutlist'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { campoAlSalir, campoCon, campoEscrito, cmTexto, type CampoMedida } from '../data/medida'
 import { readNumber } from '../data/number'
@@ -125,8 +125,14 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 
   }
   const nMods = mods ? Number(mods.split(' ')[0]) : 1
   const conCajones = drawerModules(spec)
-  const lay = closetLayout(spec)
-  const mide = (k: 'largo' | 'alto' | 'fondo', label: string) => <CampoCm label={label} mm={num(form[k]) * 10} rango={RANGO[k]} normal={DEFAULT_SPECS[kind][k] * 10} aviso={pasaDe(num(form[k]) * 10, RANGO[k])} onChange={(mm) => onChange({ ...form, [k]: mm ? String(mm / 10) : '' })} />
+  const lay = closetLayout({ ...spec, tv: tv as CutSpec['tv'] })
+  /** Un clóset con puertas que cambia de largo cambia cuántas lleva, para que ninguna pase de 60 cm y la cajonera siga de 50. */
+  const conPuertas = (f: MedForm): MedForm => {
+    if (!closet || tv < 4 || f.largo === form.largo || !(num(f.puertas) > 0)) return f
+    const s = { ...medSpec(kind, f), tv: 4 as const }, k = comoCasa(s) ? undefined : puertasCasa(s)
+    return k ? { ...f, puertas: String(k) } : f
+  }
+  const mide = (k: 'largo' | 'alto' | 'fondo', label: string) => <CampoCm label={label} mm={num(form[k]) * 10} rango={RANGO[k]} normal={DEFAULT_SPECS[kind][k] * 10} aviso={pasaDe(num(form[k]) * 10, RANGO[k])} onChange={(mm) => onChange(conPuertas({ ...form, [k]: mm ? String(mm / 10) : '' }))} />
   const field = (k: keyof Omit<MedForm, 'reparto' | 'puertaTipo' | 'maletero' | 'aparte' | 'dificil' | 'cobro' | 'costados' | 'fijos' | 'nMod' | 'largo' | 'alto' | 'fondo'>, label: string) => <Contador label={label} n={int(form[k])} max={30} onChange={(n) => onChange({ ...form, [k]: String(n) })} />
   return (
     <>
@@ -240,7 +246,7 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 
             </select>
           </label>
           <p className="note-box" id="closet-nota" aria-live="polite">
-            {lay.n === 1 ? '1 torre' : `${lay.n} torres`} de 60 cm de ancho × 60 de fondo
+            {lay.n === 1 ? '1 torre' : `${lay.n} torres`} de {lay.ancho} cm de ancho × 60 de fondo
             {lay.libre > 0 ? `; quedan ${lay.libre} cm libres para colgar${lay.espacios > 1 ? ` (${lay.espacios} espacios de ${lay.espacio} cm)` : ''}.` : '; no queda espacio libre.'}
             {lay.n < towers(spec) ? ` En ${spec.largo} cm solo caben ${lay.n}.` : ''}
           </p>

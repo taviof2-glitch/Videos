@@ -100,7 +100,7 @@ describe('patas de madera con su alto', () => {
     expect(errores(conPatas(st('comoda', { porColumna: 8 }), 700, 350))[0]).toContain('El mueble queda de 35 cm')
     expect(fieldIssues(conPatas(st('tv_piso'), 900, 350)).alto?.level).toBe('warn')
     expect(fieldIssues(conPatas(st('tv_piso'), 700, 350), { alto: '70', patas: '' }).patas).toEqual({ level: 'error', text: 'Falta: Patas' })
-    const d = conPatas({ ...st(DESIGN_KEY), design: DESIGN_PRESETS[2].make() }, 700, 350)
+    const d = conPatas({ ...st(DESIGN_KEY), design: DESIGN_PRESETS[3].make() }, 700, 350)
     expect(errores(d)[0]).toContain('no cabe lo que lleva')
   })
   it('en todos: el cuerpo mide total menos patas, sin zoclo, sin piezas en cero y con el dibujo adentro', () => {

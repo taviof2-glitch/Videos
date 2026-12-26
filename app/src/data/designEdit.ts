@@ -1,11 +1,11 @@
 // Editar un mueble tocando sus piezas en el 3D: qué se le puede cambiar a cada una, entre qué medidas, y cómo queda.
 // Puro: cada función regresa un diseño o un mueble nuevo. Nunca se cambia una pieza de corte: se cambia el espacio, el cajón o el mueble y
 // de ahí salen juntos el 3D, el despiece y el precio (`layoutDesign`). Medidas en mm.
-import { MALETERO_MM } from './altos'
+import { conTope, MALETERO_MM } from './altos'
 import { acomodoDe, altosDe, CLOSET_POR_METRO, conApoyo, conPatas, CUBIERTA_LABEL, CUERPO_MIN, patasDe, type BaseState, type CubiertaTipo, type Extra, type Taller } from './bases'
 import { accDe, FUENTE, jalaDe, JALADERAS, LED, type Jala } from './accesorios'
 import {
-  ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, accsTodos, cambiaAcc, conLoDe, cuantosAcc, cuantosFrentes, disenoCuerpo, dragDivider, duenoAcc, enFrente, frentesDe, conFrentes, jaladeraDe, mismaRef, pideAcc,  ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, parentOf, puertasDe,
+  ALTO_TUBO, alturasRepisa, alturasTubo, anclaDe, CAJON_MIN, cuantasLibre, DEFAULT_DESIGN, DESIGN_KEY, accsTodos, cambiaAcc, conLoDe, cuantosAcc, cuantosFrentes, disenoCuerpo, dragDivider, duenoAcc, enFrente, frentesDe, conFrentes, jaladeraDe, mismaRef, pideAcc,  ESPACIO_MIN, estira, findNode, gruesoCubierta, gruesoLibre, gruesoRepisa, internos, leaf, MARCO, parentOf, puertasDe,
   RIEL_FONDO, seEnciman, sinJalas, setFill, split, tubosDe, type Acc, type Ancla, type Box, type BoxRef, type Cubierta, type Cuerpo, type Design, type DesignLayout, type DNode, type Fill, type Leaf, type Parte, type PiezaLibre, type Split,
   trasDe,
 } from './design'
@@ -96,17 +96,25 @@ export function setAlturaTubo(d: Design, id: string, i: number, mm: number | nul
 /** Cuántos tubos lleva un espacio; 0 = queda abierto. Al cambiar cuántos son, se vuelven a repartir. */
 export const setTubos = (d: Design, id: string, k: number): Design => enHoja(d, id, (x) => conLoDe(x, leafCon(x.id, k < 1 ? 'abierto' : k < 2 ? 'tubo' : 'tubo2', k > 2 ? Math.round(k) : 0)))
 /** Dónde va el maletero: atrás de las puertas si tapan todo el mueble; si no, arriba de todo. */
-const maleteroDe = (n: DNode): Split | undefined => (n.kind === 'leaf' ? n.dentro && maleteroDe(n.dentro) : n.maletero ? n : undefined)
-/** Pone (de `alto` mm por dentro) o quita la repisa del maletero, a todo lo ancho. Al quitarla se queda lo de abajo. */
+const maleteroDe = (n: DNode): Split | undefined => (n.kind === 'leaf' ? n.dentro && maleteroDe(n.dentro) : n.maletero ? n : (n.dir === 'col' ? n.parts : n.parts.slice(0, 1)).map(maleteroDe).find(Boolean))
+/** Lo de hasta arriba de cada columna: en las divididas a lo ancho, cada una; en las de niveles, el primero. */
+const enLoAlto = (n: DNode, fn: (x: DNode) => DNode): DNode => (n.kind === 'leaf' ? fn(n) : { ...n, parts: n.parts.map((p, i) => (n.dir === 'col' || !i ? enLoAlto(p, fn) : p)) })
+const algunaAlta = (n: DNode): boolean => (n.kind === 'leaf' ? puertasDe(n) > 0 : (n.dir === 'col' ? n.parts : n.parts.slice(0, 1)).some(algunaAlta))
+/** Pone (de `alto` mm por dentro) o quita la repisa del maletero, a todo lo ancho; si cada columna lleva sus puertas, atrás de cada una. Al quitarla se queda lo de abajo. */
 export function setMaletero(d: Design, si: boolean, alto = MALETERO_MM): Design {
   const hay = maleteroDe(d.root)
   if (!!hay === si) return d
-  if (hay) return { ...d, root: cambia(d.root, hay.id, () => { const [, ...r] = hay.parts; return r.length === 1 ? r[0] : { ...hay, maletero: undefined, parts: r, sizes: hay.sizes.slice(1) } }) }
+  if (hay) {
+    let root = d.root
+    for (let m: Split | undefined = hay; m; m = maleteroDe(root)) { const x = m; root = cambia(root, x.id, () => { const [, ...r] = x.parts; return r.length === 1 ? r[0] : { ...x, maletero: undefined, parts: r, sizes: x.sizes.slice(1) } }) }
+    return { ...d, root }
+  }
   const con = (n?: DNode): Split => ({ ...split('row', [leaf(), n ?? leaf()], [alto, null]), maletero: true })
+  if (d.root.kind === 'split' && algunaAlta(d.root)) return { ...d, v: 2, root: enLoAlto(d.root, (x) => (x.kind === 'leaf' && puertasDe(x) ? { ...x, dentro: con(x.dentro) } : con(x))) }
   return { ...d, v: 2, root: d.root.kind === 'leaf' && puertasDe(d.root) ? { ...d.root, dentro: con(d.root.dentro) } : con(d.root) }
 }
 /** ¿El maletero va aparte, con sus propias puertas? */
-export const maleteroAparte = (d: Design): boolean => d.root.kind === 'split' && !!d.root.maletero && d.root.parts[0].kind === 'leaf' && puertasDe(d.root.parts[0]) > 0
+export const maleteroAparte = (d: Design): boolean => d.root.kind === 'split' && !!d.root.maletero && algunaAlta(d.root.parts[0])
 /** Le pone sus propias puertas al maletero (si no llevaba, se le hace uno de 50 cm) o regresa a la puerta completa. */
 export function setAparte(d: Design, si: boolean, ancho: number): Design {
   if (maleteroAparte(d) === si) return d
@@ -118,6 +126,11 @@ export function setAparte(d: Design, si: boolean, ancho: number): Design {
   const hay = maleteroDe(r), alto = hay?.sizes[0] ?? MALETERO_MM, abajo = setMaletero(d, false).root
   // Tantas como abajo, una sobre otra; con corredizas o sin puertas abajo, de unos 60 cm.
   const cuenta = (n: DNode): number => (n.kind === 'split' ? n.parts.reduce((a, p) => a + cuenta(p), 0) : n.corrediza ? 0 : puertasDe(n)), k = cuenta(abajo) || Math.max(1, Math.round(ancho / 600))
+  // Con columnas de distinto ancho, cada puerta de arriba cae sobre las de abajo.
+  if (abajo.kind === 'split' && abajo.dir === 'col') {
+    const de = (n: DNode): number => (n.kind === 'leaf' ? (n.corrediza ? 0 : puertasDe(n)) : n.dir === 'row' ? de(n.parts[0]) : 0), ks = abajo.parts.map(de)
+    if (ks.every((q) => q > 0)) return { ...d, v: 2, root: { ...split('row', [split('col', ks.map((q) => leaf(q === 1 ? 'puerta' : 'puertas', q > 2 ? q : 0)), [...abajo.sizes]), abajo], [alto, null]), maletero: true } }
+  }
   return { ...d, v: 2, root: { ...split('row', [leafCon('', k === 1 ? 'puerta' : 'puertas', k > 2 ? k : 0), abajo], [alto, null]), maletero: true } }
 }
 /** Lo de la caja: con o sin base, qué lleva arriba, traseras para la pared y patas niveladoras. */
@@ -126,8 +139,6 @@ export const setCasco = (d: Design, x: { base?: boolean; arriba?: 'techo' | 'ama
   return { ...r, v: 2, ...(!(x.base ?? !sinBase) && { sinBase: true as const }), ...(arr !== 'techo' && { arriba: arr }), ...((armado || t || n) && { armado: { ...a, ...(t > 0 && { traseras: (t > 1 ? 2 : 1) as 1 | 2 }), ...(n > 0 && { niveladoras: Math.round(n) }) } }) }
 }
 
-/** Lo normal del marco de un clóset empotrado: de canto y pegado al muro (mm). */
-export const MARCO = 70
 /** Va por metro como clóset sin contar si va empotrado. */
 const esCloset = (d?: Design) => CLOSET_POR_METRO.includes(d?.origen?.key ?? '')
 /** Se puede empotrar: los clósets y lo que él arma desde cero de buen alto. */
@@ -136,7 +147,8 @@ export const cabeEmpotrar = (s: BaseState): boolean => { const d = s.design ?? D
 export function setEmpotrado(s: BaseState, si: boolean): BaseState {
   const d = s.design ?? DEFAULT_DESIGN
   if (!!d.empotrado === si) return s
-  if (!si) { const { empotrado, sinBase: _b, arriba: _a, armado: _r, cubierta: _c, ...r } = d, { apoyo, patas, ...antes } = empotrado!.antes, x: BaseState = { ...s, design: { ...r, ...antes } }; return !apoyo ? x : apoyo === 'madera' && patas ? conPatas(x, x.values.alto, patas) : conApoyo(x, apoyo) }
+  // Sigue siendo un clóset: con sus paredes también se cobra por metro.
+  if (!si) { const { empotrado, sinBase: _b, arriba: _a, armado: _r, cubierta: _c, ...r } = d, { apoyo, patas, ...antes } = empotrado!.antes, x: BaseState = { ...s, ...(!s.opts.cobro && conTope(s.opts.tv) && { opts: { ...s.opts, cobro: 'metro' as const } }), design: { ...r, ...antes } }; return !apoyo ? x : apoyo === 'madera' && patas ? conPatas(x, x.values.alto, patas) : conApoyo(x, apoyo) }
   const { sinBase, arriba, armado, cubierta, zoclo, fondo, ...r } = d
   const antes = { zoclo, fondo, ...(sinBase && { sinBase }), ...(arriba && { arriba }), ...(armado && { armado }), ...(cubierta && { cubierta }), ...(s.opts.apoyo && s.opts.apoyo !== 'normal' && { apoyo: s.opts.apoyo }), ...(patasDe(s) > 0 && { patas: patasDe(s) }) }
   return { ...(s.opts.apoyo && s.opts.apoyo !== 'normal' ? conApoyo(s, 'normal') : s), key: DESIGN_KEY, design: { ...r, v: 2, zoclo: 0, fondo: false, sinBase: true, empotrado: { marco: MARCO, antes } } }

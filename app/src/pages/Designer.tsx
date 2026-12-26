@@ -275,7 +275,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   // Con toda su configuración: de ahí salen también las reglas de las corredizas.
   const cfg = useMemo(() => quoterSettings(business).cfg, [business]), holg = cfg
   const draft = de ? null : (() => { try { return JSON.parse(localStorage.getItem(DRAFT(business)) ?? 'null') as { state: BaseState; color: string; enviado?: string; desde?: string } | null } catch { return null } })()
-  const [pasos, setPasos] = useState<{ antes: BaseState[]; state: BaseState; luego: BaseState[] }>(() => ({ antes: [], luego: [], state: de ? de.state : sellarBase(draft?.state ? conVetaDeMadera(draft.state) : { key: DESIGN_KEY, values: { ancho: 1800, alto: 2400, fondo: 600 }, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto', estilo: 'A' }, design: DEFAULT_DESIGN }, 4) }))
+  const [pasos, setPasos] = useState<{ antes: BaseState[]; state: BaseState; luego: BaseState[] }>(() => ({ antes: [], luego: [], state: de ? de.state : sellarBase(draft?.state ? conVetaDeMadera(draft.state) : { key: DESIGN_KEY, values: { ...DESIGN_PRESETS[0].v }, opts: { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: 'sobrepuesto', estilo: 'A' }, design: DESIGN_PRESETS[0].make() }, 4) }))
   const { state } = pasos
   // Mientras se arrastra solo se mueve el dibujo: el precio, el borrador y «Deshacer» esperan a que suelte.
   const [vivo, setVivo] = useState<BaseState>(), [mueve, setMueve] = useState(false), ver = vivo ?? state

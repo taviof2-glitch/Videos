@@ -219,7 +219,7 @@ describe('lo que lee el asistente', () => {
     expect(t).toMatch(/^buro=Buró \/ mesa de noche: ancho,alto,fondo,cajones,patas,altoSinPatas$/m)
   })
   it('dice lo que hay en pantalla con sus unidades', () => {
-    expect(fichaDeForm(forma(ficha('cot_closet', [d('largo', 2.6), d('cajones', 6)])), b)).toMatch(/^cot_closet \(Closet\): cantidad=1, largo=260cm, alto=240cm, .*cajones=6/)
+    expect(fichaDeForm(forma(ficha('cot_closet', [d('largo', 2.6), d('cajones', 6)])), b)).toMatch(/^cot_closet \(Closet\): cantidad=1, largo=260cm, alto=260cm, .*cajones=6/)
   })
 })
 

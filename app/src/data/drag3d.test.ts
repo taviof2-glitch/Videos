@@ -101,7 +101,7 @@ describe('diseñador: modelos y ajustes rápidos', () => {
     expect(addColumn({ ...d, root: a }).design.root.kind).toBe('split')
   })
   it('el costado derecho y el techo se pueden agarrar para cambiar ancho y alto', () => {
-    const ids = ld(DESIGN_PRESETS[0].make(), 1800, 2400, 600, 15).boxes.map((x) => x.grab?.id)
+    const ids = ld(DESIGN_PRESETS[1].make(), 1800, 2400, 600, 15).boxes.map((x) => x.grab?.id)
     expect(ids).toContain('W'); expect(ids).toContain('H')
   })
 })

@@ -1,6 +1,6 @@
 // Boceto 2D (vista de frente) de un mueble a partir de sus medidas. Solo geometría, en centímetros;
 // la pantalla lo dibuja como SVG. Es una muestra para platicar con el cliente, no un plano de taller.
-import { closetLayout, drawerModules, hasMaletero, isKitchen, altoMaletero, modules, outerSides, towers, type CutSpec } from './cutlist'
+import { closetLayout, comoCasa, drawerModules, hasMaletero, isKitchen, altoMaletero, modules, outerSides, towers, type CutSpec } from './cutlist'
 
 export type Shape =
   | { t: 'rect'; x: number; y: number; w: number; h: number; role: 'body' | 'door' | 'drawer' | 'zoclo' | 'top' | 'ghost' }
@@ -80,7 +80,7 @@ export function sketch(s: CutSpec): Sketch {
     if (bajo) rect('zoclo', 3, cuerpo, L - 6, H - cuerpo)
     if (widths.length > 1) notes.push(`${widths.length} módulos`)
   } else if (s.kind === 'closet') {
-    // Torres sueltas de 60 cm con espacio libre para colgar entre ellas.
+    // Torres sueltas con espacio libre para colgar entre ellas.
     const { n, ancho, espacios, espacio } = closetLayout(s)
     const cajones = int(s.cajones)
     const entrepanos = int(s.entrepanos)
@@ -89,11 +89,11 @@ export function sketch(s: CutSpec): Sketch {
     // Con maletero las torres empiezan debajo de su piso.
     const top = hasMaletero(s) ? Math.min(altoMaletero(s), H / 3) : 0
     const HT = H - top
-    const paso = n === 1 ? 0 : ancho + espacio
+    const paso = n === 1 ? 0 : ancho + espacio, casa = comoCasa(s)
     for (let i = 0; i < n; i++) {
       const x = i * paso
       rect('body', x, top, ancho, HT)
-      const cajAlto = Math.min(FRENTE, (HT * 0.6) / Math.max(1, cajones))
+      const cajAlto = casa ? casa.cajones / cajones : Math.min(FRENTE, (HT * 0.6) / Math.max(1, cajones))
       const libre = HT - cajones * cajAlto
       if (cajones) drawers(x, top + libre, ancho, cajAlto, cajones)
       for (let k = 1; k <= entrepanos; k++) line('shelf', x + 1, top + (libre * k) / (entrepanos + 1), x + ancho - 1, top + (libre * k) / (entrepanos + 1))
@@ -120,13 +120,17 @@ export function sketch(s: CutSpec): Sketch {
     if (lados >= 1) rect('zoclo', 0, 0, 1.6, H)
     if (lados >= 2) rect('zoclo', L - 1.6, 0, 1.6, H)
     notes.push(lados === 0 ? 'empotrado' : lados === 1 ? '1 costado exterior' : '2 costados exteriores')
-    notes.push(n === 1 ? '1 torre de 60' : `${n} torres de 60`)
+    notes.push(n === 1 ? `1 torre de ${r1(ancho)}` : `${n} torres de ${r1(ancho)}`)
     if (tubos) notes.push(tubos === 1 ? '1 tubo' : `${tubos} tubos`)
     if (puertas) {
       const corrediza = s.puertaTipo === 'corrediza'
       const k = corrediza ? Math.max(2, puertas) : puertas
       const dw = L / k
-      for (let i = 0; i < k; i++) rect('ghost', i * dw, 0, dw, H)
+      if (casa) {
+        // Las de las torres llegan hasta donde empiezan sus cajones.
+        for (let i = 0; i < n; i++) rect('ghost', i * paso, 0, ancho, H - casa.cajones)
+        casa.tramos.forEach((q, i) => { for (let j = 0; j < q; j++) rect('ghost', i * paso + ancho + j * casa.anchos[i], 0, casa.anchos[i], H) })
+      } else for (let i = 0; i < k; i++) rect('ghost', i * dw, 0, dw, H)
       notes.push(`${k} ${k === 1 ? 'puerta' : 'puertas'} ${corrediza ? 'corredizas' : 'abatibles'} (punteadas)`)
     }
   } else {

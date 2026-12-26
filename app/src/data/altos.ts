@@ -9,6 +9,9 @@ export const HOJA_ALTO = 2440, HOJA_FRENTE = 1220
 export const MALETERO_MM = 500
 /** Lo menos que puede medir el fijo: más angosto no se puede atornillar. Y la luz entre la puerta y el fijo. */
 const FIJO_MIN = 50, LUZ = 3
+export const LUZ_FIJO = LUZ
+/** Una puerta que comparte la línea del fijo no puede quedar más corta que esto: mejor llega hasta arriba. */
+export const PUERTA_CORTA = 250
 /** Una punta más corta que esto no se une bien: se le quita a la otra parte. */
 const PUNTA_MIN = 150
 

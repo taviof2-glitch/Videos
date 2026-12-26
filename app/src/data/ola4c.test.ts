@@ -93,16 +93,16 @@ describe('«abierto» en el clóset', () => {
   it('una parte abierta no le quita las puertas', () => {
     for (const d of [['con puertas', 'nicho abierto en medio'], ['un módulo abierto para tele'], ['con espacio abierto para maletas'], ['con puertas y nicho abierto'], ['nicho sin puertas en medio'], ['una repisa abierta']]) {
       const { med, precio } = pide(d)
-      expect([med.puertas, precio], d.join(' / ')).toEqual([4, 15000])
+      expect([med.puertas, precio], d.join(' / ')).toEqual([5, 15000])
     }
-    expect(pide([], [dato('puertas', 0, 'pieza', 'nicho abierto en medio')]).med.puertas).toBe(4)
+    expect(pide([], [dato('puertas', 0, 'pieza', 'nicho abierto en medio')]).med.puertas).toBe(5)
   })
   it('el clóset abierto sí, y ofrece «Con puertas»', () => {
     for (const d of ['abierto', 'clóset abierto', 'lo quiero abierto', 'closet abierto con un nicho para tele']) {
       const { med, botones, form } = pide([d])
       expect(med.puertas, d).toBe(0)
       expect(botones.map((b) => b.texto), d).toEqual(['Con puertas'])
-      expect(contestar({ modo: 'puesto', origen: 'asistente', lugares: ['*'], antes: {}, preguntas: pide([d]).r.preguntas }, 0, botones[0].cambios, {}, form, false, biz)!.form!.med!.puertas).toBe(4)
+      expect(contestar({ modo: 'puesto', origen: 'asistente', lugares: ['*'], antes: {}, preguntas: pide([d]).r.preguntas }, 0, botones[0].cambios, {}, form, false, biz)!.form!.med!.puertas).toBe(5)
     }
     expect(pide(['sin puertas']).med.puertas).toBe(0)
     expect(pide(['sin puertas']).botones).toEqual([])
@@ -125,7 +125,7 @@ it('el buscador entiende «corredizo», «sin cajones» y ofrece aunque sobre un
   const f = async (t: string) => { const hits = await mueblesQueCotizar(biz, t); expect(hits.length, t).toBeGreaterThan(0); const it = hits[0].entrada!.items[0]; return { hits, form: it.kind === 'form' ? it.form : undefined! } }
   for (const t of ['closet corredizo', 'closet corredizo de 2.40', 'clóset corrediza']) expect((await f(t)).form.base?.key, t).toBe('closet_corredizo')
   expect((await f('closet de 2.40 sin cajones')).form.med).toMatchObject({ largo: 240, cajones: 0, puertas: 4 })
-  expect((await f('closet de 2.40 con puertas y nicho abierto')).form.med).toMatchObject({ largo: 240, puertas: 4 })
+  expect((await f('closet de 2.40 con puertas y nicho abierto')).form.med).toMatchObject({ largo: 240, puertas: 5 })
   expect(await mueblesQueCotizar(biz, 'juan perez closet')).toEqual([])
 })
 
@@ -187,7 +187,7 @@ describe('las preguntas de la tira', () => {
     // «Agregar a la anterior»: el de pantalla pasa a la lista con el mismo id, y su pregunta lo cambia a él.
     const junta = juntarConAnterior({ customer: 'Ana', lines: [] }, [...lineas(draft), linea], biz), t = mudarPantalla(tira, 'nuevo')
     expect(lineas(junta).map((l) => l.id)).toEqual([lineas(draft)[0].id, 'nuevo'])
-    expect(contestar(t, 0, quita(t, 0), junta, undefined, false, biz)!.lines!.map((l) => l.form.med!.puertas)).toEqual([4, 0])
+    expect(contestar(t, 0, quita(t, 0), junta, undefined, false, biz)!.lines!.map((l) => l.form.med!.puertas)).toEqual([5, 0])
   })
 })
 

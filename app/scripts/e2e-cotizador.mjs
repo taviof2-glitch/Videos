@@ -987,6 +987,16 @@ await run('27-empotrado', async (h) => {
   await p.getByLabel(/^Clóset empotrado/).uncheck(); await p.waitForTimeout(700); rec('27 se quita y regresa la caja', (await L()).includes('Lateral'), (await L()).join()); await p.getByLabel(/^Clóset empotrado/).check(); await p.waitForTimeout(700)
   await a.toca('Clóset', 'Puertas corredizas'); await h.shot('27-corr-donde'); await p.locator('.pz-hoja .pz-cuerpo > button').first().tap(); await p.waitForTimeout(900); await a.listo(); await h.shot('27-corredizas'); rec('27 con corredizas', (await L()).includes('Hoja corrediza'), (await L()).join())
 }, TACTIL)
+await run('30-closet-casa', async (h) => {
+  const { p } = h, a = await armar(h), L = () => p.evaluate(async () => { const b = await import('/src/data/bases.ts'), s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('houselite-diseno-')))).state, l = b.acomodoDe(s), q = (k) => l.boxes.filter((x) => x.ref?.part === k); return { p: q('puerta').map((x) => Math.round(x.y + x.h)), f: q('fijo').length, c: l.cajones, t: q('tubo').length, ancho: Math.round(q('cajon')[0]?.w) } })
+  const bien = (x) => x.p.length === 3 && new Set(x.p).size === 1 && x.f === 1 && x.c === 3 && x.t === 2 && x.ancho > 480 && x.ancho < 502
+  await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500); await h.shot('30-de-entrada')
+  await p.locator('.mod-card').first().tap(); await p.waitForTimeout(1200); const x = await L(); rec('30 el diseñador empieza con el clóset de la casa', bien(x), JSON.stringify(x)); await h.shot('30-modelo')
+  const w = p.getByRole('textbox', { name: /^Ancho del mueble/ }).first(); await w.fill('180'); await w.press('Enter'); await p.waitForTimeout(800); const y = await L(); rec('30 más ancho: la cajonera sigue de 50 y el fijo corrido', bien(y), JSON.stringify(y)); await h.shot('30-ancho')
+  await abiertas(h); await h.shot('30-abierto'); void a
+  await h.go('/cotizador'); await elige(h, 'closet'); await p.waitForTimeout(700); await h.shot('30-medidas'); const lg = p.getByRole('textbox', { name: /^Largo/ }).first(); await lg.fill('240'); await lg.press('Tab'); await p.waitForTimeout(500); const md = await h.form(); rec('30 por medidas, más largo agrega puertas y sigue el modelo', md.med?.largo === 240 && md.med.puertas === 5, JSON.stringify(md.med)); await h.shot('30-largo'); await p.locator('.cot-dibujo, .sketch, svg.sketch').first().scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined); await h.shot('30-dibujo')
+  const crea = p.getByRole('button', { name: /Crear su 3D/ }).filter({ visible: true }).first(); await crea.scrollIntoViewIfNeeded(); await crea.click(); await p.waitForTimeout(900); await h.shot('30-crear')
+}, TACTIL)
 await run('28-closet-precio', async (h) => {
   const { p } = h, card = p.locator('.closet-precio').filter({ visible: true }).first(), txt = async () => (await card.innerText()).replace(/\s+/g, ' ')
   await h.photo(foto('closet', { ancho: 2400, alto: 2700 })); await p.waitForTimeout(600)
