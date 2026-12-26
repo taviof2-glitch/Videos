@@ -1,4 +1,5 @@
 import SobrantesAviso from './ui/SobrantesAviso'
+import FotoOrigen from './ui/FotoOrigen'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Suspense, useEffect, type ReactNode } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
@@ -203,6 +204,7 @@ export default function App() {
       </Route>
     </Routes></Suspense></ErrorBoundary>
     <SobrantesAviso />
+    <FotoOrigen />
     </ActorContext.Provider>
   )
 }
