@@ -7,10 +7,10 @@ import { allowed } from './_auth.js'
 import { SYSTEM_V2 } from './_promptV2.js'
 import { NAMES_V2, PUEDE, toolsV2, type Puede } from './_toolsV2.js'
 
-const MODELO = 'claude-haiku-5-5'
+const MODELO = 'claude-sonnet-5-6'
 const MAX_TOKENS = 8000
-/** Esfuerzo y cuánto se espera cada intento. Pensando tarda más: repetirlo a los 25 s sería empezar de nuevo. */
-const NIVEL = { normal: { effort: 'medium', ms: 25_000 }, pensar: { effort: 'high', ms: 45_000 } } as const
+/** Esfuerzo y cuánto se espera cada intento. Siempre piensa antes de contestar: cortarlo pronto y repetirlo sería empezar de nuevo. */
+const NIVEL = { normal: { effort: 'medium', ms: 40_000 }, pensar: { effort: 'high', ms: 45_000 } } as const
 /** Todo, con sesión y reintento, antes de los 60 s en que Vercel apaga la función. */
 const TOPE_MS = 54_000
 const MAX = { mensajes: 80, hilo: 200_000, claves: 20_000, resumen: 40_000 }

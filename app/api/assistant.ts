@@ -133,10 +133,10 @@ export async function answer(history: { role: 'user' | 'assistant'; content: str
 
   const client = new Anthropic({ timeout: INTENTO_MS, maxRetries: 1 })
   try {
-    // Preguntas del día a día: Claude Haiku 5.5, el más rápido y barato, con poco esfuerzo para contestar al momento.
+    // Preguntas del día a día: Claude Sonnet 5.6, con poco esfuerzo para contestar pronto. Siempre piensa, y eso cuenta en `max_tokens`.
     const response = await client.messages.create({
-      model: 'claude-haiku-5-5',
-      max_tokens: 4000,
+      model: 'claude-sonnet-5-6',
+      max_tokens: 8000,
       output_config: { effort: 'low' },
       // Caché: herramientas + instrucciones (iguales siempre) con su propio punto; el resumen del negocio con el suyo;
       // y la última pregunta el suyo, para lo que va creciendo de la conversación. Las lecturas de caché cuestan ~10 %.
@@ -149,8 +149,8 @@ export async function answer(history: { role: 'user' | 'assistant'; content: str
     console.log(JSON.stringify({ asistente: 'uso', leidos_de_cache: u.cache_read_input_tokens ?? 0, escritos_en_cache: u.cache_creation_input_tokens ?? 0, sin_cache: u.input_tokens, salida: u.output_tokens }))
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No puedo ayudar con esa petición. Prueba a preguntarlo de otra forma.' }, 200)
     const text = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n').trim()
-    // Cortada a la mitad: lo que traiga la acción puede venir incompleto (un monto, un renglón), así que no se usa.
-    if (response.stop_reason === 'max_tokens' || response.stop_reason === 'model_context_window_exceeded') {
+    // Cortada a la mitad, o no pudo llenar bien los datos: lo que traiga la acción puede venir incompleto (un monto, un renglón), así que no se usa.
+    if (response.stop_reason === 'max_tokens' || response.stop_reason === 'model_context_window_exceeded' || (response.stop_reason as string) === 'schema_enforcement_failed') {
       if (!text || response.content.some((b) => b.type === 'tool_use')) return json({ text: 'La respuesta salió cortada. No preparé nada: pídemelo otra vez, más corto o por partes.', truncated: true })
       return json({ text: context ? `${text}\n\n(La respuesta salió cortada. Pídeme que siga.)` : text, truncated: true })
     }

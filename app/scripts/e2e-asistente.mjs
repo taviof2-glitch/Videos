@@ -370,7 +370,7 @@ async function platicas(tema) {
     localStorage.setItem(`houselite-asistente-${b.id}`, JSON.stringify({ at: Date.now(), m: [{ role: 'user', content: 'plática de antes' }, { role: 'assistant', content: 'Contesté antes de actualizar.' }] }))
   })
   await go('/asistente')
-  rec(`${t} la plática de antes se sigue viendo`, await p.getByText('Contesté antes de actualizar.').isVisible())
+  rec(`${t} la plática de antes se sigue viendo`, await p.getByText('Contesté antes de actualizar.').waitFor({ timeout: 8000 }).then(() => true, () => false))
   await boton('Sin voz').click()
 
   // 1. Tres encargos en una pregunta, con una consulta en medio.
@@ -1091,9 +1091,9 @@ if (!solo || solo === 'notas') for (const [tema, w, h] of [['claro', 360, 780], 
 if (solo === 'notas') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
 if (!solo || solo === 'si') for (const [tema, w, h] of [['claro', 360, 640], ['oscuro', 390, 844]]) await conSi(tema, w, h).catch((e) => rec(`sí ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 if (solo === 'si') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
-if (solo !== 'v2') for (const [tema, w, h] of [['claro', 390, 844], ['oscuro', 360, 640]]) await cambioDeServidor(tema, w, h).catch((e) => rec(`cambio ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
+if (!solo || solo === 'cambio') for (const [tema, w, h] of [['claro', 390, 844], ['oscuro', 360, 640]]) await cambioDeServidor(tema, w, h).catch((e) => rec(`cambio ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 if (solo === 'cambio') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
-for (const tema of ['claro', 'oscuro']) await platicas(tema).catch((e) => rec(`v2 ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
+if (!solo || solo === 'v2') for (const tema of ['claro', 'oscuro']) await platicas(tema).catch((e) => rec(`v2 ${tema}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 if (solo === 'v2') { await browser.close(); console.log(bad ? `${bad} fallas` : 'Todo bien'); process.exit(bad ? 1 : 0) }
 for (const [w, h] of [[360, 640], [390, 844]]) await avisos(w, h).catch((e) => rec(`${w}x${h}`, false, String(e.message).split('\n').slice(0, 4).join(' ')))
 for (const tema of ['claro', 'oscuro']) await recorrido(tema).catch((e) => rec(tema, false, String(e.message).split('\n').slice(0, 4).join(' ')))

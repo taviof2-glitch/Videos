@@ -69,6 +69,12 @@ describe('las apps sin actualizar', () => {
     // El asistente de antes está congelado: si esto cambia sin querer, algo del nuevo se le coló.
     expect(createHash('sha256').update(pedidos[0].system[0].text!).digest('hex').slice(0, 12)).toBe('c393b56911ed')
   })
+  it('si no pudo llenar bien los datos, no propone nada', async () => {
+    claude = dice('schema_enforcement_failed', [usa('tu_1', 'proponer_gasto', { concepto: 'Gas' })])
+    const { body } = await manda({ messages: [{ role: 'user', content: 'gasolina 500' }], context: 'Resumen' })
+    expect(pedidos[0].model).toBe('claude-sonnet-5-6')
+    expect(body).toMatchObject({ truncated: true }); expect(body).not.toHaveProperty('action')
+  })
   it('una petición que no se entiende sigue dando el mismo error, y primero revisa la sesión', async () => {
     const mal = (h: HeadersInit) => POST(new Request('https://x.test/', { method: 'POST', headers: h, body: '{' })).then(async (r) => [r.status, ((await r.json()) as { error: string }).error])
     expect(await mal({ authorization: 'Bearer t' })).toEqual([400, 'peticion'])
@@ -84,7 +90,7 @@ describe('lo que se le manda a Claude', () => {
   it('modelo, esfuerzo y tope; sin forzar herramienta ni modo estricto', async () => {
     await pide()
     await pide({ nivel: 'pensar' })
-    expect(pedidos[0]).toMatchObject({ max_tokens: 8000, output_config: { effort: 'medium' } })
+    expect(pedidos[0]).toMatchObject({ model: 'claude-sonnet-5-6', max_tokens: 8000, output_config: { effort: 'medium' } })
     expect(pedidos[1].output_config).toEqual({ effort: 'high' })
     expect(pedidos[0].tool_choice).toBeUndefined()
     expect(pedidos[0].tools.some((t) => 'strict' in t)).toBe(false)
@@ -136,7 +142,7 @@ describe('lo que contesta', () => {
   })
   it.each([
     ['max_tokens', [texto('Listo'), usa('tu_1')], 'cortado'], ['model_context_window_exceeded', [texto('Lis')], 'cortado'], ['refusal', [], 'rechazo'],
-    ['end_turn', [piensa], 'cortado'], ['end_turn', [], 'cortado'], ['tool_use', [usa('tu_1', 'borrar_todo')], 'cortado'], ['algo_nuevo', [texto('x')], 'cortado'],
+    ['schema_enforcement_failed', [usa('tu_1')], 'cortado'], ['end_turn', [piensa], 'cortado'], ['end_turn', [], 'cortado'], ['tool_use', [usa('tu_1', 'borrar_todo')], 'cortado'], ['algo_nuevo', [texto('x')], 'cortado'],
   ])('%s no trae turno: no se corre nada (%#)', async (stop, content, estado) => {
     claude = dice(stop, content)
     const { body } = await pide()
@@ -233,9 +239,9 @@ describe('sesión, fallas y registros', () => {
     claude = (signal) => new Promise((_, no) => signal?.addEventListener('abort', () => no(new DOMException('Aborted', 'AbortError'))))
     let r: Awaited<ReturnType<typeof pide>> | undefined
     void pide({ nivel }).then((x) => (r = x))
-    await vi.advanceTimersByTimeAsync(24_000)
+    await vi.advanceTimersByTimeAsync(39_000)
     expect(pedidos).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(32_000)
+    await vi.advanceTimersByTimeAsync(17_000)
     expect(r).toMatchObject({ status: 504, body: { error: 'tardo' } })
     expect(pedidos).toHaveLength(intentos)
   })

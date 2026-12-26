@@ -196,13 +196,13 @@ describe('cuando algo se corta', () => {
     expect(pedidos).toHaveLength(0)
   })
 
-  it('a los 45 segundos se rinde aunque el servidor no conteste', async () => {
+  it('a los 90 segundos se rinde aunque el servidor no conteste', async () => {
     vi.useFakeTimers()
     guion = [{ estado: 'sigue', content: [usar('1', 'listar')] }]
     let n = 0
     const c = corre({ pide: (p, s) => (n++ ? new Promise(() => undefined) : pideV2(p, s)) })
     const r = correrTurno(pide(), c, nunca())
-    await vi.advanceTimersByTimeAsync(44_900)
+    await vi.advanceTimersByTimeAsync(89_900)
     let ya = false
     void r.then(() => { ya = true })
     await vi.advanceTimersByTimeAsync(50)
@@ -215,13 +215,13 @@ describe('cuando algo se corta', () => {
     vi.useFakeTimers()
     guion = [{ estado: 'sigue', content: [usar('1', 'cortes')] }]
     const r = correrTurno(pide(), corre({ usa: () => new Promise(() => undefined) }), nunca())
-    await vi.advanceTimersByTimeAsync(45_001)
+    await vi.advanceTimersByTimeAsync(90_001)
     expect((await r).estado).toBe('tardo')
   })
 
   it('si el teléfono se durmió y ya pasó el tiempo, no pone tarjetas tarde', async () => {
     let t = 0
-    guion = [() => { t = 60_000; return { estado: 'sigue', content: [usar('1', 'proponer_venta')] } }]
+    guion = [() => { t = 91_000; return { estado: 'sigue', content: [usar('1', 'proponer_venta')] } }]
     const usa = vi.fn(async () => ({ content: 'ok' }))
     expect((await correrTurno(pide(), corre({ usa, ahora: () => t }), nunca())).estado).toBe('tardo')
     expect(usa).not.toHaveBeenCalled()

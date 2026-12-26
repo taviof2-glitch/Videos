@@ -28,7 +28,8 @@ export interface Vuelta {
 }
 
 const MAX_LLAMADAS = 6
-const TOPE_MS = 45_000
+/** Una pregunta puede llevar varias vueltas, y cada una piensa antes de contestar. */
+const TOPE_MS = 90_000
 const MAX_HILO = 60_000
 /** El servidor acepta 80 mensajes, y una pregunta puede agregar 12. */
 const MAX_MENSAJES = 80 - 2 * MAX_LLAMADAS
