@@ -118,7 +118,7 @@ function PorEstilo({ c, cerrar }: { c: Cot; cerrar: () => void }) {
     <Library business={business} cfg={cfg} types={types} mats={mats} over={over} km={km} money={money}
       onOpenBase={(st) => {
         cerrar()
-        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(st, 4), business, km), label: baseTitle(st) }], entendi: templateOf(st.key).name })
+        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(st, 5), business, km), label: baseTitle(st) }], entendi: templateOf(st.key).name })
         requestAnimationFrame(() => setTimeout(() => document.getElementById('cot-taller')?.scrollIntoView({ block: 'start' }), 150))
       }}
       onQuote={(states, more) => {
@@ -126,7 +126,7 @@ function PorEstilo({ c, cerrar }: { c: Cot; cerrar: () => void }) {
         cerrar()
         // El primer módulo queda como el mueble principal, con los km del formulario: el flete se cobra una vez.
         const [first, ...rest] = states
-        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(first, 4), business, km), label: baseTitle(first) }], ...(rest.length && { lines: more.slice(1) }), entendi: rest.length ? `Tu proyecto de ${states.length} módulos` : templateOf(first.key).name })
+        c.cargarAqui({ accion: 'auto', origen: 'biblioteca', items: [{ kind: 'form', form: formDeBase(sellarBase(first, 5), business, km), label: baseTitle(first) }], ...(rest.length && { lines: more.slice(1) }), entendi: rest.length ? `Tu proyecto de ${states.length} módulos` : templateOf(first.key).name })
       }} />
   )
 }

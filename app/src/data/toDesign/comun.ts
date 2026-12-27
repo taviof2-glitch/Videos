@@ -18,8 +18,11 @@ export function reparte(n: number, sec: number): number[] {
   for (let i = 0; i < n; i++) out[orden[i % sec]]++
   return out
 }
+/** Mientras se arma un mueble con los frentes por dentro, su espacio mide el frente más 3 mm arriba y abajo. */
+let porDentro = false
+export function armando<T>(dentro: boolean, f: () => T): T { const antes = porDentro; porDentro = dentro; try { return f() } finally { porDentro = antes } }
 /** Alto del espacio (por dentro) para que un frente mida `h`. Abajo del todo tapa la base entera; en medio, media repisa por lado. */
-export const paraFrente = (h: number, e: number, hastaAbajo: boolean, hastaArriba = false) => h - ((hastaAbajo ? e : e / 2) - 1.5) - (hastaArriba ? -2.5 : e / 2 - 1.5)
+export const paraFrente = (h: number, e: number, hastaAbajo: boolean, hastaArriba = false) => porDentro ? h + 6 : h - ((hastaAbajo ? e : e / 2) - 1.5) - (hastaArriba ? -2.5 : e / 2 - 1.5)
 export const paraCajones = (n: number, th: number, e: number, hastaAbajo: boolean, hastaArriba = false) => paraFrente(n * th + 3 * (n - 1), e, hastaAbajo, hastaArriba)
 export const TAPA: Cubierta = { mat: 'tablero', esp: 15, vuelo: { f: 20, i: 0, d: 0 } }
 

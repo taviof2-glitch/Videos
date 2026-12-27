@@ -203,7 +203,7 @@ export function repartir(clave: string, values: Record<string, number>, totales:
     if (pue !== undefined) out.puertas = pue
     if (caj !== undefined) {
       const largo = values.largo ?? CLOSET_CASA.largo
-      const def = closetLayout({ largo, divisiones: Math.max(1, values.torres ?? CLOSET_CASA.divisiones + 1) - 1, tv: 4 }).n
+      const def = closetLayout({ largo, divisiones: Math.max(1, values.torres ?? CLOSET_CASA.divisiones + 1) - 1, tv: 5 }).n
       const caben = Math.max(1, Math.floor(largo / 60 + 1e-9))
       const n = caj === 0 ? def : (cerca(def, largo > 120 ? 2 : 1, Math.min(caben, Math.max(def, 4))).find((x) => caj % x === 0) ?? def)
       out.cajones = Math.ceil(caj / n)
@@ -758,7 +758,7 @@ function closetPorDecir(m: FichaMueble, clave: string, datos: Dicho[], mueble: n
   const cuantas = p.puestos.includes('puertas'), tipo = clave === 'closet_corredizo' || p.puestos.some((k) => k.startsWith('corrediza'))
   const todo = closetCompleto({ ...v, puertas: 1 }, quoterSettings(business).cfg), med = p.form.med
   // Por medidas, las que lo dejan como el clóset de la casa: valen lo mismo por metro.
-  if (med && med.cajones > 0 && todo.cajones) todo.puertas = puertasCasa({ ...med, tv: 4 }) ?? todo.puertas
+  if (med && med.cajones > 0 && todo.cajones) todo.puertas = puertasCasa({ ...med, tv: 5 }) ?? todo.puertas
   // Los cajones van parejos por torre: los del metro o, si no salen, los más cercanos hacia abajo.
   const largo = v.ancho / 10
   let cajones = todo.cajones
@@ -821,7 +821,7 @@ function enFoto(m: FichaMueble, p: Puesto, datos: FichaDato[], mueble: number, c
     if (!(cfg.closetMl > 0) || f.mat) return undefined
     const c = closetDeMedidas(f.med), t = templateOf('closet')
     mide = { ancho: c.ancho, alto: c.alto, fondo: c.fondo }; normal = c
-    b = { ...initialBase(cfg), key: p.clave, values: mide, opts: { ...defaultOpts(cfg, t), suave: f.suave, iguales: Math.min(MAX_IGUALES, Math.max(1, Math.round(f.q))), tv: 4, ...(c.sinFondo && { fondo: 'ninguno' as const }) } }
+    b = { ...initialBase(cfg), key: p.clave, values: mide, opts: { ...defaultOpts(cfg, t), suave: f.suave, iguales: Math.min(MAX_IGUALES, Math.max(1, Math.round(f.q))), tv: 5, ...(c.sinFondo && { fondo: 'ninguno' as const }) } }
   }
   if (!b || !esCaja(b)) return undefined
   // Los conteos van como se dijeron, no como cupieron en la plantilla.

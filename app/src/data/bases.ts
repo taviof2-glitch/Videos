@@ -30,6 +30,8 @@ export type BPiece = {
   mdf?: boolean
   /** Lleva ranura para el fondo del cajón (4 × 8 mm a 18 mm del borde). */
   ranura?: boolean
+  /** Puerta por dentro, al ras de las tablas: su bisagra es la interior. */
+  dentro?: true
   /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */
   fiel?: true
   /** Su tablero. Piezas de tableros distintos nunca van en la misma hoja. Falta en lo guardado de antes. */
@@ -90,10 +92,12 @@ export type BaseOpts = {
   gola?: boolean
   /** Frentes shaker: puertas y tapas con marco de MDF pegado y pintadas. */
   frente?: 'liso' | 'shaker'
+  /** Puertas y cajones por fuera, tapando el canto. Sin esto, lo nuevo (`tv: 5`) va por dentro, al ras. */
+  frentes?: 'fuera'
   /** Corredera oculta (debajo del cajón) en vez de la telescópica. */
   corredera?: 'tele' | 'oculta'
   /** 2 = arma las piezas corregidas (ver carpentry.ts); 3 = además cobra por metro el clóset y la cocina (precioMetro.ts). Sin esto, el despiece de siempre. No lo pone `defaultOpts`. */
-  tv?: 2 | 3 | 4
+  tv?: 2 | 3 | 4 | 5
   /** Clóset con paredes que da más trabajo: se cobra al precio por metro más alto. */
   dificil?: true
   /** Clóset: por metro o por material, si él lo escogió. Sin esto, lo normal de ese mueble (`cobroDe`). */
@@ -168,7 +172,8 @@ export type Template = {
 
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
-import { DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
+import { porReglas, toDesign } from './toDesign'
+import { CAJON, DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
 import { stableKey } from './stableKey'
 import { readNumber } from './number'
@@ -1345,7 +1350,7 @@ export const TEMPLATES: Template[] = [
       f('ancho', 'Ancho', 1200, 700, 1800), f('alto', 'Alto total (con patas)', 1450, 900, 2000), f('fondo', 'Fondo', 450, 350, 600),
       f('colIzq', 'Ancho de la columna de cajones', 550, 350, 900), { ...f('cajones', 'Cajones', 3, 0, 6), count: true }, f('altoCajon', 'Alto de cada cajón', 230, 120, 350),
       { k: 'tubo', label: 'Tubo para colgar', def: 1, choices: [[1, 'Sí'], [0, 'No']] }, { ...f('repisasDer', 'Repisas del lado del tubo', 1, 0, 4), count: true }, { ...f('puertasDer', 'Puertas del lado del tubo (0 = abierto)', 0, 0, 2), count: true },
-      { k: 'tapa', label: 'Tapa de arriba que sobresale', def: 1, choices: [[1, 'Sí'], [0, 'No']] },
+      { k: 'tapa', label: 'Tapa de arriba', def: 2, choices: [[2, 'Igual que la de abajo, a todo lo ancho'], [1, 'Sobresale 1 cm por lado'], [0, 'No lleva']] },
     ],
     tips: ['Lo de arriba de los cajones queda como nicho abierto para canastas.', 'El tubo va a 5 cm del techo; la repisa del lado del tubo se pone a unos 35 cm del piso del mueble.', 'Las patas de madera se cobran en «Apoyo»; cámbialo a lo normal si va al piso.'],
     presets: [{ name: 'Como la foto: 120 × 145 × 45, 3 cajones', v: { ancho: 1200, alto: 1450, fondo: 450, cajones: 3, tubo: 1, repisasDer: 1, puertasDer: 0 } }, { name: 'Con puertas del lado del tubo', v: { puertasDer: 2 } }, { name: '4 cajones sin nicho', v: { cajones: 4, altoCajon: 280 } }],
@@ -1354,12 +1359,14 @@ export const TEMPLATES: Template[] = [
       const e = o.esp
       const { ancho: W, alto: H, fondo: D } = v
       const patas = (o.apoyo ?? 'normal') === 'madera' ? o.patas ?? PATA_NORMAL : 0
-      const tapa = v.tapa === 1
+      // 2 = arriba y abajo iguales, a todo lo ancho, y los costados entre las dos. Lo guardado trae 1 y sale como siempre.
+      // La tapa al ras es de lo nuevo: en lo ya cotizado sobresale como siempre.
+      const ras = v.tapa === 2 && porReglas(o), tapa = v.tapa > 0
       const Hc = H - patas - (tapa ? e : 0)
       const Wi = W - 2 * e
       const Lc = Math.min(v.colIzq - e, Wi - 300), Rc = Wi - Lc - e
-      const out: BPiece[] = [{ n: 'Lateral', l: Hc, a: D, q: 2, e: 'D---' }, { n: 'Base', l: Wi, a: D, q: 1, e: 'D---' }, { n: 'División', l: Hc - 2 * e, a: D - 22, q: 1, e: 'D---' }]
-      out.push(tapa ? { n: 'Tapa de arriba', l: W + 20, a: D + 10, q: 1, e: 'GGGG' } : { n: 'Techo', l: Wi, a: D, q: 1, e: 'D---' })
+      const out: BPiece[] = [{ n: 'Lateral', l: ras ? Hc - e : Hc, a: D, q: 2, e: 'D---' }, { n: 'Base', l: ras ? W : Wi, a: D, q: 1, e: ras ? 'D-DD' : 'D---' }, { n: 'División', l: Hc - (ras ? 1 : 2) * e, a: D - 22, q: 1, e: 'D---' }]
+      out.push(tapa ? { n: 'Tapa de arriba', l: ras ? W : W + 20, a: D + 10, q: 1, e: 'GGGG' } : { n: 'Techo', l: Wi, a: D, q: 1, e: 'D---' })
       const hw = noHw()
       const notes: string[] = []
       const nc = int(v.cajones)
@@ -2635,7 +2642,7 @@ function scaleHw(h: Hardware, n: number): Hardware {
 function mergePieces(list: BPiece[]): BPiece[] {
   const out: BPiece[] = []
   for (const p of list) {
-    const same = out.find((x) => x.n === p.n && x.l === p.l && x.a === p.a && x.e === p.e && !!x.mdf === !!p.mdf && !!x.ranura === !!p.ranura)
+    const same = out.find((x) => x.n === p.n && x.l === p.l && x.a === p.a && x.e === p.e && !!x.mdf === !!p.mdf && !!x.ranura === !!p.ranura && !!x.dentro === !!p.dentro)
     if (same) same.q += p.q
     else out.push({ ...p })
   }
@@ -2875,7 +2882,7 @@ function styleBuilt(b: Built, key: string, W: number, o: BaseOpts, cfg: StyleCfg
   }
   if (oculta && o.tv) {
     // Regla de la corredera oculta: la caja mide su hueco menos 12 y el lateral, el largo de la corredera menos 10.
-    const mas = HOLGURA_CAJA.normal - HOLGURA_CAJA.oculta
+    const mas = (porReglas(o) ? CAJON.menosClaro : HOLGURA_CAJA.normal) - HOLGURA_CAJA.oculta
     const lateral = (l: number) => Math.min(l, slideOf(l) - 10)
     for (const p of pieces) {
       if (p.n.startsWith('Frente y contrafrente de cajón')) p.l += mas
@@ -2933,13 +2940,22 @@ export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
   return { key: t.key, values: defaultValues(t), opts: defaultOpts(cfg, t) }
 }
 
+/** El mueble del catálogo con las reglas de hoy: sale de su mismo 3D, así las piezas y el dibujo son los mismos. Nada si no se puede pasar: se arma como siempre y se dice. */
+function conReglasHoy(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg, v: Record<string, number>, o: BaseOpts): Built | undefined {
+  const d = toDesign(s, cfg)
+  if ('no' in d) { const b = templateOf(s.key).build(v, o); return b.puertas + b.cajones ? { ...b, notes: [...b.notes, NOTA_POR_FUERA] } : b }
+  return designBuild(d.base.design!, { ...v, ...d.base.values }, { ...o, patas: d.base.opts.patas })
+}
+/** Lo que se dice cuando un mueble todavía no se arma con las reglas de hoy. */
+export const NOTA_POR_FUERA = 'Ojo: este mueble todavía sale como antes, con sus puertas y cajones por fuera. Revisa las medidas antes de cortar.'
+
 /** Arma el mueble: piezas (ya multiplicadas por «cuántos iguales»), herrajes y conteos. */
 export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg): Built {
   const t = templateOf(s.key)
   const v = { ...clampCounts(t, { ...defaultValues(t), ...s.values }), __holg: cfg.holgCajon, ...(cfg.corrAlto != null && { __corrAlto: cfg.corrAlto }), ...(cfg.corrAncho != null && { __corrAncho: cfg.corrAncho }), ...(cfg.corrRiel != null && { __corrRiel: cfg.corrRiel }) }
   // `patas` solo cuenta con patas de madera y en los muebles que las llevan: en lo demás es como si no estuviera.
   const patas = patasDe(s), opts: BaseOpts = !patas && s.opts.patas !== undefined ? { ...s.opts, patas: undefined } : s.opts
-  const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, opts) : t.build(v, opts)
+  const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, opts) : porReglas(s.opts) ? conReglasHoy(s, cfg, v, opts) ?? t.build(v, opts) : t.build(v, opts)
   const n = Math.max(1, int(s.opts.iguales))
   const [fw, fh] = s.key === 'cocina' || s.key === DESIGN_KEY ? [0, 0] : t.dims(v)
   // La cocina completa ya trae el estilo en cada módulo.
@@ -3202,7 +3218,13 @@ function calcListed(s: BaseState, cfg: QuoterConfig): SinHojas {
     return { ...r, ...(r.precio != null && (tope || Math.abs(r.precio - p) < 0.005) && { precio: p, exacto: true }) }
   }
   const metro = (tv ?? 0) >= 3 ? porMetro(s, cfg) : undefined
-  if (metro != null) return { ...calcBaseRaw(s, cfg), precio: metro, porMetro: true }
+  if (metro != null) {
+    const r = calcBaseRaw(s, cfg)
+    if (!porReglas(s.opts) || s.key === DESIGN_KEY) return { ...r, precio: metro, porMetro: true }
+    // Las reglas de hoy solo cambian las piezas: el material y las horas de la cuenta son los de siempre.
+    const was = calcBaseRaw(sellarBase(s, 4), cfg)
+    return { ...r, material: was.material, parts: was.parts, hours: was.hours, m2: was.m2, precio: metro, porMetro: true }
+  }
   if (s.opts.cobro === 'material' && cobroDe(s) && !s.design?.origen?.lista) return calcBaseRaw(s, cfg)
   if (tv && !PRECIO_NUEVO.has(s.key)) {
     // Piezas corregidas con el dinero de siempre: el material, las horas, los m² y el precio salen del despiece de antes.
@@ -3363,14 +3385,15 @@ function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
     // Los bajos por medidas que ya se editan en 3D: el de siempre de ese largo vale su metro y este, en proporción a lo que cuesta. La cubierta,
     // el vidrio, la luz, otro tablero y lo que él agregó van aparte, a su costo con su ganancia.
     const d = s.design, cub = cubiertaMl(s) * cubPrice(cfg, d.cubierta?.mat as CubiertaTipo) * n, opts: BaseOpts = { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: 3 }
-    const solo = costoRaw({ ...s, opts, design: { ...soloMueble(d), ...(d.cubierta && { cubierta: d.cubierta }) } }, cfg), ref = costoRaw(bajoDeSiempre(s.values.ancho, opts, d.origen!.values.ancho), cfg)
+    const solo = costoRaw({ ...s, opts, design: { ...soloMueble(d), ...(d.cubierta && { cubierta: d.cubierta }) } }, cfg), ref = costoRaw(bajoDeSiempre(s.values.ancho, opts, d.origen!.values.ancho, d.frentes), cfg)
     const { sin, cuesta } = agregados(s, cfg)
     return ref > 0 ? (bajoPorMetro(cfg)! * s.values.ancho * n * (solo - cub)) / ref / 1000 + gana * (cub + Math.max(0, costoRaw(sin, cfg) - solo) + cuesta) : undefined
   }
   if (s.key !== 'cocina' || !(cfg.cocinaMl > 0)) return undefined
   const k = s.kitchen ?? DEFAULT_KITCHEN, metros = metrosCocina(k)
   const de = (kitchen: KitchenState, opts: BaseOpts) => {
-    const mods = modulesOf(kitchen), parte = (altos: boolean): BaseState => ({ ...s, kitchen: { ...kitchen, modules: mods.filter((m) => isUpper(m) === altos) }, opts: { ...opts, cubierta: false } })
+    // El dinero de la cocina sale siempre de las mismas cuentas, aunque sus piezas vayan con las reglas de hoy.
+    const mods = modulesOf(kitchen), tvD = Math.min(4, opts.tv ?? 4) as 3 | 4, parte = (altos: boolean): BaseState => ({ ...s, kitchen: { ...kitchen, tv: tvD, modules: mods.filter((m) => isUpper(m) === altos) }, opts: { ...opts, tv: tvD, cubierta: false } })
     const altos = calcBaseRaw(parte(true), cfg)
     return { bajos: costoRaw(parte(false), cfg), altos: mods.some(isUpper) ? (altos.precio ?? gana * (altos.material + altos.hours * costoHora(cfg))) : 0, cub: opts.cubierta ? gana * counterMeters(mods) * cubPrice(cfg, opts.cubiertaTipo) * n : 0 }
   }

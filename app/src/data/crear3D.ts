@@ -7,6 +7,7 @@ import { CUBIERTA_ESP } from './designEdit'
 import { calcQuote, DEFAULT_FORM, DESK_KEY, MEASURED_KIND, NIDO_KEY, opcionesQueCuentan, quoterSettings, receptionState, RECEPTION_KEY, SIMPLE_KEY, type QuoterForm } from './quoter'
 import { armaDiseno, toDesign } from './toDesign'
 import { closetPorMedidas, closetPorMetro, sencilloPorMedidas, type Creado3D } from './toDesign/closetsCotizados'
+import { armando } from './toDesign/comun'
 import { muebleMedido } from './toDesign/medidos'
 import { baseCamaMedida, escritorioMedido } from './toDesign/mesas'
 import { cmTexto } from './medida'
@@ -36,17 +37,17 @@ export const sinPiezas = (form: QuoterForm): boolean => !form.base && !form.serv
 const nuevo = (por: 'medidas' | 'metro') => `Se cotizó por ${por}, así que este 3D se armó nuevo con sus mismas medidas. Revisa dónde quedó cada cosa antes de cortar.`
 
 /** Lo ya guardado con el precio por metro de antes conserva sus reglas: abrir su 3D no le mueve el precio. */
-const tvDe3D = (form: QuoterForm): 3 | 4 => (form.tv === 3 ? 3 : 4)
+const tvDe3D = (form: QuoterForm): 3 | 4 | 5 => (form.tv === 3 || form.tv === 4 ? form.tv : 5)
 function arma(form: QuoterForm, cut: CutSpec | undefined, business: Business, prefs?: { grosor: number; girar: boolean }): Creado3D {
   const { cfg, types } = quoterSettings(business), suave = form.suave
   if (form.type === SIMPLE_KEY && form.simple) return sencilloPorMedidas(form.simple, cfg)
   if (form.type === 'closet') return form.med && cut ? closetPorMedidas(cut, cfg, { suave, tv: tvDe3D(form) }) : closetPorMetro(form.q, cfg, { suave, tv: tvDe3D(form), sinFondo: form.sinFondo, paredes: form.paredes })
   // La barra de recepción ya sale con sus piezas: se pasa tal cual.
-  if (form.type === RECEPTION_KEY && form.recep) { const d = toDesign(receptionState(form.recep, cfg, form.q, suave), cfg); return 'no' in d ? d : { base: d.base, avisos: d.perdidas } }
+  if (form.type === RECEPTION_KEY && form.recep) { const d = toDesign(receptionState(form.recep, cfg, form.q, suave, tvDe3D(form)), cfg); return 'no' in d ? d : { base: d.base, avisos: d.perdidas } }
   const suelto = form.type === DESK_KEY && form.desk ? { a: escritorioMedido(form.desk, cfg.esp), key: 'cot_escritorio', nombre: 'Escritorio' } : form.type === NIDO_KEY && form.nido ? { a: baseCamaMedida(form.nido, cfg.esp), key: 'cot_base_nido', nombre: 'Base de cama' } : undefined
   if (suelto) {
     if ('no' in suelto.a) return suelto.a
-    const base = armaDiseno(suelto.a, { key: suelto.key, nombre: suelto.nombre, values: {}, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave }, mide: suelto.a.mide! }), L = acomodoDe(base, cfg)
+    const base = armaDiseno(suelto.a, { key: suelto.key, nombre: suelto.nombre, values: {}, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave, tv: tvDe3D(form) }, mide: suelto.a.mide! }), L = acomodoDe(base, cfg)
     return L.ok && !L.faltas.length ? { base, avisos: [nuevo('medidas')] } : { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }
   }
   // Los demás por medidas (cocina, TV, librero, baño, barra): sus mismos módulos, puertas, cajones y repisas. Por metro solo se sabe el largo.
@@ -55,10 +56,10 @@ function arma(form: QuoterForm, cut: CutSpec | undefined, business: Business, pr
   if (!form.med && !(form.q >= 0.3)) return { no: 'Para armar su 3D dile primero cuántos metros mide (de 30 cm en adelante).' }
   const s: CutSpec = { ...(form.med ? cut ?? form.med : { ...DEFAULT_SPECS[kind], largo: Math.round(form.q * 1000) / 10 }), kind, tv: tvDe3D(form) }
   const cub = form.cub && (types[form.type]?.cub ?? (kind === 'bajo' ? 1 : 0)) > 0 ? { mat: 'post' as const, esp: CUBIERTA_ESP.post, vuelo: { f: 20, i: 0, d: 0 } } : undefined
-  const a = muebleMedido(s, esp, { cubierta: cub, sinFondo: form.sinFondo }), base = armaDiseno(a, { key: `cot_${kind}`, nombre: types[form.type]?.n ?? KIND_LABEL[kind], values: { ancho: a.mide!.ancho }, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave, esp, ...((form.sinFondo || s.sinFondo) && { fondo: 'ninguno' as const }), tv: tvDe3D(form) }, mide: a.mide! })
+  const a = armando(tvDe3D(form) >= 5, () => muebleMedido(s, esp, { cubierta: cub, sinFondo: form.sinFondo })), base = armaDiseno(a, { key: `cot_${kind}`, nombre: types[form.type]?.n ?? KIND_LABEL[kind], values: { ancho: a.mide!.ancho }, opts: { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), suave, esp, ...((form.sinFondo || s.sinFondo) && { fondo: 'ninguno' as const }), tv: tvDe3D(form) }, mide: a.mide! })
   const L = acomodoDe(base, cfg), mal = [...new Set([...L.faltas.map((f) => f.texto), ...Object.values(fieldIssues(base, {}, cfg)).filter((i) => i.level === 'error').map((i) => i.text)])]
   if (!L.ok || mal.length) return { no: `Con estas medidas no se puede armar pieza por pieza. ${mal.join(' ')}`.trim() }
-  const van = (re: RegExp) => cutList(s).filter((p) => re.test(p.name)).reduce((n, p) => n + p.qty, 0), puertas = van(/^Puerta/), cajones = van(/^Frente de cajón/), repisas = van(/^Repisa|^Entrepaño/), divisiones = van(/^División/), cuantas = (...partes: string[]) => L.boxes.filter((b) => partes.includes(b.ref?.part ?? '')).length, tiene = cuantas('repisa', 'repisa_fija'), parte = cuantas('division')
+  const van = (re: RegExp) => cutList({ ...s, tv: 4 }).filter((p) => re.test(p.name)).reduce((n, p) => n + p.qty, 0), puertas = van(/^Puerta/), cajones = van(/^Frente de cajón/), repisas = van(/^Repisa|^Entrepaño/), divisiones = van(/^División/), cuantas = (...partes: string[]) => L.boxes.filter((b) => partes.includes(b.ref?.part ?? '')).length, tiene = cuantas('repisa', 'repisa_fija'), parte = cuantas('division')
   if (L.puertas !== puertas || L.cajones !== cajones) return { no: `Con estas medidas no caben sus ${puertas} puertas y ${cajones} cajones: corrige las medidas y vuelve a intentar.` }
   return { base, avisos: [nuevo(form.med ? 'medidas' : 'metro'), ...(form.med ? [] : [`Solo se sabían sus metros: se puso de ${cmTexto(s.alto * 10)} cm de alto y ${cmTexto(s.fondo * 10)} de fondo. Cámbialo a sus medidas de verdad.`]), ...(tiene !== repisas ? [`Repisas: por medidas llevaba ${repisas}, en 3D lleva ${tiene}.`] : []), ...(parte !== divisiones ? [`Divisiones: por medidas llevaba ${divisiones}, en 3D lleva ${parte}.`] : [])] }
 }

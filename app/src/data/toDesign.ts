@@ -1,12 +1,12 @@
 // Pasa un mueble del catálogo (sus medidas y conteos) a uno que se edita pieza por pieza en el 3D: el mismo mueble, con sus espacios como
 // columnas y niveles. Las piezas salen de `layoutDesign`; aquí solo se arma el árbol y se dice qué cambia contra el despiece del catálogo.
 import { acomodoDe, buildBase, clampCounts, defaultValues, PATA_NORMAL, patasDe, templateOf, TEMPLATES, type BaseState, type BPiece, type Built, type Extra, type Taller } from './bases'
-import { DESIGN_KEY, type Design } from './design'
+import { AEREOS, conReglas, DESIGN_KEY, type Design } from './design'
 import { extrasDe } from './designEdit'
 import { cmTexto } from './medida'
 import { BAJOS } from './toDesign/bajos'
 import { CLOSETS, MISMA_PIEZA } from './toDesign/closets'
-import { TAPA, type Arma, type Familia } from './toDesign/comun'
+import { armando, TAPA, type Arma, type Familia } from './toDesign/comun'
 import { GABINETES } from './toDesign/gabinetes'
 import { MESAS, MESAS_OTRA_MEDIDA, MISMA_PIEZA_MESAS, NO_MESAS } from './toDesign/mesas'
 
@@ -74,6 +74,9 @@ export function diferencias(antes: Built, ahora: Built, key = ''): string[] {
 
 /** Lo que va aparte del tablero y se le pasa tal cual al diseño. Pintura, jaladera corrida y push salen de sus opciones, no de aquí. */
 const SE_PASA: Extra['price'][] = ['ledML', 'ledFuente', 'lambrinM2', 'vidrioM2', 'espejoM2', 'pataMadera']
+/** ¿Se arma con las reglas de hoy? Lo ya cotizado sigue con las suyas. */
+export const porReglas = (o: BaseState['opts']): boolean => (o.tv ?? 0) >= 5
+export const porDentro = (o: BaseState['opts']): boolean => porReglas(o) && o.frentes !== 'fuera'
 /** Arma el mueble editable de un árbol: también para lo cotizado por medidas (`key` «cot_…» y su `nombre`). No revisa si cabe. */
 export function armaDiseno(a: Arma, o: { key: string; nombre?: string; values: Record<string, number>; opts: BaseState['opts']; mide: { ancho: number; alto: number; fondo: number } }): BaseState {
   const { root, zoclo, tapa, amarre, soportes, resto } = a, m = a.mide ?? o.mide, suelto = resto?.libres?.length || resto?.cuerpos?.length
@@ -82,7 +85,9 @@ export function armaDiseno(a: Arma, o: { key: string; nombre?: string; values: R
     armado: { fondo: o.opts.fondo === 'embutido' ? 'embutido' : 'sobrepuesto', ...(amarre && { amarre }), ...(soportes && { soportes }), ...resto?.armado },
     ...(suelto && { para: { W: m.ancho, H: m.alto, D: m.fondo } }), origen: { key: o.key, values: o.values, opts: o.opts, ...(o.nombre && { nombre: o.nombre }) },
   }
-  return { key: DESIGN_KEY, values: { ancho: m.ancho, alto: m.alto, fondo: m.fondo }, opts: o.opts, design }
+  // Lo nuevo va a tope y con los frentes por dentro. Lo que no es del catálogo es aéreo si va con soportes al muro.
+  const aereo = AEREOS.has(o.key) || (/^cot_/.test(o.key) && !/tv/.test(o.key) && !!design.armado?.soportes)
+  return { key: DESIGN_KEY, values: { ancho: m.ancho, alto: m.alto, fondo: m.fondo }, opts: o.opts, design: porReglas(o.opts) ? conReglas(design, aereo, o.opts.frentes) : design }
 }
 
 /** Le apunta a un diseño con qué se compara su precio: el del catálogo con las medidas `de`, que en 3D quedó como `igual`. */
@@ -105,19 +110,19 @@ export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { h
   if (!arma) return { no: NO_SE_PUEDE[s.key] ?? 'Este mueble todavía no se puede editar en 3D.' }
   // Las patas del ropero infantil ya van en su alto: si no se dijo de cuánto, son las de siempre.
   const p = s.key === 'ropero_infantil' && s.opts.apoyo === 'madera' && !patasDe(s) ? { ...s, opts: { ...s.opts, patas: PATA_NORMAL } } : s
-  const v = clampCounts(t, { ...defaultValues(t), ...s.values }), a = arma(v, p)
+  const v = clampCounts(t, { ...defaultValues(t), ...s.values }), a = armando(porDentro(s.opts), () => arma(v, p))
   if ('no' in a) return a
   let base = armaDiseno(a, { key: s.key, values: s.values, opts: p.opts, mide: { ancho: v.ancho, alto: v.alto, fondo: v.fondo } })
   if (p !== s) base = { ...base, design: { ...base.design!, origen: { ...base.design!.origen!, opts: s.opts } } }
   const L = acomodoDe(base, cfg)
   if (!L.ok) return { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }
-  const uno = (x: BaseState) => buildBase({ ...x, opts: { ...x.opts, iguales: 1 } }, cfg), antes = uno(s)
+  const uno = (x: BaseState) => buildBase({ ...x, opts: { ...x.opts, iguales: 1 } }, cfg), antes = uno(porReglas(s.opts) ? { ...s, opts: { ...s.opts, tv: 4 } } : s)
   let ahora = uno(base)
   const faltan = extrasDe(antes.extras?.filter((x) => SE_PASA.includes(x.price) && !ahora.extras?.some((y) => y.name === x.name)), base.values.ancho, base.values.alto)
   if (faltan.length) { base = { ...base, design: { ...base.design!, extras: [...(base.design!.extras ?? []), ...faltan] } }; ahora = uno(base) }
   if (antes.puertas !== ahora.puertas || antes.cajones !== ahora.cajones) return { no: `Con estas medidas no caben sus ${antes.puertas} puertas y ${antes.cajones} cajones: corrige las medidas y vuelve a intentar.` }
   if (t.lista || t.ref) base = amarra(base, s.values, base)
-  return { base, perdidas: diferencias(antes, ahora, s.key) }
+  return { base, perdidas: porReglas(s.opts) ? [] : diferencias(antes, ahora, s.key) }
 }
 /** Regresa al mueble del catálogo del que salió, como estaba antes de pasarlo al 3D. Nada si no era del catálogo. */
 export function comoEstaba(s: BaseState): BaseState | undefined {

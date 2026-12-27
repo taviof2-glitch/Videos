@@ -113,7 +113,7 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 
   const closet = kind === 'closet'
   const desk = kind === 'escritorio'
   const mods = modulesSummary(spec)
-  const fijo = closet && tv >= 4 && spec.alto > 244 ? cutList({ ...spec, tv: 4 }).find((p) => p.name === FIJO) : undefined
+  const fijo = closet && tv >= 4 && spec.alto > 244 ? cutList({ ...spec, tv: 5 }).find((p) => p.name === FIJO) : undefined
   const widths = kitchen ? modules(spec) : []
   const widthSum = Math.round(widths.reduce((x, y) => x + y, 0) * 10) / 10
   const setFijo = (i: number, v: number | null) => {
@@ -129,7 +129,7 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 
   /** Un clóset con puertas que cambia de largo cambia cuántas lleva, para que ninguna pase de 60 cm y la cajonera siga de 50. */
   const conPuertas = (f: MedForm): MedForm => {
     if (!closet || tv < 4 || f.largo === form.largo || !(num(f.puertas) > 0)) return f
-    const s = { ...medSpec(kind, f), tv: 4 as const }, k = comoCasa(s) ? undefined : puertasCasa(s)
+    const s = { ...medSpec(kind, f), tv: 5 as const }, k = comoCasa(s) ? undefined : puertasCasa(s)
     return k ? { ...f, puertas: String(k) } : f
   }
   const mide = (k: 'largo' | 'alto' | 'fondo', label: string) => <CampoCm label={label} mm={num(form[k]) * 10} rango={RANGO[k]} normal={DEFAULT_SPECS[kind][k] * 10} aviso={pasaDe(num(form[k]) * 10, RANGO[k])} onChange={(mm) => onChange(conPuertas({ ...form, [k]: mm ? String(mm / 10) : '' }))} />

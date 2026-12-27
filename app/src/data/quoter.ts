@@ -23,6 +23,7 @@ import { cantidad, unitOne } from './quantity'
 import { createQuote, DEFAULT_VALIDITY_DAYS, getQuoteItems, quoteLineNet, updateQuote, type QuoteInput, type QuoteItemInput } from './quotes'
 import { ACC_PRECIOS, type AccPrecio } from './accesorios'
 import type { Business, Contact, Quote, QuoteItem, QuoterSnapshot } from './types'
+import './medidoHoy'
 
 /** Lo que cuesta producir y lo que se quiere ganar. Las cantidades en pesos son pesos, no centavos. */
 export type QuoterConfig = {
@@ -438,7 +439,7 @@ export const DEFAULT_RECEPTION: ReceptionSpec = { largo: 240, alto: 110, fondo: 
 export const LED_LABEL = ['Sin luz', 'Abajo del frente', 'Abajo del frente y bajo la cubierta alta']
 
 /** El mueble de Bases que corresponde (mm), con «cuántos iguales» = la cantidad. */
-export function receptionState(r: ReceptionSpec, cfg: QuoterConfig, q = 1, suave = true, tv?: 2 | 3 | 4): import('./bases').BaseState {
+export function receptionState(r: ReceptionSpec, cfg: QuoterConfig, q = 1, suave = true, tv?: 2 | 3 | 4 | 5): import('./bases').BaseState {
   const t = templateOf('recepcion')
   const s: BaseState = {
     key: 'recepcion',
@@ -735,7 +736,7 @@ export type QuoterForm = {
   /** El mueble no lleva fondo trasero. */
   sinFondo?: boolean
   /** 2 = piezas corregidas (`sellar`, en carpentry.ts); 3 = mueble nuevo, además con el precio por metro (`nuevo`). Sin esto, lo de siempre. */
-  tv?: 2 | 3 | 4
+  tv?: 2 | 3 | 4 | 5
   /** Alacenas de una cocina que lleva sus bajos (paquete, casa, proyecto): por metro, para que la cocina completa valga su precio. Suelta, vale su despiece. */
   conBajos?: true
   /** Clóset por metro: con sus paredes (1), o con paredes y más trabajo (2). Sin esto, empotrado. */

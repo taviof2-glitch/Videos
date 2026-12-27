@@ -27,7 +27,7 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
     ...deVez.map((fd) => { const n = st!.values[fd.k] ?? 0, que = sinCero(fd.label).toLowerCase(); return n > 0 ? (fieldMm(fd) ? `${que} ${cmTexto(n)}` : `${n} ${que}`) : '' }),
     ...(o && normal ? [
       o.esp !== normal.esp && `${o.esp} mm`, o.veta && !normal.veta && 'con veta', o.fondo !== normal.fondo && (o.fondo === 'ninguno' ? 'sin fondo' : `fondo ${o.fondo}`),
-      o.gola && !normal.gola && 'gola', o.pushOpen && !normal.pushOpen && 'push-open', o.frente === 'shaker' && normal.frente !== 'shaker' && 'shaker', o.suave && !normal.suave && 'cierre suave',
+      o.frentes === 'fuera' && 'frentes por fuera', o.gola && !normal.gola && 'gola', o.pushOpen && !normal.pushOpen && 'push-open', o.frente === 'shaker' && normal.frente !== 'shaker' && 'shaker', o.suave && !normal.suave && 'cierre suave',
       (o.apoyo ?? 'normal') !== (normal.apoyo ?? 'normal') && (patasDe(st!) ? `patas ${cmTexto(patasDe(st!))} cm` : APOYO_LABEL[o.apoyo ?? 'normal'].split(' (')[0].toLowerCase()), t!.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta'),
     ] : []),
     conSuave && e.f.suave && 'cierre suave', conFondo && e.sinFondo && 'sin fondo', extras && 'material u horas extra',
@@ -54,7 +54,16 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
                   <option value="ninguno">Sin fondo</option>
                 </select>
               </label>
-              {t.estilo && (
+              {(o.tv ?? 0) >= 5 && !st.design && t.fields.some((fd) => /puerta|cajon/i.test(fd.k)) && (
+                <label className="wide">
+                  Puertas y cajones
+                  <select value={o.frentes ?? 'dentro'} onChange={(x) => opt({ frentes: x.target.value === 'fuera' ? 'fuera' : undefined })}>
+                    <option value="dentro">Por dentro, al ras</option>
+                    <option value="fuera">Por fuera, tapan el canto</option>
+                  </select>
+                </label>
+              )}
+              {t.estilo && !((o.tv ?? 0) >= 5) && (
                 <label className="wide">
                   Estructura
                   <select value={o.estilo} onChange={(x) => opt({ estilo: x.target.value as BaseState['opts']['estilo'] })}>

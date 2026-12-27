@@ -10,9 +10,9 @@ import { CAJONERA, cajonera, conMaleteroAtras, DESIGN_KEY, leaf, split, type DNo
 import { cmTexto } from '../medida'
 import { closetCompleto, precioCloset, type Closet } from '../precioMetro'
 import { closetDeMedidas, simpleState, type QuoterConfig, type SimpleCloset } from '../quoter'
-import { armaDiseno, toDesign } from '../toDesign'
+import { armaDiseno, porDentro, toDesign } from '../toDesign'
 import { conAparte, presta, seccion } from './closets'
-import { conPuertas, espacio, int, juntos, reparte } from './comun'
+import { armando, conPuertas, espacio, int, juntos, reparte } from './comun'
 
 export type Creado3D = { base: BaseState; /** Lo que hay que decirle al dueño antes de guardarlo; la primera línea dice que es nuevo. */ avisos: string[] } | { no: string }
 type Opts = Partial<Pick<BaseState['opts'], 'suave' | 'veta' | 'esp' | 'dificil' | 'cobro' | 'tv'>>
@@ -27,7 +27,7 @@ function crea(x0: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, 
   // Son las opciones de siempre: con otras, el precio por metro subiría por algo que no se cotizó.
   const opts: BaseState['opts'] = { ...defaultOpts(cfg, templateOf(DESIGN_KEY)), ...o, fondo: x.sinFondo ? 'ninguno' : 'sobrepuesto', tv }, e = opts.esp
   const corr = x.corrediza && x.puertas > 0, k = corr ? Math.max(2, x.puertas) : x.puertas, arriba = maletero && !conTope(tv) ? maletero - e : maletero, alto = x.alto - 2 * e - (arriba ? arriba + e : 0)
-  const abajo = juntos('col', cols.map((c) => seccion({ alto, e, tubos: c.tubos, repisas: c.repisas, cajones: c.cajones, tapado: k > 0, presta: presta(x.repisas, x.ancho) })), cols.map((c) => c.ancho))
+  const abajo = armando(porDentro(opts), () => juntos('col', cols.map((c) => seccion({ alto, e, tubos: c.tubos, repisas: c.repisas, cajones: c.cajones, tapado: k > 0, presta: presta(x.repisas, x.ancho) })), cols.map((c) => c.ancho)))
   const dentro: DNode = !arriba || aparte ? abajo : { ...(abajo.kind === 'split' && abajo.dir === 'row' ? split('row', [leaf(), ...abajo.parts], [arriba, ...abajo.sizes]) : split('row', [leaf(), abajo], [arriba, null])), maletero: true }
   const values = { ancho: x.ancho, alto: x.alto, fondo: x.fondo }
   const caja = armaDiseno({ zoclo: 0, root: propio ?? (arriba && aparte ? conAparte(aparte, conPuertas(k, dentro, corr), arriba) : conPuertas(k, dentro, corr)) }, { key: 'cot_closet', nombre, values, opts, mide: values }), base = empotrado ? setEmpotrado(caja, true) : caja, L = acomodoDe(base, cfg)
@@ -39,7 +39,7 @@ function crea(x0: Closet, cols: Columna[], maletero: number, cfg: QuoterConfig, 
 }
 
 /** Una puerta de clóset más ancha que esto se vence; más angosta, no sirve. */
-const PUERTA_ANCHA = PUERTA_CLOSET.max * 10, PUERTA_ANGOSTA = PUERTA_CLOSET.min * 10
+const PUERTA_ANCHA = () => PUERTA_CLOSET.max * 10, PUERTA_ANGOSTA = () => PUERTA_CLOSET.min * 10
 type Casa = { cajoneras: { cajones: number; repisas: number }[]; /** Puertas de cada tramo entre cajoneras. */ puertas: number[]; tubos: number; maletero: number; /** El maletero lleva sus propias puertas. */ aparte?: boolean }
 /**
  * El clóset de la casa: cajoneras de 50 cm con su puerta arriba y los cajones a la vista, y entre ellas las puertas grandes con los tubos atrás.
@@ -47,7 +47,7 @@ type Casa = { cajoneras: { cajones: number; repisas: number }[]; /** Puertas de 
  */
 function deLaCasa(ancho: number, { cajoneras, puertas, tubos, maletero, aparte }: Casa): DNode | undefined {
   const tramo = (ancho - 500 * cajoneras.length) / puertas.length, cols: DNode[] = [], sizes: (number | null)[] = [], arriba: Leaf[] = [], atras = aparte ? 0 : maletero
-  if (!cajoneras.length || puertas.some((k) => k < 1 || tramo / k > PUERTA_ANCHA + 1 || tramo / k < PUERTA_ANGOSTA)) return undefined
+  if (!cajoneras.length || puertas.some((k) => k < 1 || tramo / k > PUERTA_ANCHA() + 1 || tramo / k < PUERTA_ANGOSTA())) return undefined
   // Un tramo de 3 puertas va en una de una y otra de dos, para que haya donde atornillar las bisagras.
   const grupos = puertas.map((k) => [...(k % 2 ? [1] : []), ...Array<number>(Math.floor(k / 2)).fill(2)]), todos = grupos.flat(), suyos = todos.map(() => 0)
   // Los tubos: primero dos en cada par de puertas y lo que sobre en las sencillas.
@@ -95,7 +95,7 @@ export function closetPorMedidas(s: CutSpec, cfg: QuoterConfig, o: Opts = {}, no
 export function closetPorMetro(metros: number, cfg: QuoterConfig, { sinFondo, paredes, ...o0 }: Opts & { sinFondo?: boolean; paredes?: 1 | 2 } = {}, nombre = 'Clóset'): Creado3D {
   const ancho = Math.round(metros * 1000)
   if (!(ancho >= 400)) return { no: 'Para armar su 3D dile primero cuántos metros mide (de 40 cm en adelante).' }
-  const o: Opts = { tv: 4, ...o0, ...(paredes === 2 && { dificil: true }) }, nueva = conTope(o.tv)
+  const o: Opts = { tv: 5, ...o0, ...(paredes === 2 && { dificil: true }) }, nueva = conTope(o.tv)
   const completo = (alto: number): Closet => ({ ...closetCompleto({ ancho, alto, fondo: 600, puertas: 1, corrediza: false, cajones: 0, repisas: 0, tubos: 0 }, cfg), sinFondo })
   const mal = altoMaletero(o) * 10, empieza = !paredes && nueva
   const intenta = (hace: (emp: boolean) => Creado3D): [Creado3D, boolean] => { const d = empieza ? hace(true) : undefined; return d && !('no' in d) ? [d, true] : [hace(false), false] }
@@ -114,7 +114,7 @@ function casaPorMetro(x: Closet, maletero: number, cfg: QuoterConfig, o: Opts, n
   // Un cajón menos de los que incluye no mueve el precio; de preferencia 3 por cajonera.
   const cajones = Math.min(Math.floor(incluye + 1e-9), Math.max(3 * n, Math.ceil(incluye - 1 - 1e-9)))
   if (cajones < n) return no
-  const libre = (x.ancho - 500 * n) / tramos, k = Math.max(1, Math.ceil(libre / PUERTA_ANCHA - 1e-9)), puertas = Array<number>(tramos).fill(k)
+  const libre = (x.ancho - 500 * n) / tramos, k = Math.max(1, Math.ceil(libre / PUERTA_ANCHA() - 1e-9)), puertas = Array<number>(tramos).fill(k)
   const pares = tramos * Math.floor(k / 2), caben = Math.max(1, Math.floor(x.ancho / 600 + 1e-9)), tubos = Math.min(caben, pares ? 2 * pares + tramos * (k % 2) : tramos)
   const root = deLaCasa(x.ancho, { cajoneras: reparte(cajones, n).map((c) => ({ cajones: c, repisas: 2 })), puertas, tubos, maletero })
   if (!root) return no

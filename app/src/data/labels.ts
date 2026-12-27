@@ -50,5 +50,5 @@ export function labelsPdf(pieces: BPiece[], title: string, o: LabelOpts = {}): U
 }
 
 /** Piezas del despiece del cotizador (en cm) como piezas de Bases (mm) para las etiquetas. */
-export const fromCutPieces = (pieces: { name: string; qty: number; largo: number; ancho: number; material: string; fiel?: true }[]): BPiece[] =>
-  pieces.filter((p) => p.material !== 'tubo').map((p) => ({ n: p.name, l: Math.round((p.fiel ? p.largo : Math.max(p.largo, p.ancho)) * 10), a: Math.round((p.fiel ? p.ancho : Math.min(p.largo, p.ancho)) * 10), q: p.qty, e: cmEdges(p.name, p.material), mdf: p.material === 'fondo', ...(p.fiel && { fiel: true as const }) }))
+export const fromCutPieces = (pieces: { name: string; qty: number; largo: number; ancho: number; material: string; fiel?: true; e?: string; dentro?: true }[]): BPiece[] =>
+  pieces.filter((p) => p.material !== 'tubo').map((p) => ({ n: p.name, l: Math.round((p.fiel ? p.largo : Math.max(p.largo, p.ancho)) * 10), a: Math.round((p.fiel ? p.ancho : Math.min(p.largo, p.ancho)) * 10), q: p.qty, e: p.e ?? cmEdges(p.name, p.material), mdf: p.material === 'fondo', ...(p.dentro && { dentro: true as const }), ...(p.fiel && { fiel: true as const }) }))

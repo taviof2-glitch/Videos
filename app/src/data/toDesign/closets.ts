@@ -13,7 +13,7 @@ const REPISAS_METRO = 4
 export const presta = (repisas: number, ancho: number): boolean => repisas <= (REPISAS_METRO * ancho) / 600
 
 /** Alto por dentro para `n` cajones con tapa de 20 cm: atrás de una puerta llevan su frente metido. */
-const altoCajones = (n: number, e: number, tapado: boolean): number => (tapado ? 200 * n + 3 * (n - 1) + 4 : paraCajones(n, 200, e, true))
+const altoCajones = (n: number, e: number, tapado: boolean): number => (tapado ? 200 * n + 3 * (n - 1) + 6 : paraCajones(n, 200, e, true))
 /** Un zoclo de menos de 2 cm no se puede cortar ni atornillar. */
 const ZOCLO_BAJO = { no: 'Su zoclo mide menos de 2 cm: quítalo o hazlo más alto para poder pasarlo.' }
 const tubo = (n: number): Leaf => (n === 1 ? leaf('tubo') : leaf('tubo2', n > 2 ? n : 0))
@@ -103,12 +103,12 @@ export const CLOSETS: Familia = {
   ropero_infantil: (v, s) => {
     const e = s.opts.esp, patas = patasDe(s)
     if (s.opts.apoyo === 'madera' && !patas) return { no: 'Di primero de qué alto son sus patas (lo normal es 20 cm) para poder pasarlo.' }
-    const H = v.alto - patas, tapa = v.tapa === 1, c = int(v.cajones), k = int(v.puertasDer), r = int(v.repisasDer), Wi = v.ancho - 2 * e, izq = Math.min(v.colIzq - e, Wi - 300)
+    const H = v.alto - patas, ras = v.tapa === 2 && (s.opts.tv ?? 0) >= 5, tapa = v.tapa > 0, c = int(v.cajones), k = int(v.puertasDer), r = int(v.repisasDer), Wi = v.ancho - 2 * e, izq = Math.min(v.colIzq - e, Wi - 300)
     const alto = H - 2 * e, frente = c * v.altoCajon + 3 * (c - 1), arriba = alto - paraFrente(frente, e, true) - e
     const cajones = !c ? leaf() : arriba > 100 ? split('row', [leaf(), leaf('cajones', c)], [null, paraFrente(frente, e, true)]) : leaf('cajones', c)
     // La repisa del lado del tubo va abajo, a 35 cm del piso del mueble.
     const lado = !v.tubo ? espacio(0, r) : !r ? leaf('tubo') : split('row', [leaf('tubo'), espacio(0, r - 1)], [null, Math.round(Math.min(alto / 2, 350 * r))])
-    return { mide: { ancho: v.ancho, alto: H, fondo: v.fondo }, zoclo: 0, root: split('col', [cajones, conPuertas(k, lado)], [izq, null]), resto: { ...(tapa && { cubierta: { ...TAPA, esp: e, vuelo: { f: 10, i: 10, d: 10 } } }) } }
+    return { mide: { ancho: v.ancho, alto: H, fondo: v.fondo }, zoclo: 0, root: split('col', [cajones, conPuertas(k, lado)], [izq, null]), resto: { ...(ras && { aTope: true as const }), ...(tapa && { cubierta: { ...TAPA, esp: e, vuelo: { f: 10, i: ras ? 0 : 10, d: ras ? 0 : 10 } } }) } }
   },
   zapatera: (v, s) => {
     const e = s.opts.esp, c = int(v.cajones), k = int(v.puertas), up = int(v.arriba), r = int(v.repisas)

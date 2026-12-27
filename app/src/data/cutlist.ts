@@ -1,6 +1,8 @@
 // Despiece: de las medidas de un mueble a la lista de piezas por cortar y su acomodo en las hojas del taller.
 // Todo en centímetros. Es una guía de taller: las fórmulas son las de un mueble de melamina armado «costados por fuera».
 
+import { altoCaja, CAJON } from './design'
+import { piezasDeHoy } from './piezasDeHoy'
 import { tablaKey, type BPiece, type SheetSpec } from './bases'
 import { aLaHoja, conTope, corredizaConFijo, FIJO, MALETERO_MM, puertaYFijo, tirasFijo } from './altos'
 import type { OptLayout } from './cutOptimizer'
@@ -58,7 +60,7 @@ export type CutSpec = {
   /** Lo que ya se cobró por este mueble de un proyecto (centavos), mientras siga igual (`de`: su huella, ver `projectExtras`). */
   cobrado?: { cents: number; de: string }
   /** 2 = arma las piezas corregidas (ver carpentry.ts). Sin esto, el despiece de siempre. */
-  tv?: 2 | 3 | 4
+  tv?: 2 | 3 | 4 | 5
   /** Closet: el maletero va aparte, con sus propias puertas. */
   aparte?: true
   /** Closet con costados que da más trabajo: se cobra al precio por metro más alto. */
@@ -83,14 +85,14 @@ export const DEFAULT_SPECS: Record<FurnitureKind, CutSpec> = {
   barra: { kind: 'barra', largo: 150, alto: 105, fondo: 45, puertas: 0, cajones: 0, entrepanos: 1, divisiones: 1, grosor: 15 },
 }
 /** El mueble de fábrica con que se hizo un trabajo: antes (sin `tv: 3`) la alacena era de 32 de fondo; así lo guardado no cambia de precio ni de piezas. */
-export const deFabrica = (kind: FurnitureKind, tv: 2 | 3 | 4 = 2): CutSpec => (kind === 'alacena' && tv < 3 ? { ...DEFAULT_SPECS.alacena, fondo: 32 } : DEFAULT_SPECS[kind])
+export const deFabrica = (kind: FurnitureKind, tv: 2 | 3 | 4 | 5 = 2): CutSpec => (kind === 'alacena' && tv < 3 ? { ...DEFAULT_SPECS.alacena, fondo: 32 } : DEFAULT_SPECS[kind])
 
 /** Lo que mide la cubierta del retorno de un escritorio en L (lo que sobresale del fondo del principal); 0 si es recto. */
 export const deskReturn = (s: { retorno?: number; fondo: number }) => { const r = Math.max(0, s.retorno ?? 0) - Math.max(0, s.fondo); return r >= 30 ? r : 0 }
 
 /** «tubo» no es de hoja: se corta a lo largo (su ancho es 0) y no entra en el acomodo. */
 export type Material = 'melamina' | 'fondo' | 'tubo'
-export type Piece = { name: string; qty: number; largo: number; ancho: number; material: Material; /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */ fiel?: true }
+export type Piece = { name: string; qty: number; largo: number; ancho: number; material: Material; /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */ fiel?: true; /** Sus cantos, si ya se saben. */ e?: string; /** Puerta por dentro, al ras. */ dentro?: true }
 
 const r1 = (n: number) => Math.round(n * 10) / 10
 const int = (n: number) => Math.max(0, Math.round(n || 0))
@@ -259,6 +261,8 @@ const partidas = (ps: Piece[]): Piece[] => ps.flatMap((p) => (p.material === 'tu
  *   maletero (entrepaño corrido arriba) y 0, 1 o 2 costados exteriores (0 = empotrado entre muros).
  */
 export function cutList(s: CutSpec): Piece[] {
+  const hoy = (s.tv ?? 0) >= 5 ? piezasDeHoy.arma?.(s) : undefined
+  if (hoy) return hoy
   const t = Math.max(0.3, (s.grosor || 15) / 10)
   const L = Math.max(0, s.largo)
   const H = Math.max(0, s.alto)
@@ -275,6 +279,14 @@ export function cutList(s: CutSpec): Piece[] {
 
   /** Las piezas de `n` cajones para un hueco de ese ancho (`frente`: ancho del frente si no es el de siempre). */
   const drawers = (n: number, hueco: number, frenteAlto: number, frente = hueco + t - LUZ, cajaAlto = CAJA_CAJON) => {
+    if ((s.tv ?? 0) >= 5) {
+      const cara = frenteAlto - LUZ, alto = altoCaja(cara * 10) / 10, largo = Math.min(CAJON.maxLargo, F * 10 - CAJON.menosFondo) / 10, ancho = hueco - CAJON.menosClaro / 10
+      add('Frente de cajón', n, hueco - 2 * LUZ, cara)
+      add('Lateral de cajón', n * 2, largo, alto)
+      add('Frente y trasera de caja', n * 2, ancho - 2 * t, alto)
+      add('Fondo de cajón', n, ancho - 2 * t + 0.8, largo - 2 * t + 0.8, 'fondo')
+      return
+    }
     const caja = hueco - 2 * CORREDERA
     add('Frente de cajón', n, frente, frenteAlto - LUZ)
     add('Lateral de cajón', n * 2, F - 5, cajaAlto)

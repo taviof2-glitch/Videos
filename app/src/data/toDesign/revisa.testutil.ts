@@ -3,6 +3,7 @@ import { expect } from 'vitest'
 import { acomodoDe, buildBase, defaultOpts, defaultValues, medidas, templateOf, type BaseState, type BPiece } from '../bases'
 import { aLaHoja, conTope } from '../altos'
 import { DESIGN_KEY, type Box, type Design, type DNode } from '../design'
+import { llevaATope } from '../design'
 import { cambiaCampo, piezaDe } from '../designEdit'
 import { DEFAULT_CONFIG as cfg } from '../quoter'
 import { toDesign } from '../toDesign'
@@ -38,7 +39,8 @@ export function revisa(s: BaseState, que = '') {
   const alto = (part: string) => L.boxes.filter((b) => b.ref?.part === part && !b.ref.cuerpo)
   // Las piezas de otro cuerpo no cuentan aquí: ese se revisa solo.
   if (s.design!.sinCaja) return L
-  const lat = alto('lateral')[0].h, cub = alto('cubierta').reduce((a, b) => a + b.h, 0), pata = alto('pata')[0]?.h ?? 0
+  // A tope, los costados van entre la de abajo y la de arriba.
+  const ras = llevaATope(s.design!), grueso = (p: string) => (ras ? (alto(p)[0]?.h ?? 0) : 0), lat = alto('lateral')[0].h + grueso('base') + grueso('techo') + grueso('zoclo'), cub = alto('cubierta').reduce((a, b) => a + b.h, 0), pata = alto('pata')[0]?.h ?? 0
   expect(pata + lat + cub, que).toBeCloseTo(total, 3)
   expect(Math.max(...L.boxes.filter((b) => b.role !== 'parrilla').map((b) => b.y + b.h)), que).toBeCloseTo(total, 3)
   for (const b of L.boxes) { expect(b.w > 0 && b.h > 0 && b.d > 0, `${que} ${b.name}`).toBe(true); if (b.ref?.part !== 'cubierta' && b.role !== 'cubierta') { expect(b.x, que).toBeGreaterThan(-0.2); expect(b.x + b.w, que).toBeLessThan(W + 0.2) } }

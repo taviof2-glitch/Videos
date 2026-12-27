@@ -521,7 +521,7 @@ await run('22-patas', async (h) => {
   const pata = caja.getByRole('textbox', { name: 'Patas', exact: true })
   await pata.fill('35'); await pata.press('Tab'); await p.waitForTimeout(700)
   rec('22 total 70 y patas 35: el mueble queda de 35', (await altos()).join() === '70,35,35', (await altos()).join())
-  rec('22 el lateral se corta de 33.5 y el precio cambia', /33\.5/.test(await lateral()) && (await h.price()) !== p0, `${await lateral()} · ${p0} → ${await h.price()}`)
+  rec('22 el lateral va entre arriba y abajo, de 32 y el precio cambia', /× 32\b/.test(await lateral()) && (await h.price()) !== p0, `${await lateral()} · ${p0} → ${await h.price()}`)
   await pata.fill('0'); await pata.press('Tab'); await p.waitForTimeout(300)
   rec('22 patas en 0 no las quita sola: dice cómo', (await altos()).join() === '70,35,35' && /Para quitar las patas/.test(await texto(caja)), (await altos()).join())
   await caja.scrollIntoViewIfNeeded(); await h.shot('22-altos')
@@ -579,7 +579,7 @@ await run('22-patas-disenador', async (h) => {
   await p.getByRole('img', { name: 'Vista de frente' }).scrollIntoViewIfNeeded(); await h.shot('22-d-frente')
   await p.getByText('Cómo abre, medidas y ropa de ejemplo').click(); await p.getByRole('button', { name: 'Medidas y persona' }).click(); await p.locator('canvas').first().scrollIntoViewIfNeeded(); await p.waitForTimeout(2500); await h.shot('22-d-3d')
   await p.getByRole('button', { name: 'Ver despiece' }).click()
-  rec('22 diseñador: el lateral es de 350', /Lateral\s+2\s+400 × 350/.test(await p.locator('.cut-table').innerText()), (await p.locator('.cut-table').innerText()).slice(0, 80))
+  rec('22 diseñador: el lateral va entre arriba y abajo, de 320', /Lateral\s+2\s+400 × 320/.test(await p.locator('.cut-table').innerText()), (await p.locator('.cut-table').innerText()).slice(0, 80))
   rec('22 diseñador: ya contestada sí se guarda', await directo.isEnabled())
   await p.getByRole('button', { name: 'Pasar al Cotizador' }).click(); await p.waitForTimeout(900)
   rec('22 diseñador: llega al Cotizador con sus tres altos', (await p.getByRole('group', { name: 'Alto con sus patas' }).getByRole('textbox', { name: 'Alto total', exact: true }).inputValue()) === '70')
@@ -989,13 +989,23 @@ await run('27-empotrado', async (h) => {
 }, TACTIL)
 await run('30-closet-casa', async (h) => {
   const { p } = h, a = await armar(h), L = () => p.evaluate(async () => { const b = await import('/src/data/bases.ts'), s = JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('houselite-diseno-')))).state, l = b.acomodoDe(s), q = (k) => l.boxes.filter((x) => x.ref?.part === k); return { p: q('puerta').map((x) => Math.round(x.y + x.h)), f: q('fijo').length, c: l.cajones, t: q('tubo').length, ancho: Math.round(q('cajon')[0]?.w) } })
-  const bien = (x) => x.p.length === 3 && new Set(x.p).size === 1 && x.f === 1 && x.c === 3 && x.t === 2 && x.ancho > 480 && x.ancho < 502
+  const bien = (x) => x.p.length === 3 && new Set(x.p).size === 1 && x.f === 1 && x.c === 3 && x.t === 2 && x.ancho > 455 && x.ancho < 502
   await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1500); await h.shot('30-de-entrada')
   await p.locator('.mod-card').first().tap(); await p.waitForTimeout(1200); const x = await L(); rec('30 el diseñador empieza con el clóset de la casa', bien(x), JSON.stringify(x)); await h.shot('30-modelo')
   const w = p.getByRole('textbox', { name: /^Ancho del mueble/ }).first(); await w.fill('180'); await w.press('Enter'); await p.waitForTimeout(800); const y = await L(); rec('30 más ancho: la cajonera sigue de 50 y el fijo corrido', bien(y), JSON.stringify(y)); await h.shot('30-ancho')
   await abiertas(h); await h.shot('30-abierto'); void a
   await h.go('/cotizador'); await elige(h, 'closet'); await p.waitForTimeout(700); await h.shot('30-medidas'); const lg = p.getByRole('textbox', { name: /^Largo/ }).first(); await lg.fill('240'); await lg.press('Tab'); await p.waitForTimeout(500); const md = await h.form(); rec('30 por medidas, más largo agrega puertas y sigue el modelo', md.med?.largo === 240 && md.med.puertas === 5, JSON.stringify(md.med)); await h.shot('30-largo'); await p.locator('.cot-dibujo, .sketch, svg.sketch').first().scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined); await h.shot('30-dibujo')
   const crea = p.getByRole('button', { name: /Crear su 3D/ }).filter({ visible: true }).first(); await crea.scrollIntoViewIfNeeded(); await crea.click(); await p.waitForTimeout(900); await h.shot('30-crear')
+}, TACTIL)
+// Las reglas del taller: por dentro al ras de entrada, se cambia por mueble y la caja del cajón se puede ajustar.
+await run('31-al-ras', async (h) => {
+  const { p } = h, a = await armar(h), { e } = a
+  await a.cero(100, 90, 45); await a.toca('General', '3 cajones'); await a.en(0.5, 0.5); await h.shot('31-cajones')
+  const caja = p.getByRole('textbox', { name: /^Largo de la caja/ }).first(); await caja.scrollIntoViewIfNeeded(); rec('31 la caja del cajón sale 5 cm menos que el fondo', (await caja.inputValue()) === '40', await caja.inputValue()); await h.shot('31-caja')
+  await caja.fill('35'); await caja.press('Enter'); await p.waitForTimeout(500); rec('31 y se puede cambiar', JSON.stringify((await e.diseno()).design).includes('"caja":{"l":350}')); await a.listo()
+  const f = p.getByLabel(/^Puertas y cajones/).first(); await f.scrollIntoViewIfNeeded(); await h.shot('31-medidas'); rec('31 empieza por dentro y a tope', (await e.diseno()).design.frentes === 'dentro' && (await e.diseno()).design.aTope === true)
+  await f.selectOption({ label: 'Por fuera, tapan el canto' }); await p.waitForTimeout(500); rec('31 se cambia a por fuera', (await e.diseno()).design.frentes === 'fuera'); const chicos = await e.chicos(); rec('31 todo se alcanza con el dedo', !chicos, chicos)
+  await h.go('/cotizador'); await elige(h, 'comoda'); await p.getByText('Más opciones').filter({ visible: true }).first().click(); const o = p.getByLabel('Puertas y cajones').filter({ visible: true }).first(); await o.scrollIntoViewIfNeeded(); await h.shot('31-opciones'); await o.selectOption('fuera'); await p.waitForTimeout(400); rec('31 en el Cotizador también', (await h.form()).base.opts.frentes === 'fuera')
 }, TACTIL)
 await run('28-closet-precio', async (h) => {
   const { p } = h, card = p.locator('.closet-precio').filter({ visible: true }).first(), txt = async () => (await card.innerText()).replace(/\s+/g, ' ')

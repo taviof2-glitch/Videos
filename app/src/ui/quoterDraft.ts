@@ -141,7 +141,7 @@ export function ponerPlantilla(ahora: QuoterDraft, todo: QLine[], plantilla: Quo
 
 /** Lo que hay en pantalla y decide qué se cotiza (mismos nombres que en el borrador guardado). */
 export type Pantalla = Pick<QuoterForm, 'board' | 'tablas' | 'recep' | 'picnic' | 'nido' | 'tapiz' | 'tarima' | 'anuncio'> & {
-  f: QuoterF; sinFondo: boolean; /** Clóset por metro: 0 empotrado, 1 con paredes, 2 con paredes y más trabajo. */ paredes?: Paredes; mat: string; byMed: boolean; med: MedForm; simple: typeof SIMPLE_0; desk: typeof DESK_0; door: typeof DOOR_0; baseSnap?: BaseState; servSnap?: ServState; partsSnap?: Part[]; partido?: Partido; /** 2 = piezas corregidas. Un borrador o una guardada de antes no lo trae y se arma como siempre; 3 = además con el precio por metro. */ tv?: 2 | 3 | 4
+  f: QuoterF; sinFondo: boolean; /** Clóset por metro: 0 empotrado, 1 con paredes, 2 con paredes y más trabajo. */ paredes?: Paredes; mat: string; byMed: boolean; med: MedForm; simple: typeof SIMPLE_0; desk: typeof DESK_0; door: typeof DOOR_0; baseSnap?: BaseState; servSnap?: ServState; partsSnap?: Part[]; partido?: Partido; /** 2 = piezas corregidas. Un borrador o una guardada de antes no lo trae y se arma como siempre; 3 = además con el precio por metro. */ tv?: 2 | 3 | 4 | 5
 }
 
 /** El trabajo que se cotiza con lo que hay en pantalla. */
@@ -417,7 +417,7 @@ export type Estado = {
   sinFondo: boolean
   paredes: Paredes
   /** Piezas corregidas (2 o 3) o como siempre; y el material y horas que ya son del mueble, para enseñar aparte lo extra. */
-  tv?: 2 | 3 | 4; propio?: Propio
+  tv?: 2 | 3 | 4 | 5; propio?: Propio
   /** La distancia de la obra antes de un mueble de precio fijo (sin flete). */
   kmAntes?: string
   /** Se fue a editar a su diseñador 3D: lo que regrese es este mismo mueble. Dice cuál (ver `id3D`); los borradores de antes solo `true`. */
@@ -432,7 +432,7 @@ export type Estado = {
 export type Conf = ReturnType<typeof quoterSettings>
 
 /** ¿Lo que trae el borrador usa las piezas corregidas? Lo de antes no lo dice y se queda como estaba; recién abierto, sí. */
-const tvDe = (d: QuoterDraft): 2 | 3 | 4 | undefined => (!d.f ? 4 : d.tv === 2 || d.tv === 3 || d.tv === 4 ? d.tv : undefined)
+const tvDe = (d: QuoterDraft): 2 | 3 | 4 | 5 | undefined => (!d.f ? 5 : d.tv === 2 || d.tv === 3 || d.tv === 4 || d.tv === 5 ? d.tv : undefined)
 
 /** Antes el mueble de Bases y el cotizado eran dos. Si no eran el mismo, manda el cotizado y el otro se ofrece. */
 function sinPasarDe(d: QuoterDraft, cfg: QuoterConfig): SinPasar | undefined {
@@ -622,16 +622,16 @@ export function movidoDe(e: Estado, que: keyof QuoterExtras, prev: object, next:
 
 /** Pone o cambia el mueble con despiece que se cotiza. Uno nuevo lleva las piezas corregidas y empieza sin extras; al que ya estaba se le respetan los dos. */
 export function conMueble(e: Estado, c: Cuentas, { cfg }: Conf, st0: BaseState, nuevo = false): Partial<Estado> {
-  const st = nuevo ? sellarBase(st0, 4) : e.tv ? sellarBase(st0, e.tv) : sinTvBase(st0)
+  const st = nuevo ? sellarBase(st0, 5) : e.tv ? sellarBase(st0, e.tv) : sinTvBase(st0)
   const br = calcBase(st, cfg), suyo = { mat: br.material, hrs: br.hours }
   return {
-    ...NUEVO, ...(nuevo && { tv: 4 as const, mat: '', partido: undefined, en3D: undefined }), propio: suyo, baseSnap: st, servSnap: undefined, partsSnap: undefined, desc: nuevo ? '' : descDe(e.baseSnap, st, e.desc),
+    ...NUEVO, ...(nuevo && { tv: 5 as const, mat: '', partido: undefined, en3D: undefined }), propio: suyo, baseSnap: st, servSnap: undefined, partsSnap: undefined, desc: nuevo ? '' : descDe(e.baseSnap, st, e.desc),
     f: { ...e.f, type: 'otro', q: '1', ...conExtras(suyo, nuevo ? { mat: 0, hrs: 0 } : c.extra), pint: false, cub: false, suave: st.opts.suave },
   }
 }
 /** Pone un servicio como el trabajo que se cotiza. El mismo servicio conserva lo extra. */
 export const conServicio = (e: Estado, c: Cuentas, s: ServState, mat: number, hrs: number): Cambio => ({
-  pon: { ...NUEVO, tv: 4, propio: { mat, hrs }, mat: '', desc: '', servSnap: s, baseSnap: undefined, partsSnap: undefined, f: { ...e.f, type: 'otro', q: '1', ...conExtras({ mat, hrs }, e.f.type === 'otro' && e.servSnap?.key === s.key ? c.extra : { mat: 0, hrs: 0 }), pint: false, cub: false } },
+  pon: { ...NUEVO, tv: 5, propio: { mat, hrs }, mat: '', desc: '', servSnap: s, baseSnap: undefined, partsSnap: undefined, f: { ...e.f, type: 'otro', q: '1', ...conExtras({ mat, hrs }, e.f.type === 'otro' && e.servSnap?.key === s.key ? c.extra : { mat: 0, hrs: 0 }), pint: false, cub: false } },
   msg: `Listo: ${serviceTitle(s)} en el cotizador. Escribe el cliente y guárdala.`,
 })
 /** Lo que se eligió en el buscador, recién abierto: nada del anterior (cubierta, pintado, fondo, extras, cantidad) se arrastra. */
@@ -649,7 +649,7 @@ export function conElegido(e: Estado, c: Cuentas, k: Conf, v: string): Cambio | 
   }
   if (v.startsWith('base:')) return undefined
   const kind = MEASURED_KIND[v], habia = e.baseSnap || e.servSnap || e.partsSnap
-  return { pon: { ...NUEVO, partido: undefined, f: nextF({ ...e.f, km }, v), kmAntes: undefined, tv: 4, propio: undefined, mat: '', ...(habia && { baseSnap: undefined, servSnap: undefined, partsSnap: undefined, desc: '' }), ...(kind && { med: medForm(kind === 'closet' ? CLOSET_CASA : DEFAULT_SPECS[kind]) }) } }
+  return { pon: { ...NUEVO, partido: undefined, f: nextF({ ...e.f, km }, v), kmAntes: undefined, tv: 5, propio: undefined, mat: '', ...(habia && { baseSnap: undefined, servSnap: undefined, partsSnap: undefined, desc: '' }), ...(kind && { med: medForm(kind === 'closet' ? CLOSET_CASA : DEFAULT_SPECS[kind]) }) } }
 }
 /** Lo guardado de antes se arma como siempre hasta que el dueño pide las piezas corregidas. El precio no se mueve. */
 export function conCorregidas(e: Estado, c: Cuentas): Cambio {
@@ -659,7 +659,7 @@ export function conCorregidas(e: Estado, c: Cuentas): Cambio {
 /** Trabajos sueltos (servicios, partidas de antes) como productos, cada uno con su precio. El flete se cobra una sola vez. */
 export function lineasDe(e: Estado, c: Cuentas, { cfg, types, mats, over }: Conf, forms: Trabajo[]): QLine[] {
   const ya = e.lines.some((l) => l.form.km > 0) || (!c.solo && !(c.pristine && !e.lines.length) && c.form.km > 0), km = num(kmObra(e, c))
-  return forms.map(({ form, nombre }, i) => { const l = lineOf(cfg, types, sellar({ ...form, km: ya || i ? 0 : km }, 4), mats, over); return conId(nombre ? { ...l, name: nombre } : l) })
+  return forms.map(({ form, nombre }, i) => { const l = lineOf(cfg, types, sellar({ ...form, km: ya || i ? 0 : km }, 5), mats, over); return conId(nombre ? { ...l, name: nombre } : l) })
 }
 /** El trabajo sin la marca de que es un cuerpo de otro. */
 export function sinPartido(f: QuoterForm): QuoterForm { const { partido: _p, ...resto } = f; return resto }
@@ -731,7 +731,7 @@ export function conLineaEnPantalla(e: Estado, c: Cuentas, k: Conf, i: number): Q
 export function conSinPasar(e: Estado, c: Cuentas, k: Conf, business: Pick<Business, 'quoter'>): Cambio {
   const b = e.sinPasar?.base, parts = e.sinPasar?.parts ?? [], limpio = c.pristine && !e.lines.length
   const mismo = !!b && (c.form.base?.key === b.key || (limpio && !parts.length))
-  const sueltos: Trabajo[] = [...(b && !mismo ? [{ form: formDeBase(sellarBase(b, 4), business, 0) }] : []), ...parts.map((p) => ({ form: formDeParte(p, 0), ...(!p.base && !p.serv && { nombre: p.name }) }))]
+  const sueltos: Trabajo[] = [...(b && !mismo ? [{ form: formDeBase(sellarBase(b, 5), business, 0) }] : []), ...parts.map((p) => ({ form: formDeParte(p, 0), ...(!p.base && !p.serv && { nombre: p.name }) }))]
   return {
     pon: { ...(b && mismo && conMueble(e, c, k, b, c.form.base?.key !== b.key)), ...(sueltos.length && { lines: [...e.lines, ...lineasDe(e, c, k, sueltos)], ...((c.solo || limpio) && { soloKey: c.soloNow, soloMoved: undefined }) }), sinPasar: undefined },
     msg: sueltos.length ? `Listo: ${sueltos.length === 1 ? 'quedó como un producto' : `quedaron ${sueltos.length} productos`} en la cotización.` : 'Listo: el mueble ya lleva esos cambios.',

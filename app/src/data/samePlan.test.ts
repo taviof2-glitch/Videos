@@ -20,7 +20,7 @@ const CFGS: [string, QuoterConfig][] = [
   ['disco 2 y sin refilar', { ...DEFAULT_CONFIG, sierra: 2, refile: 0 }],
 ]
 const bizOf = (cfg: QuoterConfig) => ({ id: 'b1', name: 'T', quoter: { cfg } }) as unknown as Business
-const stateOf = (cfg: QuoterConfig, key: string, iguales: number, veta = false): BaseState => { const t = templateOf(key); return sellarBase({ key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), iguales, veta } }, 3) }
+const stateOf = (cfg: QuoterConfig, key: string, iguales: number, veta = false): BaseState => { const t = templateOf(key); return sellarBase({ key, values: defaultValues(t), opts: { ...defaultOpts(cfg, t), iguales, veta } }, 5) }
 const quoteOf = (quoter: Partial<QuoterSnapshot>) => JSON.parse(JSON.stringify({ id: 'q1', title: 'Mueble', items: [], quoter })) as Quote
 const lista = (pieces: BPiece[], veta: boolean, cfg: QuoterConfig, sheetPlan?: SavedPlan) => {
   const m = { id: 'm1', name: 'Tablero', esp: 15, l: cfg.hojaL, a: cfg.hojaA, veta, price: 0 }, f = { ...m, id: 'm2', esp: 3, l: 2440, a: 1220, veta: false }
@@ -43,10 +43,10 @@ describe.each(CFGS)('mismas hojas en todas las pantallas (%s)', (_, cfg) => {
       const r = calcBase(s, cfg), p = projectTotals([{ id: 'a', state: s }], cfg, DEFAULT_TYPES)
       const cot = [r.board.sheets.length, r.mdf.sheets.length]
       expect([p.board.sheets.length, p.mdf.sheets.length]).toEqual(cot)
-      expect(obra(quoteOf({ base: s, tv: 3 }), b)).toEqual(cot)
+      expect(obra(quoteOf({ base: s, tv: 5 }), b)).toEqual(cot)
       if (plan) {
         expect(lista(r.built.pieces, s.opts.veta, cfg, plan)).toEqual(cot)
-        expect(obra(quoteOf({ base: s, tv: 3, sheetPlan: plan }), b)).toEqual(cot)
+        expect(obra(quoteOf({ base: s, tv: 5, sheetPlan: plan }), b)).toEqual(cot)
       }
       return cot
     }

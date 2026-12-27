@@ -45,6 +45,8 @@ export type KitchenLayout = { boxes: Box[]; W: number; D: number; H: number; pla
 
 export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
   const mods = modulesOf(k)
+  // Lo nuevo lleva sus frentes por dentro: se ven al ras, entre las tablas de su caja.
+  const ras = (k.tv ?? 0) >= 5, o = ras ? esp : 0, sale = ras ? 1 - esp : 0
   const fr = frames(k)
   const boxes: Box[] = []
   const placed: { m: KModule; pos: number }[] = []
@@ -68,13 +70,13 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       const w = m.ancho
       at += w
       const front = (n: number, kind: 'door' | 'drawer', y: number, h: number, depthFrom: number) => {
-        const each = (w - 3 * (n + 1)) / n
+        const each = (w - 2 * o - 3 * (n + 1)) / n
         for (let i = 0; i < n; i++) {
-          const fh = kind === 'drawer' ? (h - 3 * (n + 1)) / n : h - 6
-          const fy = kind === 'drawer' ? y + 3 + i * (fh + 3) : y + 3
-          const bw = kind === 'drawer' ? w - 6 : each
-          const bp = kind === 'drawer' ? pos + 3 : pos + 3 + i * (each + 3)
-          boxes.push({ ...boxAt(f, bp, bw, fy, fh, depthFrom, esp, { name: kind === 'drawer' ? 'Cajón' : 'Puerta', role: 'frente', drawer: kind === 'drawer', hinge: n === 2 && (i === 1) !== (fc === '-z') ? 'r' : 'l', face: fc }) })
+          const fh = kind === 'drawer' ? (h - 2 * o - 3 * (n + 1)) / n : h - 2 * o - 6
+          const fy = kind === 'drawer' ? y + o + 3 + i * (fh + 3) : y + o + 3
+          const bw = kind === 'drawer' ? w - 2 * o - 6 : each
+          const bp = kind === 'drawer' ? pos + o + 3 : pos + o + 3 + i * (each + 3)
+          boxes.push({ ...boxAt(f, bp, bw, fy, fh, depthFrom + sale, esp, { name: kind === 'drawer' ? 'Cajón' : 'Puerta', role: 'frente', drawer: kind === 'drawer', hinge: n === 2 && (i === 1) !== (fc === '-z') ? 'r' : 'l', face: fc }) })
         }
       }
       switch (m.kind) {
@@ -120,9 +122,9 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       const ah = modHeight(m), ay = ALA_Y + ALA_H - ah
       boxes.push(boxAt(f, pos, m.ancho, ay, ah, 0, ALA_D, { name: 'Alacena', role: 'casco' }))
       const n = modDoors(m)
-      const each = n ? (m.ancho - 3 * (n + 1)) / n : 0
+      const each = n ? (m.ancho - 2 * o - 3 * (n + 1)) / n : 0
       if (!n) boxes.push(boxAt(f, pos + esp, m.ancho - 2 * esp, ay + ah / 2, esp, ALA_D - 20, 20, { name: 'Repisa', role: 'repisa' }))
-      for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + 3 + j * (each + 3), each, ay + 3, ah - 6, ALA_D, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
+      for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + o + 3 + j * (each + 3), each, ay + o + 3, ah - 2 * o - 6, ALA_D + sale, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
       for (let q = from; q < boxes.length; q++) boxes[q].grab = grabOf(m)
     })
     // Campana sobre cada estufa: va debajo de la alacena si hay una encima; si no, lleva su ducto hasta arriba.

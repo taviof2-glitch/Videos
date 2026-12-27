@@ -9,7 +9,7 @@ import { createQuote, DEFAULT_VALIDITY_DAYS, getQuote, quoteLineNet, updateQuote
 import { drumDoor } from './shopCalc3'
 import type { Business, HouseLine, Quote, QuoteItem } from './types'
 
-const line = (type: string, name: string, place: string, ancho: number, alto: number, on = true): HouseLine => ({ id: crypto.randomUUID(), on, type, name, place, ancho, alto, qty: 1, note: '', tv: 4 })
+const line = (type: string, name: string, place: string, ancho: number, alto: number, on = true): HouseLine => ({ id: crypto.randomUUID(), on, type, name, place, ancho, alto, qty: 1, note: '', tv: 5 })
 
 /** Lo que normalmente lleva una casa; se apaga lo que no se va a poner y se corrigen las medidas. */
 export function houseTemplate(): HouseLine[] {

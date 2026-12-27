@@ -479,5 +479,11 @@ Toda fila que se sincroniza lleva UUID: con otra clave la nube la rechaza y sale
 - **`tv` 4** sella las cotizaciones nuevas; lo guardado con `tv` 3 o menos no cambia de precio ni de piezas (`conTope`).
 - **Más de 2.44 m** (`data/altos.ts`): puerta del máximo de la hoja con «Fijo de arriba», o maletero aparte de 50 cm con sus puertas (`maletero: 2`, `aparte`). Lo que no cabe sale en partes (`aLaHoja`).
 - **Tarja**: `avisoTarja` avisa si el mueble no da el fondo (53 cm) o el ancho.
+- **Reglas del taller** (`tv: 5`, `porReglas`; lo guardado con `tv` 4 o menos no cambia ni de piezas ni de precio, y el dinero de lo nuevo sale de las cuentas de `tv` 4). Pruebas: `reglasTaller.test.ts`, `aTope.test.ts`.
+  - **A tope** (`Design.aTope`): arriba y abajo iguales, a todo lo ancho, y las verticales entre ellas (3 cm menos), también con zoclo (marco de zoclo abajo). Los aéreos (`AEREOS`) al revés: laterales completos. Los de TV van como los de piso. No aplica al empotrado.
+  - **Frentes por dentro** (`Design.frentes`, `BaseOpts.frentes: 'fuera'`): 3 mm a cada borde y 4 entre puertas; claro de 65 = 2 de 32. Puertas con `dentro: true`: bisagra interior y bases 15 mm más atrás.
+  - **Caja del cajón** (`CAJON`, `altoCaja`): largo = fondo − 5 cm, máximo 45; ancho = claro − 2.5; frente y contrafrente 3 menos; alto = cara − 10, entre 10 y 20 (caras de menos de 15, más chica); aviso si la cara pasa de 30. Se cambia por espacio con `leaf.caja`.
+  - El catálogo saca sus piezas de su 3D (`conReglasHoy` en `bases.ts`) y lo cotizado por medidas también (`medidoHoy.ts`, conectado por `piezasDeHoy.ts`). Siguen con la hechura de antes, y lo dicen: esquineros, cama alta, zapatera abatible, bote de basura y puertas sueltas.
+  - «La cuenta del ancho» (`cuentaAncho`) sale en Medidas.
 - **El mueble crece** (`agranda` en `designEdit.ts`): pedir más de lo que cabe agranda el mueble y recorre lo de junto (`empuja`). En un empotrado manda el hueco.
 - **Cajas** (`agregaCaja`): el mueble pasa a varias `cuerpos` con `nueva: true`, cada una con sus medidas.

@@ -101,7 +101,8 @@ export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, u
     if (pieza) return pieza.campos
     if (sel.t !== 'espacio' || !region) return []
     const part = ({ repisas: 'repisa', cajones: 'cajon', puerta: 'puerta', puertas: 'puerta', tubo: 'tubo', tubo2: 'tubo' } as const)[region.fill as 'repisas']
-    return [...(part ? piezaDe(base, { node: region.id, part, i: 0, ...(region.cuerpo && { cuerpo: region.cuerpo }) }, holg)?.campos.filter((c) => c.tipo !== 'mm') ?? [] : []), ...camposEspacio(base, region.id, holg, region.cuerpo)]
+    const suyos = part ? piezaDe(base, { node: region.id, part, i: 0, ...(region.cuerpo && { cuerpo: region.cuerpo }) }, holg)?.campos ?? [] : []
+    return [...suyos.filter((c) => c.tipo !== 'mm'), ...camposEspacio(base, region.id, holg, region.cuerpo), ...suyos.filter((c) => /^caja_/.test(c.k))]
   }, [pieza, region, sel, base, holg])
   const otra = pieza && sel.t === 'pieza' ? otraIgual(base, sel.ref, holg) : undefined, quita = pieza && sel.t === 'pieza' ? quitaPieza(base, sel.ref, holg) : undefined
   // Una caja completa dentro del mueble (la cajonera de un escritorio, un buró) se quita desde cualquiera de sus tablas.

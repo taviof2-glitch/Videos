@@ -212,7 +212,7 @@ const ARMA: Familia = {
     const { ancho: W, alto: H, fondo: D } = v, e = s.opts.esp, z = v.vuelo
     // La barra vuela hacia el cliente (atrás): ese vuelo cuenta en el fondo.
     return suelto({ ancho: W, alto: H, fondo: D + z }, {
-      cubierta: { mat: 'tablero', esp: e, vuelo: { f: 0, i: 20, d: 20 } }, libres: [tabla('frente', 'Frente visto', 'z', [0, 80, z, W, H - e - 80, e], 'GGGG'), tabla('zoclo', 'Zoclo', 'z', [e, 0, z + e, W - 2 * e, 80, e])],
+      cubierta: { mat: 'tablero', esp: e, vuelo: { f: 0, i: 20, d: 20 } }, libres: [tabla('frente', 'Frente visto', 'z', [0, 80, z, W, H - e - 80, e], 'GGGG'), ...((s.opts.tv ?? 0) >= 5 ? [] : [tabla('zoclo', 'Zoclo', 'z', [e, 0, z + e, W - 2 * e, 80, e])])],
       cuerpos: [cuerpo('caja', [0, 0, z + e, W, H - e, D - e], { root: espacio(int(v.puertas), int(v.repisas)), zoclo: 80, arriba: 'abierto' })],
     })
   },

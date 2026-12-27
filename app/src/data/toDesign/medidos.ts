@@ -2,8 +2,8 @@
 // medidas (`cutList`): los mismos módulos, puertas, cajones y repisas. Aquí no se importa `bases`: de ahí se usa para cobrar los bajos por metro.
 import type { BaseState } from '../bases'
 import { DEFAULT_SPECS, drawerModules, modules, type CutSpec } from '../cutlist'
-import { DESIGN_KEY, leaf, split, type Cubierta, type Cuerpo, type Design, type DNode, type PiezaLibre } from '../design'
-import { conPuertas, espacio, int, juntos, paraCajones, reparte, type Arma } from './comun'
+import { conReglas, DESIGN_KEY, leaf, split, type Cubierta, type Cuerpo, type Design, type DNode, type PiezaLibre } from '../design'
+import { armando, conPuertas, espacio, int, juntos, paraCajones, reparte, type Arma } from './comun'
 
 /** Alto del zoclo de los bajos y del frente de un cajón apilado (mm), como en el despiece por medidas. */
 const ZOCLO = 100, FRENTE = 180
@@ -48,7 +48,7 @@ export function muebleMedido(s: CutSpec, e: number, o: { cubierta?: Cubierta; si
 
 /** El bajo de siempre de ese largo (mm), sin cubierta: vale justo su precio por metro y con él se compara el que se editó en 3D. `de`: el largo con que
  *  se cotizó; lleva los módulos de ese largo, estirados, para que un centímetro más nunca lo abarate por cambiar de módulos. */
-export function bajoDeSiempre(ancho: number, opts: BaseState['opts'], de = ancho): BaseState {
-  const { root, resto, mide } = muebleMedido({ ...DEFAULT_SPECS.bajo, largo: de / 10, tv: 3 }, opts.esp), m = mide!
-  return { key: DESIGN_KEY, values: { ...m, ancho }, opts, design: { v: 2, root, zoclo: 0, fondo: false, ...resto, para: { W: m.ancho, H: m.alto, D: m.fondo } } }
+export function bajoDeSiempre(ancho: number, opts: BaseState['opts'], de = ancho, /** Se armó con las reglas de hoy: se compara contra uno igual. */ frentes?: Design['frentes']): BaseState {
+  const { root, resto, mide } = armando(frentes === 'dentro', () => muebleMedido({ ...DEFAULT_SPECS.bajo, largo: de / 10, tv: 3 }, opts.esp)), m = mide!, d: Design = { v: 2, root, zoclo: 0, fondo: false, ...resto, para: { W: m.ancho, H: m.alto, D: m.fondo } }
+  return { key: DESIGN_KEY, values: { ...m, ancho }, opts, design: frentes ? conReglas(d, false, frentes) : d }
 }

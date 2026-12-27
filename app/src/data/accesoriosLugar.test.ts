@@ -183,7 +183,7 @@ describe('lo que salió en la revisión', () => {
     expect(lugares(s, nuevo('corredizas'), cfg).map((l) => l.label)).toEqual(expect.arrayContaining(['Tapar todo el mueble', 'Tapar todo abajo del maletero']))
     // Una hoja de 2.40 m no sale de un tablero: no se ofrece y dice por qué.
     expect(lugares(s, nuevo('puerta'), cfg).some((l) => /todo/.test(l.label))).toBe(false)
-    expect(noCaben(s, nuevo('puerta'), cfg).find((n) => n.label === 'Tapar todo el mueble')?.razon).toMatch(/239\.7 cm × 239\.7 cm: no sale de una hoja/)
+    expect(noCaben(s, nuevo('puerta'), cfg).find((n) => n.label === 'Tapar todo el mueble')?.razon).toMatch(/236\.4 cm × 236\.4 cm: no sale de una hoja/)
     // En uno más angosto sí, y avisa que es ancha.
     const g = lugares(caja(900, 900, 500, split('col', [leaf(), leaf()])), nuevo('puerta'), cfg).find((l) => !l.zonas.length)!
     expect(g.label).toBe('Tapar todo el mueble'); expect(g.avisos.join()).toMatch(/89\.7 cm de ancho: es muy ancha/)

@@ -1,7 +1,7 @@
 // Taller de la obra: las piezas del despiece una por una (con su número de etiqueta), su avance (cortada, enchapada,
 // armada), el orden de corte hoja por hoja, el plano de perforaciones y la hoja de armado. Todo en mm.
 import { esJala, jalaDe, nombreJala, notaDe } from './accesorios'
-import type { JalaPuesta } from './design'
+import { LUZ_FRENTE, type JalaPuesta } from './design'
 import { PATA_NORMAL, altosDe, apartaVeta, calcBase, comprados, conTabla as de, cubiertaDe, cubiertaNombre, defaultOpts, defaultValues, faltaPatas, hingesFor, MDF_SHEET, mezclaVeta, sheetOf, tablaBase, tablaKey, tablaNombre, TEMPLATES, tablerosDe, writeSct, type BaseResult, type BaseState, type BPiece, type Built, type CubiertaObra, type Layout, type PlacedPiece, type Hardware, type Sheet, type SheetSpec, type Tabla } from './bases'
 import { fixNotes, sellar, sellarBase, sellarSpec } from './carpentry'
 import { lleva3D, llevaAcc, mutateJob, STAGES } from './jobs'
@@ -211,7 +211,7 @@ export function proposePieces(q: Quote | undefined, title: string, cfg: QuoterCo
     const kind = MEASURED_KIND[f.type]
     if (f.type === SIMPLE_KEY) { const s = f.simple; base(tplState('closet_sencillo', cfg, s ? { ancho: s.ancho * 10, alto: s.alto * 10, fondo: s.fondo * 10, tubos: s.tubos, repisas: s.repisas } : {}, f.q), 'Closet sencillo') }
     else if (f.type === DESK_KEY) base(tplState('escritorio', cfg, {}, f.q), 'Escritorio')
-    else if (kind) { const d = deFabrica(kind, f.tv); const largo = Math.max(30, Math.round((f.q || 1) * 100)); const spec = { ...d, largo }; pieces.push(...fromCutPieces(cutList(nuevas ? sellarSpec(spec) : spec))); from.push(`${largo / 100} m de ${kind === 'bajo' ? 'cocina (bajos)' : kind}`) }
+    else if (kind) { const d = deFabrica(kind, f.tv); const largo = Math.max(30, Math.round((f.q || 1) * 100)); const spec = { ...d, largo }; pieces.push(...fromCutPieces(cutList(nuevas ? sellarSpec(spec, f.tv === 5 ? 5 : undefined) : spec))); from.push(`${largo / 100} m de ${kind === 'bajo' ? 'cocina (bajos)' : kind}`) }
   }
   const s = q?.quoter
   if (s) { form(s); for (const l of s.lines ?? []) form(l.form) }
@@ -1336,6 +1336,9 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
   const empotrado = pieces.some((p) => /^Marco de lado/i.test(p.n))
   // Con fijo, maletero aparte o tablas en dos partes, la puerta no empieza donde la tabla: se presenta en su lugar.
   const apiladas = pieces.some((p) => /^(Fijo de arriba|Puerta de maletero)/i.test(p.n))
+  const conTapa = pieces.some((p) => /^(Cubierta|Tapa de arriba)/i.test(p.n)) && !pieces.some((p) => /techo|^Amarre de arriba/i.test(p.n)), zoclo = pieces.find((p) => /^Zoclo/i.test(p.n))?.a ?? 0
+  // Las puertas por dentro llevan sus bases más atrás: lo que mide el grueso de la puerta.
+  const linea = pieces.some((p) => p.dentro) ? LINE_37 + 15 : LINE_37
   for (const p of pieces) {
     if (p.mdf) continue
     const n = p.n
@@ -1354,13 +1357,14 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
       out.push({ name: n, l: p.l, a: p.a, q: p.q, holes: [35, p.l / 2, p.l - 35].map((x) => ({ x, y: p.a / 2, d: 4, label: '' })), notes: ['Corredera al centro del alto, al ras del frente del lateral.', p.ranura ? 'Ranura de 4 × 8 mm a 18 mm del borde de abajo para el fondo.' : 'Fondo clavado por abajo.'] })
     } else if (SIDE_RE.test(n) || /^Marco de lado/i.test(n) || /^Vertical|^Divisi[oó]n/i.test(n)) {
       const holes: Hole[] = []
-      const notes = [`Línea de herrajes a ${LINE_37} mm del canto del frente (bases de bisagra y correderas).`]
+      const notes = [linea !== LINE_37 ? `Puertas por dentro: bases de bisagra a ${linea} mm del canto del frente; las correderas empiezan 15 mm adentro, atrás de la cara del cajón.` : `Línea de herrajes a ${LINE_37} mm del canto del frente (bases de bisagra y correderas).`]
       const h = doorHeights.find((d) => Math.abs(d - p.l) <= 160)
       if (doorHeights.length && ((apiladas && p.l > 1250) || /\((abajo|arriba)\)$/.test(n))) notes.push('Bases de bisagra: presenta cada puerta en su lugar y marca donde caen sus cazoletas.')
       else if (h && empotrado && Math.abs(p.l - h) > 20) notes.push('Bases de bisagra: presenta la puerta en su lugar y marca donde caen sus cazoletas.')
       else if (h) {
-        const off = !empotrado ? Math.round((p.l - h) / 2) : /^Marco|con saque/i.test(n) ? 5 : -6
-        for (const y of hingePositions(h)) holes.push({ x: y + off, y: LINE_37, d: 5, label: `${y + off}` })
+        // Con cubierta encima, la puerta y la tabla terminan juntas arriba; con zoclo, lo que sobra de la tabla queda todo abajo.
+        const off = p.l - h === 2 * LUZ_FRENTE ? LUZ_FRENTE : !empotrado ? (conTapa && Math.abs(p.l - h) <= 20) || (zoclo > 0 && SIDE_RE.test(n) && Math.abs(p.l - h - zoclo) <= 12) ? 2 : Math.round((p.l - h) / 2) : /^Marco|con saque/i.test(n) ? 5 : -6
+        for (const y of hingePositions(h)) holes.push({ x: y + off, y: linea, d: 5, label: `${y + off}` })
         notes.push(`Bases de bisagra a la misma altura que las cazoletas de la puerta (${holes.map((x) => x.label).join(', ')} mm desde arriba).`)
       }
       notes.push('Tornillos de armado de 4 × 50 a 50 mm de cada orilla y uno al centro si el fondo pasa de 400 mm; barreno guía de 3 mm.', 'Repisas movibles: barrenos de 5 mm a 50 mm del frente y de atrás, cada 32 mm.')

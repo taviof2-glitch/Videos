@@ -704,7 +704,7 @@ export interface QuoterSnapshot {
   /** Clóset por metro: con sus paredes (1) o con paredes y más trabajo (2). Sin esto, empotrado. */
   paredes?: 1 | 2
   /** 2 = se cotizó con las piezas corregidas (ver carpentry.ts); 3 = además con el precio por metro (precioMetro.ts). Sin esto, su despiece y su precio salen como siempre. */
-  tv?: 2 | 3 | 4
+  tv?: 2 | 3 | 4 | 5
   /** Tabla de picar (cm). */
   board?: import('./quoter').BoardSpec
   /** Tablas de melamina sueltas (cm). */
@@ -891,7 +891,7 @@ export interface HouseLine {
   /** Precio puesto a mano por pieza (centavos); si falta, lo calcula el cotizador. */
   manualCents?: number
   /** 3 = con los precios por metro de hoy. Los renglones de antes no lo traen y se cobran como siempre. */
-  tv?: 3 | 4 | 4
+  tv?: 3 | 4 | 5 | 4
   /** Cocina en L (1) o en U (2): esquinas que no se cobran dos veces. */
   corners?: number
   /** Cajas o paquetes en que se lleva (para las etiquetas). */
