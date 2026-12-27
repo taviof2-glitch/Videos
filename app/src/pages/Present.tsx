@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { X } from 'lucide-react'
+import { Box, ChevronRight, X } from 'lucide-react'
 import { calcBase, medidas } from '../data/bases'
 import { getContact } from '../data/contacts'
 import { dayKey, formatDay } from '../data/dates'
@@ -12,9 +12,11 @@ import { quoteSketches } from '../data/quote-document'
 import { quoterSettings } from '../data/quoter'
 import { billedQuantity, getQuote, getQuoteItems, isAreaItem, quoteLineNet, quoteState } from '../data/quotes'
 import type { Business } from '../data/types'
+import { colorDe, mueblesCliente } from '../ui/cliente3D'
 import Furniture3D from '../ui/Furniture3D'
 import Sketch from '../ui/Sketch'
 import { useWakeLock } from '../ui/useTilt'
+import VistaCliente from '../ui/VistaCliente'
 
 /** Modo presentación: la cotización en limpio para enseñársela al cliente, sin costos, ganancia ni menús. */
 export default function Present({ business }: { business: Business }) {
@@ -26,6 +28,7 @@ export default function Present({ business }: { business: Business }) {
     if (!quote) return null
     return { quote, items: await getQuoteItems(id), contact: (await getContact(quote.contactId)) ?? undefined }
   }, [id])
+  const suyo = data?.quote, muebles = useMemo(() => (suyo ? mueblesCliente(suyo, business) : []), [suyo, business]), [ve, setVe] = useState<number>()
   if (data === undefined) return <p className="loading">Cargando…</p>
   if (!data) return <section className="card"><h1>Cotización no encontrada</h1><Link to="/cotizaciones" className="btn primary">Volver</Link></section>
   const { quote, items, contact } = data
@@ -52,7 +55,14 @@ export default function Present({ business }: { business: Business }) {
       </header>
       <h2>{quote.title || 'Tu mueble a la medida'}</h2>
       {quote.color && <p>Color: <strong>{quote.color}</strong></p>}
+      {muebles.length > 0 && (
+        <section className="card">
+          <h3>Ábrelo y míralo por dentro</h3>
+          <ul className="moves present-3d">{muebles.map((m, i) => <li key={m.id}><button type="button" onClick={() => setVe(i)}><Box size={20} aria-hidden /><span>{m.nombre}</span><ChevronRight size={18} aria-hidden /></button></li>)}</ul>
+        </section>
+      )}
       {view && <Furniture3D width={view.W} height={view.H} patas={view.patas} depth={view.D} doors={view.doors} drawers={view.drawers} front={view.front} title={quote.title} business={business.name} />}
+      {ve !== undefined && muebles[ve] && <VistaCliente business={business} muebles={muebles} ini={ve} look={{ ...colorDe(quote.color, business, quote.view3d?.color), nombre: quote.color }} onClose={() => setVe(undefined)} />}
       {photo && <img src={photo} alt="Foto de referencia del mueble" className="present-photo" />}
       {drawing && <Sketch drawing={drawing} share={false} />}
       {(quote.measurePhotos ?? []).map((src, i) => <img key={i} src={src} alt="Tu espacio con medidas" className="present-photo" />)}

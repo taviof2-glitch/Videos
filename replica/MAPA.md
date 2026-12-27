@@ -487,3 +487,11 @@ Toda fila que se sincroniza lleva UUID: con otra clave la nube la rechaza y sale
   - «La cuenta del ancho» (`cuentaAncho`) sale en Medidas.
 - **El mueble crece** (`agranda` en `designEdit.ts`): pedir más de lo que cabe agranda el mueble y recorre lo de junto (`empuja`). En un empotrado manda el hueco.
 - **Cajas** (`agregaCaja`): el mueble pasa a varias `cuerpos` con `nueva: true`, cada una con sus medidas.
+
+## Colores por pieza, enseñar al cliente y foto → 3D fiel (dic 2026)
+
+- **Colores**: `Design.tonos` (grupos `todo`, `frentes`, `cajones`, `dentro`, `fondo` y `piezas`) y `Leaf.tonos`/`tonosCaja` (cada tapa o puerta; cada caja de cajón). Se ponen con `ponTono`, se limpian con `tonosSin(d, colorDelMueble)`; `pinta` (al final de `layoutDesign`) colorea cajas y separa renglones con `tono`. `conTabla` lo vuelve tablero («melamina Nogal»): cada color sale de su hoja y en «Qué comprar». El precio no cambia (va por m²). Pantalla: `ui/Colores.tsx` (`FilaColores`, `PintaMueble`), en `/disenar` («Cómo se ve» y la hoja de cada pieza).
+- **Cajones y puertas reales**: `Box.caja` (la caja del cajón y su corredera) y `Box.bis` (bisagras). `ui/Design3D.tsx`: `dibujaCajon`, `dibujaBisagras` y, con `vivo`, `modoCliente` (cada cosa se abre al tocarla). `bisagrasPorPuerta` (`bases.ts`) dice cuántas lleva cada puerta en la lista de herrajes.
+- **Enseñar al cliente**: `ui/VistaCliente.tsx` (pantalla completa, nunca dinero) con `ui/cliente3D.ts` (`mueblesCliente`, `dibujoDe`, `enPiezas`). Se abre desde `/presentar/:id`, el Cotizador («Enseñar al cliente») y el ojo de `/disenar`. El enlace `/v/<código>` (`api/ver3d.ts`) hace lo mismo con `packBoxes` (índices 10 en adelante: corre, tono, bisagras, caja).
+- **Foto + texto → 3D**: `ui/FotoA3D.tsx` en `/disenar` («Hazlo de una foto»): la foto se queda a la vista y «¿Qué le cambio?» la vuelve a leer con todo lo pedido. `api/furniture.ts` con `diseno: 2` pide además colores, jaladera, shaker y espacios divididos otra vez (`partido`); si el formato no se acepta, lee con el de antes. Se arma en `designGuess.ts`.
+- Recorridos: `32-colores` y `33-foto-3d` en `scripts/e2e-cotizador.mjs`.

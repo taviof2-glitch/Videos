@@ -85,10 +85,11 @@ function MoverA({ base, t, opciones, holg, onToma, onLugar, onNo }: { base: Base
 /** Lo que lleva un espacio, para su título: «Espacio con 3 cajones». */
 const conQue = ({ fill, n }: { fill: string; n: number }) => { const k = Math.max(1, Math.round(n)); return fill === 'cajones' ? ` con ${k > 1 ? `${k} cajones` : 'un cajón'}` : fill === 'repisas' ? ` con ${k > 1 ? `${k} repisas` : 'una repisa'}` : '' }
 /** Hoja de abajo con lo que se tocó en el 3D. No tapa el mueble ni bloquea la pantalla: se cambia una medida y se ve ahí mismo. */
-export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, undo, redo, espacio, mover, onMover, onLugar, agregar, sinOtra }: {
+export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, undo, redo, espacio, mover, onMover, onLugar, agregar, sinOtra, color }: {
   base: BaseState; layout: DesignLayout; sel: Elegido; holg?: Holgura; onSel: (s: Elegido | undefined) => void; onCambio: (r: Cambio, sel?: Elegido) => void
   undo?: () => void; redo?: () => void; /** Qué lleva el espacio y cómo partirlo. */ espacio?: ReactNode
   /** Lo que se está moviendo por nombre. */ mover?: Toma; onMover: (t: Toma | undefined) => void; onLugar: (l: LugarMover) => void
+  /** El color de la pieza elegida. */ color?: ReactNode
   /** Lo de «Agregar»: otro igual, algo más o su jaladera. */ agregar?: ReactNode; /** «Poner otro igual» ya está arriba. */ sinOtra?: boolean
 }) {
   const [dice, setDice] = useState<{ de: BaseState; texto: string }>(), cuerpo = useRef<HTMLDivElement>(null)
@@ -131,6 +132,7 @@ export default function PiezaSheet({ base, layout, sel, holg, onSel, onCambio, u
           </div>
         ))}
         <CamposPieza key={sel.t === 'pieza' ? `campos ${sel.ref.part} ${sel.ref.cuerpo} ${sel.ref.node} ${sel.ref.i}` : sel.t === 'espacio' ? `campos ${sel.id}` : 'campos lista'} base={base} campos={campos} holg={holg} onCambio={cambia} />
+        {color}
         {pieza?.nota && <small className="muted">{pieza.nota}</small>}
         {((otra && !sinOtra) || quita || caja || opciones.length > 0) && (
           <div className="quick">

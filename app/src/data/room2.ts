@@ -270,11 +270,18 @@ const ROLES: Box['role'][] = ['casco', 'fondo', 'frente', 'repisa', 'tubo', 'zoc
 const FACES = ['+z', '-z', '+x', '-x'] as const
 export type Packed = number[][]
 /** Cajas en números redondos y cortos: [rol, x, y, z, w, h, d, cara, bisagra(1=der), cajón] y, solo en la hoja corrediza, cuánto se recorre. */
-export function packBoxes(boxes: Box[]): Packed {
+/** Los colores distintos al del mueble, en el orden en que van en el paquete. */
+export const tonosDe = (boxes: Box[]): string[] => [...new Set(boxes.flatMap((b) => [b.tono?.hex, b.caja?.tono?.hex]).filter((x): x is string => !!x))]
+/** De la 10 en adelante: lo que se recorre (0 = no es corrediza), su color, sus bisagras y la caja del cajón (dónde va, ancho, alto, largo y color). */
+export function packBoxes(boxes: Box[], tonos: string[] = tonosDe(boxes)): Packed {
   // Lo que va pegado a una puerta no se manda: al abrirla se quedaría en el aire.
-  return boxes.filter((b) => !b.acc?.pega).map((b) => [ROLES.indexOf(b.role), Math.round(b.x), Math.round(b.y), Math.round(b.z), Math.round(b.w), Math.round(b.h), Math.round(b.d), b.face ? FACES.indexOf(b.face) : -1, b.hinge === 'r' ? 1 : 0, b.drawer ? 1 : 0, ...(b.corre != null ? [Math.round(b.corre)] : [])])
+  return boxes.filter((b) => !b.acc?.pega).map((b) => {
+    const k = b.caja, mas = k || b.bis || b.tono ? [Math.round(b.corre ?? 0), b.tono ? tonos.indexOf(b.tono.hex) : -1, b.bis?.n ?? 0, ...(k ? [k.x, k.y, k.w, k.h, k.l].map(Math.round).concat(k.tono ? tonos.indexOf(k.tono.hex) : -1) : [])] : b.corre != null ? [Math.round(b.corre)] : []
+    return [ROLES.indexOf(b.role), Math.round(b.x), Math.round(b.y), Math.round(b.z), Math.round(b.w), Math.round(b.h), Math.round(b.d), b.face ? FACES.indexOf(b.face) : -1, b.hinge === 'r' ? 1 : 0, b.drawer ? 1 : 0, ...mas]
+  })
 }
-export function unpackBoxes(p: Packed): Box[] {
-  return p.map(([r, x, y, z, w, h, d, f, hi, dr, co]) => ({ name: '', role: ROLES[r] ?? 'casco', x, y, z, w, h, d, ...(f >= 0 && { face: FACES[f] }), ...(hi && { hinge: 'r' as const }), ...(dr && { drawer: true }), ...(co != null && { corre: co }) }))
+export function unpackBoxes(p: Packed, tonos: string[] = []): Box[] {
+  const tono = (i?: number) => (i != null && tonos[i] ? { tono: { n: '', hex: tonos[i] } } : {})
+  return p.map(([r, x, y, z, w, h, d, f, hi, dr, co, to, bi, ...k]) => ({ name: '', role: ROLES[r] ?? 'casco', x, y, z, w, h, d, ...(f >= 0 && { face: FACES[f] }), ...(hi && { hinge: 'r' as const }), ...(dr && { drawer: true }), ...(co && { corre: co }), ...tono(to), ...(bi && { bis: { n: bi } }), ...(k.length >= 5 && { caja: { x: k[0], y: k[1], w: k[2], h: k[3], l: k[4], corr: k[4], ...tono(k[5]) } }) }))
 }
 

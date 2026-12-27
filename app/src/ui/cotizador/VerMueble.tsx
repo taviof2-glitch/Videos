@@ -11,7 +11,7 @@ import { Hojas, VisorHojas, type Grupo } from '../cortes/Hojas'
 import { FrontDraw } from '../Library'
 import { planDe } from '../quoterDraft'
 import Sketch from '../Sketch'
-import BotonEn3D from './BotonEn3D'
+import BotonEn3D, { Ensena } from './BotonEn3D'
 import type { Cot } from './useCotizador'
 
 const Furniture3D = lazy(() => import('../Furniture3D'))
@@ -54,6 +54,7 @@ export default function VerMueble({ c, titulo }: { c: Cot; titulo: string }) {
       </div>
       </div>
       <BotonEn3D c={c} />
+      <Ensena c={c} />
       <ul className="cot-piezas" aria-label={`Piezas: ${n}`}>
         {(todas ? rows : rows.slice(0, MUESTRA)).map((p, i) => (
           <li key={i}>

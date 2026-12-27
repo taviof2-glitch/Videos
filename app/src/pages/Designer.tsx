@@ -6,9 +6,9 @@ import ToCutsButton from '../ui/ToCuts'
 import ClosetPrecio from '../ui/ClosetPrecio'
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { Columns3, Copy, DoorOpen, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
-import { acomodoDe, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, dosPrecios, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
-import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conMuros, conReglas, cuentaAncho, conRuedas, findNode, jaladeraDe, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type DNode, type Region } from '../data/design'
+import { Columns3, Copy, DoorOpen, Eye, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
+import { acomodoDe, bisagrasPorPuerta, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, dosPrecios, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
+import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conMuros, conReglas, cuentaAncho, conRuedas, findNode, jaladeraDe, ponTono, tonosSin, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type Tono, type DNode, type Region } from '../data/design'
 import { agregaCaja, arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, desdeCero, jalaEn, libreNueva, piezaDe, ponAlMueble, ponLibre, ponSuelta, quitaSuelto, setDentro, setJala, type Cambio, type Campo, type LadoCaja } from '../data/designEdit'
 import { lugares, mueve as mueveA3, noSeToma, type Caja3D, type LugarMover, type Toma } from '../data/designMove'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
@@ -44,6 +44,10 @@ import { acomodoEn, cajasDuda, cambiaAcomodo, dudasDe, dudasTexto, guardarEdicio
 import { useOverlay } from '../ui/useOverlay'
 import SavedDocs from '../ui/SavedDocs'
 import { useToast } from '../ui/Toast'
+import { FilaColores, gruposDe, PintaMueble } from '../ui/Colores'
+import { fotosDe, paraCliente } from '../ui/cliente3D'
+import FotoA3D from '../ui/FotoA3D'
+import VistaCliente from '../ui/VistaCliente'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
 /** Medidas que sí se pueden fabricar (mm). Fuera de esto no se da precio. */
@@ -324,7 +328,11 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   // Si al deshacer la pieza ya no está, la hoja se cierra.
   const elegido = sel?.t === 'lista' || (sel?.t === 'pieza' && selCaja) || (sel?.t === 'espacio' && selRegion) ? sel : undefined
   const handle = jaladeraDe(state), dibujo = useMemo(() => conMuros(conRuedas(layout.boxes, ver.opts.apoyo, W, D), ver.design, W, total, D), [layout, ver.opts.apoyo, ver.design, W, total, D])
-  const [allModels, setAllModels] = useState(false)
+  const [allModels, setAllModels] = useState(false), [ensena, setEnsena] = useState(false)
+  const fotos = useMemo(() => fotosDe(business), [business]), colorN = swatch?.name ?? color
+  /** Pinta una parte o una pieza. Lo que queda del color del mueble no se aparta: sale de la misma hoja. */
+  const pinta = (en: Parameters<typeof ponTono>[1], t: Tono | null) => setDesign(tonosSin(ponTono(design, en, t), colorN)), propio = de ? undefined : design.tonos?.todo
+  const cambiaColor = (id: string, nombre: string) => { setColor(id); if (JSON.stringify(state.design ?? {}).includes('"tonos')) setDesign(tonosSin(design.tonos?.todo ? ponTono(design, 'todo', null) : design, nombre)) }
 
   useEffect(() => {
     if (de) { guardarEdicion(de.quote.id, de.slot, de.huella, state === de.inicial ? undefined : state); return }
@@ -730,6 +738,15 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
     </details>
   )
 
+  // El color de la pieza elegida; en un cajón, el de su tapa y el de su caja.
+  const pintable = elegido?.t === 'pieza' && !!selCaja && ['frente', 'casco', 'repisa', 'zoclo', 'fondo'].includes(selCaja.role) && !(selCaja.acc && !selCaja.acc.tabla)
+  const colorPieza = pintable && <>
+    <div className="pz-campo"><span className="pz-tit">{selCaja.caja ? 'Color de la tapa' : 'Color'}</span><FilaColores business={business} label={selCaja.caja ? 'Color de la tapa' : 'Color de la pieza'} como="Como los demás" valor={selCaja.tono} onPon={(t) => pinta({ ref: elegido.ref }, t)} /></div>
+    {selCaja.caja && <div className="pz-campo"><span className="pz-tit">Color del cajón por dentro</span><FilaColores business={business} label="Color del cajón por dentro" como="Como los demás" valor={selCaja.caja.tono} onPon={(t) => pinta({ ref: elegido.ref, caja: true }, t)} /></div>}
+    {selCaja.bis && <small className="muted">Lleva {selCaja.bis.n} bisagras.</small>}
+    {selCaja.caja && <small className="muted">Su caja: {cmTexto(selCaja.caja.w)} de ancho × {cmTexto(selCaja.caja.h)} de alto × {cmTexto(selCaja.caja.l)} de fondo, con un par de correderas de {cmTexto(selCaja.caja.corr)} cm.</small>}
+  </>
+
   // Vista de frente: sale de las mismas cajas que el 3D. Cada espacio se toca para elegirlo.
   const vuelo = design.cubierta?.vuelo, k = 300 / Math.max(W, total), fw = W * k, fh = total * k
   const sy = (y: number, h: number) => fh - (y + h) * k
@@ -746,12 +763,13 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       <section ref={escena} className="card form split-stage d3-escena">
         <h2 className="sr-only">En 3D</h2>
         <Suspense fallback={<div className="design-3d"><p className="loading">Cargando el 3D…</p></div>}>
-          <Design3D boxes={dibujo} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c; setListo(true) }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} hud={hud} knobs={open || soltar ? undefined : knobs} onHold={onHold} onCarry={onCarry} soltar={soltar} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} agarraEje={agarraEje} huecos dudas={rojos} />
+          <Design3D boxes={dibujo} W={W} H={total} D={D} color={swatch ? '#ffffff' : colorHex} texture={swatch?.photo} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c; setListo(true) }} onApi={(a) => { api.current = a }} dims={dims} dress={dress} onGrab={onGrab} onTap={onTap} fotos={fotos} hud={hud} knobs={open || soltar ? undefined : knobs} onHold={onHold} onCarry={onCarry} soltar={soltar} highlight={highlight} encuadre={encuadre} moviendo={mueve} agarra={agarra} agarraEje={agarraEje} huecos dudas={rojos} />
         </Suspense>
         <div className="chips scroll-x" role="group" aria-label="Ver el mueble">
           <button type="button" className="chip on" aria-expanded={!!cat} onClick={() => (cat ? setCat(undefined) : abreCat(undefined, elegido?.t === 'espacio' ? { id: elegido.id, cuerpo: elegido.cuerpo } : undefined))}><Plus size={16} aria-hidden /> Agregar</button>
           <button type="button" className={`chip ${elegido?.t === 'lista' ? 'on' : ''}`} aria-pressed={elegido?.t === 'lista'} onClick={() => (elegido?.t === 'lista' ? setSel(undefined) : elige({ t: 'lista' }))}><LayoutList size={16} aria-hidden /> Piezas</button>
           <button type="button" className={`chip ${open ? 'on' : ''}`} aria-pressed={open} aria-label={open ? 'Cerrar puertas y cajones' : 'Abrir puertas y cajones'} onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar' : 'Abrir'}</button>
+          <button type="button" className="chip" aria-label="Enseñar al cliente en pantalla completa" onClick={() => setEnsena(true)}><Eye size={16} aria-hidden /></button>
           <button type="button" className="chip" aria-label="Centrar el mueble" onClick={() => setEncuadre(encuadre + 1)}><Maximize size={16} aria-hidden /></button>
         </div>
       </section>
@@ -778,8 +796,14 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         {(ultimo !== undefined || elegido.t === 'espacio') && <div className="quick d3-mas">
           {ultimo && <button type="button" className="btn primary small" onClick={() => { const it = itemDe(ultimo)!; if (it.tipo === 'suelta') ponLaSuelta(it.id as 'tabla'); else { const no = noDe(it); if (no) say(no); else { setSel(undefined); setPoner({ que: it.id, de: state }) } } }}><Copy size={16} aria-hidden /> Poner otro igual</button>}
           <button type="button" className={`btn small ${ultimo === undefined ? 'primary' : 'ghost'}`} onClick={() => abreCat(undefined, ultimo === undefined && elegido.t === 'espacio' ? { id: elegido.id, cuerpo: elegido.cuerpo } : undefined)}><Plus size={16} aria-hidden /> {ultimo === undefined ? 'Agregar algo aquí' : 'Agregar más'}</button>
-        </div>}</>} onSel={(e) => { setMover(undefined); setUltimo(undefined); setSel(e) }} mover={mover} onMover={(t) => setMover(t && { t, de: state })} onLugar={ponEn} onCambio={(r, luego) => { change(r.base); if (luego) setSel(luego) }} undo={undo} redo={redo} espacio={espacio} />}
+        </div>}</>} onSel={(e) => { setMover(undefined); setUltimo(undefined); setSel(e) }} mover={mover} onMover={(t) => setMover(t && { t, de: state })} onLugar={ponEn} onCambio={(r, luego) => { change(r.base); if (luego) setSel(luego) }} undo={undo} redo={redo} espacio={espacio} color={colorPieza} />}
 
+      {!de && (
+        <section className="card form">
+          <h2>Hazlo de una foto</h2>
+          <FotoA3D business={business} onListo={(b) => { change(b); setSel(undefined); setOpen(false); setEncuadre((n) => n + 1); say('Quedó armado. Si no era este, toca «Deshacer».') }} />
+        </section>
+      )}
       {!de && !delCotizador && (
         <section className="card form">
           <button type="button" className="btn primary" onClick={() => setCero(true)}><Plus size={18} aria-hidden /> Empezar de cero</button>
@@ -842,9 +866,13 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
       <section className="card form">
         <h2>Cómo se ve</h2>
         {!de && <div className="chips scroll-x" role="group" aria-label="Color">
-          {Object.keys(MELAMINA_COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} aria-pressed={color === c} onClick={() => setColor(c)}><span className="swatch" style={{ background: MELAMINA_COLORS[c] }} />{c}</button>)}
-          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} aria-pressed={color === s.id} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
+          {propio && !MELAMINA_COLORS[propio.n] && !swatches.some((s) => s.name === propio.n) && <button type="button" className="chip on" aria-pressed><span className="swatch" style={{ background: propio.hex }} />{propio.n}</button>}
+          {Object.keys(MELAMINA_COLORS).map((c) => <button key={c} type="button" className={`chip ${(propio?.n ?? color) === c ? 'on' : ''}`} aria-pressed={(propio?.n ?? color) === c} onClick={() => cambiaColor(c, c)}><span className="swatch" style={{ background: MELAMINA_COLORS[c] }} />{c}</button>)}
+          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${(propio ? propio.n === s.name : color === s.id) ? 'on' : ''}`} aria-pressed={propio ? propio.n === s.name : color === s.id} onClick={() => cambiaColor(s.id, s.name)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>}
+        {de ? <PintaMueble business={business} tonos={design.tonos} todo={{ n: colorN, hex: colorHex }} hay={gruposDe(layout.boxes)} onPon={pinta} />
+          : <details className="mini-fold"><summary>Otro color en puertas, cajones o repisas</summary><PintaMueble business={business} tonos={design.tonos} hay={{ ...gruposDe(layout.boxes), todo: false }} onPon={pinta} /></details>}
+        <small className="muted">Para una sola pieza, tócala en el 3D. Cada color se corta de su propia hoja.</small>
         <button type="button" className="btn ghost" onClick={() => { setSel(undefined); abreCat('jaladeras') }}>Jaladeras: {nomJala(jalaEn(state))} · Cambiar</button>
         <details className="mini-fold"><summary>Cómo abre, medidas y ropa de ejemplo</summary>
         <StylePicker state={state} onChange={change} />
@@ -884,7 +912,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
           <div><small className="muted">Horas</small><strong>{Math.round(r.hours * 10) / 10}</strong></div>
         </div>
         {sizeOk && cobroCloset}
-        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {layout.puertas} puertas · {layout.cajones} cajones. Con tus costos de «Mis costos».</small></details>
+        <details className="mini-fold tip"><summary>¿Cómo funciona?</summary><small className="muted">Material {money(Math.round(r.material * 100))} · {r.built.pieces.reduce((s, p) => s + p.q, 0)} piezas · {layout.puertas} puertas · {layout.cajones} cajones.{bisagrasPorPuerta(r.built).length > 0 && ` Bisagras: ${r.built.hw.bis}, ${bisagrasPorPuerta(r.built).join(', ')}.`} Con tus costos de «Mis costos».</small></details>
         <button type="button" className="link" onClick={() => setShowCut(!showCut)}>{showCut ? 'Ocultar despiece' : 'Ver despiece'}</button>
         {porConfirmar && <p className="note-box warn" role="note">{porConfirmar} Confírmalo antes de cortar.</p>}
         <ToCutsButton {...(porConfirmar && { falta: porConfirmar })} pieces={piezasDe(state, r.built.pieces)} veta={state.opts.veta} title={name.trim() || baseTitle(state)} className="btn ghost small" />
@@ -925,6 +953,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         {delCotizador && <button type="button" className="btn primary small" aria-label="Pasar al Cotizador" disabled={!layout.ok || !sizeOk} onClick={toCotizador}>Pasar</button>}
       </div>
       {revisa && de && alDia && <Revisar v={alDia} dudas={porConfirmar} nombre={de.nombre} money={money} busy={guardando} err={err} onGuardar={(c) => void guardarMueble(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
+      {ensena && <VistaCliente business={business} muebles={[{ id: 'este', nombre: paraCliente(de?.nombre ?? (name.trim() || nombreBase(state))), base: state }]} look={{ color: swatch ? '#ffffff' : colorHex, texture: swatch?.photo, nombre: colorN }} onColores={(b) => setDesign(tonosSin(b.design!, colorN))} onClose={() => setEnsena(false)} />}
       {nueva && <NuevaCaja W={W} H={H} D={D} onPon={ponCaja} onClose={() => setNueva(false)} />}
       {cero && <DesdeCero onCrear={enCero} onClose={() => setCero(false)} />}
       {trae && <div ref={fantasma} className="ag-fantasma" style={{ transform: trae.ini }} aria-hidden><AccIcono id={trae.x.id} /><span>{trae.x.nombre}</span></div>}

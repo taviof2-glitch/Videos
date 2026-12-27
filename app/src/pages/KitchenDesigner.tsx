@@ -20,6 +20,7 @@ import type { Business, Quote } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import { threeViews } from '../ui/threeViews'
 import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
+import { COUNTER } from '../ui/cliente3D'
 import type { Api3D } from '../ui/Design3D'
 import BackLink from '../ui/BackLink'
 import { explicar } from '../ui/forms'
@@ -34,7 +35,6 @@ import { useOverlay } from '../ui/useOverlay'
 
 const Design3D = lazy(() => import('../ui/Design3D'))
 type Saved = { id: string; name: string; state: BaseState; color: string }
-const COUNTER: Record<CubiertaTipo, string> = { post: '#d8d4cc', piedra: '#3a3836', solido: '#f2f0ea' }
 const FORMAS: [Forma, string][] = [['lineal', 'Recta'], ['L', 'En L'], ['U', 'En U'], ['paralela', 'Paralela']]
 const KINDS: KKind[] = ['bajo', 'cajonera', 'fregadero', 'estufa', 'refri', 'torre', 'alacena', 'ajuste']
 const HANDLES: ['barra' | 'boton' | 'ninguna', string][] = [['barra', 'Barra'], ['boton', 'Botón'], ['ninguna', 'Sin jaladera (push)']]

@@ -121,3 +121,33 @@ body:has(.d3-barra) .toast { bottom: calc(var(--tabbar-h) + var(--tap) + var(--s
   .d3-edita > .split-stage { grid-column: 2; grid-row: 1 / span 40; margin-bottom: 0; position: sticky; top: calc(var(--topbar-h) + 1rem); --d3-alto: min(70dvh, 560px); }
   .pz-hoja { grid-row: 1; position: sticky; top: calc(var(--topbar-h) + 1rem); z-index: var(--z-sticky); border-radius: var(--r-xl); max-width: none; max-height: calc(100dvh - var(--topbar-h) - 7rem); grid-template-rows: auto minmax(0, 1fr); box-shadow: var(--sh-2); }
 }
+/* Enseñar un mueble al cliente en pantalla completa (ui/VistaCliente): solo el mueble, sin precios. */
+.cliente-3d { position: fixed; inset: 0; z-index: var(--z-full); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--bg); }
+.cliente-3d > header { display: flex; align-items: center; gap: var(--sp-3); padding: calc(var(--sp-2) + env(safe-area-inset-top, 0px)) var(--sp-3) var(--sp-2) var(--sp-4); }
+.cliente-3d > header img { width: 40px; height: 40px; object-fit: contain; border-radius: var(--r-sm); }
+.cliente-3d > header .grow { display: grid; min-width: 0; }
+.cliente-3d > header strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cliente-vista { position: relative; min-height: 0; }
+.cliente-vista .design-3d { aspect-ratio: auto; height: 100%; border-radius: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.cliente-ant, .cliente-sig { position: absolute; top: 50%; transform: translateY(-50%); background: var(--card); box-shadow: var(--sh-1); z-index: var(--z-base); }
+.cliente-ant { left: var(--sp-2); }
+.cliente-sig { right: var(--sp-2); }
+.cliente-3d > footer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3) var(--sp-3) calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)); }
+.cliente-3d > footer > .chips { justify-content: center; }
+.cliente-3d > footer > .btn { width: 100%; max-width: 420px; margin-inline: auto; }
+/* Colores del mueble y de cada pieza (ui/Colores). */
+.pinta-mueble, .colores { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
+.colores-otro { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) auto; gap: var(--sp-2); align-items: center; }
+.colores-otro input[type="color"] { width: var(--tap); height: var(--tap); padding: 2px; border-radius: var(--r-sm); }
+/* De una foto al 3D (ui/FotoA3D). */
+.foto-3d { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.foto-3d-fotos { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; }
+.foto-3d-fotos > span { position: relative; }
+.foto-3d-fotos > span > button:first-child { display: block; padding: 0; border: 0; background: none; border-radius: var(--r-md); }
+.foto-3d-fotos img { display: block; width: 104px; height: 104px; object-fit: cover; border-radius: var(--r-md); }
+.foto-3d-quita { position: absolute; top: -10px; right: -10px; width: var(--tap); height: var(--tap); display: grid; place-items: center; border: 0; background: none; color: inherit; }
+.foto-3d-quita svg { box-sizing: content-box; padding: 5px; border-radius: 50%; background: var(--card); box-shadow: var(--sh-1); }
+.foto-3d-grande { position: fixed; inset: 0; z-index: var(--z-full); display: grid; place-items: center; background: var(--bg); }
+.foto-3d-grande img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.foto-3d-grande .icon-btn { position: absolute; top: calc(var(--sp-3) + env(safe-area-inset-top, 0px)); right: var(--sp-3); }
+.foto-3d-fotos > label.btn { flex: 1; display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: var(--sp-2); min-height: var(--tap); }

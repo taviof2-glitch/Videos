@@ -56,7 +56,14 @@ function grain(color: THREE.Color): THREE.Texture {
   grains.set(key, t)
   return t
 }
-import { esRueda, mismaRef, type Box, type BoxRef } from '../data/design'
+import { altoCaja, esRueda, hinges, mismaRef, type Box, type BoxRef, type Tono } from '../data/design'
+/** Las fotos del muestrario ya cargadas: se usan en varios armados. */
+const cargadas = new Map<string, Promise<THREE.Texture>>()
+const fotoDe = (url: string): Promise<THREE.Texture> => {
+  let p = cargadas.get(url)
+  if (!p) cargadas.set(url, (p = new THREE.TextureLoader().loadAsync(url).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t })))
+  return p
+}
 import { abreAcc, afueraAcc, dibujaAcc, dibujaJala, giroDe, sitioJala, type Mats, bisagraDe } from './accesorios3D'
 import { trasCorrediza, trasOtro } from './piezas'
 
@@ -124,11 +131,106 @@ function empty(group: THREE.Group) {
 }
 
 /** Las mismas piezas en otro lugar o de otro tamaño: se pueden mover sin rearmar. */
-const sigueIgual = (a: Box[], b: Box[]) => a.length === b.length && b.every((x, i) => x.role === a[i].role && x.face === a[i].face && x.name === a[i].name && x.acc?.k === a[i].acc?.k && x.acc?.n === a[i].acc?.n && JSON.stringify(x.jala) === JSON.stringify(a[i].jala))
+const sigueIgual = (a: Box[], b: Box[]) => a.length === b.length && b.every((x, i) => x.role === a[i].role && x.face === a[i].face && x.name === a[i].name && x.acc?.k === a[i].acc?.k && x.acc?.n === a[i].acc?.n && JSON.stringify([x.jala, x.tono, x.caja?.tono]) === JSON.stringify([a[i].jala, a[i].tono, a[i].caja?.tono]))
+
+type Hoja = { mesh?: THREE.Mesh; pivot?: THREE.Group; gira?: number; eje?: 'x' | 'y'; corre?: number; cajon?: true; abre?: (k: number) => void; pon?: (k: number) => void }
+const mm = (v: number) => v / 1000
+/** La caja del cajón pegada a su tapa y sus correderas. Regresa el tramo de en medio de las correderas, que sale la mitad. */
+function dibujaCajon(k: NonNullable<Box['caja']>, o: { fw: number; h: number; th: number; mesh: THREE.Mesh; holder: THREE.Group; caja: THREE.Material; fondo: THREE.Material; metal: THREE.Material; edge: THREE.Material }): THREE.Group {
+  const t = Math.min(o.th, 18), izq = k.x - o.fw / 2, bajo = k.y - o.h / 2, z0 = -o.th / 2
+  const tabla = (w: number, h: number, d: number, x: number, y: number, z: number, mt: THREE.Material) => {
+    const g = new THREE.BoxGeometry(mm(w), mm(h), mm(d)), p = new THREE.Mesh(g, mt)
+    p.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), o.edge)); p.position.set(mm(x), mm(y), mm(z)); p.castShadow = p.receiveShadow = true; o.mesh.add(p)
+  }
+  const cy = bajo + k.h / 2, w = k.w - 2 * t
+  for (const x of [izq + t / 2, izq + k.w - t / 2]) tabla(t, k.h, k.l, x, cy, z0 - k.l / 2, o.caja)
+  for (const z of [z0 - t / 2, z0 - k.l + t / 2]) tabla(w, k.h, t, izq + k.w / 2, cy, z, o.caja)
+  tabla(w, 4, k.l - 2 * t, izq + k.w / 2, bajo + 14, z0 - k.l / 2, o.fondo)
+  // Correderas de extensión: el riel del mueble, el de en medio y el del cajón.
+  const medio = new THREE.Group(), largo = k.corr || k.l, cz = z0 - largo / 2, fuera = Math.max(4, Math.min(12.5, k.x > 0 ? 12.5 : 6)), alto = Math.min(45, k.h * 0.6)
+  for (const s of [-1, 1]) {
+    const lado = izq + k.w / 2 + (s * k.w) / 2
+    for (const [padre, dx, h] of [[o.holder, fuera - 1.5, alto], [medio, fuera / 2, alto * 0.62], [o.mesh, 1.5, alto * 0.8]] as const) {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(mm(fuera / 3), mm(h), mm(largo)), o.metal)
+      r.position.set(mm(lado + s * dx), mm(cy), mm(cz)); r.castShadow = true; padre.add(r)
+    }
+  }
+  o.holder.add(medio)
+  return medio
+}
+/** Las bisagras de cazoleta: la taza y su brazo en la puerta, y la base en la tabla donde se atornilla. */
+function dibujaBisagras(bis: NonNullable<Box['bis']>, o: { fw: number; h: number; th: number; hinge?: 'l' | 'r'; sube?: boolean; mesh: THREE.Mesh; holder: THREE.Group; metal: THREE.Material }) {
+  // De la orilla de la puerta hacia adentro (`a`) y a lo largo de ella (`b`): en la que sube van en su orilla de arriba.
+  const lado = o.hinge === 'r' ? 1 : -1, largo = o.sube ? o.fw : o.h, z = -o.th / 2, margen = Math.min(100, largo / 4)
+  const pon = (g: THREE.BufferGeometry, a: number, b: number, dz: number, padre: THREE.Object3D) => { const x = new THREE.Mesh(g, o.metal); if (o.sube) x.position.set(mm(b), mm(o.h / 2 - a), mm(z + dz)); else x.position.set(lado * mm(o.fw / 2 - a), mm(b), mm(z + dz)); x.castShadow = true; padre.add(x) }
+  const caja = (a: number, b: number, d: number) => (o.sube ? new THREE.BoxGeometry(mm(b), mm(a), mm(d)) : new THREE.BoxGeometry(mm(a), mm(b), mm(d)))
+  for (let i = 0; i < bis.n; i++) {
+    const b = -largo / 2 + margen + (bis.n > 1 ? (i * (largo - 2 * margen)) / (bis.n - 1) : 0)
+    pon(new THREE.CylinderGeometry(mm(17.5), mm(17.5), mm(2.5), 24).rotateX(Math.PI / 2), 22.5, b, -1, o.mesh)
+    pon(caja(8, 52, 2), 28, b, -1.5, o.mesh)
+    pon(caja(24, 14, 9), 12, b, -6, o.mesh)
+    if (bis.v == null) continue
+    pon(caja(3, 50, 34), bis.v + 1.5, b, -52, o.holder)
+    pon(caja(11, 15, 62), bis.v + 8, b, -36, o.holder)
+  }
+}
+/** Del lado de sus bisagras hay otra puerta o cajón: esa puerta abre derecha, para no encimarse con lo de junto. */
+const conVecino = (boxes: Box[], b: Box) => (!b.face || b.face === '+z') && boxes.some((c) => c !== b && c.role === 'frente' && (!c.face || c.face === '+z') && Math.abs(c.z - b.z) < 40 && c.y < b.y + b.h - 2 && c.y + c.h > b.y + 2 && Math.abs(b.hinge === 'r' ? c.x - b.x - b.w : b.x - c.x - c.w) < 60)
+/** Modo cliente: abrir y cerrar cada cosa al tocarla, sin que nada se atraviese. */
+function modoCliente(boxes: Box[], objs: THREE.Object3D[], abiertos: Map<string, number>, pinta: () => void, avisa: (n: number) => void) {
+  type Uno = { b: Box; key: string; k: number; meta: number; desde: number; t0: number; tarda: number; pon: (k: number) => void }
+  const todos = boxes.flatMap((b, i): Uno[] => { const h = objs[i]?.userData.hoja as Hoja | undefined, pon = h?.pon ?? h?.abre, key = b.ref ? JSON.stringify([b.ref.part, b.ref.node, b.ref.i ?? 0, b.ref.cuerpo]) : `${i}`; return pon ? [{ b, key, k: abiertos.get(key) ?? 0, meta: abiertos.get(key) ?? 0, desde: 0, t0: 0, tarda: 0, pon }] : [] })
+  const deObj = new Map(todos.map((u) => [objs[boxes.indexOf(u.b)], u])), quieto = matchMedia('(prefers-reduced-motion: reduce)').matches
+  let raf = 0
+  const cuenta = () => avisa(todos.filter((u) => u.meta > 0).length)
+  const cuadro = (t: number) => {
+    raf = 0
+    let sigue = false
+    for (const u of todos) {
+      if (u.k === u.meta) continue
+      const p = Math.max(0, Math.min(1, (t - u.t0) / u.tarda))
+      u.k = p >= 1 ? u.meta : u.desde + (u.meta - u.desde) * (1 - (1 - p) ** 3)
+      u.pon(u.k); if (p < 1) sigue = true
+    }
+    pinta()
+    if (sigue) raf = requestAnimationFrame(cuadro)
+  }
+  const va = (u: Uno, meta: number, espera = 0) => {
+    if (u.meta === meta) return
+    abiertos.set(u.key, meta)
+    Object.assign(u, { meta, desde: u.k, t0: performance.now() + espera, tarda: quieto ? 1 : u.b.drawer || u.b.acc ? 420 : 520 })
+    if (!raf) raf = requestAnimationFrame(cuadro)
+  }
+  const frontal = (b: Box) => !b.face || b.face === '+z', sale = (b: Box) => b.drawer || !!b.acc
+  /** Dónde está una hoja corrediza abierta (`k` = 1) o cerrada, y si cubre a otra cosa que va atrás. */
+  const cubre = (c: Box, b: Box, k: number) => { const x = c.x + (c.corre ?? 0) * k; return frontal(c) && frontal(b) && !sale(c) && c !== b && c.z > b.z + 1 && x < b.x + b.w - 2 && x + c.w > b.x + 2 && c.y < b.y + b.h - 2 && c.y + c.h > b.y + 2 }
+  const estorba = (u: Uno, k = (c: Uno) => c.meta) => todos.some((c) => cubre(c.b, u.b, k(c)) && (c.b.corre != null || k(c) < 1))
+  const cambia = (u: Uno, meta: 0 | 1) => {
+    if (meta && sale(u.b) && estorba(u)) return
+    if (u.b.corre != null && meta) for (const c of todos) if (c !== u && c.b.corre != null && c.b.ref?.node === u.b.ref?.node && c.b.ref?.cuerpo === u.b.ref?.cuerpo) va(c, 0)
+    // Antes de que una puerta tape lo que está salido, eso se mete.
+    const mete = todos.filter((c) => sale(c.b) && c.meta > 0 && cubre(u.b, c.b, meta) && (u.b.corre != null || !meta))
+    mete.forEach((c) => va(c, 0)); va(u, meta, mete.length && !quieto ? 260 : 0); cuenta()
+  }
+  for (const u of todos) if (u.k) u.pon(u.k)
+  cuenta()
+  return {
+    toca: (o: THREE.Object3D | null) => { for (let c = o; c; c = c.parent) { const u = deObj.get(c); if (u) { cambia(u, u.meta ? 0 : 1); return } } },
+    todo: (k: 0 | 1) => {
+      if (!k) { const hay = todos.some((u) => sale(u.b) && u.meta); for (const u of todos) va(u, 0, !sale(u.b) && hay && !quieto ? 260 : 0); cuenta(); return }
+      const vistas = new Set<string>()
+      for (const u of todos) if (!sale(u.b)) { const g = u.b.corre != null ? `${u.b.ref?.cuerpo} ${u.b.ref?.node}` : u.key; if (!vistas.has(g)) { vistas.add(g); va(u, 1) } }
+      // En una cajonera, los de abajo salen más: así se ve adentro de cada uno.
+      for (const u of todos) if (sale(u.b) && !estorba(u)) { const s = todos.filter((c) => c.b.drawer && c.b.ref?.node === u.b.ref?.node && c.b.ref?.cuerpo === u.b.ref?.cuerpo && !!u.b.ref), arriba = s.filter((c) => c.b.y > u.b.y).length; va(u, u.b.drawer && s.length > 1 ? 0.45 + 0.55 * (arriba / (s.length - 1)) : 1, quieto ? 0 : 160) }
+      cuenta()
+    },
+    fin: () => cancelAnimationFrame(raf),
+  }
+}
 
 /** Desde dónde se toma cada vista para mandar. */
 export type Shot = 'tres' | 'frente' | 'lado'
-export type Api3D = { look: (v: Shot) => void; /** Lo que hay bajo ese punto de la pantalla; nada si cae afuera del dibujo. */ apunta: (clientX: number, clientY: number) => Apunta | undefined }
+export type Api3D = { look: (v: Shot) => void; /** Lo que hay bajo ese punto de la pantalla; nada si cae afuera del dibujo. */ apunta: (clientX: number, clientY: number) => Apunta | undefined; /** Modo cliente: abre (1) o cierra (0) todo, con su movimiento. */ todo: (k: 0 | 1) => void }
 
 type Caja = { x: number; y: number; z: number; w: number; h: number; d: number }
 /** Lo que se tocó: la pieza (o nada, si es puro aire) y dónde, en mm. */
@@ -137,19 +239,21 @@ export type Toque = { p: { x: number; y: number; z: number }; ref?: BoxRef }
 export type Apunta = { en: (z: number) => { x: number; y: number } | undefined; mmPx: number }
 /** Dónde se puede soltar lo que se trae: las orillas en verde y, relleno, el lugar que está bajo el dedo. */
 export type Soltar = { zonas: Caja[]; on?: Caja; /** Hay lugares atrás de las puertas: se abren y se ven a través. */ puertas?: boolean }
-type Props = { /** Frentes shaker: se les pone su marco. */ shaker?: boolean; boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }, /** La pieza que se tocó, si las cajas traen su `ref`. */ ref?: BoxRef, a?: Apunta) => void; /** Se dejó presionado: regresa las cajas que se levantan o nada si eso no se toma. */ onHold?: (toques: Toque[], a: Apunta) => (Caja & { ref?: BoxRef })[] | undefined; /** Lo levantado va con el dedo. Al soltar («end») regresa la caja donde quedó o nada si regresa a su lugar. */ onCarry?: (a: Apunta | undefined, fase: 'move' | 'end' | 'cancel') => Caja | undefined; soltar?: Soltar; /** Editor: la cámara no se mueve al cambiar medidas; solo se vuelve a encuadrar cuando esto cambia. */ encuadre?: number; /** Se está arrastrando: las piezas se mueven sin volver a armar todo. */ moviendo?: boolean; /** Repisa o cajón elegido: también se puede agarrar y subir o bajar (llega a `onGrab` como «pieza»). */ agarra?: BoxRef; /** Hacia dónde se mueve lo que se agarra: de abajo a arriba si no se dice. */ agarraEje?: 'x' | 'y'; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: Caja; /** Lo que falta confirmar: va en rojo, sin estorbar al toque. */ dudas?: Caja[]; /** Un toque en un hueco sin fondo también avisa, con el punto del fondo que se ve ahí. */ huecos?: boolean; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Bolitas doradas para agarrar y estirar (no salen en la imagen que se manda). */ knobs?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1; x: number; y: number; z: number }[]; /** Medidas del mueble y una persona al lado, para dar escala. */ dims?: boolean; /** Ropa colgada y dobleces en las repisas, para que se entienda el tamaño. */ dress?: boolean; /** Para tomar las vistas que se mandan (de tres cuartos, de frente y de lado). */ onApi?: (api: Api3D) => void; walk?: { x: number; z: number; dx: number; dz: number } }
+type Props = { /** Frentes shaker: se les pone su marco. */ shaker?: boolean; boxes: Box[]; W: number; H: number; D: number; color: string; texture?: string; open: boolean; onCanvas?: (c: HTMLCanvasElement) => void; /** Color de la cubierta (cocinas). */ counterColor?: string; /** Desde dónde se ve: 'frente' (mueble) o 'arriba' (cocina en planta). */ view?: 'frente' | 'cocina'; /** Plano del cuarto: color de paredes y piso. */ wallColor?: string; floorColor?: string; /** Caminar adentro: dónde está parado (mm, mismas medidas que las cajas) y hacia dónde ve. */ /** Arrastrar una pieza marcada con `grab`: mm recorridos sobre su eje desde donde se agarró. */ onGrab?: (id: string, deltaMm: number, phase: 'start' | 'move' | 'end') => void; /** Toque sin arrastrar: punto tocado en mm (mismas coordenadas que las cajas). */ onTap?: (p: { x: number; y: number; z: number }, /** La pieza que se tocó, si las cajas traen su `ref`. */ ref?: BoxRef, a?: Apunta) => void; /** Se dejó presionado: regresa las cajas que se levantan o nada si eso no se toma. */ onHold?: (toques: Toque[], a: Apunta) => (Caja & { ref?: BoxRef })[] | undefined; /** Lo levantado va con el dedo. Al soltar («end») regresa la caja donde quedó o nada si regresa a su lugar. */ onCarry?: (a: Apunta | undefined, fase: 'move' | 'end' | 'cancel') => Caja | undefined; soltar?: Soltar; /** Editor: la cámara no se mueve al cambiar medidas; solo se vuelve a encuadrar cuando esto cambia. */ encuadre?: number; /** Se está arrastrando: las piezas se mueven sin volver a armar todo. */ moviendo?: boolean; /** Repisa o cajón elegido: también se puede agarrar y subir o bajar (llega a `onGrab` como «pieza»). */ agarra?: BoxRef; /** Hacia dónde se mueve lo que se agarra: de abajo a arriba si no se dice. */ agarraEje?: 'x' | 'y'; /** Recuadro dorado sobre lo elegido (mm). */ highlight?: Caja; /** Lo que falta confirmar: va en rojo, sin estorbar al toque. */ dudas?: Caja[]; /** Un toque en un hueco sin fondo también avisa, con el punto del fondo que se ve ahí. */ huecos?: boolean; /** Letrero sobre la vista (medidas mientras se arrastra). */ hud?: string; /** Jaladeras: barra (lo normal), botón o ninguna (push). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Bolitas doradas para agarrar y estirar (no salen en la imagen que se manda). */ knobs?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1; x: number; y: number; z: number }[]; /** Medidas del mueble y una persona al lado, para dar escala. */ dims?: boolean; /** Ropa colgada y dobleces en las repisas, para que se entienda el tamaño. */ dress?: boolean; /** Para tomar las vistas que se mandan (de tres cuartos, de frente y de lado). */ onApi?: (api: Api3D) => void; /** Modo cliente: cada puerta y cada cajón se abre y se cierra al tocarlo. */ vivo?: boolean; /** Modo cliente: cuántos quedaron abiertos. */ onAbre?: (n: number) => void; /** Las fotos del muestrario, por su id, para las piezas que van de esos colores. */ fotos?: Record<string, string>; walk?: { x: number; z: number; dx: number; dz: number } }
 
 /**
  * El mueble en 3D de verdad: se gira con un dedo, zoom con dos, y se abren puertas y cajones. Se carga solo cuando se
  * abre el diseñador (three.js pesa), así que el resto de la app no se hace más lenta.
  */
-export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', shaker = false, knobs, dims, dress, onApi, encuadre, moviendo = false, agarra, agarraEje = 'y', dudas, huecos = false, onHold, onCarry, soltar }: Props) {
+export default function Design3D({ boxes, W, H, D, color, texture, open, onCanvas, counterColor, view = 'frente', wallColor, floorColor, walk, onGrab, onTap, highlight, hud, handle = 'barra', shaker = false, knobs, dims, dress, onApi, encuadre, moviendo = false, agarra, agarraEje = 'y', dudas, huecos = false, onHold, onCarry, soltar, vivo = false, onAbre, fotos }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const st = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera; controls: OrbitControls; group: THREE.Group; /** Lo elegido y las bolitas: aparte de las piezas, para no rearmarlas al elegir. */ marcas: THREE.Group; /** Qué objeto es cada caja del último armado; `extras`: ropa y medidas. */ hecho?: { boxes: Box[]; objs: THREE.Object3D[]; extras: THREE.Object3D[] }; raf: number; /** Pide que se vuelva a dibujar (solo se dibuja cuando algo cambió). */ invalidate: () => void; /** La foto de color que se cargó para este armado. */ photo?: THREE.Texture; floor: THREE.Mesh; sun: THREE.DirectionalLight; walls: { mat: THREE.MeshStandardMaterial; x: number; z: number; nx: number; nz: number }[] } | null>(null)
 
-  const cb = useRef({ onGrab, onTap, onHold, onCarry, W, D, agarra, agarraEje, huecos })
+  const cb = useRef({ onGrab, onTap, onHold, onCarry, W, D, agarra, agarraEje, huecos, vivo, onAbre })
   const bajo = useRef<Api3D['apunta']>(() => undefined)
-  cb.current = { onGrab, onTap, onHold, onCarry, W, D, agarra, agarraEje, huecos }
+  cb.current = { onGrab, onTap, onHold, onCarry, W, D, agarra, agarraEje, huecos, vivo, onAbre }
+  // Modo cliente: lo que está abierto, para que al cambiar un color siga abierto.
+  const abiertos = useRef(new Map<string, number>()), mueve = useRef<{ toca: (o: THREE.Object3D | null) => void; todo: (k: 0 | 1) => void }>(undefined)
   // Desde dónde se centró el mueble. En el editor no cambia al estirarlo: la orilla izquierda y la de atrás se quedan quietas y la otra sigue al dedo.
   const centro = useRef({ W, D })
   // Con qué se encuadró la última vez (solo en el editor).
@@ -410,7 +514,10 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         dom.style.cursor = ''
         cb.current.onGrab?.(d.id, delta, 'end')
       }
-      if (tap && cb.current.onTap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6 && e.type === 'pointerup') {
+      if (tap && cb.current.vivo && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 8 && e.type === 'pointerup') {
+        ray.setFromCamera(ndc(e), camera)
+        mueve.current?.toca(toca()?.object ?? null)
+      } else if (tap && cb.current.onTap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6 && e.type === 'pointerup') {
         ray.setFromCamera(ndc(e), camera)
         const hit = toca()
         if (hit) {
@@ -516,7 +623,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
     s.controls.maxDistance = dist * 3
     s.controls.update()
   }
-  useEffect(() => { onApi?.({ apunta: (x, y) => bajo.current(x, y), look: (v) => { frame.current(v); const s = st.current; if (s) { s.renderer.render(s.scene, s.camera); s.invalidate() } } }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onApi?.({ todo: (k) => mueve.current?.todo(k), apunta: (x, y) => bajo.current(x, y), look: (v) => { frame.current(v); const s = st.current; if (s) { s.renderer.render(s.scene, s.camera); s.invalidate() } } }) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Encuadre cuando cambian las medidas; en el editor (`encuadre`) solo la primera vez y cuando se pide.
   useEffect(() => {
@@ -605,6 +712,16 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         s.invalidate()
       })
     }
+    // Lo que va de otro color: un material por color, y uno más claro para los frentes.
+    const pintados = new Map<string, THREE.MeshStandardMaterial>()
+    const pinta = (t: Tono, frente = false): THREE.MeshStandardMaterial => {
+      const url = t.m ? fotos?.[t.m] : undefined, key = `${url ?? t.hex} ${frente}`, ya = pintados.get(key)
+      if (ya) return ya
+      const c = new THREE.Color(t.hex).offsetHSL(0, 0, frente ? 0.03 : 0), x = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: frente ? 0.55 : 0.72, map: grain(c) })
+      if (url) void fotoDe(url).then((f) => { if (stale || st.current !== s) return; x.map = f; x.needsUpdate = true; s.invalidate() }, () => {})
+      pintados.set(key, x)
+      return x
+    }
     const back = new THREE.MeshStandardMaterial({ color: 0xcfc9bd, roughness: 0.9 })
     const metal = new THREE.MeshStandardMaterial({ color: base.getHSL({ h: 0, s: 0, l: 0 }).l > 0.45 ? 0x8f949a : 0xd9dcdf, metalness: 1, roughness: 0.3 })
     const edge = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.2 })
@@ -639,7 +756,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         const abre = (k: number) => { const z = abreAcc(g, k); toca.position.set(Math.sin(giroDe(b.face)) * z, 0, Math.cos(giroDe(b.face)) * z) }
         o.add(toca, g)
         if (fuera) o.add(fuera)
-        if (open && !b.acc.pega && !trasCorrediza(boxes, { ...b, drawer: true })) { abre(1); o.userData.hoja = { abre } }
+        if (vivo && !b.acc.pega && g.userData.movil) o.userData.hoja = { abre }
+        else if (open && !b.acc.pega && !trasCorrediza(boxes, { ...b, drawer: true })) { abre(1); o.userData.hoja = { abre } }
         o.userData.grab = b.grab; o.userData.ref = b.ref
         o.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
         s.group.add(o); objs.push(o)
@@ -666,8 +784,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         holder.userData.grab = b.grab; holder.userData.ref = b.ref
         holder.position.set(cx(b.x, b.w), m(b.y + b.h / 2), cz(b.z, b.d))
         holder.rotation.y = b.face === '+x' ? Math.PI / 2 : b.face === '-x' ? -Math.PI / 2 : b.face === '-z' ? Math.PI : 0
-        const geo = new THREE.BoxGeometry(m(fw), m(b.h), m(th))
-        const alAire = open && b.corre != null, mesh = new THREE.Mesh(geo, alAire ? fantasma : cristal ? glass : front)
+        const geo = new THREE.BoxGeometry(m(fw), m(b.h), m(th)), liso = b.tono ? pinta(b.tono, true) : front, seVe = open || vivo
+        const alAire = open && b.corre != null, mesh = new THREE.Mesh(geo, alAire ? fantasma : cristal ? glass : liso)
         if (alAire) mesh.raycast = () => {}
         mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edge))
         mesh.castShadow = mesh.receiveShadow = !cristal && !alAire
@@ -675,7 +793,7 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
           // Marco shaker: cuatro tiras de 7 cm apenas salidas del frente.
           const t = m(70), out = m(5)
           for (const [w, h, x, y] of [[m(fw), t, 0, m(b.h) / 2 - t / 2], [m(fw), t, 0, -m(b.h) / 2 + t / 2], [t, m(b.h) - 2 * t, -m(fw) / 2 + t / 2, 0], [t, m(b.h) - 2 * t, m(fw) / 2 - t / 2, 0]] as const) {
-            const strip = new THREE.Mesh(new THREE.BoxGeometry(w, h, out), front)
+            const strip = new THREE.Mesh(new THREE.BoxGeometry(w, h, out), liso)
             strip.position.set(x, y, m(th) / 2 + out / 2)
             strip.castShadow = true; strip.receiveShadow = true
             mesh.add(strip)
@@ -716,30 +834,38 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
         if (!jala && b.sube) pull.position.set(0, m(Math.min(60, b.h / 3)) - m(b.h) / 2, m(th) / 2)
         else if (!jala) pull.position.set(b.drawer ? 0 : (hinge === 'r' ? -1 : 1) * (m(fw) / 2 - m(38)), b.drawer ? m(b.h) / 2 - m(Math.min(45, b.h / 3)) : 0, m(th) / 2)
         // Una hoja corrediza pasa por atrás de la otra: ahí no cabe jaladera salida. La del cajón de atrás de una puerta cerrada la atravesaría.
-        if ((b.corre == null || (jala && ['embutida', 'concha', 'perfil'].includes(jala.k) && !alAire)) && !(b.drawer && !open && trasOtro(boxes, b))) mesh.add(pull)
+        if ((b.corre == null || (jala && ['embutida', 'concha', 'perfil'].includes(jala.k) && !alAire)) && !(b.drawer && !open && !vivo && trasOtro(boxes, b))) mesh.add(pull)
         if (b.corre != null) {
           mesh.position.x = open ? m(b.corre) : 0
-          holder.userData.hoja = { mesh, corre: m(b.corre) }
+          holder.userData.hoja = { mesh, corre: m(b.corre), pon: (q: number) => { mesh.position.x = m(b.corre!) * q } }
           holder.add(mesh)
         } else if (b.drawer) {
-          mesh.position.z = open && !trasCorrediza(boxes, b) ? m(Math.min(450, D * 0.45)) : 0
-          holder.userData.hoja = { mesh, cajon: true }
+          // El cajón completo: dos costados, frente, contrafrente, fondo y sus correderas. Se jala con todo y su caja.
+          const h0 = Math.min(altoCaja(b.h), b.h - 20), k = b.caja ?? { x: 20, y: (b.h - h0) / 2, w: fw - 40, h: h0, l: Math.max(200, Math.min(450, (side ? D : W) - 50)), corr: 0 }
+          // En una cajonera, los de abajo salen más: así se ve lo de adentro de cada uno.
+          const lugar = open ? boxes.filter((c) => c.drawer && c.ref && c.ref.node === b.ref?.node && c.ref.cuerpo === b.ref?.cuerpo && c.y > b.y).length : 0, suyos = boxes.filter((c) => c.drawer && c.ref && c.ref.node === b.ref?.node && c.ref.cuerpo === b.ref?.cuerpo).length
+          const sale = m(k.l * 0.82) * (open && suyos > 1 ? 0.45 + 0.55 * (lugar / (suyos - 1)) : 1)
+          const medio = seVe ? dibujaCajon(k, { fw, h: b.h, th, mesh, holder, caja: k.tono ? pinta(k.tono) : mat, fondo: back, metal: steel, edge }) : undefined
+          const pon = (q: number) => { mesh.position.z = sale * q; if (medio) medio.position.z = (sale * q) / 2 }
+          pon(open && !trasCorrediza(boxes, b) ? 1 : 0)
+          holder.userData.hoja = { mesh, cajon: true, pon }
           holder.add(mesh)
         } else {
           // La puerta gira sobre su bisagra; la que sube, sobre su orilla de arriba.
-          const pivot = new THREE.Group(), g = bisagraDe({ w: fw, h: b.h, d: th, hinge, sube: b.sube })
+          const pivot = new THREE.Group(), g = bisagraDe({ w: fw, h: b.h, d: th, hinge, sube: b.sube }), gira = !b.sube && conVecino(boxes, b) ? Math.sign(g.gira) * Math.min(Math.abs(g.gira), Math.PI / 2) : g.gira
           pivot.position.set(m(g.x), m(g.y), m(g.z)); mesh.position.set(-m(g.x), -m(g.y), -m(g.z))
-          pivot.rotation[g.eje] = open ? g.gira : 0
+          pivot.rotation[g.eje] = open ? gira : 0
           pivot.add(mesh)
           holder.add(pivot)
-          holder.userData.hoja = { mesh, pivot, gira: g.gira, eje: g.eje }
+          holder.userData.hoja = { mesh, pivot, gira, eje: g.eje, pon: (q: number) => { pivot.rotation[g.eje] = gira * q } }
+          if (seVe && !cristal) dibujaBisagras(b.bis ?? { n: b.sube ? 2 : hinges(b.h) }, { fw, h: b.h, th, hinge, sube: b.sube, mesh, holder, metal: steel })
         }
         s.group.add(holder); objs.push(holder)
         continue
       }
       const rueda = esRueda(b), geo = rueda ? new THREE.CylinderGeometry(m(b.h / 2), m(b.h / 2), m(b.w), 20).rotateZ(Math.PI / 2) : new THREE.BoxGeometry(m(b.w), m(b.h), m(b.d))
-      const look = rueda ? cook : b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : b.role === 'piso' ? piso : b.role === 'vidrio' ? glass : b.role === 'ref' ? ref : b.role === 'colchon' ? white : b.role === 'tela' ? fabric : b.role === 'madera' ? wood : mat
-      let use: THREE.Material = look
+      const look = rueda ? cook : b.role === 'fondo' ? back : b.role === 'cubierta' ? counter : b.role === 'aparato' ? steel : b.role === 'tarja' ? steel : b.role === 'parrilla' ? cook : b.role === 'pared' ? wall : b.role === 'piso' ? piso : b.role === 'vidrio' ? glass : b.role === 'ref' ? ref : b.role === 'colchon' ? white : b.role === 'tela' ? fabric : b.role === 'madera' ? wood : mat, propio = b.tono && (look === mat || look === back) ? pinta(b.tono) : undefined
+      let use: THREE.Material = propio ?? look
       if (b.role === 'pared' && b.face) {
         const wm = wall.clone()
         wm.transparent = true
@@ -880,9 +1006,11 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       }
     }
     s.hecho = { boxes, objs, extras: s.group.children.filter((o) => !objs.includes(o)) }
+    const para = vivo ? modoCliente(boxes, objs, abiertos.current, () => s.invalidate(), (n) => cb.current.onAbre?.(n)) : undefined
+    mueve.current = para
     s.invalidate()
-    return () => { stale = true }
-  }, [boxes, W, D, H, color, texture, open, counterColor, handle, shaker, dims, dress, view, wallColor, floorColor, moviendo]) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { stale = true; para?.fin() }
+  }, [vivo, fotos, boxes, W, D, H, color, texture, open, counterColor, handle, shaker, dims, dress, view, wallColor, floorColor, moviendo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mientras se lleva algo, los cajones se meten y, si hay lugares atrás de las puertas, se abren y se ve a través de ellas.
   const mete = !!soltar, abre = !!soltar?.puertas

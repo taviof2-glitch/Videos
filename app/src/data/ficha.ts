@@ -3,6 +3,7 @@
 import { nuevo, sellar } from './carpentry'
 import { altosDe, calcBase, clampCounts, CON_PATAS, conApoyo, conPatas, CUERPO_MIN, cuerpoMin, defaultOpts, defaultValues, faltaPatas, fieldIssues, closetDe, conTablero, fieldMm, initialBase, MAX_COUNT, MAX_IGUALES, PATA_NORMAL, patasDe, precioRef, TEMPLATES, templateOf, type BaseState } from './bases'
 import { CLOSET_CASA, closetLayout, puertasCasa, DEFAULT_SPECS, drawerModules, minModules, modules, type CutSpec, type FurnitureKind } from './cutlist'
+import { cambiaTonos, type Design, type Tono } from './design'
 import { camposDeFoto, contestaFoto, disenoDeFoto, esCaja, leerDiseno, type DeFoto, type DisenoFoto } from './designGuess'
 import { DEFAULT_KITCHEN, MAX_WALL, MIN_WALL, walls, type Forma, type KitchenState } from './kitchen'
 import { DEFAULT_BASE } from './nido'
@@ -18,6 +19,7 @@ import { learnKey } from './priceLearning'
 import type { EntradaItem } from './quoteInbox'
 import { closetCompleto } from './precioMetro'
 import { listQuotes } from './quotes'
+import { listSwatches } from './swatches'
 import type { QLine } from './quoter'
 import { calcService, isOn, serviceDefaults, SERVICES } from './services'
 import type { Business, Product } from './types'
@@ -808,7 +810,12 @@ function preguntaDe(falta: string, p: Puesto[]): Pregunta | undefined {
   return { texto: `¿Cuánto mide de ${c.label.toLowerCase()}? Puse la medida normal.`, botones: [] }
 }
 
-const vePuertas = (d: DisenoFoto) => d.frente.puertas > 0 || d.maletero.puertas > 0 || d.partes.some((p) => p.espacios.some((e) => e.lleva === 'puertas'))
+/** Un color que se llama igual que uno del muestrario es ese, con su foto. */
+const conMuestrario = (d: Design, business: Business): Design => {
+  const sw = listSwatches(business).filter((s) => !s.kind && s.photo), es = (t: Tono): Tono => { const s = sw.find((x) => x.name.toLowerCase() === t.n.toLowerCase()); return s ? { ...t, n: s.name, m: s.id } : t }
+  return sw.length ? cambiaTonos(d, es) : d
+}
+const vePuertas = (d: DisenoFoto) => d.frente.puertas > 0 || d.maletero.puertas > 0 || d.partes.some((p) => p.espacios.some((e) => e.lleva === 'puertas' || !!e.partido?.espacios.some((x) => x.lleva === 'puertas')))
 /**
  * Arma en 3D el mueble de la foto con sus medidas de verdad y deja en `p` el trabajo, los conteos y lo que hay que revisar. Regresa lo que
  * falta preguntar; `undefined` si no se pudo: se queda el del catálogo (que se abre en 3D desde su botón).
@@ -831,7 +838,7 @@ function enFoto(m: FichaMueble, p: Puesto, datos: FichaDato[], mueble: number, c
   // Si lo que se vio del clóset no se puede armar, va con lo normal adentro.
   const r: DeFoto | undefined = disenoDeFoto(m.diseno, b, lo, cfg) ?? (closet && m.diseno ? disenoDeFoto(undefined, b, lo, cfg) : undefined)
   if (!r) return undefined
-  p.form = nuevo(formDeBase(r.base, business, f.km))
+  p.form = nuevo(formDeBase({ ...r.base, design: conMuestrario(r.base.design!, business) }, business, f.km))
   // Lo que la plantilla no aguantaba (8 cajones, repisas que no lleva) aquí sí salió.
   p.avisos = p.avisos.filter((a) => (a.campo ? !/caj|puert|hoja|repis|entrep|tub|column|divis|torre|secc/i.test(a.campo) : !/cajones|puertas/i.test(a.texto) || /no dan/.test(a.texto)))
   const contado = (k: 'cajones' | 'puertas') => { const d = datos.find((x) => x.origen === 'visto' && buscaCampo(p.campos, x.campo)?.k === k); if (d && Math.round(d.valor) !== r[k]) p.avisos.push({ mueble, campo: k, nivel: 'revisar', texto: `En la foto conté ${quita0(d.valor)} ${k} y en el 3D quedaron ${r[k]}. Revisa.` }) }

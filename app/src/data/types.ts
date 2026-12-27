@@ -465,7 +465,7 @@ export interface Quote extends Row {
   optionEdits?: string[]
 }
 
-export interface View3D { token?: string; /** De qué muebles se dibujó (`firmaMuebles`): si la cotización ya trae otros, el 3D puede estar atrasado. */ de?: string; title: string; boxes: number[][]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina'; /** Jaladeras del 3D (barra si falta). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Su jaladera, si es especial. */ jala?: import('./accesorios').Jala; /** Frentes shaker (con marco). */ shaker?: boolean }
+export interface View3D { token?: string; /** De qué muebles se dibujó (`firmaMuebles`): si la cotización ya trae otros, el 3D puede estar atrasado. */ de?: string; title: string; boxes: number[][]; /** Los colores de las piezas que no van del color del mueble. */ tonos?: string[]; W: number; H: number; D: number; color: string; wallColor?: string; floorColor?: string; counterColor?: string; view: 'frente' | 'cocina'; /** Jaladeras del 3D (barra si falta). */ handle?: 'barra' | 'boton' | 'ninguna'; /** Su jaladera, si es especial. */ jala?: import('./accesorios').Jala; /** Frentes shaker (con marco). */ shaker?: boolean }
 
 export interface QuoteOption {
   name: string

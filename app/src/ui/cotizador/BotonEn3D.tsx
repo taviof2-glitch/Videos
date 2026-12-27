@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Box } from 'lucide-react'
+import { Box, Eye } from 'lucide-react'
 import type { BaseState } from '../../data/bases'
 import { DESIGN_KEY } from '../../data/design'
-import { baseTitle } from '../../data/bases'
+import { baseTitle, nombreBase } from '../../data/bases'
 import { deCotizador3D } from '../muebles3D'
+import { colorDe, enPiezas, paraCliente } from '../cliente3D'
 import { dudasDe } from '../piezas'
+import VistaCliente from '../VistaCliente'
 import { DEL_COTIZADOR, id3D, pendiente3D } from '../quoterDraft'
 import { crear3D, sinPiezas } from '../../data/crear3D'
 import type { Cot } from './useCotizador'
@@ -17,6 +19,18 @@ export default function BotonEn3D({ c, callado, className = 'btn ghost' }: { c: 
   if (!x) return null
   if ('no' in x) return callado ? null : <small className="muted">{x.no}</small>
   return <Ir3D c={c} base={x.base} className={className} />
+}
+/** «Enseñar al cliente» el mueble que se está cotizando: en pantalla completa, sin precios. */
+export function Ensena({ c }: { c: Cot }) {
+  const { solo, form, cfg, business } = c, [ve, setVe] = useState(false), { base, partido } = form
+  const suyo = useMemo(() => (solo || partido ? undefined : enPiezas(base, cfg)), [solo, base, partido, cfg])
+  if (!suyo || !base) return null
+  return (
+    <>
+      <button type="button" className="btn ghost" onClick={() => setVe(true)}><Eye size={18} aria-hidden /> Enseñar al cliente</button>
+      {ve && <VistaCliente business={business} muebles={[{ id: 'este', nombre: paraCliente(nombreBase(base)), base: suyo }]} look={colorDe(undefined, business)} onClose={() => setVe(false)} />}
+    </>
+  )
 }
 /** Lo que falta confirmar de cada mueble de la cotización que salió de una foto. */
 export const dudasDeCot = (c: Pick<Cot, 'solo' | 'form' | 'lines'>): string[] =>

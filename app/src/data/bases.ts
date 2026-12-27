@@ -34,6 +34,8 @@ export type BPiece = {
   dentro?: true
   /** El largo y el ancho van como se escribieron (largo = sentido de la veta), aunque el ancho sea mayor. */
   fiel?: true
+  /** El color, si no es el del mueble (`Design.tonos`): `conTabla` la manda a su propia hoja. */
+  tono?: string
   /** Su tablero. Piezas de tableros distintos nunca van en la misma hoja. Falta en lo guardado de antes. */
   mat?: Tabla
   /** Cómo va en la hoja, si se escogió en la Lista de cortes. Manda sobre la veta. */
@@ -173,7 +175,7 @@ export type Template = {
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
 import { porReglas, toDesign } from './toDesign'
-import { CAJON, DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
+import { CAJON, hinges, DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinTonos, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
 import { stableKey } from './stableKey'
 import { readNumber } from './number'
@@ -2642,7 +2644,7 @@ function scaleHw(h: Hardware, n: number): Hardware {
 function mergePieces(list: BPiece[]): BPiece[] {
   const out: BPiece[] = []
   for (const p of list) {
-    const same = out.find((x) => x.n === p.n && x.l === p.l && x.a === p.a && x.e === p.e && !!x.mdf === !!p.mdf && !!x.ranura === !!p.ranura && !!x.dentro === !!p.dentro)
+    const same = out.find((x) => x.n === p.n && x.l === p.l && x.a === p.a && x.e === p.e && !!x.mdf === !!p.mdf && !!x.ranura === !!p.ranura && !!x.dentro === !!p.dentro && x.tono === p.tono)
     if (same) same.q += p.q
     else out.push({ ...p })
   }
@@ -3114,8 +3116,8 @@ export const tablaKey = (m?: Tabla): string => (m ? `${tablaBase(m)}${m.aparte ?
 export const tablaBase = (m?: Tabla): string => (m ? `${m.t.trim().toLowerCase()}|${m.esp}` : '')
 /** «melamina 15», «melamina 15 con veta», «MDF 15», «madera 18». */
 export const tablaNombre = (m?: Tabla): string => (m ? `${m.t.toLowerCase() === 'mdf' ? 'MDF' : m.t} ${m.esp}${m.aparte ? ' con veta' : ''}` : 'tablero')
-/** Anota en cada pieza de qué tablero sale (los fondos de 3 mm van aparte). */
-export const conTabla = (ps: BPiece[], t: string, esp: number, veta = false): BPiece[] => ps.map((p) => (p.mdf ? p : { ...p, mat: { t, esp, ...(veta && { veta }) } }))
+/** Anota en cada pieza de qué tablero sale (los fondos de 3 mm van aparte). Lo que va de otro color sale de su propia hoja. */
+export const conTabla = (ps: BPiece[], t: string, esp: number, veta = false): BPiece[] => ps.map(({ tono, ...p }) => (p.mdf ? p : { ...p, mat: { t: tono ? `${t} ${tono}` : t, esp, ...(veta && { veta }) } }))
 /** Las piezas de un mueble para la Lista de cortes: cada una dice su tablero («madera 18»), para que llegue con su nombre y su grueso. */
 export const piezasDe = (s: BaseState, ps: BPiece[]): BPiece[] => conTabla(ps, s.opts.tablero ?? 'melamina', s.opts.esp, s.opts.veta)
 /** Los tableros que en la lista van con veta y también lisos. */
@@ -3188,7 +3190,7 @@ export const precioRef = (s: Pick<BaseState, 'key' | 'design'>) => templateOf(s.
 export function listaCambiada(s: BaseState): boolean {
   const o = s.key === DESIGN_KEY ? s.design?.origen : undefined
   if (!o?.lista) return false
-  const { origen: _o, ...d } = s.design!, que = ({ tv: _t, iguales: _n, ...x }: BaseOpts) => x
+  const { origen: _o, ...d } = sinTonos(s.design!), que = ({ tv: _t, iguales: _n, ...x }: BaseOpts) => x
   return stableKey([d, s.values, que(s.opts)]) !== stableKey([o.lista.design, o.lista.mide, que(o.opts)])
 }
 type EnLista = { /** Lo que vale en el catálogo ($). */ lista: number; /** Lo que da por m² recién pasado al 3D ($): completo y sin lo que va aparte. */ igual: number; solo: number; /** Lo que cuesta lo que ya traía aparte ($). */ aparte: number }
@@ -3572,9 +3574,18 @@ export function edgeText(e: Edges): string {
   return parts.join(', ') || 'sin canto'
 }
 
-export function hardwareList(hw: Hardware, tornillos: number, suave: boolean, r?: Pick<BaseResult, 'screws' | 'angulos' | 'tramos' | 'apoyo'>, push = false): string[] {
+/** Cuántas bisagras lleva cada puerta: «2 en la puerta de 37.4 × 86.4». Vacío si las piezas no lo dicen todo. */
+export function bisagrasPorPuerta(b: Pick<Built, 'pieces' | 'hw'>): string[] {
+  const ps = b.pieces.filter((p) => /^Puerta/.test(p.n) && !/corrediza/i.test(p.n))
+  if (!b.hw.bis || ps.reduce((a, p) => a + p.q * hinges(p.l), 0) !== b.hw.bis) return []
+  const son = new Map<string, number>()
+  for (const p of ps) { const k = `${hinges(p.l)}|${cmTexto(p.a)} × ${cmTexto(p.l)}`; son.set(k, (son.get(k) ?? 0) + p.q) }
+  return [...son].map(([k, q]) => { const [n, m] = k.split('|'); return q > 1 ? `${n} en cada una de las ${q} puertas de ${m}` : `${n} en la puerta de ${m}` })
+}
+export function hardwareList(hw: Hardware, tornillos: number, suave: boolean, r?: Pick<BaseResult, 'screws' | 'angulos' | 'tramos' | 'apoyo'> & { built?: BaseResult['built'] }, push = false): string[] {
   const out: string[] = []
-  if (hw.bis) out.push(`${hw.bis} bisagras de cazoleta 35 mm${suave ? ' (cierre suave)' : ''}`)
+  const porPuerta = r?.built ? bisagrasPorPuerta(r.built) : []
+  if (hw.bis) out.push(`${hw.bis} bisagras de cazoleta 35 mm${suave ? ' (cierre suave)' : ''}${porPuerta.length ? `: ${porPuerta.join(', ')}` : ''}`)
   for (const [l, n] of Object.entries(hw.corr).sort((a, b) => +a[0] - +b[0])) out.push(`${n} par${n === 1 ? '' : 'es'} de correderas de ${+l / 10} cm`)
   if (hw.jal) out.push(push ? `${hw.jal} mecanismos push-open (sin jaladeras)` : `${hw.jal} jaladeras`)
   if (hw.pata && (!r || r.apoyo.tipo === 'normal')) out.push(`${hw.pata} patas niveladoras`)

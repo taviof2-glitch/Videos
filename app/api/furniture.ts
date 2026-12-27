@@ -114,6 +114,17 @@ Además, "diseno" de cada mueble: cómo está repartido visto de frente, para di
 - "duda" de un espacio: solo si algo de ahí no se distingue, en pocas palabras («No se ve si es cajón o puerta»).
 - Si solo hay texto o voz, reparte lo que se dijo de la forma más sencilla. Los totales de "datos" y de "diseno" deben coincidir.`
 
+/** Solo si la app sabe pintarlo y partirlo más (`diseno: 2`): que salga igual a la foto. */
+const FIEL = `
+
+El dibujo tiene que quedar igual a la foto, no parecido. Antes de contestar recorre el mueble de izquierda a derecha y de arriba hacia abajo y cuenta cada hueco, puerta, cajón, repisa y tubo.
+- Respeta de qué lado va cada cosa y las proporciones: mide cada columna y cada nivel contra el ancho y el alto del mueble, corrigiendo la perspectiva. No emparejes lo que en la foto es distinto.
+- Si un espacio está dividido otra vez hacia el otro lado (en una columna, dos huecos uno junto al otro; en un nivel, uno arriba de otro), pon "lleva" "partido", "cuantos" 0 y en "partido" sus espacios: "en" "columnas" (de izquierda a derecha) o "niveles" (de arriba hacia abajo).
+- Lo que escribió el carpintero manda sobre la foto: haz el dibujo ya con ese cambio («igual pero con 4 cajones», «sin la puerta de la derecha», «los cajones del otro lado»). Lo que no mencione queda como en la foto. Si pide varios cambios, vale el último.
+- "acabado": los colores que se ven o que dijo, cada uno como «Nombre #rrggbb» y el color real del material, sin sombras ni reflejos. Si se parece a uno de estos usa su nombre: Blanco, Arena, Encino, Roble, Tzalam, Nogal, Chocolate, Gris, Grafito, Negro. "cuerpo": la caja del mueble. "frentes": puertas y tapas de cajón. "cajones": el cajón por dentro. "dentro": repisas y divisiones. "fondo": el respaldo. Texto vacío en lo que no se ve, no lleva o es igual al cuerpo.
+- "color" de un espacio: solo si sus puertas o cajones van de otro color que los demás frentes, igual escrito.
+- "jaladera": la que se ve en puertas y cajones; "ninguna" si no tienen. "estilo": "shaker" si los frentes llevan marco alrededor, "liso" si son planos.`
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
 export async function POST(request: Request): Promise<Response> {
@@ -163,7 +174,7 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
   for (const data of images) content.push({ type: 'image', source: { type: 'base64', media_type: mediaType, data } })
   content.push({ type: 'text', text: `<muebles>\n${list}\n</muebles>\n\nMedidas y detalles que da el carpintero: ${text.trim() || '(no dio medidas)'}` })
 
-  if (body.ficha === 1) return conFicha(images, mediaType, list, text.trim(), catalog, body.clase === 'mueble' || body.clase === 'ticket' || body.clase === 'chat' ? body.clase : undefined, body.diseno === 1)
+  if (body.ficha === 1) return conFicha(images, mediaType, list, text.trim(), catalog, body.clase === 'mueble' || body.clase === 'ticket' || body.clase === 'chat' ? body.clase : undefined, body.diseno === 2 ? 2 : body.diseno === 1 ? 1 : 0)
 
   const schema = {
     type: 'object',
@@ -248,6 +259,13 @@ const REPARTO = cerrado({
   maletero: cerrado({ mide: numero, puertas: numero }), frente: cerrado({ puertas: numero, corredizas: { type: 'boolean' } }), base: cerrado({ tipo: { type: 'string', enum: ['no_se_ve', 'zoclo', 'patas', 'piso', 'colgado', 'ruedas'] }, mide: numero }),
   cubierta: { type: 'string', enum: ['no', 'tablero', 'postformado', 'piedra'] }, fondo: { type: 'string', enum: ['no_se_ve', 'si', 'no'] },
 })
+/** Con otra división adentro de un espacio, su color y los acabados. */
+const { duda: _duda, ...SUB } = ESPACIO.properties
+const ESPACIO_FIEL = { ...ESPACIO, properties: { ...ESPACIO.properties, lleva: { type: 'string', enum: [...ESPACIO.properties.lleva.enum, 'partido'] }, color: texto, partido: cerrado({ en: { type: 'string', enum: ['columnas', 'niveles'] }, espacios: { type: 'array', items: { ...ESPACIO, properties: { ...SUB, color: texto } } } }) } }
+const REPARTO_FIEL = cerrado({
+  ...REPARTO.properties, partes: { type: 'array', items: cerrado({ mide: numero, espacios: { type: 'array', items: ESPACIO_FIEL } }) },
+  acabado: cerrado({ cuerpo: texto, frentes: texto, cajones: texto, dentro: texto, fondo: texto, jaladera: { type: 'string', enum: ['no_se_ve', 'ninguna', 'barra', 'boton', 'arco', 'larga', 'concha', 'perfil'] }, estilo: { type: 'string', enum: ['no_se_ve', 'liso', 'shaker'] } }),
+})
 /** El reparto tal cual, si de verdad es un objeto y no viene enorme: la app lo revisa pieza por pieza. */
 const repartoDe = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) && JSON.stringify(x).length < 12_000 ? x : undefined)
 
@@ -273,23 +291,25 @@ const modelo = (client: Anthropic, o: { system: string; schema: object; content:
   }, ajustes)
 const leido = (r: { content: Anthropic.Beta.BetaContentBlock[] }) => JSON.parse(r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')) as unknown
 
-async function conFicha(images: string[], mediaType: 'image/png' | 'image/jpeg', list: string, dicho: string, catalog: CatalogItem[], clase?: 'mueble' | 'ticket' | 'chat', en3D = false): Promise<Response> {
+async function conFicha(images: string[], mediaType: 'image/png' | 'image/jpeg', list: string, dicho: string, catalog: CatalogItem[], clase?: 'mueble' | 'ticket' | 'chat', en3D: 0 | 1 | 2 = 0): Promise<Response> {
   const inicio = Date.now()
   // Cada foto con su nombre y antes del texto: así se sabe de cuál salió cada cosa.
   const fotos: Anthropic.Beta.BetaContentBlockParam[] = images.flatMap((data, i) => [{ type: 'text' as const, text: `Foto ${i + 1}:` }, { type: 'image' as const, source: { type: 'base64' as const, media_type: mediaType, data } }])
-  const schema = cerrado({
+  const forma = (nivel: 0 | 1 | 2) => cerrado({
     clase: { type: 'string', enum: ['mueble', 'chat', 'ticket', 'otro'] },
-    muebles: { type: 'array', items: cerrado({ clave: { type: 'string', enum: catalog.map((c) => c.key) }, cantidad: numero, datos: { type: 'array', items: DATO }, color: texto, material: texto, detalles: textos, ...(en3D && { diseno: REPARTO }) }) },
+    muebles: { type: 'array', items: cerrado({ clave: { type: 'string', enum: catalog.map((c) => c.key) }, cantidad: numero, datos: { type: 'array', items: DATO }, color: texto, material: texto, detalles: textos, ...(nivel && { diseno: nivel === 2 ? REPARTO_FIEL : REPARTO }) }) },
     tablas: { type: 'array', items: cerrado({ largo: numero, ancho: numero, unidad: UNIDAD, cantidad: numero, canto: numero }) },
     falta: textos, supuestos: textos, explicacion: texto, confianza: { type: 'string', enum: ['alta', 'media', 'baja'] },
     cliente: cerrado({ nombre: texto, telefono: texto, cuando: texto, fecha: texto, direccion: texto, resumen: texto }),
   })
   const client = new Anthropic()
   try {
-    const response = await modelo(client, {
-      system: (catalog.some((c) => c.fields.some((f) => f.k === 'patas')) ? SYSTEM_FICHA + PATAS : SYSTEM_FICHA) + (en3D ? DISENO : ''), schema, tokens: en3D ? 9000 : 6000, effort: 'medium',
+    const lee = (nivel: 0 | 1 | 2) => modelo(client, {
+      system: (catalog.some((c) => c.fields.some((f) => f.k === 'patas')) ? SYSTEM_FICHA + PATAS : SYSTEM_FICHA) + (nivel ? DISENO : '') + (nivel === 2 ? FIEL : ''), schema: forma(nivel), tokens: nivel === 2 ? 12_000 : nivel ? 9000 : 6000, effort: 'medium',
       content: [...fotos, { type: 'text', text: `<muebles>\n${list}\n</muebles>\n\n${clase ? `El carpintero aclara: ${clase === 'ticket' ? 'es un ticket de compra' : clase === 'chat' ? 'es un chat con un cliente' : 'es un mueble para cotizar, no un ticket'}.\n\n` : ''}Medidas y detalles que da el carpintero: ${dicho || '(no dio medidas)'}` }],
     })
+    // Si el formato completo no se acepta, se lee con el de siempre: es mejor sin colores que sin mueble.
+    const response = await lee(en3D).catch((e: unknown) => { if (en3D === 2 && e instanceof Anthropic.BadRequestError && /schema|grammar|format/i.test(e.message)) return lee(1); throw e })
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No pude analizar esa foto. Prueba con otra.' }, 200)
     if (response.stop_reason === 'max_tokens') return json({ error: 'corte', message: 'La respuesta salió incompleta. Intenta de nuevo.' }, 502)
     const out = leido(response) as Salida

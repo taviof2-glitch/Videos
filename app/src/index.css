@@ -976,6 +976,8 @@ button.danger-link, a.danger-link, .danger-link { color: var(--expense); justify
 .present-total { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); font-size: var(--fs-2xl); font-weight: 800; margin: .6rem 0 .2rem; }
 .present-photo { border-radius: var(--r-md); }
 .present .furniture-3d .quick, .present .furniture-3d small { display: none; }
+.present-3d button { width: 100%; min-height: var(--tap); display: flex; align-items: center; gap: var(--sp-3); background: none; border: 0; color: inherit; font: inherit; text-align: left; }
+.present-3d span { flex: 1; min-width: 0; }
 /* Cotizar una casa */
 .house-line.off { opacity: .6; }
 .house-line > .row-between { flex-wrap: nowrap; align-items: flex-start; }

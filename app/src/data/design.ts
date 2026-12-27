@@ -34,7 +34,13 @@ export type Leaf = {
   acc?: Acc[]
   /** La jaladera de cada puerta o cajón, en su orden; `null` = la del mueble. */
   jalas?: (Jala | null)[]
+  /** El color de cada puerta o tapa de cajón, en su orden, y el de la caja de cada cajón; `null` = el de todas. */
+  tonos?: (Tono | null)[]; tonosCaja?: (Tono | null)[]
 }
+/** Un color de tablero: cómo se llama, cómo se dibuja y, si es del muestrario, cuál es (para su foto). */
+export type Tono = { n: string; hex: string; m?: string }
+/** Lo que se pinta junto: el mueble completo, puertas y tapas de cajón, la caja de los cajones, divisiones y repisas, y el fondo. */
+export type GrupoTono = 'todo' | 'frentes' | 'cajones' | 'dentro' | 'fondo'
 /** Un accesorio puesto. `k` = su id del catálogo (`accesorios.ts`). Medidas y lugar en mm; lo que falta se acomoda solo. */
 export type Acc = {
   id: string; k: string
@@ -109,6 +115,8 @@ export type Design = {
   acc?: Acc[]
   /** La jaladera de todo el mueble cuando no es barra ni botón normal; también vale en sus `cuerpos`. */
   jala?: Jala
+  /** Lo que va de otro color que el mueble: por grupo y pieza por pieza (el de cada frente va en su espacio, `Leaf.tonos`). Se pone con `ponTono`. */
+  tonos?: Partial<Record<GrupoTono, Tono>> & { piezas?: { ref: BoxRef; c: Tono }[] }
 }
 
 export const DESIGN_KEY = 'disenador'
@@ -180,11 +188,11 @@ export const internos = (n: DNode): DNode => (n.kind === 'split' ? { ...n, parts
 const internoDe = ({ acc, ...n }: Leaf): Leaf => { const a = acc?.filter((x) => x.k !== 'cerradura'); return { ...n, interno: true, ...(a?.length && { acc: a }) } }
 /** Pasa a `r` los accesorios y las jaladeras de `x` que siguen teniendo dónde ir: los de un frente, si sigue ese frente; los de adentro, al espacio o atrás de sus puertas. */
 export function conLoDe(x: Leaf, r: Leaf): Leaf {
-  if (!x.acc?.length && !x.jalas) return r
+  if (!x.acc?.length && !x.jalas && !x.tonos && !x.tonosCaja) return r
   const clase = (n: Leaf) => (n.fill === 'cajones' ? 'c' : puertasDe(n) ? 'p' : ''), que = clase(r), igual = !!que && clase(x) === que, k = cuantosFrentes(r)
-  const frente = igual ? (x.acc ?? []).filter((a) => enFrente(a) && (a.i ?? 0) < k) : [], dentro = (x.acc ?? []).filter((a) => !enFrente(a)), jalas = igual ? x.jalas?.slice(0, k) : undefined
+  const frente = igual ? (x.acc ?? []).filter((a) => enFrente(a) && (a.i ?? 0) < k) : [], dentro = (x.acc ?? []).filter((a) => !enFrente(a)), jalas = igual ? x.jalas?.slice(0, k) : undefined, tonos = igual ? x.tonos?.slice(0, k) : undefined, tonosCaja = igual && que === 'c' ? x.tonosCaja?.slice(0, k) : undefined
   const suyos = que ? frente : dentro.filter((a) => accDe(a.k)?.va !== 'llena' || r.fill === 'abierto'), atras = que === 'p' && dentro.length ? r.dentro ?? leaf() : undefined
-  return { ...r, ...(suyos.length && { acc: suyos }), ...(jalas?.some((j) => j) && { jalas }), ...(atras?.kind === 'leaf' && { dentro: { ...atras, acc: [...(atras.acc ?? []), ...dentro] } }) }
+  return { ...r, ...(suyos.length && { acc: suyos }), ...(jalas?.some((j) => j) && { jalas }), ...(tonos?.some(Boolean) && { tonos }), ...(tonosCaja?.some(Boolean) && { tonosCaja }), ...(atras?.kind === 'leaf' && { dentro: { ...atras, acc: [...(atras.acc ?? []), ...dentro] } }) }
 }
 /** Cambia lo que lleva un espacio sin dejar medidas fijas que ya no le tocan (los cajones y repisas que quedan conservan la suya). */
 function ajustaListas(de: Leaf, fill: Fill, n: number): Leaf {
@@ -298,7 +306,10 @@ export type Parte = 'lateral' | 'base' | 'techo' | 'zoclo' | 'amarre' | 'fondo' 
 export type BoxRef = { node?: string; part: Parte; i?: number; cuerpo?: string }
 export const mismaRef = (a?: BoxRef, b?: BoxRef) => !!a && !!b && a.part === b.part && a.node === b.node && a.cuerpo === b.cuerpo && (a.i ?? 0) === (b.i ?? 0)
 /** Caja 3D: posición desde la esquina de atrás, abajo, izquierda (x a la derecha, y hacia arriba, z hacia el frente). */
-export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hoja corrediza: no gira, se recorre estos mm para abrir (negativo = a la izquierda). */ corre?: number; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x'; /** De qué parte del mueble es (ver `BoxRef`). */ ref?: BoxRef; /** Se puede arrastrar en el 3D: qué es (`id`), sobre qué eje se mueve y hacia dónde crece la medida. */ grab?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1 }; /** Es un accesorio: qué es, cuántos lleva y a qué frente va pegado (se abre con él). `tabla`: es de tablero, va al despiece. */ acc?: { k: string; n?: number; pega?: BoxRef; tabla?: true }; /** Solo en frentes con jaladera especial o propia; sin esto se dibuja la del mueble. */ jala?: Jala; /** La puerta abre hacia arriba: gira de su orilla de arriba y su jaladera va abajo y acostada. */ sube?: true }
+export type Box = { name: string; role: 'casco' | 'fondo' | 'frente' | 'repisa' | 'tubo' | 'zoclo' | 'cubierta' | 'aparato' | 'tarja' | 'parrilla' | 'pared' | 'piso' | 'vidrio' | 'ref' | 'colchon' | 'tela' | 'madera'; x: number; y: number; z: number; w: number; h: number; d: number; /** Puertas: de qué lado van las bisagras. */ hinge?: 'l' | 'r'; /** Frentes de cajón. */ drawer?: boolean; /** Hoja corrediza: no gira, se recorre estos mm para abrir (negativo = a la izquierda). */ corre?: number; /** Hacia dónde ve el frente (normal +z si falta). */ face?: '+z' | '-z' | '+x' | '-x'; /** De qué parte del mueble es (ver `BoxRef`). */ ref?: BoxRef; /** Se puede arrastrar en el 3D: qué es (`id`), sobre qué eje se mueve y hacia dónde crece la medida. */ grab?: { id: string; axis: 'x' | 'y' | 'z'; sign: 1 | -1 }; /** Es un accesorio: qué es, cuántos lleva y a qué frente va pegado (se abre con él). `tabla`: es de tablero, va al despiece. */ acc?: { k: string; n?: number; pega?: BoxRef; tabla?: true }; /** Solo en frentes con jaladera especial o propia; sin esto se dibuja la del mueble. */ jala?: Jala; /** La puerta abre hacia arriba: gira de su orilla de arriba y su jaladera va abajo y acostada. */ sube?: true
+  /** De otro color que el mueble. */ tono?: Tono
+  /** La caja del cajón (mm): dónde empieza desde la esquina de abajo a la izquierda de su tapa, lo que mide por fuera y su corredera. */ caja?: { x: number; y: number; w: number; h: number; l: number; corr: number; tono?: Tono }
+  /** Sus bisagras: cuántas y cuánto tapa la puerta la tabla donde van (negativo = va por dentro; sin él, no topa con una tabla). */ bis?: { n: number; v?: number } }
 /** Unas piezas con su jaladera: para barrenar y para la obra. `n`, `l` y `a` como salen en el despiece, con `l` el lado largo. `alta`: tapa de cajón más alta que ancha (su ancho es `a`). */
 export type JalaPuesta = { n: string; l: number; a: number; q: number; j: Jala; alta?: true }
 export type Region = { id: string; x: number; y: number; w: number; h: number; fill: Fill; n: number; /** De cuál de los `cuerpos` es. */ cuerpo?: string }
@@ -306,7 +317,8 @@ export type DesignLayout = { /** Medida real (mm) de cada parte de cada grupo, p
 export type Falta = { eje: 'x' | 'y' | 'z'; texto: string }
 
 const noHw = (): Hardware => ({ bis: 0, corr: {}, jal: 0, pata: 0, sop: 0, tubo: 0, riel: 0, piston: 0 })
-const hinges = (alto: number) => (alto <= 900 ? 2 : alto <= 1500 ? 3 : alto <= 2000 ? 4 : 5)
+/** Cuántas bisagras lleva una puerta según su alto (mm). */
+export const hinges = (alto: number) => (alto <= 900 ? 2 : alto <= 1500 ? 3 : alto <= 2000 ? 4 : 5)
 const SLIDES = [250, 300, 350, 400, 450, 500, 550, 600]
 
 /** Lo menos que miden el frente de un cajón y un espacio (mm). */
@@ -540,6 +552,8 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   const jaladera = (n: Leaf, i: number, b: Box, pieza: string, va: 'cajon' | 'puerta' | 'sube' | 'corrediza') => {
     const j = n.jalas?.[i] ?? d.jala
     pon({ n: pieza, l: Math.round(Math.max(b.w, b.h)), a: Math.round(Math.min(b.w, b.h)), q: 1, j: j ?? NORMAL, ...(va === 'cajon' && b.h > b.w && { alta: true as const }) })
+    if (n.tonos?.[i]) b.tono = n.tonos[i]!
+    if (b.caja && n.tonosCaja?.[i]) b.caja.tono = n.tonosCaja[i]!
     if (!j) { hw.jal += 1; return }
     b.jala = j
     const it = jalaDe(j.k), o = j.o ?? (va === 'cajon' || va === 'sube' ? 'h' : 'v'), lado = o === 'h' ? b.w : b.h, largo = (j.c ?? it.centros[0] ?? 0) + it.sobra, que = va === 'cajon' ? 'un cajón' : 'una puerta'
@@ -774,7 +788,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
         } else {
           const sube = nuevo && !!n.abatible
           const { puerta: ph, fijo } = sigue ? { puerta: pareja, fijo: linea } : !tope || sube ? { puerta: fh, fijo: 0 } : puertaYFijo(fh)
-          for (let i = 0; i < k; i++) { boxes.push({ name: 'Puerta', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + luzP), y: fy, z: ZF, w: dw, h: ph, d: esp, hinge: k > 1 && i === k - 1 ? 'r' : 'l', ...(sube && { sube: true as const }) }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, sube ? 'Puerta abatible hacia arriba' : 'Puerta', sube ? 'sube' : 'puerta') }
+          for (let i = 0; i < k; i++) { boxes.push({ name: 'Puerta', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + luzP), y: fy, z: ZF, w: dw, h: ph, d: esp, hinge: k > 1 && i === k - 1 ? 'r' : 'l', ...(sube ? { sube: true as const, bis: { n: 2, v: ovT } } : { bis: { n: hinges(ph), ...(k > 1 && i === k - 1 ? { v: ovR } : !i && { v: ovL }) } }) }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, sube ? 'Puerta abatible hacia arriba' : 'Puerta', sube ? 'sube' : 'puerta') }
           piece(sube ? 'Puerta abatible hacia arriba' : 'Puerta', ph, dw, 'GGGG', k)
           if (al === 'dentro') { pieces[pieces.length - 1].dentro = true; if (!sube) notes.push('Las puertas van por dentro, al ras: usa bisagra interior (codo alto) y pon sus bases 15 mm más atrás. Lo de atrás de las puertas va remetido 2 cm.') }
           if (fijo) fijoDe(n, fx, fy + fh - fijo, ZF, fw, fijo)
@@ -807,7 +821,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
           piece('Fondo de cajón', fondoL, fondoA, '----', q, true)
         }
         cajon = { w: w - claro - 2 * esp, d: lateral - 2 * esp }
-        const tapa = (i: number, y1: number, alto: number) => { boxes.push({ name: 'Tapa de cajón', role: 'frente', ref: { node: n.id, part: 'cajon', i }, x: fx, y: y1, z: tapado ? F - esp : ZF, w: fw, h: alto, d: esp, drawer: true }); frentes.push({ b: boxes[boxes.length - 1], hb: altoDe(alto) }); jaladera(n, i, frentes[i].b, 'Tapa de cajón', 'cajon') }
+        const tapa = (i: number, y1: number, alto: number) => { boxes.push({ name: 'Tapa de cajón', role: 'frente', ref: { node: n.id, part: 'cajon', i }, x: fx, y: y1, z: tapado ? F - esp : ZF, w: fw, h: alto, d: esp, drawer: true, caja: { x: x + claro / 2 - fx, y: Math.min(20, Math.max(0, (alto - altoDe(alto)) / 2)), w: w - claro, h: altoDe(alto), l: lateral, corr: lc } }); frentes.push({ b: boxes[boxes.length - 1], hb: altoDe(alto) }); jaladera(n, i, frentes[i].b, 'Tapa de cajón', 'cajon') }
         if (fijos) { let y1 = fy; ths.forEach((a, i) => { tapa(i, y1, a); y1 += a + 3 }); for (const a of new Set(ths)) caja(a, ths.filter((t) => t === a).length) }
         else { for (let i = 0; i < k; i++) tapa(i, fy + i * (th + 3), th); caja(th, k) }
         hw.corr[lc] = (hw.corr[lc] ?? 0) + k
@@ -898,9 +912,79 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
     for (const z of [m, D - m - g]) for (const x of [m, W - m - g]) boxes.push({ name: 'Pata de madera', role: 'madera', ref: { part: 'pata', i: i++ }, x, y: 0, z, w: g, h: patas, d: g })
   }
   if (nuevo && faltas.length) ok = false
+  if (!sub) { const colores = pinta(d, boxes, pieces, esp); if (colores.length) notes.push(d.tonos?.todo ? (colores.length > 1 ? `Lleva ${colores.length} colores: ${colores.join(', ')}. Cada color se corta de su propia hoja.` : `Este mueble va en ${colores[0]}.`) : `Lleva más de un color: el del mueble y ${colores.join(', ')}. Cada color se corta de su propia hoja.`) }
   // Como en el catálogo: el vidrio y el espejo, de 0.01 en 0.01 m² y mínimo 0.1; lo que se compra por pieza, entero.
   const extras = [...aparte.values()].filter((x) => x.qty > 0).map((x) => ({ ...x, qty: x.unit === 'm²' && (x.price === 'vidrioM2' || x.price === 'espejoM2') ? Math.max(0.1, Math.ceil(x.qty * 100 - 1e-6) / 100) : x.unit === 'piezas' ? Math.ceil(x.qty - 1e-6) : Math.ceil(x.qty * 10 - 1e-6) / 10 }))
   return { splits, boxes, regions, adentro, pieces, hw, puertas, cajones, notes: [...new Set(notes)], ok, faltas, ...(extras.length && { extras }), ...(enCajon.length && { enCajon }), ...((sub || jalas.some((j) => j.j !== NORMAL)) && { jalas }) }
+}
+const ADENTRO: Parte[] = ['division', 'repisa', 'repisa_fija']
+/** Le pone su color a cada caja y, en el despiece, aparta las piezas de ese color. Regresa los colores que no son el del mueble. */
+function pinta(d: Design, boxes: Box[], pieces: BPiece[], esp: number): string[] {
+  const t = d.tonos, son = new Set<string>()
+  if (!t && !boxes.some((b) => b.tono || b.caja?.tono)) return []
+  const aparta = (n: string, x: number, y: number, q: number, c: Tono) => {
+    const l = Math.max(x, y), a = Math.min(x, y), pal = n.toLowerCase(), cerca = (u: number, v: number) => Math.abs(u - v) <= 1
+    const nota = (p: BPiece) => { const o = p.n.toLowerCase(); return o === pal ? 3 : o.startsWith(pal) ? 2 : o.includes(pal) ? 1 : 0 }
+    // Las del cajón no se confunden con las del mueble aunque midan igual.
+    const van = pieces.filter((p) => !p.mdf && !p.tono && cerca(Math.max(p.l, p.a), l) && cerca(Math.min(p.l, p.a), a) && /de cajón/i.test(p.n) === /de cajón/i.test(n)).sort((p, o) => nota(o) - nota(p))
+    for (const p of van) {
+      if (q <= 0) return
+      son.add(c.n)
+      if (p.q <= q) { p.tono = c.n; q -= p.q } else { p.q -= q; pieces.splice(pieces.indexOf(p) + 1, 0, { ...p, q, tono: c.n }); q = 0 }
+    }
+  }
+  for (const b of boxes) {
+    const part = b.ref?.part, tablero = b.role === 'frente' || b.role === 'casco' || b.role === 'repisa' || b.role === 'zoclo' || b.role === 'fondo'
+    if (tablero && !(b.acc && !b.acc.tabla)) {
+      const c = t?.piezas?.find((p) => mismaRef(p.ref, b.ref))?.c ?? b.tono ?? (b.role === 'frente' || part === 'fijo' ? t?.frentes : b.role === 'fondo' ? t?.fondo : part && (ADENTRO.includes(part) || b.acc?.tabla) ? t?.dentro : undefined) ?? (b.role === 'fondo' ? undefined : t?.todo)
+      if (c) { b.tono = c; const [m1, m2] = [b.w, b.h, b.d].sort((x, y) => y - x); if (b.role !== 'fondo') aparta(b.name, m1, m2, 1, c) }
+    }
+    const k = b.caja && (b.caja.tono ?? t?.cajones ?? t?.todo)
+    if (k) { b.caja = { ...b.caja!, tono: k }; aparta('Lateral de cajón', b.caja.l, b.caja.h, 2, k); aparta('Frente y contrafrente de cajón', b.caja.w - 2 * esp, b.caja.h, 2, k) }
+  }
+  return [...son]
+}
+/** Pinta un grupo completo (se quitan los colores sueltos de ese grupo) o una sola pieza; `caja` = la caja del cajón, no su tapa. `null` = como el mueble. */
+export function ponTono(d: Design, en: GrupoTono | { ref: BoxRef; caja?: true }, c: Tono | null): Design {
+  const { tonos: t0 = {}, ...r } = d, { piezas = [], ...g } = t0
+  const con = (x: Design, grupos: typeof g, ps: typeof piezas): Design => { const t = { ...grupos, ...(ps.length && { piezas: ps }) }; return { ...x, v: 2, ...(Object.keys(t).length && { tonos: t }) } }
+  if (typeof en === 'string') {
+    const { [en]: _x, ...otros } = g, quita = en === 'frentes' ? 'tonos' as const : en === 'cajones' ? 'tonosCaja' as const : undefined
+    const limpia = (x: Design): Design => ({ ...x, root: porHojas(x.root, (l) => { const { [quita!]: _q, ...y } = l; return y }), ...(x.cuerpos && { cuerpos: x.cuerpos.map((k) => ({ ...k, design: limpia(k.design) })) }) })
+    return con(quita ? limpia(r as Design) : (r as Design), { ...otros, ...(c && { [en]: c }) }, piezas.filter((p) => !(en === 'dentro' ? ADENTRO.includes(p.ref.part) : en === 'fondo' ? p.ref.part === 'fondo' : en === 'frentes' && p.ref.part === 'fijo')))
+  }
+  const { ref, caja } = en
+  if (ref.part !== 'cajon' && ref.part !== 'puerta') return con(r as Design, g, [...piezas.filter((p) => !mismaRef(p.ref, ref)), ...(c ? [{ ref, c }] : [])])
+  const k = caja ? 'tonosCaja' as const : 'tonos' as const
+  const una = (x: Design): Design => ({ ...x, root: mapNode(x.root, ref.node!, (l) => {
+    if (l.kind !== 'leaf') return l
+    const ts = Array.from({ length: cuantosFrentes(l) }, (_, i) => (i === (ref.i ?? 0) ? c : l[k]?.[i] ?? null)), { [k]: _q, ...y } = l
+    return { ...y, ...(ts.some(Boolean) && { [k]: ts }) }
+  }) })
+  return con(ref.cuerpo ? { ...(r as Design), cuerpos: d.cuerpos?.map((x) => (x.id === ref.cuerpo ? { ...x, design: una(x.design) } : x)) } : una(r as Design), g, piezas)
+}
+const porHojas = (n: DNode, fn: (l: Leaf) => Leaf): DNode => (n.kind === 'split' ? { ...n, parts: n.parts.map((p) => porHojas(p, fn)) } : fn(n.dentro ? { ...n, dentro: porHojas(n.dentro, fn) } : n))
+/** El mismo diseño sin sus colores: no cambian su precio. */
+export function sinTonos({ tonos: _t, ...d }: Design): Design {
+  return { ...d, root: porHojas(d.root, ({ tonos: _a, tonosCaja: _b, ...l }) => l), ...(d.cuerpos && { cuerpos: d.cuerpos.map((c) => ({ ...c, design: sinTonos(c.design) })) }) }
+}
+/** Cambia cada color por otro. */
+export function cambiaTonos(d: Design, fn: (t: Tono) => Tono): Design {
+  const l = (ts?: (Tono | null)[]) => ts?.map((t) => t && fn(t)), { piezas, ...g } = d.tonos ?? {}
+  return { ...d, root: porHojas(d.root, (x) => ({ ...x, ...(x.tonos && { tonos: l(x.tonos)! }), ...(x.tonosCaja && { tonosCaja: l(x.tonosCaja)! }) })), ...(d.tonos && { tonos: { ...Object.fromEntries(Object.entries(g).map(([k, t]) => [k, fn(t as Tono)])), ...(piezas && { piezas: piezas.map((p) => ({ ...p, c: fn(p.c) })) }) } }) }
+}
+/** Quita los colores que ya son el del mueble, para no separar hojas de lo mismo. */
+export function tonosSin(d: Design, color: string): Design {
+  const suyo = d.tonos?.todo && d.tonos.todo.n.toLowerCase() !== color.toLowerCase() ? d.tonos.todo : undefined
+  if (suyo) color = suyo.n
+  const fuera = (c?: Tono | null) => !!c && c.n.toLowerCase() === color.toLowerCase(), limpia = (x: Design): Design => {
+    const { tonos: t, ...r } = x, { piezas, ...g } = t ?? {}, gs = Object.fromEntries(Object.entries(g).filter(([k, c]) => (k === 'todo' ? !!suyo : !fuera(c as Tono)))), ps = piezas?.filter((p) => !fuera(p.c)) ?? []
+    // Una pieza suelta del color del mueble dentro de un grupo de otro color sí lo necesita: ahí se queda.
+    const lista = (ts: (Tono | null)[] | undefined, grupo?: Tono) => (grupo ? ts : ts?.map((c) => (fuera(c) ? null : c)))
+    const root = porHojas(r.root, ({ tonos: a, tonosCaja: b, ...l }) => { const p = lista(a, gs.frentes as Tono), q = lista(b, gs.cajones as Tono); return { ...l, ...(p?.some(Boolean) && { tonos: p }), ...(q?.some(Boolean) && { tonosCaja: q }) } })
+    return { ...r, root, ...(r.cuerpos && { cuerpos: r.cuerpos.map((c) => ({ ...c, design: limpia(c.design) })) }), ...((Object.keys(gs).length || ps.length) && { tonos: { ...gs, ...(ps.length && { piezas: ps }) } }) }
+  }
+  return limpia(d)
 }
 /** La jaladera de un frente que lleva la normal del mueble: cuál es la dicen sus opciones (`designBuild`). */
 const NORMAL: Jala = { k: 'normal' }
@@ -941,18 +1025,18 @@ function chocan(boxes: Box[], W: number, H: number, D: number, falta: (e: Falta[
 
 // ── Accesorios y jaladeras ──────────────────────────────────────────────────────────────────────────────────────────
 /** Una puerta o un cajón con todo lo suyo. */
-export type Frente = { alto: number | null; jala: Jala | null; acc: Acc[] }
+export type Frente = { alto: number | null; jala: Jala | null; acc: Acc[]; tono?: Tono | null; tonoCaja?: Tono | null }
 /** Va en una puerta o en un cajón, no en el espacio. */
 export const enFrente = (a: Acc): boolean => { const v = accDe(a.k)?.va; return v ? v === 'frente' || v === 'cajon' : a.i != null }
 /** Cuántos frentes lleva un espacio: sus cajones o sus puertas. */
 export const cuantosFrentes = (n: Leaf): number => (n.fill === 'cajones' ? Math.max(1, Math.round(n.n)) : puertasDe(n))
 /** Las puertas o los cajones de un espacio, cada uno con su alto, su jaladera y sus accesorios. */
-export const frentesDe = (n: Leaf): Frente[] => Array.from({ length: cuantosFrentes(n) }, (_, i) => ({ alto: n.fill === 'cajones' ? n.altos?.[i] ?? null : null, jala: n.jalas?.[i] ?? null, acc: (n.acc ?? []).filter((a) => enFrente(a) && (a.i ?? 0) === i) }))
+export const frentesDe = (n: Leaf): Frente[] => Array.from({ length: cuantosFrentes(n) }, (_, i) => ({ alto: n.fill === 'cajones' ? n.altos?.[i] ?? null : null, jala: n.jalas?.[i] ?? null, ...(n.tonos?.[i] && { tono: n.tonos[i] }), ...(n.tonosCaja?.[i] && { tonoCaja: n.tonosCaja[i] }), acc: (n.acc ?? []).filter((a) => enFrente(a) && (a.i ?? 0) === i) }))
 /** El mismo espacio con esos frentes: su número, sus altos, sus jaladeras y sus accesorios. */
 export function conFrentes(n: Leaf, f: Frente[]): Leaf {
-  const { altos: _a, jalas: _j, acc: _c, ...x } = n, acc = [...(n.acc ?? []).filter((a) => !enFrente(a)), ...f.flatMap((q, i) => q.acc.map(({ i: _i, ...a }): Acc => ({ ...a, ...(i && { i }) })))]
+  const { altos: _a, jalas: _j, acc: _c, tonos: _t, tonosCaja: _k, ...x } = n, acc = [...(n.acc ?? []).filter((a) => !enFrente(a)), ...f.flatMap((q, i) => q.acc.map(({ i: _i, ...a }): Acc => ({ ...a, ...(i && { i }) })))]
   const cuantos = n.fill === 'cajones' ? { n: f.length } : { fill: f.length === 1 ? 'puerta' as const : 'puertas' as const, n: f.length > 2 ? f.length : 0 }
-  return { ...x, ...cuantos, ...(n.fill === 'cajones' && f.some((q) => q.alto != null) && { altos: f.map((q) => q.alto) }), ...(f.some((q) => q.jala) && { jalas: f.map((q) => q.jala) }), ...(acc.length && { acc }) }
+  return { ...x, ...cuantos, ...(n.fill === 'cajones' && f.some((q) => q.alto != null) && { altos: f.map((q) => q.alto) }), ...(f.some((q) => q.jala) && { jalas: f.map((q) => q.jala) }), ...(f.some((q) => q.tono) && { tonos: f.map((q) => q.tono ?? null) }), ...(f.some((q) => q.tonoCaja) && { tonosCaja: f.map((q) => q.tonoCaja ?? null) }), ...(acc.length && { acc }) }
 }
 /** Todos los accesorios de un árbol, también atrás de las puertas. */
 export const accsDe = (n: DNode): Acc[] => (n.kind === 'split' ? n.parts.flatMap(accsDe) : [...(n.acc ?? []), ...(n.dentro ? accsDe(n.dentro) : [])])

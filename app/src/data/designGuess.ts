@@ -2,18 +2,20 @@
 // las de verdad: aquí se revisa, se empareja lo casi igual, se arma el árbol con esas medidas y se comprueba que quepa. Si no sale, no se
 // inventa: queda el mueble del catálogo, que también se puede pasar al 3D.
 import { acomodoDe, CLOSET_POR_METRO, conApoyo, medidas, PATA_NORMAL, patasDe, type BaseState, type Taller } from './bases'
-import { CAJON_MIN, DESIGN_KEY, ESPACIO_MIN, findNode, internos, leaf, puertasDe, split, tubosDe, type Design, type DNode, type Fill, type Leaf } from './design'
-import { CUBIERTA_ESP } from './designEdit'
+import { CAJON_MIN, DESIGN_KEY, ESPACIO_MIN, findNode, cuantosFrentes, internos, leaf, puertasDe, split, tonosSin, tubosDe, type Design, type DNode, type Fill, type GrupoTono, type Leaf, type Tono } from './design'
+import { CUBIERTA_ESP, setJala } from './designEdit'
 import { armaDiseno, conLista } from './toDesign'
 import { int, juntos, reparte, TAPA } from './toDesign/comun'
 
 const LLEVA = ['abierto', 'repisas', 'tubo', 'cajones', 'puertas'] as const, ADENTRO = ['no_se_ve', 'vacio', 'repisas', 'tubo', 'cajones'] as const
+const JALA = ['no_se_ve', 'ninguna', 'barra', 'boton', 'arco', 'larga', 'concha', 'perfil'] as const
 const ABRE = ['normal', 'corrediza', 'arriba'] as const, BASE = ['no_se_ve', 'zoclo', 'patas', 'piso', 'colgado', 'ruedas'] as const, CUBIERTA = ['no', 'tablero', 'postformado', 'piedra'] as const, FONDO = ['no_se_ve', 'si', 'no'] as const
 /** Un espacio del mueble. `mide`: qué parte (%) le toca de su columna o nivel. */
 export type EspacioFoto = {
   mide: number; lleva: (typeof LLEVA)[number]; /** Repisas, tubos, cajones o puertas. */ cuantos: number
   /** Qué parte (%) mide cada cajón, de arriba hacia abajo; vacío = iguales. */ cajones: number[]
-  abre: (typeof ABRE)[number]; vidrio: boolean; /** Lo que hay atrás de sus puertas y cuántos. */ adentro: (typeof ADENTRO)[number]; atras: number; duda: string
+  abre: (typeof ABRE)[number]; vidrio: boolean; /** Sus frentes, si van de otro color. */ color?: Tono; /** Está dividido otra vez: sus espacios (sin otra división adentro). */ partido?: { en: 'columnas' | 'niveles'; espacios: EspacioFoto[] }
+  /** Lo que hay atrás de sus puertas y cuántos. */ adentro: (typeof ADENTRO)[number]; atras: number; duda: string
 }
 /** Cómo está repartido el mueble, en porcentajes: columnas con niveles (de arriba hacia abajo) o niveles con espacios (de izquierda a derecha). */
 export type DisenoFoto = {
@@ -22,27 +24,34 @@ export type DisenoFoto = {
   /** Puertas que tapan todo el mueble: lo de `partes` queda atrás. */ frente: { puertas: number; corredizas: boolean }
   /** En qué se apoya y qué parte (%) del alto total es. */ base: { tipo: (typeof BASE)[number]; mide: number }
   cubierta: (typeof CUBIERTA)[number]; fondo: (typeof FONDO)[number]
+  /** Colores y jaladeras que se ven o se dijeron. */ acabado?: { colores: Partial<Record<GrupoTono, Tono>>; jaladera: (typeof JALA)[number]; shaker?: boolean }
 }
 
 const obj = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {})
 const num = (x: unknown, max: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(0, Math.min(max, x)) : 0)
 const uno = <T extends string>(x: unknown, de: readonly T[]): T => (de.includes(x as T) ? (x as T) : de[0])
+/** «Nogal #8a5a36». */
+const tonoDe = (x: unknown): Tono | undefined => { const m = typeof x === 'string' ? /^\s*([^#]{2,60}?)\s*#([0-9a-f]{6})\b/i.exec(x) : null; return m ? { n: m[1][0].toUpperCase() + m[1].slice(1, 40), hex: `#${m[2].toLowerCase()}` } : undefined }
 /** Lee lo que mandó el modelo sin confiar en nada; `undefined` si no describe un mueble. */
 export function leerDiseno(raw: unknown): DisenoFoto | undefined {
   const r = obj(raw), m = obj(r.maletero), f = obj(r.frente), b = obj(r.base)
+  const lista = (x: unknown, sub = false): EspacioFoto[] => (Array.isArray(x) ? x : []).slice(0, 8).map((y): EspacioFoto => {
+    const e = obj(y), color = tonoDe(e.color), en = obj(e.partido), partido = !sub && e.lleva === 'partido' ? lista(en.espacios, true) : []
+    return {
+      mide: num(e.mide, 100), lleva: uno(e.lleva, LLEVA), cuantos: Math.round(num(e.cuantos, 12)), cajones: (Array.isArray(e.cajones) ? e.cajones : []).slice(0, 12).map((c) => num(c, 100)),
+      abre: uno(e.abre, ABRE), vidrio: e.vidrio === true, adentro: uno(e.adentro, ADENTRO), atras: Math.round(num(e.atras, 10)), duda: typeof e.duda === 'string' ? e.duda.trim().slice(0, 120) : '',
+      ...(color && { color }), ...(partido.length && { partido: { en: en.en === 'niveles' ? 'niveles' : 'columnas', espacios: partido } }),
+    }
+  })
+  const a = obj(r.acabado), colores = Object.fromEntries((['cuerpo', 'frentes', 'cajones', 'dentro', 'fondo'] as const).flatMap((k) => { const t = tonoDe(a[k]); return t ? [[k === 'cuerpo' ? 'todo' : k, t]] : [] })) as Partial<Record<GrupoTono, Tono>>
+  const acabado = r.acabado ? { colores, jaladera: uno(a.jaladera, JALA), ...(a.estilo === 'shaker' && { shaker: true }) } : undefined
   const partes = (Array.isArray(r.partes) ? r.partes : []).slice(0, 8).flatMap((p) => {
-    const espacios = (Array.isArray(obj(p).espacios) ? (obj(p).espacios as unknown[]) : []).slice(0, 8).map((y): EspacioFoto => {
-      const e = obj(y), vidrio = e.vidrio === true
-      return {
-        mide: num(e.mide, 100), lleva: uno(e.lleva, LLEVA), cuantos: Math.round(num(e.cuantos, 12)), cajones: (Array.isArray(e.cajones) ? e.cajones : []).slice(0, 12).map((c) => num(c, 100)),
-        abre: uno(e.abre, ABRE), vidrio, adentro: uno(e.adentro, ADENTRO), atras: Math.round(num(e.atras, 10)), duda: typeof e.duda === 'string' ? e.duda.trim().slice(0, 120) : '',
-      }
-    })
+    const espacios = lista(obj(p).espacios)
     return espacios.length ? [{ mide: num(obj(p).mide, 100), espacios }] : []
   })
   const frente = { puertas: Math.round(num(f.puertas, 12)), corredizas: f.corredizas === true }
   if (!partes.length && !frente.puertas) return undefined
-  return { acomodo: r.acomodo === 'niveles' ? 'niveles' : 'columnas', partes, maletero: { mide: num(m.mide, 50), puertas: Math.round(num(m.puertas, 12)) }, frente, base: { tipo: uno(b.tipo, BASE), mide: num(b.mide, 60) }, cubierta: uno(r.cubierta, CUBIERTA), fondo: uno(r.fondo, FONDO) }
+  return { acomodo: r.acomodo === 'niveles' ? 'niveles' : 'columnas', partes, maletero: { mide: num(m.mide, 50), puertas: Math.round(num(m.puertas, 12)) }, frente, base: { tipo: uno(b.tipo, BASE), mide: num(b.mide, 60) }, cubierta: uno(r.cubierta, CUBIERTA), fondo: uno(r.fondo, FONDO), ...(acabado && { acabado }) }
 }
 
 /** Los muebles de caja recta, que se arman con columnas y niveles. Los demás (mesas, camas, esquineros…) van con su plantilla. */
@@ -151,6 +160,7 @@ export function disenoDeFoto(f: DisenoFoto | undefined, b: BaseState, o: Lo, cfg
   // El árbol, primero con todo parejo; `pct` guarda lo que se vio de cada grupo y de cada cajonera.
   const pct = new Map<string, number[]>(), oculto: string[] = []
   const hoja = (e: EspacioFoto, donde: string): DNode => {
+    if (e.partido) return grupo(e.partido.en === 'columnas' ? 'col' : 'row', e.partido.espacios.map((x) => hoja(x, donde)), e.partido.espacios.map((x) => x.mide))
     const n = Math.max(1, e.cuantos)
     let l: Leaf = e.lleva === 'abierto' || (e.lleva === 'repisas' && !e.cuantos) ? leaf() : e.lleva === 'tubo' ? leaf(n > 1 ? 'tubo2' : 'tubo', n > 2 ? n : 0) : e.lleva === 'puertas' ? conPuertas(n, e.abre === 'corrediza') : leaf(e.lleva as Fill, n)
     if (e.lleva === 'puertas') {
@@ -160,6 +170,7 @@ export function disenoDeFoto(f: DisenoFoto | undefined, b: BaseState, o: Lo, cfg
     }
     if (e.vidrio && (e.lleva === 'puertas' || l.fill === 'repisas') && !l.corrediza && !l.abatible) l = { ...l, vidrio: true }
     if (l.fill === 'cajones' && e.cajones.length === n) pct.set(l.id, e.cajones)
+    if (e.color && cuantosFrentes(l)) l = { ...l, tonos: Array.from({ length: cuantosFrentes(l) }, () => e.color!) }
     if (e.duda) { revisa.push({ id: l.id, que: e.duda }); dudas.push(`${donde}${e.duda}`) }
     return l
   }
@@ -241,6 +252,11 @@ export function disenoDeFoto(f: DisenoFoto | undefined, b: BaseState, o: Lo, cfg
   for (const k of ['ancho', 'alto'] as const) if (o.sinMedida?.[k]) revisa.push({ id, que: `${SIN_MEDIDA[k]}: confírmalo.` })
   // Con las repisas dichas ya no hay qué preguntar.
   if (repisas === undefined) for (const v of vistos) revisa.push({ id: v, que: `${SIN_VER}: puse lo normal.` })
+  // Los colores y las jaladeras de la foto. Sin jaladera a la vista no se cambia la de siempre.
+  const { colores = {}, jaladera = 'no_se_ve', shaker } = f.acabado ?? {}
+  if (Object.keys(colores).length) base = { ...base, design: tonosSin({ ...base.design!, tonos: colores }, '') }
+  if (shaker) base = { ...base, opts: { ...base.opts, frente: 'shaker' } }
+  if (jaladera !== 'no_se_ve' && L.puertas + L.cajones && dicho.gola === undefined && dicho.pushOpen === undefined && dicho.jaladera === undefined) { const j = setJala(base, { k: jaladera }, undefined, cfg); if (j.ok) base = j.base }
   return { base: conLista({ ...base, design: limpia({ ...base.design!, revisa }) }, b, cfg), dudas: dudas.slice(0, 5), sinVer: repisas === undefined ? vistos.length : 0, cajones: L.cajones, puertas: L.puertas }
 }
 
