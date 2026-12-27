@@ -3,7 +3,7 @@
 // mismo cálculo de Bases: el diseño vive en BaseState.design con la clave «disenador»). Medidas en mm.
 import type { BaseOpts, BPiece, Built, CubiertaTipo, Extra, FrontPart, Hardware } from './bases'
 import { accDe, FUENTE, jalaDe, LED, nombreCompra, nombreJala, type AccItem, type Jala, type Medida } from './accesorios'
-import { conTope, corredizaConFijo, FIJO, LUZ_FIJO, notaFijo, PUERTA_CORTA, puertaYFijo, tirasFijo } from './altos'
+import { conTope, corredizaConFijo, FIJO, FIJO_MIN, fijoSiempre, HOJA_ALTO, LUZ_FIJO, notaFijo, PUERTA_CORTA, puertaYFijo, tirasFijo } from './altos'
 import { avisoHojaAncha, hojaCorrediza, reglaDe, type ReglaCorrediza } from './corredizas'
 
 export type Fill = 'abierto' | 'repisas' | 'tubo' | 'tubo2' | 'puerta' | 'puertas' | 'cajones'
@@ -454,12 +454,16 @@ function sizesOf(total: number, sizes: (number | null)[], esp: number): number[]
   return out.map((x) => Math.round(x * 10) / 10)
 }
 
+/** `siempre`: lo que pasa de 2.44 m (`total`, desde el piso) lleva fijo aunque sus puertas quepan. `hasta`: dónde empieza el de las cajas de junto. */
+export type ReglaFijo = { siempre: boolean; total: number; hasta?: number }
+export const reglaFijo = (tv: number | undefined, alto: number): ReglaFijo | undefined => (fijoSiempre(tv) ? { siempre: true, total: alto } : undefined)
+const llevaPuertas = (n: DNode): boolean => (n.kind === 'leaf' ? puertasDe(n) > 0 : n.parts.some(llevaPuertas))
 /**
  * `H` es el alto del cuerpo con todo y cubierta. Con `patas` (mm) el zoclo se quita, todo sube y abajo van las 4 patas de madera; las piezas no
  * cambian por ellas. `holg` = lo que se deja atrás del cajón (`cfg.holgCajon`). Cada caja de tablero es una pieza del despiece y al revés; la
  * caja del cajón (4 costados y su fondo) no se dibuja: va con su tapa.
  */
-export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: number, holg = 20, patas = 0, corr: ReglaCorrediza = reglaDe({}), sub = false, tope = false): DesignLayout {
+export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: number, holg = 20, patas = 0, corr: ReglaCorrediza = reglaDe({}), sub = false, tope = false, fijo?: ReglaFijo): DesignLayout {
   const d = estira(dis, W, H, D), caja = !d.sinCaja, conBase = caja && !d.sinBase
   const boxes: Box[] = []
   const regions: Region[] = []
@@ -683,7 +687,37 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
     const { arriba, ovB, ovT } = tapaAlto(y, h)
     return arriba && puertasDe(n) && !n.corrediza && !n.vidrio && !n.abatible ? puertaYFijo(h + ovB + ovT).fijo : 0
   }
-  const linea = tope && caja ? lineaFijo(d.root, inner.y, inner.h) : 0
+  /** Lo mismo con las reglas de hoy: todo lo que pasa de 2.44 m pide la línea de una puerta completa, también las cortas, las corredizas y las de vidrio. */
+  const { ovB: b0, ovT: ovA } = tapaAlto(inner.y, inner.h), pasa = !!fijo?.siempre && fijo.total > HOJA_ALTO
+  const completa = puertaYFijo(inner.h + b0 + ovA, true).fijo
+  const pide = (n: DNode, y: number, h: number, completa: number): { abre: number; corre: number } => {
+    if (n.kind === 'split') {
+      const suyas = n.sizes.length === n.parts.length ? n.sizes : n.parts.map(() => null)
+      if (n.dir === 'col') return n.parts.map((p) => pide(p, y, h, completa)).reduce((a, x) => ({ abre: Math.max(a.abre, x.abre), corre: Math.max(a.corre, x.corre) }), { abre: 0, corre: 0 })
+      // El maletero aparte ya lleva sus propias puertas arriba: ese no lleva fijo.
+      if (!n.parts.length || (n.maletero && llevaPuertas(n.parts[0]) && n.parts.slice(1).some(llevaPuertas))) return { abre: 0, corre: 0 }
+      const s = sizesOf(h, suyas, esp)[0]
+      return pide(n.parts[0], y + h - s, s, completa)
+    }
+    const { arriba, ovB, ovT } = tapaAlto(y, h)
+    if (!arriba || !puertasDe(n)) return { abre: 0, corre: 0 }
+    if (n.corrediza) return { abre: 0, corre: corredizaConFijo(1000, inner.h, 2, corr, true).fijo + ovT }
+    return { abre: h + ovB + ovT - LUZ_FIJO - completa >= PUERTA_CORTA ? completa : 0, corre: 0 }
+  }
+  const pideCon = (c: number) => (pasa && caja ? pide(d.root, inner.y, inner.h, c) : { abre: 0, corre: 0 }), entera = pideCon(completa)
+  // Si todas son tan cortas que a esa línea no queda puerta, llevan el fijo más angosto.
+  const pedido = entera.abre || entera.corre ? entera : pideCon(FIJO_MIN)
+  const suya = Math.max(tope && caja ? lineaFijo(d.root, inner.y, inner.h) : 0, pedido.abre, pedido.corre), orillaA = inner.y + inner.h + ovA
+  // Varias cajas que llegan al mismo alto comparten la línea más baja.
+  const cajas = (d.cuerpos ?? []).filter((c) => c.w > 0 && c.h > 0 && c.d > 0), techoM = Math.max(caja ? Hc : 0, ...cajas.map((c) => c.y + c.h)), parejaCon = (y: number) => Math.abs(y - techoM) < 5
+  const armaCaja = (c: Cuerpo, hasta?: number) => layoutDesign({ ...sinPropia(disenoCuerpo(c, patas)), ...(d.jala && { jala: d.jala }), ...(d.frentes && !c.design.frentes && { frentes: d.frentes }) }, c.w, c.h, c.d, esp, holg, 0, corr, true, tope, fijo && { ...fijo, total: c.y <= 200 ? c.y + c.h + patas : c.h, hasta })
+  const armadas = new Map(cajas.map((c) => [c, armaCaja(c)]))
+  const lineas = [...(suya && parejaCon(Hc) ? [orillaA - suya] : []), ...cajas.filter((c) => parejaCon(c.y + c.h)).flatMap((c) => armadas.get(c)!.boxes.filter((b) => b.ref?.part === 'fijo').map((b) => b.y + c.y))]
+  const comun = fijo?.siempre && cajas.length && lineas.length ? Math.min(...lineas) : undefined
+  // Una caja chica encima de otra es su maletero: sus puertas se quedan completas.
+  if (comun != null) for (const c of cajas) if (parejaCon(c.y + c.h) && !(c.y > 200 && c.h <= 600)) armadas.set(c, armaCaja(c, comun - c.y))
+  const hasta = fijo?.hasta ?? (comun != null && parejaCon(Hc) ? comun : undefined)
+  const linea = caja ? Math.max(suya, hasta != null ? orillaA - hasta : 0) : 0
   const place = (n: DNode, x: number, y: number, w: number, h: number, tapado = false, F = D) => {
     if (w <= 0 || h <= 0) { ok = false; falta(w <= 0 ? 'x' : 'y', 'Un espacio se queda sin lugar: quita una medida fija o haz más grande el mueble.'); return }
     if (n.kind === 'split') {
@@ -763,10 +797,12 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
         const k = nuevo ? puertasDe(n) : fill === 'puerta' ? 1 : 2
         if (nuevo && n.corrediza && fill === 'puertas') {
           // Riel doble J: las hojas corren entre los costados, en dos carriles, y lo de adentro empieza atrás del riel.
-          const hoja = tope ? corredizaConFijo(w, h, k, corr) : { ...hojaCorrediza(w, h, k, corr), fijo: 0 }, F2 = D - RIEL_FONDO
+          const alto = linea > 0 && arriba && fijo?.siempre ? linea - ovT : 0, sola = hojaCorrediza(w, h, k, corr)
+          const hoja = alto ? { ...sola, h: Math.floor(sola.h - alto), fijo: alto } : tope ? corredizaConFijo(w, h, k, corr) : { ...hojaCorrediza(w, h, k, corr), fijo: 0 }, F2 = D - RIEL_FONDO
           for (let i = 0; i < k; i++) { const hx = x + (i * (w - hoja.w)) / (k - 1); boxes.push({ name: 'Hoja corrediza', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: hx, y: y + (h - hoja.fijo - hoja.h) / 2, z: D - (i % 2 ? 25 + esp : 45 + 2 * esp), w: hoja.w, h: hoja.h, d: esp, hinge: i === k - 1 ? 'r' : 'l', corre: ((i === k - 1 ? -1 : 1) * (w - hoja.w)) / (k - 1) }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, 'Hoja corrediza', 'corrediza') }
           piece('Hoja corrediza', hoja.h, hoja.w, 'GGGG', k)
-          if (hoja.fijo) fijoDe(n, x, y + h - hoja.fijo, D - esp, w, hoja.fijo)
+          // Junto a puertas que abren, el fijo sigue la misma tira.
+          if (hoja.fijo) { if (alto && pedido.abre) fijoDe(n, fx, fy + fh - linea, ZF, fw, linea); else fijoDe(n, x, y + h - hoja.fijo, D - esp, w, hoja.fijo) }
           hw.riel += hoja.riel / 1000; puertas += k
           const ancha = avisoHojaAncha(hoja.w)
           if (ancha) notes.push(ancha)
@@ -847,7 +883,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   if (emp && emp.marco < 50 && hw.bis) notes.push('Para colgar puertas el marco debe medir al menos 5 cm: ahí van las bases de las bisagras.')
   for (const c of d.cuerpos ?? []) {
     if (!(c.w > 0 && c.h > 0 && c.d > 0)) { falta(c.w > 0 ? (c.h > 0 ? 'z' : 'y') : 'x', `${c.n ?? 'Una de sus cajas'} se queda sin lugar.`); continue }
-    const L = layoutDesign({ ...sinPropia(disenoCuerpo(c, patas)), ...(d.jala && { jala: d.jala }), ...(d.frentes && !c.design.frentes && { frentes: d.frentes }) }, c.w, c.h, c.d, esp, holg, 0, corr, true, tope), mueve = (r: Region): Region => ({ ...r, x: r.x + c.x, y: r.y + c.y, cuerpo: c.id })
+    const L = armadas.get(c)!, mueve = (r: Region): Region => ({ ...r, x: r.x + c.x, y: r.y + c.y, cuerpo: c.id })
     for (const { grab: _g, ...b } of L.boxes) boxes.push({ ...b, x: b.x + c.x, y: b.y + c.y, z: b.z + c.z, ref: { ...b.ref!, cuerpo: c.id }, ...(b.acc?.pega && { acc: { ...b.acc, pega: { ...b.acc.pega, cuerpo: c.id } } }) })
     regions.push(...L.regions.map(mueve)); adentro.push(...L.adentro.map(mueve)); pieces.push(...L.pieces); notes.push(...L.notes); Object.assign(splits, L.splits)
     for (const f of L.faltas) falta(f.eje, c.n ? `${c.n}: ${f.texto}` : f.texto)
@@ -1131,7 +1167,7 @@ export const esRueda = (b: Box): boolean => b.role === 'aparato' && !b.face && !
 /** Para Bases: el mueble diseñado como cualquier otro (piezas, herrajes y conteos). */
 export function designBuild(dis: Design, v: Record<string, number>, o: BaseOpts): Built {
   const d = o.pushOpen || o.gola ? sinJalas(dis) : dis
-  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas, reglaDe({ corrAlto: v.__corrAlto, corrAncho: v.__corrAncho, corrRiel: v.__corrRiel }), false, conTope(o.tv))
+  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas, reglaDe({ corrAlto: v.__corrAlto, corrAncho: v.__corrAncho, corrRiel: v.__corrRiel }), false, conTope(o.tv), reglaFijo(o.tv, (v.alto || 1000) + (o.patas ?? 0)))
   const sin = !!d.sinJaladeras && !d.jala && !o.pushOpen && !o.jaladera && L.puertas + L.cajones > 0
   const notes = !sin ? L.notes : [...L.notes, ...(L.cajones ? ['Sin jaladeras: los cajones se abren por el canto de arriba de la tapa (deja 3 mm entre tapas).'] : []), ...(L.puertas ? [`Sin jaladeras: chapas o portacandados: ${L.puertas} (se compran aparte).`] : [])]
   // Sin jaladeras en el mueble, solo se cuentan las que él puso en una puerta o un cajón.

@@ -113,7 +113,7 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 
   const closet = kind === 'closet'
   const desk = kind === 'escritorio'
   const mods = modulesSummary(spec)
-  const fijo = closet && tv >= 4 && spec.alto > 244 ? cutList({ ...spec, tv: 5 }).find((p) => p.name === FIJO) : undefined
+  const fijo = closet && tv >= 4 && spec.alto > 244 ? cutList({ ...spec, tv: tv >= 5 ? 5 : 4 }).find((p) => p.name === FIJO) : undefined
   const widths = kitchen ? modules(spec) : []
   const widthSum = Math.round(widths.reduce((x, y) => x + y, 0) * 10) / 10
   const setFijo = (i: number, v: number | null) => {

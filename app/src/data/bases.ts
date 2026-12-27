@@ -3,7 +3,7 @@
 import { avisoTarja, jalaDe, type AccPrecio, type Jala } from './accesorios'
 import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
 import { cmTexto, notaCm } from './medida'
-import { aLaHoja, conTope, corredizaConFijo, HOJA_ALTO, MALETERO_MM, notaFijo, piezaFijo, puertaYFijo } from './altos'
+import { aLaHoja, conTope, corredizaConFijo, fijoSiempre, HOJA_ALTO, MALETERO_MM, notaFijo, piezaFijo, puertaYFijo } from './altos'
 import { avisoHojaAncha, hojaCorrediza, reglaDe, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
 import { costoHora, precioCloset, type Closet, type Paredes } from './precioMetro'
 import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, sellarBase, slideOf, slidingLeaf, usoDe } from './carpentry'
@@ -175,7 +175,7 @@ export type Template = {
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
 import { porReglas, toDesign } from './toDesign'
-import { CAJON, hinges, DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinTonos, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
+import { CAJON, hinges, DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, reglaFijo, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinTonos, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
 import { stableKey } from './stableKey'
 import { readNumber } from './number'
@@ -264,7 +264,7 @@ const slidingDoors = (out: BPiece[], hw: Hardware, W: number, H: number, nueva?:
 }
 
 /** Las hojas corredizas de un hueco: si pasan de la hoja, con su fijo arriba. En lo de antes de `tv: 4`, de piso a techo. */
-const corredizas = (W: number, H: number, n: number, v: Record<string, number>, tv?: number) => (conTope(tv) ? corredizaConFijo(W, H, n, reglaV(v)) : { ...hojaCorrediza(W, H, n, reglaV(v)), fijo: 0 })
+const corredizas = (W: number, H: number, n: number, v: Record<string, number>, tv?: number) => (conTope(tv) ? corredizaConFijo(W, H, n, reglaV(v), fijoSiempre(tv) && H > HOJA_ALTO) : { ...hojaCorrediza(W, H, n, reglaV(v)), fijo: 0 })
 /** El maletero con sus propias puertas («aparte»): 50 cm por dentro. */
 const APARTE = 2
 /** El fijo de unas corredizas, en el dibujo del frente. */
@@ -2743,7 +2743,7 @@ export type Taller = Partial<Pick<QuoterConfig, 'holgCajon' | 'corrAlto' | 'corr
 /** El acomodo en 3D de un mueble con diseño, con sus patas y la holgura de «Mis costos»: las mismas cajas y piezas que cotiza `buildBase`. */
 export function acomodoDe(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Taller): DesignLayout {
   const d = s.design ?? DEFAULT_DESIGN
-  return layoutDesign(s.opts.pushOpen || s.opts.gola ? sinJalas(d) : d, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s), reglaDe(cfg ?? {}), false, conTope(s.opts.tv))
+  return layoutDesign(s.opts.pushOpen || s.opts.gola ? sinJalas(d) : d, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s), reglaDe(cfg ?? {}), false, conTope(s.opts.tv), reglaFijo(s.opts.tv, (s.values.alto || 1000) + patasDe(s)))
 }
 
 export type FieldIssue = { level: 'error' | 'warn'; text: string }

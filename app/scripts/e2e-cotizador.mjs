@@ -1110,6 +1110,16 @@ await run('26-paredes', async (h) => {
   await p.getByRole('button', { name: 'Cerrar puertas y cajones' }).tap(); await a.abre('General'); await p.getByLabel('Buscar qué agregar').fill('lavabo'); await p.waitForTimeout(400); rec('26 el buscador entiende «lavabo»', (await a.carta('Tarja').count()) === 1); await h.shot('26-p-busca')
   await a.listo(); await p.setViewportSize({ width: 780, height: 360 }); await p.waitForTimeout(700); await h.shot('26-p-acostado'); await a.toca('General', 'Repisa'); await h.shot('26-p-acostado-donde')
 }, TACTIL)
+await run('34-fijo', async (h) => {
+  const { p } = h; await h.go('/disenar'); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1200)
+  const clave = () => Object.keys(localStorage).find((x) => x.startsWith('houselite-diseno-'))
+  const L = () => p.evaluate(async (de) => { const b = await import('/src/data/bases.ts'), s = JSON.parse(localStorage.getItem((0, eval)(de)())).state; return b.acomodoDe(s).boxes.filter((x) => /puerta|fijo/.test(x.ref?.part ?? '')).map((x) => ({ part: x.ref.part, y: x.y, h: x.h, w: x.w })) }, `(${clave})`)
+  for (const [m, alto] of [['Closet de 3 torres con puertas', 2500], ['Closet de 3 torres con puertas', 2700], ['Closet Houselite', 2600], ['Despensero', 2500]]) {
+    await modelo(h, m); await p.evaluate(([de, a]) => { const k = (0, eval)(de)(), x = JSON.parse(localStorage.getItem(k)); x.state.values.alto = a; localStorage.setItem(k, JSON.stringify(x)) }, [`(${clave})`, alto]); await p.reload(); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(1800)
+    const x = await L(), f = x.filter((y) => y.part === 'fijo'), linea = Math.round(f[0]?.y), ar = x.filter((y) => y.part === 'puerta' && y.y + y.h > linea - 40)
+    rec(`34 ${m} de ${alto / 10}: fijo arriba y puertas parejas`, f.length > 0 && ar.length > 0 && new Set(ar.map((y) => Math.round(y.y + y.h))).size === 1, JSON.stringify(x)); await h.shot(`34-${m.split(' ').pop()}-${alto}`)
+  }
+}, TACTIL)
 await run('8', async (h) => {
   await h.ask('haz algo nuevo', { text: 'Listo', action: { type: 'magia' } })
   const t = await h.p.locator('main').innerText()

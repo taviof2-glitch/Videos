@@ -8,7 +8,8 @@ export const HOJA_ALTO = 2440, HOJA_FRENTE = 1220
 /** Lo que mide por dentro el maletero (mm). */
 export const MALETERO_MM = 500
 /** Lo menos que puede medir el fijo: más angosto no se puede atornillar. Y la luz entre la puerta y el fijo. */
-const FIJO_MIN = 50, LUZ = 3
+export const FIJO_MIN = 50
+const LUZ = 3
 export const LUZ_FIJO = LUZ
 /** Una puerta que comparte la línea del fijo no puede quedar más corta que esto: mejor llega hasta arriba. */
 export const PUERTA_CORTA = 250
@@ -17,23 +18,25 @@ const PUNTA_MIN = 150
 
 /** ¿Este mueble ya se arma con estas reglas? */
 export const conTope = (tv?: number): boolean => (tv ?? 0) >= 4
+/** Lo de hoy (`tv: 5`): todo lo que pasa de 2.44 m lleva su fijo, aunque sus puertas quepan en la hoja, para que terminen parejas. */
+export const fijoSiempre = (tv?: number): boolean => (tv ?? 0) >= 5
 export const FIJO = 'Fijo de arriba'
 const cm = (mm: number) => `${Math.round(mm) / 10} cm`
-export const notaFijo = (fijo: number) => `Pasa de 2.44 m: la puerta va del máximo de la hoja y arriba lleva un fijo de ${cm(fijo)}. Si lo prefieres, ponle el maletero aparte con sus propias puertas.`
+export const notaFijo = (fijo: number) => `Pasa de 2.44 m: arriba lleva un fijo de ${cm(fijo)} y todas las puertas terminan parejas. Si lo prefieres, ponle el maletero aparte con sus propias puertas.`
 /** ¿Esa nota es la de la puerta con su fijo? (Se enseña junto a las medidas, con el botón para cambiarlo.) */
 export const esNotaFijo = (n: string) => n.startsWith('Pasa de 2.44 m')
 export const NOTA_PARTES = 'Hay tablas de más de 2.44 m que van en partes: refuerza cada unión por atrás y, en las acostadas, que caiga sobre una división o un lateral.'
 
-/** Cuánto mide la puerta de un frente de ese alto y cuánto queda para el fijo (0 = no hace falta). */
-export function puertaYFijo(alto: number): { puerta: number; fijo: number } {
-  if (alto <= HOJA_ALTO + 0.01) return { puerta: alto, fijo: 0 }
+/** Cuánto mide la puerta de un frente de ese alto y cuánto queda para el fijo (0 = no hace falta). `lleva`: va con fijo aunque quepa. */
+export function puertaYFijo(alto: number, lleva = false): { puerta: number; fijo: number } {
+  if (!lleva && alto <= HOJA_ALTO + 0.01) return { puerta: alto, fijo: 0 }
   const puerta = Math.min(HOJA_ALTO, alto - LUZ - FIJO_MIN)
   return { puerta, fijo: alto - LUZ - puerta }
 }
 /** Lo mismo para corredizas: si la hoja no cabe, el riel baja y arriba queda el fijo. */
-export function corredizaConFijo(W: number, H: number, n: number, r?: ReglaCorrediza): ReturnType<typeof hojaCorrediza> & { fijo: number } {
+export function corredizaConFijo(W: number, H: number, n: number, r?: ReglaCorrediza, lleva = false): ReturnType<typeof hojaCorrediza> & { fijo: number } {
   const x = hojaCorrediza(W, H, n, r)
-  if (x.h <= HOJA_ALTO) return { ...x, fijo: 0 }
+  if (!lleva && x.h <= HOJA_ALTO) return { ...x, fijo: 0 }
   const h = Math.min(HOJA_ALTO, x.h - FIJO_MIN)
   return { ...x, h, fijo: x.h - h }
 }
