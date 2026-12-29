@@ -30,16 +30,16 @@ export function FilaColores({ business, label, valor, como, onPon }: { business:
 
 const GRUPOS: [GrupoTono, string][] = [['todo', 'Todo'], ['frentes', 'Puertas y tapas'], ['cajones', 'Cajones por dentro'], ['dentro', 'Divisiones y repisas'], ['fondo', 'Fondo']]
 /** Qué parte se pinta y de qué color. `todo`: el color del mueble lo guarda quien la usa (no es un tono de sus piezas). */
-export function PintaMueble({ business, tonos, todo, hay = {}, onPon }: { business: Business; tonos?: Partial<Record<GrupoTono, Tono>>; /** El color del mueble, si va aparte. */ todo?: Tono; /** Qué grupos lleva este mueble. */ hay?: Partial<Record<GrupoTono, boolean>>; onPon: (g: GrupoTono, t: Tono | null) => void }) {
-  const [g, setG] = useState<GrupoTono>('todo'), van = GRUPOS.filter(([k]) => hay[k] !== false), en = van.some(([k]) => k === g) ? g : van[0]?.[0]
-  const de = (k: GrupoTono) => (k === 'todo' ? tonos?.todo ?? todo : tonos?.[k])
+export function PintaMueble<G extends string = GrupoTono>({ business, tonos, todo, hay = {}, grupos = GRUPOS as [G, string][], como = 'Como el mueble', onPon }: { business: Business; tonos?: Partial<Record<G, Tono>>; /** El color del mueble, si va aparte. */ todo?: Tono; /** Qué grupos lleva este mueble. */ hay?: Partial<Record<G, boolean>>; /** Las partes, si no son las de un mueble (la cocina). */ grupos?: [G, string][]; /** Cómo se dice «sin color propio». */ como?: string; onPon: (g: G, t: Tono | null) => void }) {
+  const [g, setG] = useState<G>('todo' as G), van = grupos.filter(([k]) => hay[k] !== false), en = van.some(([k]) => k === g) ? g : van[0]?.[0]
+  const de = (k: G) => tonos?.[k] ?? (k === 'todo' ? todo : undefined)
   if (!en) return null
   return (
     <div className="pinta-mueble">
       <div className="chips scroll-x" role="group" aria-label="Qué parte se pinta">
         {van.map(([k, l]) => <button key={k} type="button" className={`chip parte ${en === k ? 'on' : ''}`} aria-pressed={en === k} onClick={() => setG(k)}>{de(k) && <span className="swatch" style={{ background: de(k)!.hex }} />}{l}</button>)}
       </div>
-      <FilaColores key={en} business={business} label={`Color: ${van.find(([k]) => k === en)![1].toLowerCase()}`} valor={de(en)} {...(en !== 'todo' && { como: en === 'fondo' ? 'El de siempre' : 'Como el mueble' })} onPon={(t) => onPon(en, t)} />
+      <FilaColores key={en} business={business} label={`Color: ${van.find(([k]) => k === en)![1].toLowerCase()}`} valor={de(en)} {...(en !== 'todo' && { como: en === 'fondo' ? 'El de siempre' : como })} onPon={(t) => onPon(en, t)} />
     </div>
   )
 }

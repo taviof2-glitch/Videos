@@ -1,6 +1,7 @@
 // Cocina en 3D: acomoda los módulos de la cocina (los de Bases → Cocina completa) en sus paredes y saca las cajas
 // para verlos en 3D: bajos con zoclo y cubierta, alacenas, torre, refri, estufa y tarja. Medidas en mm.
 import type { Box } from './design'
+import { tonoAjuste, tonosModulo } from './kitchenTonos'
 import { isUpper, KIND_NAME, modDoors, modDrawers, modHeight, modulesOf, planKitchen, rowStart, SOBRE_REFRI_ALTO, UPPER, wallLen, walls, type KitchenState, type KKind, type KModule, type Pared, type Preset } from './kitchen'
 
 const ZOCLO = 100, CAJA = 780, CUB = 30, FONDO = 550, CUB_FONDO = 600
@@ -43,13 +44,28 @@ const face = (f: Frame): Box['face'] => (f.nz === 1 ? '+z' : f.nz === -1 ? '-z' 
 
 export type KitchenLayout = { boxes: Box[]; W: number; D: number; H: number; placed: { m: KModule; pos: number }[] }
 
-export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
+/** Las cajas de un módulo visto de frente: `x` desde su orilla izquierda, `y` desde el piso (la alacena, desde su base) y `z` desde la pared. `pierna`: lo que sale del esquinero por la otra pared. */
+export type Detalle = { boxes: Box[]; pierna?: Box[] }
+/** `detalle`: las piezas de cada módulo, para dibujarlas en lugar del bloque (ver `cocinaDetallada`). */
+export function layoutKitchen(k: KitchenState, esp = 15, detalle?: (m: KModule) => Detalle | undefined): KitchenLayout {
   const mods = modulesOf(k)
+  /** Lleva unas cajas a su lugar. Viéndola de frente, la fila de enfrente de una paralela corre al revés. */
+  const lleva = (f: Frame, pos: number, w: number, y: number, bs: Box[], grab: Box['grab']) => { for (const { x, y: by, z, w: bw, h, d, ...b } of bs) boxes.push({ ...boxAt(f, pos + (f.nz === -1 ? w - x - bw : x), bw, y + by, h, z, d, { ...b, face: face(f) }), grab }) }
   // Lo nuevo lleva sus frentes por dentro: se ven al ras, entre las tablas de su caja.
   const ras = (k.tv ?? 0) >= 5, o = ras ? esp : 0, sale = ras ? 1 - esp : 0
   const fr = frames(k)
   const boxes: Box[] = []
   const placed: { m: KModule; pos: number }[] = []
+  /** Los colores del dibujo de bloques: el del mueble y el de sus frentes. */
+  const tine = (m: KModule, desde: number) => {
+    const t = tonosModulo(k, m)
+    let puerta = 0, cajon = 0
+    for (const b of boxes.slice(desde)) {
+      const p = b.role !== 'frente' ? undefined : b.drawer ? { p: 'cajon', i: cajon++ } : { p: 'puerta', i: puerta++ }
+      const c = p ? t.piezas?.find((x) => x.p === p.p && x.i === p.i)?.c ?? t.frentes ?? t.todo : b.role === 'repisa' ? t.dentro ?? t.todo : b.role === 'casco' ? (m.kind === 'ajuste' ? tonoAjuste(k, m) : t.todo) : b.role === 'zoclo' ? t.todo : undefined
+      if (c) b.tono = c
+    }
+  }
   for (const pared of walls(k)) {
     const f = fr[pared]
     if (!f) continue
@@ -67,7 +83,7 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       const from = boxes.length
       const pos = at
       placed.push({ m, pos })
-      const w = m.ancho
+      const w = m.ancho, de = detalle?.(m)
       at += w
       const front = (n: number, kind: 'door' | 'drawer', y: number, h: number, depthFrom: number) => {
         const each = (w - 2 * o - 3 * (n + 1)) / n
@@ -85,13 +101,15 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
           fridges.push(pos)
           break
         case 'torre':
+          if (de) { lleva(f, pos, w, 0, de.boxes, grabOf(m)); break }
           boxes.push(boxAt(f, pos, w, 0, modHeight(m), 0, TORRE_D, { name: 'Torre', role: 'casco' }))
           front(w >= 500 ? 2 : 1, 'door', 0, modHeight(m), TORRE_D)
           break
         default: {
-          boxes.push(boxAt(f, pos + 2, w - 4, 0, ZOCLO, 60, FONDO - 120, { name: 'Zoclo', role: 'zoclo' }))
-          boxes.push(boxAt(f, pos, w, ZOCLO, CAJA, 0, FONDO, { name: KIND_NAME[m.kind], role: 'casco' }))
-          if (m.kind === 'cajonera') front(modDrawers(m), 'drawer', ZOCLO, CAJA, FONDO)
+          if (!de) boxes.push(boxAt(f, pos + 2, w - 4, 0, ZOCLO, 60, FONDO - 120, { name: 'Zoclo', role: 'zoclo' }))
+          if (!de) boxes.push(boxAt(f, pos, w, ZOCLO, CAJA, 0, FONDO, { name: KIND_NAME[m.kind], role: 'casco' }))
+          if (de) lleva(f, pos, w, 0, de.boxes, grabOf(m))
+          else if (m.kind === 'cajonera') front(modDrawers(m), 'drawer', ZOCLO, CAJA, FONDO)
           else if (modDoors(m)) front(modDoors(m), 'door', ZOCLO, CAJA, FONDO)
           else if (m.kind === 'bajo') for (let i = 1; i <= 2; i++) boxes.push(boxAt(f, pos + esp, w - 2 * esp, ZOCLO + (CAJA * i) / 3, esp, FONDO - 20, 20, { name: 'Repisa', role: 'repisa' }))
           if (m.kind === 'bajo' || m.kind === 'cajonera' || m.kind === 'fregadero') slots.push(pos)
@@ -100,6 +118,15 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
         }
       }
       for (let i = from; i < boxes.length; i++) boxes[i].grab = grabOf(m)
+      if (!de) tine(m, from)
+    }
+    // Lo que sale del esquinero por la otra pared, con su cubierta.
+    for (const { m } of placed.filter((x) => x.m.pared === pared && x.m.kind === 'esquinero')) {
+      const de = detalle?.(m), i = lower.indexOf(m), otra: Pared | undefined = !de?.pierna ? undefined : k.forma === 'L' && pared === 'A' ? 'B' : k.forma === 'U' && pared === 'B' ? (i === 0 ? 'A' : 'C') : undefined, g = otra && fr[otra]
+      if (!otra || !g || !de?.pierna) continue
+      const p = otra === 'A' ? wallLen(k, 'A') - 900 : 600
+      lleva(g, p, 300, 0, de.pierna, { id: m.id, axis: f.dx !== 0 ? 'x' : 'z', sign: (f.dx || f.dz) > 0 ? 1 : -1 })
+      boxes.push(boxAt(g, otra === 'A' ? p : CUB_FONDO, 300, ZOCLO + CAJA, CUB, 0, CUB_FONDO, { name: 'Cubierta', role: 'cubierta' }))
     }
     // Cubierta corrida sobre los bajos (tramos seguidos).
     const runs: [number, number][] = []
@@ -120,12 +147,15 @@ export function layoutKitchen(k: KitchenState, esp = 15): KitchenLayout {
       const from = boxes.length
       // Todas las alacenas rematan a la misma altura por arriba; las cortas (sobre campana o refri) quedan más arriba.
       const ah = modHeight(m), ay = ALA_Y + ALA_H - ah
+      const de = detalle?.(m)
+      if (de) { lleva(f, pos, m.ancho, ay, de.boxes, grabOf(m)); return }
       boxes.push(boxAt(f, pos, m.ancho, ay, ah, 0, ALA_D, { name: 'Alacena', role: 'casco' }))
       const n = modDoors(m)
       const each = n ? (m.ancho - 2 * o - 3 * (n + 1)) / n : 0
       if (!n) boxes.push(boxAt(f, pos + esp, m.ancho - 2 * esp, ay + ah / 2, esp, ALA_D - 20, 20, { name: 'Repisa', role: 'repisa' }))
       for (let j = 0; j < n; j++) boxes.push(boxAt(f, pos + o + 3 + j * (each + 3), each, ay + o + 3, ah - 2 * o - 6, ALA_D + sale, esp, { name: 'Puerta', role: 'frente', hinge: n === 2 && (j === 1) !== (face(f) === '-z') ? 'r' : 'l', face: face(f) }))
       for (let q = from; q < boxes.length; q++) boxes[q].grab = grabOf(m)
+      tine(m, from)
     })
     // Campana sobre cada estufa: va debajo de la alacena si hay una encima; si no, lleva su ducto hasta arriba.
     for (const { m, pos } of placed.filter((x) => x.m.pared === pared && x.m.kind === 'estufa')) {

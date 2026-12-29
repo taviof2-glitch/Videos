@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, DoorOpen, Palette, Ruler, X } from 'lucide-react'
 import type { BaseState } from '../data/bases'
-import { DESIGN_KEY, ponTono, type Tono } from '../data/design'
+import { DESIGN_KEY, ponTono, type GrupoTono, type Tono } from '../data/design'
+import { DEFAULT_KITCHEN } from '../data/kitchen'
+import { GRUPOS_COCINA, gruposCocina, ponTonoCocina, type GrupoCocina } from '../data/kitchenTonos'
 import { cmTexto } from '../data/medida'
 import { quoterSettings } from '../data/quoter'
 import type { Business } from '../data/types'
@@ -36,15 +38,16 @@ export default function VistaCliente({ business, muebles, ini = 0, look, onColor
   }, [])
   const m = muebles[i], base = cambios[m.id] ?? m.base, cfg = useMemo(() => quoterSettings(business).cfg, [business])
   const d = useMemo(() => dibujoDe(base, cfg), [base, cfg]), fotos = useMemo(() => fotosDe(business), [business]), hay = useMemo(() => gruposDe(d.boxes), [d.boxes])
-  const seAbre = d.boxes.some((b) => b.role === 'frente' || (b.role === 'vidrio' && b.ref?.part === 'puerta')), pinta = base.key === DESIGN_KEY && !!base.design
+  const seAbre = d.boxes.some((b) => b.role === 'frente' || (b.role === 'vidrio' && b.ref?.part === 'puerta')), k = base.key === 'cocina' ? base.kitchen ?? DEFAULT_KITCHEN : undefined, pinta = !!k || (base.key === DESIGN_KEY && !!base.design)
   const ve = (k: number) => { setI((i + k + muebles.length) % muebles.length); setAbiertos(0); setToco(false) }
   const pon = (g: Parameters<typeof ponTono>[1], t: Tono | null) => setCambios((c) => ({ ...c, [m.id]: { ...base, design: ponTono(base.design!, g, t) } }))
+  const ponK = (g: GrupoCocina, t: Tono | null) => setCambios((c) => ({ ...c, [m.id]: { ...base, kitchen: ponTonoCocina(k!, g, t) } }))
   const todo: Tono = { n: look.nombre ?? '', hex: look.color }
   return createPortal(
     <div ref={box} className="cliente-3d" role="dialog" aria-modal="true" aria-label={m.nombre}>
       <header>
         {business.logo && <img src={business.logo} alt="" />}
-        <span className="grow"><strong>{m.nombre}</strong><small className="muted">{cmTexto(Math.round(d.W))} × {cmTexto(Math.round(d.H))} × {cmTexto(Math.round(d.D))} cm</small></span>
+        <span className="grow"><strong>{m.nombre}</strong><small className="muted">{[d.W, ...(k ? [] : [d.H]), d.D].map((n) => cmTexto(Math.round(n))).join(' × ')} cm</small></span>
         <button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose}><X size={22} aria-hidden /></button>
       </header>
       <div className="cliente-vista" onPointerUp={() => setToco(true)}>
@@ -54,7 +57,8 @@ export default function VistaCliente({ business, muebles, ini = 0, look, onColor
         {muebles.length > 1 && <><button type="button" className="icon-btn cliente-ant" aria-label="Mueble anterior" onClick={() => ve(-1)}><ChevronLeft aria-hidden /></button><button type="button" className="icon-btn cliente-sig" aria-label="Mueble siguiente" onClick={() => ve(1)}><ChevronRight aria-hidden /></button></>}
       </div>
       <footer>
-        {panel && pinta && <PintaMueble key={m.id} business={business} tonos={base.design!.tonos} todo={todo} hay={hay} onPon={pon} />}
+        {panel && k && <PintaMueble key={m.id} business={business} tonos={k.tonos} todo={todo} hay={gruposCocina(k, d.boxes)} grupos={GRUPOS_COCINA} como="Como la cocina" onPon={ponK} />}
+        {panel && pinta && !k && <PintaMueble<GrupoTono> key={m.id} business={business} tonos={base.design!.tonos} todo={todo} hay={hay} onPon={pon} />}
         <div className="chips" role="group" aria-label="Ver el mueble">
           {seAbre && <button type="button" className={`chip ${abiertos ? 'on' : ''}`} aria-pressed={abiertos > 0} onClick={() => { setToco(true); api.current?.todo(abiertos ? 0 : 1) }}><DoorOpen size={16} aria-hidden /> {abiertos ? 'Cerrar todo' : 'Abrir todo'}</button>}
           {pinta && <button type="button" className={`chip ${panel ? 'on' : ''}`} aria-expanded={panel} onClick={() => setPanel(!panel)}><Palette size={16} aria-hidden /> Colores</button>}

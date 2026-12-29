@@ -49,7 +49,7 @@ if(role==='pared'&&face){look=M.wall.clone();look.transparent=true;walls.push({m
 const mesh=new THREE.Mesh(g,look);if(role!=='pared'&&role!=='piso'&&role!=='vidrio')mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(g),edge));mesh.position.set(cx(x,w),m(y+h/2),cz(z,d));group.add(mesh)}
 function fit(){const w=el.clientWidth,h=el.clientHeight;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}fit();new ResizeObserver(fit).observe(el);
 const fov=cam.fov*Math.PI/180;const need=(V.view==='cocina'?Math.max(D/1000+1,W/1000/Math.max(.5,cam.aspect)):Math.max(H/1000,(W/1000+D/2000)/Math.max(.5,cam.aspect)))*1.25;const dist=need/(2*Math.tan(fov/2))+D/1000;
-const dir=V.view==='cocina'?new THREE.Vector3(.35,.75,1).normalize():new THREE.Vector3(.45,.28,1).normalize();ctl.target.set(0,H/2000,0);cam.position.set(dir.x*dist,H/2000+dir.y*dist,dir.z*dist);ctl.minDistance=dist*.3;ctl.maxDistance=dist*3;
+const nx=walls.reduce((t,w)=>t+w.nx,0),nz=walls.reduce((t,w)=>t+w.nz,0)||(nx?0:1);const dir=V.view==='cocina'?new THREE.Vector3(nx+nz*.35,.75,nz-nx*.35).normalize():new THREE.Vector3(.45,.28,1).normalize();ctl.target.set(0,H/2000,0);cam.position.set(dir.x*dist,H/2000+dir.y*dist,dir.z*dist);ctl.minDistance=dist*.3;ctl.maxDistance=dist*3;
 const bt=document.getElementById('open');if(!doors.length)bt.remove();const dice=()=>{bt.textContent=doors.some(d=>d.va)?'Cerrar todo':'Abrir todo'};
 const tapa=(c,b,k)=>{const x=c.x+(c.corre||0)*k;return !c.drawer&&c!==b&&c.f===b.f&&c.z>b.z+1&&x<b.x+b.w-2&&x+c.w>b.x+2&&c.y<b.y+b.h-2&&c.y+c.h>b.y+2};
 const estorba=b=>doors.some(c=>tapa(c,b,c.va)&&(c.corre||!c.va));

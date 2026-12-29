@@ -9,6 +9,7 @@ import { costoHora, precioCloset, type Closet, type Paredes } from './precioMetr
 import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, sellarBase, slideOf, slidingLeaf, usoDe } from './carpentry'
 import { lectorPlan, planCm, type LectorPlan, type PackOpts, type Piece as CmPiece } from './cutlist'
 import { optimize } from './cutOptimizer'
+import { pintaPiezas, tonoAjuste, tonosModulo } from './kitchenTonos'
 import { counterMeters, DEFAULT_KITCHEN, isUpper, kitchenTitle, moduleState, modulesOf, wallLen, walls, type KitchenState } from './kitchen'
 import type { QuoterConfig } from './quoter'
 import type { SheetPlan } from './sheetPlan'
@@ -2801,11 +2802,14 @@ function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'hol
   const loose: BPiece[] = []
   for (const m of modulesOf(k)) {
     if (m.kind === 'ajuste') {
-      if (m.ancho > 0) loose.push({ n: 'Panel de ajuste', l: 776, a: m.ancho, q: 1, e: 'D---' })
+      const c = tonoAjuste(k, m)
+      if (m.ancho > 0) loose.push({ n: 'Panel de ajuste', l: 776, a: m.ancho, q: 1, e: 'D---', ...(c && { tono: c.n }) })
       continue
     }
     const st = moduleState(m, o)
-    if (st) all.push(buildBase(st, cfg))
+    if (!st) continue
+    const b = buildBase(st, cfg)
+    all.push({ ...b, pieces: pintaPiezas(b.pieces, tonosModulo(k, m)) })
   }
   // Lo que no es tablero de cada módulo (perfil gola, pintura de frentes…), sumado por nombre.
   const extras: Extra[] = []

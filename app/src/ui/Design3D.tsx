@@ -175,7 +175,11 @@ function dibujaBisagras(bis: NonNullable<Box['bis']>, o: { fw: number; h: number
   }
 }
 /** Del lado de sus bisagras hay otra puerta o cajón: esa puerta abre derecha, para no encimarse con lo de junto. */
-const conVecino = (boxes: Box[], b: Box) => (!b.face || b.face === '+z') && boxes.some((c) => c !== b && c.role === 'frente' && (!c.face || c.face === '+z') && Math.abs(c.z - b.z) < 40 && c.y < b.y + b.h - 2 && c.y + c.h > b.y + 2 && Math.abs(b.hinge === 'r' ? c.x - b.x - b.w : b.x - c.x - c.w) < 60)
+const conVecino = (boxes: Box[], b: Box) => {
+  // A lo largo de su pared (u) y hacia dónde ve (v); la derecha, viéndola de frente, va para atrás en -z y en +x.
+  const f = b.face ?? '+z', deX = f === '+z' || f === '-z', u = (c: Box) => (deX ? [c.x, c.w] : [c.z, c.d]), v = (c: Box) => (deX ? c.z : c.x), der = (b.hinge === 'r') === (f === '+z' || f === '-x'), [a, w] = u(b)
+  return boxes.some((c) => { if (c === b || c.role !== 'frente' || (c.face ?? '+z') !== f || Math.abs(v(c) - v(b)) >= 40 || c.y >= b.y + b.h - 2 || c.y + c.h <= b.y + 2) return false; const [ca, cw] = u(c); return Math.abs(der ? ca - a - w : a - ca - cw) < 60 })
+}
 /** Modo cliente: abrir y cerrar cada cosa al tocarla, sin que nada se atraviese. */
 function modoCliente(boxes: Box[], objs: THREE.Object3D[], abiertos: Map<string, number>, pinta: () => void, avisa: (n: number) => void) {
   type Uno = { b: Box; key: string; k: number; meta: number; desde: number; t0: number; tarda: number; pon: (k: number) => void }
@@ -600,7 +604,8 @@ export default function Design3D({ boxes, W, H, D, color, texture, open, onCanva
       const [nx, nz] = kdir.split(',').map(Number), len = Math.hypot(nx, nz)
       const ux = nx / len, uz = nz / len, k = v === 'lado' ? -0.75 : v === 'frente' ? 0 : 0.32
       dir = new THREE.Vector3(ux + uz * k, v === 'frente' ? 0.3 : 0.42, uz - ux * k).normalize()
-      need = Math.max(2.5, (Math.max(w, d) * 0.95) / asp) * 1.08; ty = 1; tx = 0
+      // En una pantalla parada se ve de esquina a esquina: cuentan las dos paredes.
+      need = Math.max(2.5, Math.max(Math.max(w, d) * 0.95, asp < 0.8 ? (w + d) * 0.75 : 0) / asp) * 1.08; ty = 1; tx = 0
     } else if (view === 'cocina') {
       dir = (v === 'lado' ? new THREE.Vector3(1, 0.7, 0.4) : v === 'frente' ? new THREE.Vector3(0, 0.9, 1) : new THREE.Vector3(0.35, 0.75, 1)).normalize()
       need = Math.max(d + 1, w / asp) * 1.25

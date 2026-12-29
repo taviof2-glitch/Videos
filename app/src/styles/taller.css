@@ -111,3 +111,34 @@
   .guiado-map .sheet-map { max-height: 74dvh; }
   .guiado .cut-size { font-size: clamp(3rem, 7vw, 6rem); }
 }
+
+/* Lo que toca hacer en el taller, en grande (ui/TallerFacil). */
+.facil { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+.facil p, .facil h2, .facil h3 { margin: 0; }
+.facil p { font-size: var(--fs-lg); }
+.facil-pasos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-1); }
+.facil-pasos button { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--sp-1); min-height: var(--tap); padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 700; line-height: 1.15; cursor: pointer; }
+.facil-pasos button.hecho { background: var(--sale-soft); color: var(--ok-ink); }
+.facil-pasos button.on { background: var(--brand-solid); color: var(--on-brand); }
+.facil-que { display: flex; align-items: center; gap: var(--sp-3); }
+.facil-que > span { flex: 1; min-width: 0; display: grid; }
+.facil-que h2 { font-size: var(--fs-2xl); line-height: 1.15; }
+.facil-que > strong { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; }
+.facil .wm-bar { margin: 0; }
+.facil > .btn { width: 100%; }
+.facil-seguro { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--inset); }
+.facil-seguro > span { flex: 1 1 100%; font-weight: 600; }
+.facil-seguro .btn { flex: 1; min-height: var(--tap); }
+.facil-lista, .facil-usa, .facil-obras { list-style: none; margin: 0; padding: 0; display: grid; }
+.facil-lista li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; border-top: 1px solid var(--line); }
+.facil-lista li > span { display: grid; }
+.facil-lista b { font-size: var(--fs-lg); }
+.facil-lista .piece-code { font-size: var(--fs-xl); }
+.facil-lista .wm-check { width: 3.25rem; height: 3.25rem; }
+.facil-lista .wm-check svg { opacity: .35; }
+.facil-lista .wm-check:disabled { opacity: .4; }
+.facil-usa { gap: var(--sp-2); font-size: var(--fs-lg); }
+.facil-obras button { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); width: 100%; min-height: var(--tap); padding: var(--sp-3) 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.facil-obras li:first-child button { border-top: 0; }
+.facil-obras button > span { display: grid; min-width: 0; }
+.facil-obras button > small { flex: none; }

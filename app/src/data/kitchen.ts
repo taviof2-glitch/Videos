@@ -1,6 +1,7 @@
 // Asistente de cocinas: reparte cada pared en módulos de medidas estándar (máximo 1 m) respetando fregadero, estufa y refri,
 // y avisa de los errores de diseño más comunes. Medidas en mm.
 import type { BaseOpts, BaseState } from './bases'
+import type { TonosCocina, TonosModulo } from './kitchenTonos'
 import { avisoTarja } from './accesorios'
 import { cmTexto } from './medida'
 
@@ -21,12 +22,14 @@ export type KitchenState = {
   sobreRefri?: boolean
   /** La lista editada a mano; si falta, se reparte sola. */
   modules?: KModule[]
+  /** Lo que va de otro color que la cocina, por grupo (ver kitchenTonos.ts). */
+  tonos?: TonosCocina
   /** 2 = los aparatos nunca se enciman con el esquinero ni la fila rebasa la pared (ver carpentry.ts). Sin esto, el reparto de siempre. */
   tv?: 2 | 3 | 4 | 5
 }
 
 export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'esquinero' | 'ajuste' | 'alacena' | 'torre'
-export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number; /** Medida puesta a mano: al repartir no se mueve. */ fijo?: boolean; /** Alacena que va encima del refri (en el 3D se pone sobre él). */ sobre?: 'refri' }
+export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Sus propios colores. */ tonos?: TonosModulo; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number; /** Medida puesta a mano: al repartir no se mueve. */ fijo?: boolean; /** Alacena que va encima del refri (en el 3D se pone sobre él). */ sobre?: 'refri' }
 
 /** Puertas, cajones y alto que de verdad lleva un módulo (con lo normal cuando no se ha cambiado). */
 /** Desde la orilla (mm). Puede ir en 0, pero «1.20» son metros. */

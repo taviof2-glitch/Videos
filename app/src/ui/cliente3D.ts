@@ -2,8 +2,7 @@
 import { acomodoDe, medidas, type BaseState, type CubiertaTipo, type Taller } from '../data/bases'
 import { conMuros, conRuedas, DESIGN_KEY, jaladeraDe, type Box, type Tono } from '../data/design'
 import { leerMueble } from '../data/furnitureEdit'
-import { DEFAULT_KITCHEN } from '../data/kitchen'
-import { layoutKitchen } from '../data/kitchen3d'
+import { cocinaDetallada } from '../data/kitchenDetalle'
 import { quoterSettings } from '../data/quoter'
 import { listSwatches } from '../data/swatches'
 import { toDesign } from '../data/toDesign'
@@ -18,9 +17,9 @@ export type MuebleCliente = { id: string; nombre: string; /** Ya en piezas (o la
 export type Dibujo = { boxes: Box[]; W: number; H: number; D: number; view: 'frente' | 'cocina'; handle: 'barra' | 'boton' | 'ninguna'; shaker: boolean; counterColor?: string }
 
 /** El mueble listo para dibujarse. */
-export function dibujoDe(b: BaseState, cfg: Taller): Dibujo {
+export function dibujoDe(b: BaseState, cfg: Taller & { holgCajon: number }): Dibujo {
   const pinta = { handle: jaladeraDe(b), shaker: b.opts.frente === 'shaker' }
-  if (b.key === 'cocina') { const l = layoutKitchen(b.kitchen ?? DEFAULT_KITCHEN, b.opts.esp); return { ...pinta, boxes: l.boxes, W: l.W, H: l.H, D: l.D, view: 'cocina', counterColor: COUNTER[b.opts.cubiertaTipo ?? 'post'] } }
+  if (b.key === 'cocina') { const l = cocinaDetallada(b, cfg); return { ...pinta, boxes: l.boxes, W: l.W, H: l.H, D: l.D, view: 'cocina', counterColor: COUNTER[b.opts.cubiertaTipo ?? 'post'] } }
   const { W, total, D } = medidas(b)
   return { ...pinta, boxes: conMuros(conRuedas(acomodoDe(b, cfg).boxes, b.opts.apoyo, W, D), b.design, W, total, D), W, H: total, D, view: 'frente' }
 }

@@ -4,10 +4,13 @@ import StylePicker from '../ui/StylePicker'
 import ToCutsButton from '../ui/ToCuts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, Copy, DoorOpen, Plus, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Copy, DoorOpen, Eye, Plus, Trash2, Undo2 } from 'lucide-react'
 import { calcBase, nombreBase, conVetaDeMadera, CUBIERTA_LABEL, edgeText, piezasDe, type BaseState, type CubiertaTipo } from '../data/bases'
 import { CATALOG, DEFAULT_KITCHEN, KIND_NAME, kitchenTitle, kitchenWarnings, MAX_WALL, MIN_WALL, modDoors, modDrawers, modHeight, safeKitchen, STD, wallLen, walls, type Forma, type KitchenState, type KKind, type KModule, type Pared, type Preset } from '../data/kitchen'
-import { addPreset, dragModule, frozen, isUpper, layoutKitchen, moveModule, newModule, releaseModule, resizeWall, setModuleWidth, wallFit, withExtras } from '../data/kitchen3d'
+import { addPreset, dragModule, frozen, isUpper, moveModule, newModule, releaseModule, resizeWall, setModuleWidth, wallFit, withExtras } from '../data/kitchen3d'
+import { cocinaDetallada } from '../data/kitchenDetalle'
+import { GRUPOS_COCINA, gruposCocina, numera, PARTE_NOMBRE, ponTonoCocina, tonosModulo, tonosSinCocina, type EnCocina, type PiezaModulo } from '../data/kitchenTonos'
+import { mismaRef, type BoxRef, type GrupoTono, type Tono } from '../data/design'
 import { droppedNote, removeDoc, restoreDoc, saveDoc } from '../data/docs'
 import { formatMoney } from '../data/money'
 import { baseStd, priceFromCost, quoterSettings, saveQuoterQuote, type QuoterForm } from '../data/quoter'
@@ -20,7 +23,9 @@ import type { Business, Quote } from '../data/types'
 import { canShareFiles, downloadBlob, shareFile } from '../ui/share'
 import { threeViews } from '../ui/threeViews'
 import { MELAMINA_COLORS, MELAMINA_FALLBACK } from '../ui/colors'
-import { COUNTER } from '../ui/cliente3D'
+import { COUNTER, fotosDe, paraCliente } from '../ui/cliente3D'
+import { FilaColores, gruposDe, PintaMueble } from '../ui/Colores'
+import VistaCliente from '../ui/VistaCliente'
 import type { Api3D } from '../ui/Design3D'
 import BackLink from '../ui/BackLink'
 import { explicar } from '../ui/forms'
@@ -164,7 +169,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
   const [color, setColor] = useState(de ? de.quote.color ?? 'Blanco' : draft?.color ?? 'Blanco')
   // Lo último que se pasó al Cotizador: si no se ha movido nada, se puede cambiar por otro sin preguntar.
   const [enviado] = useState(draft?.enviado && draft.enviado === huella3D(draft.state, draft.color) ? huella3D(state, color) : draft?.enviado)
-  const [sel, setSel] = useState<string>()
+  const [sel, setSel] = useState<string>(), [pieza, setPieza] = useState<PiezaModulo & { m: string }>(), [ensena, setEnsena] = useState(false)
   const [open, setOpen] = useState(false)
   const [history, setHistory] = useState<BaseState[]>([]), [luego, setLuego] = useState<BaseState[]>([])
   const [customer, setCustomer] = useState('')
@@ -181,12 +186,14 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
   // Diseños de mueble y cocinas se guardan en el mismo cajón: aquí solo salen las cocinas.
   const saved = useDocs<Saved>(business.id, 'design').filter((x) => x.state.kitchen)
   const k = state.kitchen ?? DEFAULT_KITCHEN
-  const layout = useMemo(() => layoutKitchen(k, state.opts.esp), [k, state.opts.esp])
+  // Con sus piezas de verdad: al abrir una puerta se ve adentro.
+  const layout = useMemo(() => cocinaDetallada({ ...state, kitchen: k }, cfg), [state, k, cfg])
   const r = useMemo(() => calcBase(de ? state : sellarBase(state, 5), cfg), [state, cfg, de])
   const price = priceFromCost(cfg, r.material, r.hours, 0, state.opts.suave, baseStd(r))
   const money = (c: number) => formatMoney(c, business.currency)
   const swatches = listSwatches(business).filter((s) => !s.kind && s.photo)
   const swatch = swatches.find((s) => s.id === color)
+  const colorN = swatch?.name ?? color, colorHex = MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK, fotos = useMemo(() => fotosDe(business), [business])
   const mods = frozen(k)
   const selMod = mods.find((m) => m.id === sel)
   const warns = kitchenWarnings(k)
@@ -259,14 +266,23 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
   // Arrastrar un módulo en el 3D lo cambia de lugar en su pared (brinca a sus vecinos); un toque lo elige.
   const dragUsed = useRef<number>(undefined)
   const dragSaved = useRef(false)
+  const antes = useRef<string>(undefined)
+  const suyas = selMod ? layout.boxes.filter((b) => b.grab?.id === selMod.id) : [], numeros = numera(suyas), laPieza = pieza && pieza.m === sel ? suyas.find((_b, i) => numeros[i]?.p === pieza.p && numeros[i]?.i === pieza.i) : undefined
+  /** El primer toque elige el módulo; tocarlo otra vez, la pieza que está bajo el dedo. */
+  const onTap = (_p: unknown, ref?: BoxRef) => {
+    const n = ref?.cuerpo && ref.cuerpo === antes.current ? numeros[suyas.findIndex((b) => mismaRef(b.ref, ref))] : undefined
+    setPieza(n && !(pieza?.m === sel && pieza?.p === n.p && pieza.i === n.i) ? { ...n, m: ref!.cuerpo! } : undefined)
+  }
+  const pinta = (en: EnCocina, t: Tono | null) => change({ ...state, kitchen: tonosSinCocina(ponTonoCocina({ ...k, ...(typeof en !== 'string' && { modules: mods }) }, en, t), colorN) })
+  const cambiaColor = (id: string, nombre: string) => { setColor(id); if (JSON.stringify(k).includes('"tonos"')) change({ ...state, kitchen: tonosSinCocina(k, nombre) }) }
   const onGrab = (id: string, delta: number, phase: 'start' | 'move' | 'end') => {
-    if (phase === 'start') { setSel(id); dragUsed.current = 0; dragSaved.current = false; return }
+    if (phase === 'start') { antes.current = sel; setSel(id); dragUsed.current = 0; dragSaved.current = false; return }
     if (dragUsed.current === undefined) return
     const r = dragModule(mods, id, delta - dragUsed.current)
     if (r.used) { dragUsed.current += r.used; if (!dragSaved.current) { dragSaved.current = true; setHistory([...history.slice(-30), state]); setLuego([]) } setState({ ...state, kitchen: { ...k, modules: r.list } }) }
     if (phase === 'end') dragUsed.current = undefined
   }
-  const selBoxes = sel ? layout.boxes.filter((b) => b.grab?.id === sel) : []
+  const selBoxes = laPieza ? [laPieza] : sel ? layout.boxes.filter((b) => b.grab?.id === sel) : []
   const selBox = selBoxes.length ? (() => {
     const x0 = Math.min(...selBoxes.map((b) => b.x)), y0 = Math.min(...selBoxes.map((b) => b.y)), z0 = Math.min(...selBoxes.map((b) => b.z))
     return { x: x0, y: y0, z: z0, w: Math.max(...selBoxes.map((b) => b.x + b.w)) - x0, h: Math.max(...selBoxes.map((b) => b.y + b.h)) - y0, d: Math.max(...selBoxes.map((b) => b.z + b.d)) - z0 }
@@ -359,19 +375,21 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
 
       <section className="card form split-stage">
         <h2>En 3D <small className="muted">· gírala con el dedo</small></h2>
-        <small className="muted">Agarra un mueble y arrástralo sobre su pared para cambiarlo de lugar.</small>
+        <small className="muted">Arrastra un mueble sobre su pared para cambiarlo de lugar. Tócalo para elegirlo y otra vez para pintar solo esa pieza.</small>
         <Suspense fallback={<p className="loading">Cargando el 3D…</p>}>
-          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} onGrab={onGrab} highlight={open ? undefined : selBox} />
+          <Design3D view="cocina" boxes={layout.boxes} W={layout.W} H={layout.H} D={layout.D} color={swatch ? '#ffffff' : MELAMINA_COLORS[color] ?? MELAMINA_FALLBACK} texture={swatch?.photo} counterColor={COUNTER[state.opts.cubiertaTipo ?? 'post']} handle={handle} shaker={state.opts.frente === 'shaker'} open={open} onCanvas={(c) => { canvas.current = c }} onApi={(a) => { api.current = a }} dims={dims} fotos={fotos} onGrab={onGrab} onTap={onTap} highlight={open ? undefined : selBox} />
         </Suspense>
         <div className="chips scroll-x" role="group" aria-label="Color">
-          {Object.keys(MELAMINA_COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} aria-pressed={color === c} onClick={() => setColor(c)}><span className="swatch" style={{ background: MELAMINA_COLORS[c] }} />{c}</button>)}
-          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} aria-pressed={color === s.id} onClick={() => setColor(s.id)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
+          {Object.keys(MELAMINA_COLORS).map((c) => <button key={c} type="button" className={`chip ${color === c ? 'on' : ''}`} aria-pressed={color === c} onClick={() => cambiaColor(c, c)}><span className="swatch" style={{ background: MELAMINA_COLORS[c] }} />{c}</button>)}
+          {swatches.map((s) => <button key={s.id} type="button" className={`chip ${color === s.id ? 'on' : ''}`} aria-pressed={color === s.id} onClick={() => cambiaColor(s.id, s.name)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>
+        <details className="mini-fold"><summary>Otro color arriba, abajo o por dentro</summary><PintaMueble business={business} tonos={k.tonos} {...(de && { todo: { n: colorN, hex: colorHex } })} hay={{ ...gruposCocina(k, layout.boxes), ...(!de && !k.tonos?.todo && { todo: false }) }} grupos={GRUPOS_COCINA} como="Como la cocina" onPon={pinta} /></details>
         <details className="mini-fold"><summary>Jaladeras y medidas</summary>
         <div className="chips wrap" role="group" aria-label="Jaladeras"><small className="muted">Tipo de jaladera</small>{HANDLES.filter(([h]) => h !== 'ninguna').map(([h, l]) => <button key={h} type="button" className={`chip ${handle === h ? 'on' : ''}`} aria-pressed={handle === h} onClick={() => change({ ...state, opts: { ...state.opts, gola: false, pushOpen: h === 'ninguna', jaladera: h === 'boton' ? 'boton' : 'barra' } })}>{l}</button>)}</div>
         <StylePicker state={state} onChange={change} />
         <div className="chips wrap"><button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas de las paredes</button></div>
         </details>
+        <button type="button" className="btn ghost" onClick={() => setEnsena(true)}><Eye size={18} aria-hidden /> Enseñar al cliente</button>
         <div className="quick">
           <button type="button" className="btn ghost" onClick={() => setOpen(!open)}><DoorOpen size={16} aria-hidden /> {open ? 'Cerrar puertas' : 'Abrir puertas y cajones'}</button>
           <button type="button" className="btn primary" onClick={() => void image()}>Mandar imagen</button>
@@ -428,6 +446,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
               if (Math.abs(fit.diff) <= 5 || to < 100 || to > 1200) return null
               return <button type="button" className="btn ghost small" onClick={() => patchMod(selMod.id, { ancho: Math.round(to) })}>{fit.diff < 0 ? 'Encoger' : 'Estirar'} a {Math.round(to) / 10} cm para que cierre la pared</button>
             })()}
+            {laPieza && pieza ? <><strong>Color de esta pieza: {PARTE_NOMBRE[pieza.p]?.toLowerCase()}{suyas.filter((_b, i) => numeros[i]?.p === pieza.p).length > 1 ? ` ${pieza.i + 1}` : ''}</strong><FilaColores business={business} label="Color de esta pieza" valor={selMod.tonos?.piezas?.find((x) => x.p === pieza.p && x.i === pieza.i)?.c} como="Como el módulo" onPon={(t) => pinta({ m: selMod.id, en: { p: pieza.p, i: pieza.i } }, t)} /></>
+              : suyas.length > 0 && selMod.kind !== 'refri' && <details className="mini-fold"><summary>Color de este módulo</summary><PintaMueble key={selMod.id} business={business} tonos={tonosModulo(k, selMod) as Partial<Record<GrupoTono, Tono>>} todo={{ n: colorN, hex: colorHex }} hay={gruposDe(suyas)} como="Como la cocina" onPon={(g, t) => pinta({ m: selMod.id, en: g }, t)} /></details>}
             <div className="house-tools">
               <button type="button" className="link" onClick={() => setMods(moveModule(mods, selMod.id, -1))}><ArrowLeft size={14} aria-hidden /> Antes</button>
               <button type="button" className="link" onClick={() => setMods(moveModule(mods, selMod.id, 1))}>Después <ArrowRight size={14} aria-hidden /></button>
@@ -489,6 +509,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizada; 
         </div>
       )}
       {revisa && de && alDia && <Revisar v={alDia} nombre={de.nombre} money={money} busy={guardando} err={err} obra={!!de.quote.job || !!de.quote.transactionId} onGuardar={(c) => void guardarCocina(c)} yaQuedo={yaQuedo} onSalir={() => navigate(to)} onClose={() => { if (!guardando) setRevisa(false) }} />}
+      {ensena && <VistaCliente business={business} muebles={[{ id: 'este', nombre: paraCliente(de?.nombre ?? (name.trim() || kitchenTitle(k))), base: { ...state, kitchen: k } }]} look={{ color: swatch ? '#ffffff' : colorHex, texture: swatch?.photo, nombre: colorN }} onColores={(b) => change({ ...state, kitchen: tonosSinCocina(b.kitchen!, colorN) })} onClose={() => setEnsena(false)} />}
       {toast}
     </>
   )

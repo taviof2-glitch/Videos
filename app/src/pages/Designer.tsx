@@ -8,7 +8,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState,
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Columns3, Copy, DoorOpen, Eye, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
 import { acomodoDe, bisagrasPorPuerta, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, dosPrecios, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
-import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conMuros, conReglas, cuentaAncho, conRuedas, findNode, jaladeraDe, ponTono, tonosSin, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type Tono, type DNode, type Region } from '../data/design'
+import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conMuros, conReglas, cuentaAncho, conRuedas, findNode, jaladeraDe, ponTono, tonosSin, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type GrupoTono, type Tono, type DNode, type Region } from '../data/design'
 import { agregaCaja, arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, desdeCero, jalaEn, libreNueva, piezaDe, ponAlMueble, ponLibre, ponSuelta, quitaSuelto, setDentro, setJala, type Cambio, type Campo, type LadoCaja } from '../data/designEdit'
 import { lugares, mueve as mueveA3, noSeToma, type Caja3D, type LugarMover, type Toma } from '../data/designMove'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
@@ -870,8 +870,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
           {Object.keys(MELAMINA_COLORS).map((c) => <button key={c} type="button" className={`chip ${(propio?.n ?? color) === c ? 'on' : ''}`} aria-pressed={(propio?.n ?? color) === c} onClick={() => cambiaColor(c, c)}><span className="swatch" style={{ background: MELAMINA_COLORS[c] }} />{c}</button>)}
           {swatches.map((s) => <button key={s.id} type="button" className={`chip ${(propio ? propio.n === s.name : color === s.id) ? 'on' : ''}`} aria-pressed={propio ? propio.n === s.name : color === s.id} onClick={() => cambiaColor(s.id, s.name)}><span className="swatch" style={{ backgroundImage: `url(${s.photo})`, backgroundSize: 'cover' }} />{s.name}</button>)}
         </div>}
-        {de ? <PintaMueble business={business} tonos={design.tonos} todo={{ n: colorN, hex: colorHex }} hay={gruposDe(layout.boxes)} onPon={pinta} />
-          : <details className="mini-fold"><summary>Otro color en puertas, cajones o repisas</summary><PintaMueble business={business} tonos={design.tonos} hay={{ ...gruposDe(layout.boxes), todo: false }} onPon={pinta} /></details>}
+        {de ? <PintaMueble<GrupoTono> business={business} tonos={design.tonos} todo={{ n: colorN, hex: colorHex }} hay={gruposDe(layout.boxes)} onPon={pinta} />
+          : <details className="mini-fold"><summary>Otro color en puertas, cajones o repisas</summary><PintaMueble<GrupoTono> business={business} tonos={design.tonos} hay={{ ...gruposDe(layout.boxes), todo: false }} onPon={pinta} /></details>}
         <small className="muted">Para una sola pieza, tócala en el 3D. Cada color se corta de su propia hoja.</small>
         <button type="button" className="btn ghost" onClick={() => { setSel(undefined); abreCat('jaladeras') }}>Jaladeras: {nomJala(jalaEn(state))} · Cambiar</button>
         <details className="mini-fold"><summary>Cómo abre, medidas y ropa de ejemplo</summary>
