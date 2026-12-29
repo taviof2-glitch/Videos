@@ -63,6 +63,8 @@ export type CutSpec = {
   tv?: 2 | 3 | 4 | 5
   /** Closet: el maletero va aparte, con sus propias puertas. */
   aparte?: true
+  /** Closet de más de 2.44 m: sin fijo arriba, mientras sus puertas quepan en la hoja. */
+  sinFijo?: true
   /** Closet con costados que da más trabajo: se cobra al precio por metro más alto. */
   dificil?: true
   /** Closet: cómo se cobra, si él lo escogió; sin esto, por metro. */
@@ -331,13 +333,13 @@ export function cutList(s: CutSpec): Piece[] {
     if (s.puertaTipo === 'corrediza' && puertas) {
       const k = Math.max(2, puertas)
       if (s.tv) {
-        const hoja = alto ? corredizaConFijo(L * 10, (aparte ? HT : H) * 10, k, s.corr, fijoSiempre(s.tv) && !aparte && H * 10 > HOJA_ALTO) : { ...hojaCorrediza(L * 10, H * 10, k, s.corr), fijo: 0 }
+        const hoja = alto ? corredizaConFijo(L * 10, (aparte ? HT : H) * 10, k, s.corr, fijoSiempre(s.tv) && !s.sinFijo && !aparte && H * 10 > HOJA_ALTO) : { ...hojaCorrediza(L * 10, H * 10, k, s.corr), fijo: 0 }
         add('Puerta corrediza', k, hoja.h / 10, hoja.w / 10)
         if (hoja.fijo) fijo(L, hoja.fijo / 10)
       }
       else add('Puerta corrediza', k, H - RIEL, (L + TRASLAPE * (k - 1)) / k)
     } else if (puertas) {
-      const x = alto ? puertaYFijo((HP - LUZ) * 10, fijoSiempre(s.tv) && !aparte && H * 10 > HOJA_ALTO) : { puerta: (H - LUZ) * 10, fijo: 0 }
+      const x = alto ? puertaYFijo((HP - LUZ) * 10, fijoSiempre(s.tv) && !s.sinFijo && !aparte && H * 10 > HOJA_ALTO) : { puerta: (H - LUZ) * 10, fijo: 0 }
       if (casa) {
         casa.tramos.forEach((q, i) => add('Puerta', q, x.puerta / 10, casa.anchos[i] - LUZ))
         add('Puerta sobre los cajones', n, x.puerta / 10 - casa.cajones, ancho - LUZ)

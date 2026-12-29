@@ -1104,7 +1104,7 @@ const KIND_TYPE: Record<string, string> = { bajo: 'cocina_inf', alacena: 'cocina
 export type ProjectExtra = { spec: CutSpec; name: string; summary: string; result: QuoterResult }
 
 /** Lo que decide el precio de un mueble del proyecto: sus medidas y las opciones del principal que también lleva. */
-const huellaDe = (s: CutSpec, f: Pick<QuoterForm, 'type' | 'suave' | 'pint' | 'cub' | 'mat' | 'sinFondo'>): string => stableKey([s.kind, s.largo, s.alto, s.fondo, s.puertas, drawerModules(s) || !isKitchen(s.kind) ? s.cajones : 0, s.entrepanos, s.divisiones, modules(s), drawerModules(s), s.puertaTipo ?? 'abatible', s.tubos ?? 0, hasMaletero(s), outerSides(s), ...(s.aparte || s.dificil || s.cobro ? [!!s.aparte, !!s.dificil, s.cobro ?? ''] : []), s.retorno ?? 0, f.type === 'cocina_inf', !!f.suave, !!f.pint, !!f.cub, f.mat ?? '', !!f.sinFondo])
+const huellaDe = (s: CutSpec, f: Pick<QuoterForm, 'type' | 'suave' | 'pint' | 'cub' | 'mat' | 'sinFondo'>): string => stableKey([s.kind, s.largo, s.alto, s.fondo, s.puertas, drawerModules(s) || !isKitchen(s.kind) ? s.cajones : 0, s.entrepanos, s.divisiones, modules(s), drawerModules(s), s.puertaTipo ?? 'abatible', s.tubos ?? 0, hasMaletero(s), outerSides(s), ...(s.aparte || s.dificil || s.cobro ? [!!s.aparte, !!s.dificil, s.cobro ?? ''] : []), ...(s.sinFijo ? ['sinFijo'] : []), s.retorno ?? 0, f.type === 'cocina_inf', !!f.suave, !!f.pint, !!f.cub, f.mat ?? '', !!f.sinFondo])
 /** El mueble del proyecto con lo que ya se cobró por él: se respeta mientras no se le cambie nada. */
 const conCobrado = (s: CutSpec, f: QuoterForm, cents: number): CutSpec => ({ ...s, cobrado: { cents, de: huellaDe(s, f) } })
 /** Al regresar del despiece los muebles vuelven sin su precio cobrado: se le devuelve al que sigue igual. */

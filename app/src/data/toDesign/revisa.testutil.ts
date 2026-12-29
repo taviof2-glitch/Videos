@@ -1,9 +1,9 @@
 // Para las pruebas de cada familia: arma un mueble, lo pasa al 3D y revisa que caja, despiece y precio salgan de lo mismo.
 import { expect } from 'vitest'
 import { acomodoDe, buildBase, defaultOpts, defaultValues, medidas, templateOf, type BaseState, type BPiece } from '../bases'
-import { aLaHoja, conTope } from '../altos'
+import { aLaHoja } from '../altos'
 import { DESIGN_KEY, type Box, type Design, type DNode } from '../design'
-import { llevaATope } from '../design'
+import { llevaATope, topeDe } from '../design'
 import { cambiaCampo, piezaDe } from '../designEdit'
 import { DEFAULT_CONFIG as cfg } from '../quoter'
 import { toDesign } from '../toDesign'
@@ -57,7 +57,7 @@ export function revisa(s: BaseState, que = '') {
   // El cotizador, el despiece y el 3D salen de lo mismo.
   // Lo que no cabe en la hoja sale en partes: se cuenta igual de los dos lados.
   const suman = (ps: BPiece[]) => ps.reduce((a, p) => a + p.q, 0), hechas = suman(buildBase({ ...s, opts: { ...s.opts, corredera: 'tele', frente: 'liso' } }, cfg).pieces), veces = s.opts.iguales || 1
-  expect(conTope(s.opts.tv) ? [suman(L.pieces) * veces, suman(aLaHoja(L.pieces).pieces) * veces] : [suman(L.pieces) * veces], que).toContain(hechas)
+  expect(topeDe(s.opts.tv, s.design) ? [suman(L.pieces) * veces, suman(aLaHoja(L.pieces).pieces) * veces] : [suman(L.pieces) * veces], que).toContain(hechas)
   return L
 }
 
@@ -71,6 +71,8 @@ export function revisaCampos(s: BaseState, nombre = s.design?.origen?.key ?? '')
       if (typeof c.valor === 'number') { expect(c.valor, `${que} ${c.k}`).toBeGreaterThanOrEqual(c.min); expect(c.valor, `${que} ${c.k}`).toBeLessThanOrEqual(c.max) }
       for (const v of c.opciones ? c.opciones.map((o) => o.v) : [c.min, c.max]) {
         const r = cambiaCampo(s, c, v, cfg)
+        // «Sin fijo» se deja escoger siempre, pero si las puertas no caben en la hoja dice por qué no y no mueve nada.
+        if (c.k === 'fijo_arriba' && v === 'sin' && !r.ok) { expect(r.base).toBe(s); expect(r.avisos.join(), que).toMatch(/hoja mide 244 cm/); continue }
         expect(r.ok, `${que} ${c.k}=${v} (${c.min} a ${c.max}): ${r.avisos.join(' ')}`).toBe(true)
         if (c.k !== 'cubierta') revisa(r.base, `${que} ${c.k}=${v}`)
       }

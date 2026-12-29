@@ -88,6 +88,7 @@ export function closetPorMedidas(s: CutSpec, cfg: QuoterConfig, o: Opts = {}, no
   const arma = (emp: boolean) => { const d = propio && de(emp, propio); return d && !('no' in d) ? d : de(emp) }
   const emp = outerSides(s) === 0 ? arma(true) : undefined, va = !!emp && !('no' in emp), d = va ? emp! : arma(false)
   if ('no' in d) return d
+  if (s.sinFijo && d.base.design) d.base = { ...d.base, design: { ...d.base.design, v: 2, fijo: { si: false } } }
   return { ...d, avisos: [...d.avisos, ...(va ? ['Va empotrado entre muros: solo lleva su marco. Si no, quítale «Clóset empotrado».'] : outerSides(s) < 2 ? ['En el 3D lleva sus dos laterales.'] : []), ...(t && !libres && !propio ? ['No queda espacio libre para colgar: los tubos van dentro de las torres.'] : [])] }
 }
 

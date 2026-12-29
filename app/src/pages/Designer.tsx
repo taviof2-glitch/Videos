@@ -9,7 +9,8 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react
 import { Columns3, Copy, DoorOpen, Eye, LayoutList, Maximize, Plus, Rows3, Trash2 } from 'lucide-react'
 import { acomodoDe, bisagrasPorPuerta, APOYO_LABEL, altosDe, baseTitle, calcBase, conApoyo, conTablero, CUERPO_MIN, faltaPatas, patasDe, conVetaDeMadera, dosPrecios, edgeText, piezasDe, nombreBase, TABLERO_LABEL, type Apoyo, type BaseState, type Tablero } from '../data/bases'
 import { addColumn, applyCombo, COMBOS, DEFAULT_DESIGN, DESIGN_KEY, DESIGN_PRESETS, divide, conMuros, conReglas, cuentaAncho, conRuedas, findNode, jaladeraDe, ponTono, tonosSin, layoutDesign, leaf, mismaRef, parentOf, puertasDe, removePart, split, type BoxRef, type Design, type GrupoTono, type Tono, type DNode, type Region } from '../data/design'
-import { agregaCaja, arrastraPieza, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, desdeCero, jalaEn, libreNueva, piezaDe, ponAlMueble, ponLibre, ponSuelta, quitaSuelto, setDentro, setJala, type Cambio, type Campo, type LadoCaja } from '../data/designEdit'
+import { HOJA_ALTO } from '../data/altos'
+import { agregaCaja, arrastraPieza, cambiaCampo, cambiaMedidas, camposCasco, camposCubierta, camposExtras, camposMueble, desdeCero, jalaEn, libreNueva, piezaDe, ponAlMueble, ponLibre, ponSuelta, puertaPasada, quitaSuelto, setDentro, setJala, type Cambio, type Campo, type LadoCaja } from '../data/designEdit'
 import { lugares, mueve as mueveA3, noSeToma, type Caja3D, type LugarMover, type Toma } from '../data/designMove'
 import type { Slot, VistaPrevia } from '../data/furnitureEdit'
 import { cmTexto } from '../data/medida'
@@ -754,6 +755,8 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
   const faltas = [...new Set([...layout.faltas.map((f) => f.texto), ...layout.notes])]
   const emp = !!design.empotrado, casco = useMemo(() => camposCasco(state, holg), [state, holg]), cubierta = camposCubierta(state), medidas = useMemo(() => camposMueble(state, holg), [state, holg])
 
+  const pasada = puertaPasada(layout), campoArriba = casco.find((c) => c.k === 'fijo_arriba')
+
   return (
     <>
       {de ? <div className="page-head"><BackLink fallback={`/cotizaciones/${de.quote.id}`} /><h1>{de.nombre}</h1></div> : delCotizador ? <div className="page-head"><BackLink fallback="/cotizador" /><h1>{nombreBase(state)}</h1></div> : <h1>Diseñar mueble en 3D</h1>}
@@ -787,6 +790,13 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         </section>
       )}
 
+      {pasada > 0 && (
+        <section className="card form" role="status" aria-label="Puertas que no caben en la hoja">
+          <p className="notice warn">Las puertas miden {cmTexto(Math.round(pasada))} cm y la hoja {cmTexto(HOJA_ALTO)}: así no salen.</p>
+          <div className="quick">{campoArriba?.opciones?.filter((o) => o.v !== 'sin').map((o) => <button key={o.v} type="button" className={`btn small ${o.v === 'fijo' ? 'primary' : 'ghost'}`} onClick={() => aplica(cambiaCampo(state, campoArriba, o.v, holg))}>{o.v === 'fijo' ? 'Ponerle fijo arriba' : 'Maletero aparte'}</button>)}</div>
+        </section>
+      )}
+
       {cat ? <Agregar sec={secc} onSec={(s) => { setSecc(s); setAvisoCat('') }} aviso={avisoCat} no={noDe} de={state} precio={precioDe} precioJala={precioJala} jala={jalaVe} frente={refFrente && { que: refFrente.part as 'puerta', ...(abreArriba && { sube: true }) }} solo={soloEsta} onSolo={setSoloEsta}
         notaPrecio={veCostos && <small className="muted">Es lo que te cuesta a ti.{deReferencia ? ' Son precios de referencia: confírmalos.' : ''} <Link to="/cotizador?costos=1">Mis costos</Link></small>}
         onToca={tocaCosa} onLleva={llevaCosa} onJala={(j) => ponJala(j, conSolo ? refFrente : undefined)} lejos={!!trae} donde={cat.en && selRegion ? `En el espacio de ${cmTexto(Math.round(selRegion.w))} × ${cmTexto(Math.round(selRegion.h))} cm` : undefined} undo={undo} redo={redo} onClose={() => setCat(undefined)} />
@@ -817,7 +827,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         <h2>Medidas del mueble</h2>
         <CamposPieza base={state} campos={casco.filter((c) => c.k === 'empotrado')} holg={holg} onCambio={(r) => aplica(r)} />
         {emp && <small className="muted">Pon la medida del hueco, de pared a pared.</small>}
-        <CamposPieza base={state} campos={[...medidas, ...casco.filter((c) => c.k === 'marco')]} holg={holg} onCambio={(r) => aplica(r)} />
+        <CamposPieza base={state} campos={[...medidas, ...casco.filter((c) => c.k === 'marco' || c.k === 'fijo_arriba' || c.k === 'fijo_alto')]} holg={holg} onCambio={(r) => aplica(r)} />
         {cuenta && <p className="d3-cuenta">La cuenta del ancho: <b>{cuenta.partes.map((x) => cmTexto(x)).join(' + ')} = {cmTexto(cuenta.suma)} cm</b>{!!vuelo && vuelo.i + vuelo.d > 0 && ` y la cubierta vuela: mide ${cmTexto(W + vuelo.i + vuelo.d)} en total`}</p>}
         <CamposPieza base={state} campos={casco.filter((c) => c.k === 'a_tope' || c.k === 'frentes')} holg={holg} onCambio={(r) => aplica(r)} />
         {cajas.map((c) => <details key={c.id} className="mini-fold"><summary>Medidas de «{c.n}»</summary><div className="pz-cuerpo"><CamposPieza base={state} campos={c.campos} holg={holg} onCambio={(r) => aplica(r)} />
@@ -842,7 +852,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
             <div className="chips wrap" role="group" aria-label="Qué pieza">{SUELTAS.map(([que, l]) => <button key={que} type="button" className="chip" onClick={() => agrega(que)}><Plus size={14} aria-hidden /> {l}</button>)}</div>
           </div>
         )}</Pliegue>
-        <Pliegue titulo={design.sinCaja ? 'Luz LED y extras' : emp ? 'Maletero y luz' : 'Base, techo, maletero y luz'}>{() => <div className="pz-cuerpo"><CamposPieza base={state} campos={[...casco.filter((c) => c.k !== 'empotrado' && c.k !== 'a_tope' && c.k !== 'frentes' && c.k !== 'marco'), ...camposExtras(state)]} holg={holg} onCambio={(r) => aplica(r)} /></div>}</Pliegue>
+        <Pliegue titulo={design.sinCaja ? 'Luz LED y extras' : emp ? 'Maletero y luz' : 'Base, techo, maletero y luz'}>{() => <div className="pz-cuerpo"><CamposPieza base={state} campos={[...casco.filter((c) => c.k !== 'empotrado' && c.k !== 'a_tope' && c.k !== 'frentes' && c.k !== 'marco' && c.k !== 'fijo_arriba' && c.k !== 'fijo_alto'), ...camposExtras(state)]} holg={holg} onCambio={(r) => aplica(r)} /></div>}</Pliegue>
       </section>
 
       <section className="card form">

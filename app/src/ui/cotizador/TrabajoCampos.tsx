@@ -60,7 +60,7 @@ export default function TrabajoCampos({ c, showCosts }: { c: Cot; showCosts: boo
       )}
       {isMed && medKind && (
         <>
-          <MedFields kind={medKind} tv={c.form.tv ?? 0} form={med} cuantos={cuantos} onChange={(med) => set({ med })} avisos={{ largo: <AvisoHoja c={c} k="largo" />, alto: <AvisoHoja c={c} k="alto" />, fondo: <AvisoHoja c={c} k={c.grande && !['largo', 'alto'].includes(c.grande.k) ? c.grande.k : 'fondo'} /> }} />
+          <MedFields kind={medKind} tv={c.form.tv ?? 0} form={med} cuantos={cuantos} onChange={(med) => set({ med })} onHoy={() => set({ tv: 5 })} avisos={{ largo: <AvisoHoja c={c} k="largo" />, alto: <AvisoHoja c={c} k="alto" />, fondo: <AvisoHoja c={c} k={c.grande && !['largo', 'alto'].includes(c.grande.k) ? c.grande.k : 'fondo'} /> }} />
         </>
       )}
       {isTablas && (() => {

@@ -176,7 +176,7 @@ export type Template = {
 export const GROUPS = ['Cocinas', 'Clósets y roperos', 'Recámaras y burós', 'Repisas y libreros', 'Escritorios', 'Muebles de TV', 'Barras e islas', 'Mostradores', 'Mesas, sillas y bancos', 'Comedor y sala', 'Baños', 'Oficina', 'Lavandería y entrada', 'Negocio y exhibición', 'Infantiles', 'Puertas', 'Personalizados'] as const
 
 import { porReglas, toDesign } from './toDesign'
-import { CAJON, hinges, DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, reglaFijo, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinTonos, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
+import { CAJON, hinges, DEFAULT_DESIGN, DESIGN_KEY, designBuild, layoutDesign, reglaFijo, topeDe, RIEL_FONDO, sinDeArriba, sinAcc, sinJalas, sinTonos, sinVidrio, type Design, type DesignLayout, type JalaPuesta, accsTodos, type DNode } from './design'
 import { bajoDeSiempre } from './toDesign/medidos'
 import { stableKey } from './stableKey'
 import { readNumber } from './number'
@@ -2744,7 +2744,7 @@ export type Taller = Partial<Pick<QuoterConfig, 'holgCajon' | 'corrAlto' | 'corr
 /** El acomodo en 3D de un mueble con diseño, con sus patas y la holgura de «Mis costos»: las mismas cajas y piezas que cotiza `buildBase`. */
 export function acomodoDe(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Taller): DesignLayout {
   const d = s.design ?? DEFAULT_DESIGN
-  return layoutDesign(s.opts.pushOpen || s.opts.gola ? sinJalas(d) : d, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s), reglaDe(cfg ?? {}), false, conTope(s.opts.tv), reglaFijo(s.opts.tv, (s.values.alto || 1000) + patasDe(s)))
+  return layoutDesign(s.opts.pushOpen || s.opts.gola ? sinJalas(d) : d, s.values.ancho || 1000, s.values.alto || 1000, s.values.fondo || 500, s.opts.esp || 15, cfg?.holgCajon || 20, patasDe(s), reglaDe(cfg ?? {}), false, topeDe(s.opts.tv, d), reglaFijo(s.opts.tv, (s.values.alto || 1000) + patasDe(s), d))
 }
 
 export type FieldIssue = { level: 'error' | 'warn'; text: string }
@@ -2967,7 +2967,7 @@ export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & S
   // La cocina completa ya trae el estilo en cada módulo.
   const b1 = s.key === 'cocina' ? b0 : styleBuilt(b0, s.key, fw, s.opts, cfg)
   // Lo nuevo que pasa de 2.44 m sale en piezas que sí caben en la hoja; el 3D ya trae sus puertas con fijo.
-  const hoja = conTope(s.opts.tv) && esAlto(s) ? aLaHoja(b1.pieces.map(normalize)) : undefined, b: Built = hoja ? { ...b1, pieces: hoja.pieces, notes: [...new Set([...b1.notes, ...hoja.notes])] } : b1
+  const hoja = topeDe(s.opts.tv, s.key === DESIGN_KEY ? s.design : undefined) && esAlto(s) ? aLaHoja(b1.pieces.map(normalize)) : undefined, b: Built = hoja ? { ...b1, pieces: hoja.pieces, notes: [...new Set([...b1.notes, ...hoja.notes])] } : b1
   const sinJal = !!s.opts.gola && golaFits(s.key)
   const marco = s.opts.frente === 'shaker'
   const front0 = (b0.front ?? (fw > 0 && fh > 0 ? autoFront(b0, fw, fh, s.opts.esp) : undefined))?.filter((p) => p.w > 1 && p.h > 1).map((p) => (p.kind === 'open' || (!sinJal && !marco) ? p : { ...p, ...(sinJal && { liso: true }), ...(marco && Math.min(p.w, p.h) >= 2 * clamp(cfg.shakerMarco ?? SHAKER_MARCO, 30, 150) + 40 && { marco: true }) }))

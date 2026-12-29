@@ -1,7 +1,7 @@
 // Editar un mueble tocando sus piezas en el 3D: qué se le puede cambiar a cada una, entre qué medidas, y cómo queda.
 // Puro: cada función regresa un diseño o un mueble nuevo. Nunca se cambia una pieza de corte: se cambia el espacio, el cajón o el mueble y
 // de ahí salen juntos el 3D, el despiece y el precio (`layoutDesign`). Medidas en mm.
-import { conTope, MALETERO_MM } from './altos'
+import { conTope, HOJA_ALTO, MALETERO_MM } from './altos'
 import { acomodoDe, altosDe, CLOSET_POR_METRO, conApoyo, conPatas, CUBIERTA_LABEL, CUERPO_MIN, patasDe, type BaseState, type CubiertaTipo, type Extra, type Taller } from './bases'
 import { accDe, FUENTE, jalaDe, JALADERAS, LED, type Jala } from './accesorios'
 import {
@@ -444,7 +444,7 @@ export function cambiaMedidas(s: BaseState, m: { ancho?: number; total?: number;
 
 // ── Tocar una pieza ─────────────────────────────────────────────────────────────────────────────────────────────────
 export type CampoK = 'ancho' | 'alto_total' | 'fondo' | 'patas' | 'zoclo' | 'respaldo' | 'cubierta' | 'cubierta_esp' | 'vuelo_f' | 'vuelo_i' | 'vuelo_d' | 'ancho_espacio' | 'alto_espacio' | 'alto_cajon' | 'cajones' | 'altura_repisa' | 'repisas' | 'puertas'
-  | 'abre' | 'vidrio' | 'adentro' | 'altura_tubo' | 'tubos' | 'base' | 'arriba' | 'maletero' | 'traseras' | 'niveladoras' | 'led' | 'extra' | 'empotrado' | 'marco' | 'a_tope' | 'frentes' | 'caja_alto' | 'caja_largo' | 'aparte'
+  | 'abre' | 'vidrio' | 'adentro' | 'altura_tubo' | 'tubos' | 'base' | 'arriba' | 'maletero' | 'traseras' | 'niveladoras' | 'led' | 'extra' | 'empotrado' | 'marco' | 'a_tope' | 'frentes' | 'caja_alto' | 'caja_largo' | 'aparte' | 'fijo_arriba' | 'fijo_alto'
   | 'libre_x' | 'libre_y' | 'libre_z' | 'libre_w' | 'libre_h' | 'libre_d' | 'libre_q' | 'libre_capas' | 'libre_canto' | 'acc_x' | 'acc_y' | 'acc_w' | 'acc_h' | 'acc_n' | 'acc_lado'
 export type Campo = {
   k: CampoK; label: string
@@ -526,15 +526,37 @@ export function camposCubierta(s: BaseState): Campo[] {
 }
 
 const tienePuertas = (n: DNode): boolean => (n.kind === 'split' ? n.parts.some(tienePuertas) : puertasDe(n) > 0)
+/** Las puertas (en la hoja de tablero) que miden más que ella: lo más alto que llega una, o 0 si todas caben. */
+export const puertaPasada = (L: DesignLayout): number => { const m = Math.max(0, ...L.boxes.filter((b) => b.ref?.part === 'puerta' && b.role === 'frente').map((b) => b.h)); return m > HOJA_ALTO + 0.01 ? m : 0 }
+export type Arriba = 'fijo' | 'aparte' | 'sin'
+/** Lo que lleva arriba de las puertas un mueble de más de 2.44 m. Sin puertas que lleguen hasta arriba no se pregunta. */
+export function camposFijo(s: BaseState, holgCajon?: Holgura): Campo[] {
+  const d = s.design ?? DEFAULT_DESIGN, total = altosDe(s).total, L = acomodoDe(s, taller(holgCajon)), llevan = tienePuertas(d.root) || !!d.cuerpos?.some((c) => tienePuertas(c.design.root))
+  if (total <= HOJA_ALTO || !llevan) return []
+  const aparte = !d.sinCaja && maleteroAparte(d), tiras = L.boxes.filter((b) => b.ref?.part === 'fijo'), va = (x: BaseState) => { const y = acomodoDe(x, taller(holgCajon)); return y.ok && !y.faltas.length }
+  const conF = ponArriba(s, 'fijo'), cabeFijo = !!tiras.length || (va(conF) && acomodoDe(conF, taller(holgCajon)).boxes.some((b) => b.ref?.part === 'fijo'))
+  if (!cabeFijo && !aparte) return []
+  const valor: Arriba = aparte ? 'aparte' : tiras.length ? 'fijo' : 'sin', alto = tiras[0]?.h ?? 0
+  const opciones = [...(cabeFijo ? [{ v: 'fijo', label: 'Con fijo (moldura)' }] : []), ...(aparte || (!d.sinCaja && va(ponArriba(s, 'aparte'))) ? [{ v: 'aparte', label: 'Maletero aparte, con puertas' }] : []), { v: 'sin', label: 'Sin fijo, puertas completas' }]
+  const sinPedir = valor === 'fijo' ? acomodoDe(ponArriba(s, 'fijo'), taller(holgCajon)).boxes.find((b) => b.ref?.part === 'fijo')?.h ?? alto : 0
+  return [{ k: 'fijo_arriba', label: 'Arriba de las puertas', tipo: 'opcion', valor, min: 0, max: 0, fijo: true, auto: false, opciones },
+    ...(valor === 'fijo' ? [{ k: 'fijo_alto' as const, label: 'Alto del fijo', tipo: 'mm' as const, valor: alto, min: Math.min(alto, Math.ceil(sinPedir)), max: Math.max(alto, 900), fijo: !!d.fijo?.alto, auto: true }] : [])]
+}
+/** Cambia lo que va arriba de las puertas, sin mover lo demás. */
+export function ponArriba(s: BaseState, que: Arriba): BaseState {
+  const d0 = s.design ?? DEFAULT_DESIGN, d = que !== 'aparte' && !d0.sinCaja && maleteroAparte(d0) ? setAparte(d0, false, s.values.ancho) : d0
+  if (que === 'aparte') return { ...s, design: setAparte(d, true, s.values.ancho) }
+  return { ...s, design: { ...d, v: 2, fijo: { si: que === 'fijo' } } }
+}
 /** Los campos de la caja (base, qué lleva arriba, maletero, fondo, traseras): para la hoja «Todo el mueble» y para volver a poner lo que se quitó. */
 export function camposCasco(s: BaseState, holgCajon?: Holgura): Campo[] {
   const d = s.design ?? DEFAULT_DESIGN, si = (k: CampoK, label: string, v: boolean): Campo => ({ k, label, tipo: 'si', valor: v ? 1 : 0, min: 0, max: 1, fijo: true, auto: false })
   const hayFrentes = !!d.cuerpos?.length || !d.sinCaja, frentes: Campo[] = hayFrentes ? [{ k: 'frentes', label: 'Puertas y cajones', tipo: 'opcion', valor: d.frentes ?? 'antes', min: 0, max: 0, fijo: true, auto: false, opciones: [{ v: 'dentro', label: 'Por dentro, al ras' }, { v: 'fuera', label: 'Por fuera, tapan el canto' }, ...(d.frentes ? [] : [{ v: 'antes', label: 'Por fuera, como antes' }])] }] : []
   const tope = (v: boolean): Campo => si('a_tope', 'Arriba y abajo a todo lo ancho, con los costados entre ellas', v)
-  if (d.sinCaja) return d.cuerpos?.length ? [tope(d.cuerpos.every((c) => !!c.design.aTope)), ...frentes] : []
+  if (d.sinCaja) return d.cuerpos?.length ? [tope(d.cuerpos.every((c) => !!c.design.aTope)), ...frentes, ...camposFijo(s, holgCajon)] : []
   const va = (x: Design) => { const L = acomodoDe({ ...s, design: x }, taller(holgCajon)); return L.ok && !L.faltas.length }, hay = !!maleteroDe(d.root), arr = d.arriba ?? 'techo', t = d.armado?.traseras ?? 0
-  const aparte = maleteroAparte(d), W = s.values.ancho
-  const maletero = [...(hay || (s.values.alto >= 1500 && va(setMaletero(d, true))) ? [si('maletero', 'Lleva maletero', hay)] : []), ...(aparte || (s.values.alto >= 1800 && tienePuertas(d.root) && va(setAparte(d, true, W))) ? [si('aparte', 'Maletero aparte, con sus propias puertas', aparte)] : [])]
+  const aparte = maleteroAparte(d), W = s.values.ancho, arribaF = camposFijo(s, holgCajon)
+  const maletero = [...arribaF, ...(hay || (s.values.alto >= 1500 && va(setMaletero(d, true))) ? [si('maletero', 'Lleva maletero', hay)] : []), ...(arribaF.length ? [] : aparte || (s.values.alto >= 1800 && tienePuertas(d.root) && va(setAparte(d, true, W))) ? [si('aparte', 'Maletero aparte, con sus propias puertas', aparte)] : [])]
   const emp: Campo[] = cabeEmpotrar(s) ? [si('empotrado', 'Clóset empotrado (usa tus paredes, solo lleva marco)', !!d.empotrado)] : []
   if (d.empotrado) return [...emp, ...frentes, { k: 'marco', label: 'Ancho del marco (hacia adentro)', tipo: 'mm', valor: d.empotrado.marco, min: 30, max: Math.max(d.empotrado.marco, Math.min(200, s.values.fondo - 150)), fijo: true, auto: false }, ...maletero]
   return [
@@ -592,7 +614,7 @@ function piezaBase(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza | unde
     const c = alDia(s).cuerpos!.find((x) => x.id === ref.cuerpo)!, { cuerpo: _c, ...r } = ref, p = piezaBase(muebleDe(s, c), r, holgCajon), otras = L.boxes.filter((b) => b.ref?.cuerpo !== c.id), y = c.y + patasDe(s)
     const mias = [{ x: c.x, y, z: c.z, w: c.w, h: c.h, d: c.d }, ...L.boxes.filter((b) => b.ref?.cuerpo === c.id && b.z + b.d > c.z + c.d + 0.4)], que = c.n ? `de «${c.n}»` : 'de esta caja'
     return p && { ...p, ref, campos: p.campos.flatMap((f): Campo[] => {
-      if (/^(patas|cubierta|vuelo|maletero|aparte|niveladoras|empotrado|marco)/.test(f.k)) return []
+      if (/^(patas|cubierta|vuelo|maletero|aparte|fijo_|niveladoras|empotrado|marco)/.test(f.k)) return []
       const k = EJES.find((q) => f.k === (q === 'y' ? 'alto_total' : MIDE[q]))
       if (!k) return [{ ...f, cuerpo: c.id }]
       const propias = k === 'z' ? mias.map((m) => (m.z + m.d > s.values.fondo ? { ...m, d: s.values.fondo - m.z } : m)) : mias
@@ -654,7 +676,7 @@ function piezaBase(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza | unde
     }
     campos.push(...espacio(n.id))
   } else if (ref.part === 'cubierta') campos.push(...camposCubierta(s), ...del('ancho', 'fondo'))
-  else if (ref.part === 'techo') campos.push(...del('alto_total', 'ancho'), ...camposCasco(s, holgCajon).filter((c) => c.k === 'arriba' || c.k === 'maletero' || c.k === 'aparte' || c.k === 'marco' || (d.empotrado && c.k === 'empotrado')), ...(d.empotrado ? [] : camposCubierta(s)))
+  else if (ref.part === 'techo') campos.push(...del('alto_total', 'ancho'), ...camposCasco(s, holgCajon).filter((c) => c.k === 'arriba' || c.k === 'maletero' || c.k === 'aparte' || c.k === 'fijo_arriba' || c.k === 'fijo_alto' || c.k === 'marco' || (d.empotrado && c.k === 'empotrado')), ...(d.empotrado ? [] : camposCubierta(s)))
   else if (ref.part === 'lateral') campos.push(...del('alto_total', 'fondo', 'ancho'), ...camposCasco(s, holgCajon), ...(d.fondo || d.empotrado ? [] : [respaldo]))
   else if (ref.part === 'pata') campos.push(...del('patas', 'alto_total'))
   else if (ref.part === 'fondo') campos.push(respaldo, ...del('ancho', 'alto_total'))
@@ -777,6 +799,19 @@ export function cambiaCampo(s: BaseState, c: Campo, valor: number | string | nul
     }
     case 'marco': r = revisa(con({ ...d, empotrado: { ...d.empotrado!, marco: Math.round(x) } }), [], holgCajon); break
     case 'maletero': r = revisa(con(setMaletero(d, !!Number(valor))), [], holgCajon); break
+    case 'fijo_arriba': {
+      r = revisa(ponArriba(s, valor as Arriba), [], holgCajon)
+      const pasa = valor === 'sin' && r.ok ? puertaPasada(acomodoDe(r.base, taller(holgCajon))) : 0, conF = r.ok && acomodoDe(r.base, taller(holgCajon)).boxes.some((b) => b.ref?.part === 'fijo')
+      if (valor === 'sin' && (pasa || conF)) return no(`Sin fijo no salen${pasa ? `: las puertas quedarían de ${cm(pasa)}` : ''} y la hoja mide ${cm(HOJA_ALTO)}. Déjale fijo, ponle maletero aparte o baja el alto del mueble.`)
+      if (valor === 'fijo' && r.ok && !conF) return no('Aquí no cabe el fijo: las puertas de arriba quedarían muy cortas.')
+      break
+    }
+    case 'fijo_alto': {
+      r = revisa(con({ ...d, v: 2, fijo: { si: true, ...(mm != null && { alto: Math.round(mm) }) } }), [], holgCajon)
+      const f = acomodoDe(r.base, taller(holgCajon)).boxes.find((b) => b.ref?.part === 'fijo')
+      if (mm != null && (!f || Math.abs(f.h - mm) > 1)) return no('Con ese alto las puertas quedan muy cortas. Pon un fijo más angosto.')
+      break
+    }
     case 'aparte': r = revisa(con(setAparte(d, !!Number(valor), s.values.ancho)), [], holgCajon); break
     case 'led': r = revisa(con(setLed(d, x, s.values.ancho)), [], holgCajon); break
     case 'extra': { const { extras, ...q } = d, l = extras?.filter((_, i) => i !== c.i || !!Number(valor)); r = revisa(con({ ...q, ...(l?.length && { extras: l }) }), [], holgCajon); break }

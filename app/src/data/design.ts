@@ -94,6 +94,8 @@ export type Design = {
   frentes?: 'dentro' | 'fuera'
   /** La de arriba y la de abajo van iguales, a todo lo ancho, y los costados entre ellas (así los arma el taller). Sin zoclo; se pone con `setATope`. Sin esto, la base va entre los costados. */
   aTope?: true
+  /** Lo que él escogió arriba de las puertas en lo que pasa de 2.44 m: con fijo (`alto` en mm; sin él, el que haga falta) o sin fijo. Sin esto manda la regla con que se hizo (`tv`). Vale también en lo guardado de antes. */
+  fijo?: { si: boolean; alto?: number }
   /** Sin base: abierto al piso (tampoco lleva zoclo). */
   sinBase?: true
   /**
@@ -455,8 +457,10 @@ function sizesOf(total: number, sizes: (number | null)[], esp: number): number[]
 }
 
 /** `siempre`: lo que pasa de 2.44 m (`total`, desde el piso) lleva fijo aunque sus puertas quepan. `hasta`: dónde empieza el de las cajas de junto. */
-export type ReglaFijo = { siempre: boolean; total: number; hasta?: number }
-export const reglaFijo = (tv: number | undefined, alto: number): ReglaFijo | undefined => (fijoSiempre(tv) ? { siempre: true, total: alto } : undefined)
+export type ReglaFijo = { siempre: boolean; total: number; hasta?: number; /** El alto que él pidió (mm). */ alto?: number }
+/** Si lo que no cabe en la hoja sale con fijo y en partes (`tope`), y si el fijo va aunque la puerta quepa: manda lo que él escogió (`Design.fijo`); si no, la regla de `tv`. */
+export const topeDe = (tv: number | undefined, d?: Pick<Design, 'fijo'>): boolean => conTope(tv) || !!d?.fijo?.si
+export const reglaFijo = (tv: number | undefined, alto: number, d?: Pick<Design, 'fijo'>): ReglaFijo | undefined => ((d?.fijo ? d.fijo.si : fijoSiempre(tv)) ? { siempre: true, total: alto, ...(d?.fijo?.alto && { alto: d.fijo.alto }) } : undefined)
 const llevaPuertas = (n: DNode): boolean => (n.kind === 'leaf' ? puertasDe(n) > 0 : n.parts.some(llevaPuertas))
 /**
  * `H` es el alto del cuerpo con todo y cubierta. Con `patas` (mm) el zoclo se quita, todo sube y abajo van las 4 patas de madera; las piezas no
@@ -689,7 +693,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   }
   /** Lo mismo con las reglas de hoy: todo lo que pasa de 2.44 m pide la línea de una puerta completa, también las cortas, las corredizas y las de vidrio. */
   const { ovB: b0, ovT: ovA } = tapaAlto(inner.y, inner.h), pasa = !!fijo?.siempre && fijo.total > HOJA_ALTO
-  const completa = puertaYFijo(inner.h + b0 + ovA, true).fijo
+  const completa = Math.max(puertaYFijo(inner.h + b0 + ovA, true).fijo, fijo?.alto ?? 0)
   const pide = (n: DNode, y: number, h: number, completa: number): { abre: number; corre: number } => {
     if (n.kind === 'split') {
       const suyas = n.sizes.length === n.parts.length ? n.sizes : n.parts.map(() => null)
@@ -1167,7 +1171,7 @@ export const esRueda = (b: Box): boolean => b.role === 'aparato' && !b.face && !
 /** Para Bases: el mueble diseñado como cualquier otro (piezas, herrajes y conteos). */
 export function designBuild(dis: Design, v: Record<string, number>, o: BaseOpts): Built {
   const d = o.pushOpen || o.gola ? sinJalas(dis) : dis
-  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas, reglaDe({ corrAlto: v.__corrAlto, corrAncho: v.__corrAncho, corrRiel: v.__corrRiel }), false, conTope(o.tv), reglaFijo(o.tv, (v.alto || 1000) + (o.patas ?? 0)))
+  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas, reglaDe({ corrAlto: v.__corrAlto, corrAncho: v.__corrAncho, corrRiel: v.__corrRiel }), false, topeDe(o.tv, d), reglaFijo(o.tv, (v.alto || 1000) + (o.patas ?? 0), d))
   const sin = !!d.sinJaladeras && !d.jala && !o.pushOpen && !o.jaladera && L.puertas + L.cajones > 0
   const notes = !sin ? L.notes : [...L.notes, ...(L.cajones ? ['Sin jaladeras: los cajones se abren por el canto de arriba de la tapa (deja 3 mm entre tapas).'] : []), ...(L.puertas ? [`Sin jaladeras: chapas o portacandados: ${L.puertas} (se compran aparte).`] : [])]
   // Sin jaladeras en el mueble, solo se cuentan las que él puso en una puerta o un cajón.

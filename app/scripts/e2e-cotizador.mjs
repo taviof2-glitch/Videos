@@ -1111,6 +1111,30 @@ await run('36-taller', async (h) => {
   rec('36 lo armado pasa directo a «Listo para entregar»', /Listo para entregar/.test(await p.locator('.wm-next').innerText())); await p.locator('.wm-next').tap(); await p.waitForTimeout(1500); rec('36 la obra quedó en esa etapa', (await job(yo)).stage === 'listo', (await job(yo)).stage)
   await p.locator('.facil-obras button').first().tap(); await p.waitForTimeout(700); rec('36 se cambia a la otra obra', (await p.locator('.wm-card h1').innerText()) !== cual, await p.locator('.wm-card h1').innerText()); await h.shot('36-otra')
 }, TACTIL)
+// Un clóset de más de 2.44 guardado con las reglas de antes: se le pone fijo desde el editor, y la obra ya corta piezas que caben.
+await run('37-fijo-viejo', async (h) => {
+  const { p } = h; await h.go('/disenar', 2500); await p.getByLabel('Cliente', { exact: true }).fill('Ana'); await p.getByRole('button', { name: 'Guardar directo como cotización' }).tap(); await p.waitForURL(/cotizaciones\/./); await p.waitForTimeout(900)
+  const id = (await h.path()).split('/').pop(), q0 = (await quotes(h)).find((q) => q.id === id), l = (fill, x) => ({ kind: 'leaf', id: Math.random().toString(36).slice(2), fill, n: 0, ...x }), sp = (dir, parts, sizes) => ({ kind: 'split', id: Math.random().toString(36).slice(2), dir, parts, sizes })
+  const base = { ...q0.quoter.base, key: 'disenador', values: { ancho: 1600, alto: 2600, fondo: 570 }, opts: { ...q0.quoter.base.opts, tv: 3 }, design: { v: 2, zoclo: 0, fondo: false, sinBase: true, empotrado: { marco: 70, antes: { zoclo: 0, fondo: true } }, root: sp('col', [sp('row', [l('puerta'), l('cajones', { n: 4, interno: true })], [null, 813]), l('puertas', { dentro: l('tubo2') })], [470, null]) } }
+  await cambiaQuote(h, id, { title: 'Closet', quoter: { ...q0.quoter, tv: 3, base } })
+  await h.go(`/cotizaciones/${id}`); await p.locator('summary').filter({ hasText: /^Más opciones$/ }).tap(); await p.getByRole('button', { name: /^Pasar a obra/ }).first().tap(); await p.waitForTimeout(1500)
+  const largas = async () => ((await quotes(h)).find((q) => q.id === id).job.pieces ?? []).filter((x) => Math.max(x.l, x.a) > 2440).map((x) => `${x.n} ${x.l}`)
+  rec('37 de antes salía con piezas que no caben', (await largas()).some((x) => /^Puerta/.test(x)), (await largas()).join(', '))
+  await p.goto(`${BASE}/disenar?q=${id}&pieza=main`); await p.locator('.d3-escena canvas').waitFor(); await p.waitForTimeout(2000)
+  const av = p.getByRole('status', { name: 'Puertas que no caben en la hoja' }); rec('37 avisa que las puertas no caben', /258\.5 cm y la hoja 244/.test(await av.innerText()), await av.innerText()); await av.scrollIntoViewIfNeeded(); await h.shot('37-avisa')
+  await av.getByRole('button', { name: 'Ponerle fijo arriba' }).tap(); await p.waitForTimeout(1200); rec('37 con un toque ya no avisa', (await av.count()) === 0); const sel = p.locator('.d3-medidas').getByLabel('Arriba de las puertas'); rec('37 queda en «Con fijo»', (await sel.inputValue()) === 'fijo')
+  await p.evaluate(() => document.querySelector('.d3-escena').scrollIntoView()); await p.waitForTimeout(600); await h.shot('37-fijo'); await sel.scrollIntoViewIfNeeded(); await h.shot('37-campo')
+  await sel.selectOption('sin'); await p.waitForTimeout(500); rec('37 sin fijo dice por qué no', /la hoja mide 244 cm/.test(await p.locator('.d3-medidas').innerText())); await h.shot('37-sin')
+  await sel.selectOption('aparte'); await p.waitForTimeout(900); rec('37 maletero aparte', (await sel.inputValue()) === 'aparte'); await sel.selectOption('fijo'); await p.waitForTimeout(900)
+  await p.locator('.d3-barra').getByRole('button', { name: 'Guardar' }).tap(); const r = p.locator('.d3-revisar'); await r.waitFor(); await h.shot('37-revisar'); const ck = r.locator('input[type=checkbox]'); if (await ck.count()) await ck.first().check(); await r.getByRole('button', { name: 'Guardar el cambio' }).tap(); await p.waitForTimeout(2000)
+  await h.go('/modo-taller', 1500); const pz = (await quotes(h)).find((q) => q.id === id); rec('37 la obra ya lleva fijo y todo cabe', (await largas()).length === 0 && pz.job.pieces.some((x) => x.n === 'Fijo de arriba'), (await largas()).join(', ')); await h.shot('37-taller')
+}, TACTIL)
+await run('38-fijo-medidas', async (h) => {
+  const { p } = h; await h.go('/cotizador'); await elige(h, 'closet'); await p.waitForTimeout(700); const alto = p.getByRole('textbox', { name: /^Alto/ }).first()
+  await alto.fill('260'); await alto.blur(); await p.waitForTimeout(900); const sel = p.getByLabel('Arriba de las puertas'); rec('38 pregunta qué va arriba', (await sel.inputValue()) === 'fijo'); await sel.scrollIntoViewIfNeeded(); await h.shot('38-fijo')
+  await sel.selectOption('aparte'); await p.waitForTimeout(800); rec('38 maletero aparte', (await sel.inputValue()) === 'aparte'); await sel.selectOption('fijo'); await p.waitForTimeout(500)
+  await alto.fill('245'); await alto.blur(); await p.waitForTimeout(900); await sel.selectOption('sin'); await p.waitForTimeout(800); rec('38 a 2.45 sí sale sin fijo', (await sel.inputValue()) === 'sin' && !/no caben? en la hoja/i.test(await p.locator('main').innerText())); await h.shot('38-sin')
+}, TACTIL)
 await run('26-cocina', async (h) => {
   const { p } = h, a = await armar(h), { e, d } = a, ve = async () => cols(await e.diseno())
   await a.cero(120, 90, 60)

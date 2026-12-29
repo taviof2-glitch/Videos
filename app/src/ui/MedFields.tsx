@@ -6,14 +6,14 @@ import { campoAlSalir, campoCon, campoEscrito, cmTexto, type CampoMedida } from 
 import { readNumber } from '../data/number'
 
 /** Lo que se captura de un mueble por medidas (como texto, tal cual se escribe). */
-export type MedForm = Record<'largo' | 'alto' | 'fondo' | 'puertas' | 'cajones' | 'entrepanos' | 'divisiones' | 'torres' | 'modCajones' | 'tubos', string> & { reparto: Reparto; /** Cocina: cuántos módulos en total (vacío = solos). */ nMod?: string; puertaTipo: PuertaTipo; maletero: boolean; /** Clóset: el maletero con sus propias puertas, si da más trabajo y cómo se cobra. */ aparte?: true; dificil?: true; cobro?: 'metro' | 'material'; costados: string; /** Cocina: ancho a mano de cada módulo (cm); vacío = se reparte solo. */ fijos?: (number | null)[] }
+export type MedForm = Record<'largo' | 'alto' | 'fondo' | 'puertas' | 'cajones' | 'entrepanos' | 'divisiones' | 'torres' | 'modCajones' | 'tubos', string> & { reparto: Reparto; /** Cocina: cuántos módulos en total (vacío = solos). */ nMod?: string; puertaTipo: PuertaTipo; maletero: boolean; /** Clóset: el maletero con sus propias puertas, si da más trabajo y cómo se cobra. */ aparte?: true; /** Clóset de más de 2.44: sin fijo arriba. */ sinFijo?: true; dificil?: true; cobro?: 'metro' | 'material'; costados: string; /** Cocina: ancho a mano de cada módulo (cm); vacío = se reparte solo. */ fijos?: (number | null)[] }
 
 const num = (s: string) => Math.max(0, parseFloat(s) || 0)
 const int = (s: string) => Math.round(num(s))
 
 export const medForm = (s: CutSpec): MedForm => ({
   largo: String(s.largo), alto: String(s.alto), fondo: String(s.fondo), puertas: String(s.puertas), cajones: String(isKitchen(s.kind) && !(s.cajones > 0) ? 3 : s.cajones), entrepanos: String(s.entrepanos),
-  divisiones: String(s.divisiones), torres: String(towers(s)), modCajones: isKitchen(s.kind) ? (s.cajones > 0 ? String(s.modCajones ?? 1) : '0') : '1', tubos: String(s.tubos ?? 0), reparto: s.reparto ?? 'auto', nMod: s.nMod ? String(s.nMod) : '', ...(s.fijos?.length && { fijos: s.fijos }), puertaTipo: s.puertaTipo ?? 'abatible', maletero: hasMaletero(s), costados: String(outerSides(s)), ...(s.aparte && { aparte: true }), ...(s.dificil && { dificil: true }), ...(s.cobro && { cobro: s.cobro }),
+  divisiones: String(s.divisiones), torres: String(towers(s)), modCajones: isKitchen(s.kind) ? (s.cajones > 0 ? String(s.modCajones ?? 1) : '0') : '1', tubos: String(s.tubos ?? 0), reparto: s.reparto ?? 'auto', nMod: s.nMod ? String(s.nMod) : '', ...(s.fijos?.length && { fijos: s.fijos }), puertaTipo: s.puertaTipo ?? 'abatible', maletero: hasMaletero(s), costados: String(outerSides(s)), ...(s.aparte && { aparte: true }), ...(s.sinFijo && { sinFijo: true }), ...(s.dificil && { dificil: true }), ...(s.cobro && { cobro: s.cobro }),
 })
 export const defaultMedForm = (kind: FurnitureKind) => medForm(DEFAULT_SPECS[kind])
 
@@ -29,7 +29,7 @@ export function medSpec(kind: FurnitureKind, f: MedForm, grosor = 15): CutSpec {
     // En el closet se cuentan torres: una división menos.
     divisiones: desk ? 0 : closet ? Math.max(0, int(f.torres) - 1) : int(f.divisiones),
     ...(isKitchen(kind) && { reparto: f.reparto, modCajones: int(f.modCajones), ...(f.fijos?.some((x) => (x ?? 0) > 0) && { fijos: f.fijos }), ...(int(f.nMod ?? '') > 0 && { nMod: int(f.nMod ?? '') }) }),
-    ...(closet && { puertaTipo: f.puertaTipo, tubos: int(f.tubos), maletero: f.maletero, costados: Math.min(2, int(f.costados)), ...(f.maletero && f.aparte && { aparte: true }), ...(f.dificil && { dificil: true }), ...(f.cobro && { cobro: f.cobro }) }),
+    ...(closet && { puertaTipo: f.puertaTipo, tubos: int(f.tubos), maletero: f.maletero, costados: Math.min(2, int(f.costados)), ...(f.maletero && f.aparte && { aparte: true }), ...(f.sinFijo && num(f.alto) > 244 && { sinFijo: true }), ...(f.dificil && { dificil: true }), ...(f.cobro && { cobro: f.cobro }) }),
   }
 }
 
@@ -107,13 +107,16 @@ export const NORMAL: Record<'largo' | 'alto' | 'fondo' | 'tablaLargo' | 'tablaAn
 const RANGO: Record<'largo' | 'alto' | 'fondo', [number, number]> = { largo: [300, 6500], alto: [400, 3000], fondo: [150, 1200] }
 
 /** Los campos de medidas de un mueble, con lo propio de cada tipo: módulos en cocina, torres, puertas y tubos en closet. `avisos`: lo que va pegado al alto o al ancho. */
-export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 4 }: { /** Con qué reglas se arma: lo guardado de antes sigue con las suyas. */ tv?: number; /** Cuántos iguales: va en la misma rejilla de los conteos. */ cuantos?: ReactNode; kind: FurnitureKind; form: MedForm; onChange: (f: MedForm) => void; avisos?: Partial<Record<'largo' | 'alto' | 'fondo', ReactNode>> }) {
+export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 4, onHoy }: { /** Pasa lo guardado de antes a las reglas de hoy (para que lleve fijo). */ onHoy?: () => void; /** Con qué reglas se arma: lo guardado de antes sigue con las suyas. */ tv?: number; /** Cuántos iguales: va en la misma rejilla de los conteos. */ cuantos?: ReactNode; kind: FurnitureKind; form: MedForm; onChange: (f: MedForm) => void; avisos?: Partial<Record<'largo' | 'alto' | 'fondo', ReactNode>> }) {
   const spec = medSpec(kind, form)
   const kitchen = isKitchen(kind)
   const closet = kind === 'closet'
   const desk = kind === 'escritorio'
   const mods = modulesSummary(spec)
-  const fijo = closet && tv >= 4 && spec.alto > 244 ? cutList({ ...spec, tv: tv >= 5 ? 5 : 4 }).find((p) => p.name === FIJO) : undefined
+  const alta = closet && spec.alto > 244 && spec.puertas > 0, fijoCon = (x: Partial<CutSpec>) => cutList({ ...spec, tv: 5, ...x }).find((p) => p.name === FIJO)
+  const fijo = alta && tv >= 4 ? fijoCon({ tv: tv >= 5 ? 5 : 4 }) : undefined, sinCabe = alta && !fijoCon({ aparte: undefined, sinFijo: true })
+  const arriba = form.maletero && form.aparte && tv >= 4 ? 'aparte' : fijo ? 'fijo' : 'sin'
+  const ponArriba = (v: string) => { onChange({ ...form, aparte: v === 'aparte' || undefined, ...(v === 'aparte' && { maletero: true }), sinFijo: v === 'sin' || undefined }); if (tv < 5) onHoy?.() }
   const widths = kitchen ? modules(spec) : []
   const widthSum = Math.round(widths.reduce((x, y) => x + y, 0) * 10) / 10
   const setFijo = (i: number, v: number | null) => {
@@ -133,7 +136,7 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 
     return k ? { ...f, puertas: String(k) } : f
   }
   const mide = (k: 'largo' | 'alto' | 'fondo', label: string) => <CampoCm label={label} mm={num(form[k]) * 10} rango={RANGO[k]} normal={DEFAULT_SPECS[kind][k] * 10} aviso={pasaDe(num(form[k]) * 10, RANGO[k])} onChange={(mm) => onChange(conPuertas({ ...form, [k]: mm ? String(mm / 10) : '' }))} />
-  const field = (k: keyof Omit<MedForm, 'reparto' | 'puertaTipo' | 'maletero' | 'aparte' | 'dificil' | 'cobro' | 'costados' | 'fijos' | 'nMod' | 'largo' | 'alto' | 'fondo'>, label: string) => <Contador label={label} n={int(form[k])} max={30} onChange={(n) => onChange({ ...form, [k]: String(n) })} />
+  const field = (k: keyof Omit<MedForm, 'reparto' | 'puertaTipo' | 'maletero' | 'aparte' | 'sinFijo' | 'dificil' | 'cobro' | 'costados' | 'fijos' | 'nMod' | 'largo' | 'alto' | 'fondo'>, label: string) => <Contador label={label} n={int(form[k])} max={30} onChange={(n) => onChange({ ...form, [k]: String(n) })} />
   return (
     <>
       <div className="three cm-tres">
@@ -142,7 +145,15 @@ export default function MedFields({ kind, form, onChange, avisos, cuantos, tv = 
         {closet ? <div className="dato-fijo"><span>Fondo</span><span>Siempre 60 cm</span></div> : mide('fondo', 'Fondo')}
       </div>
       {avisos?.largo}{avisos?.alto}{avisos?.fondo}
-      {fijo && <AvisoFijo nota={notaFijo(fijo.ancho * 10)} onAparte={() => onChange({ ...form, maletero: true, aparte: true })} />}
+      {alta && (tv >= 4 || onHoy) && (
+        <label>Arriba de las puertas<select value={arriba} onChange={(e) => ponArriba(e.target.value)}>
+          <option value="fijo">Con fijo (moldura)</option>
+          <option value="aparte">Maletero aparte, con puertas</option>
+          {(sinCabe || arriba === 'sin') && <option value="sin">Sin fijo, puertas completas</option>}
+        </select></label>
+      )}
+      {fijo && <AvisoFijo nota={notaFijo(fijo.ancho * 10)} />}
+      {alta && !fijo && arriba === 'sin' && !sinCabe && <p className="notice warn" role="status">Así las puertas no caben en la hoja de 244 cm: ponle fijo o maletero aparte.{tv < 5 && ' Se arma con las reglas de hoy; revisa el precio antes de guardar.'}</p>}
 
       {kitchen && (
         <details className="mini-fold">
