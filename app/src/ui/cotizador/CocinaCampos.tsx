@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { baseTitle } from '../../data/bases'
 import { DESIGN_KEY } from '../../data/design'
-import { anchoNormal, ORILLA, DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modulesOf, STD, walls, type KitchenState, type KKind, type KModule, type Pared, type Spot } from '../../data/kitchen'
+import { anchoNormal, cabeBanco, ORILLA, ponBanco, ponBancoModulo, vaEnBanco, DEFAULT_KITCHEN, KIND_NAME, kitchenWarnings, modulesOf, STD, walls, type KitchenState, type KKind, type KModule, type Pared, type Spot } from '../../data/kitchen'
 import { cmTexto } from '../../data/medida'
 import { releaseModule, setModuleWidth } from '../../data/kitchen3d'
-import { CampoCm, pasaDe } from '../MedFields'
+import { CampoCm, ConBanco, pasaDe } from '../MedFields'
 import { CON_MODULOS } from '../quoterDraft'
 import { Ir3D } from './BotonEn3D'
 import type { Cot } from './useCotizador'
@@ -64,6 +64,7 @@ function KitchenForm({ k, onChange }: { k: KitchenState; onChange: (k: KitchenSt
       <label className="check"><input type="checkbox" checked={k.alacenas} onChange={(e) => set({ alacenas: e.target.checked })} /><span>Lleva alacenas</span></label>
       <label className="check"><input type="checkbox" checked={k.torre} onChange={(e) => set({ torre: e.target.checked })} /><span>Lleva torre / despensa de 60</span></label>
       <label className="check"><input type="checkbox" checked={!!k.sobreRefri} onChange={(e) => set({ sobreRefri: e.target.checked })} /><span>Lleva mueble arriba del refri (40 cm de alto)</span></label>
+      <ConBanco si={!!k.banco} onChange={(si) => onChange(ponBanco(k, si))} />
       {warn.length > 0 && <ul className="warn-list">{warn.map((w) => <li key={w} className="warn">{w}</li>)}</ul>}
       <details className="mini-fold" onToggle={(e) => setAbiertos(e.currentTarget.open)}>
       <summary>{mods.filter((m) => m.kind !== 'refri' && m.kind !== 'ajuste').length} módulos <small className="muted">Editar</small></summary>
@@ -83,6 +84,12 @@ function KitchenForm({ k, onChange }: { k: KitchenState; onChange: (k: KitchenSt
       </ul>
       <datalist id="kitchen-std">{STD.map((w) => <option key={w} value={cmTexto(w)} />)}</datalist>
       <small className="muted">Escribe el ancho en cm del módulo que quieras: queda fijo y los demás de esa pared se reparten en partes iguales. Toca «fija» para soltarlo.</small>
+      {(k.banco || mods.some((m) => vaEnBanco(k, m))) && (
+        <div className="chips wrap" role="group" aria-label="Cuáles van solo con marco">
+          <small className="muted">Solo con marco</small>
+          {mods.map((m, i) => cabeBanco(m) && <button key={m.id} type="button" className={`chip ${vaEnBanco(k, m) ? 'on' : ''}`} aria-pressed={vaEnBanco(k, m)} onClick={() => onChange(ponBancoModulo(k, m.id, !vaEnBanco(k, m)))}>{i + 1}. {KIND_NAME[m.kind]} {cmTexto(m.ancho)}</button>)}
+        </div>
+      )}
       <div className="quick">
         <button type="button" className="btn ghost" onClick={() => editMods([...mods, { id: `n${Date.now()}`, pared: ws[0], kind: 'bajo', ancho: 600 }])}>Agregar módulo</button>
         {k.modules && <button type="button" className="btn ghost" onClick={() => onChange({ ...k, modules: undefined })}>Volver a repartir</button>}

@@ -2,7 +2,7 @@ import { esNotaFijo } from '../../data/altos'
 import { AvisoFijo } from '../ClosetPrecio'
 import { Star } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
-import { altosDe, calcBase, fieldCount, fieldMm, fieldShown, fieldWide, opcionesDe, CON_CAJ50, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
+import { altosDe, calcBase, fieldCount, fieldMm, fieldShown, fieldWide, opcionesDe, CON_BANCO, CON_CAJ50, enBanco, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
 import { DESIGN_KEY } from '../../data/design'
 import { removeFavorite } from '../../data/favorites'
 import { formDeBase } from '../../data/ficha'
@@ -11,7 +11,7 @@ import { listTemplates, removeTemplate, saveTemplate } from '../../data/quoteTem
 import { useCan } from '../actor'
 import AltoPatas, { PreguntaPatas } from '../AltoPatas'
 import FurniturePicker from '../FurniturePicker'
-import { CampoCm, Contador } from '../MedFields'
+import { CampoCm, ConBanco, Contador } from '../MedFields'
 import { altosLigados, conSugerida } from '../patas'
 import { CON_MODULOS, formDeParte } from '../quoterDraft'
 import ServicioCampos from '../ServicesPanel'
@@ -163,7 +163,7 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
   const [, setVisto] = useState(0)
   const revisadas = (() => { try { return localStorage.getItem(clave) === '1' } catch { return true } })()
   const ligados = altosLigados(st), pon = (x: BaseState) => { c.visto('alto'); c.ponerMueble(x) }
-  const campos = t.fields.filter((fd) => fieldShown(fd, st.values, c.form.tv ?? 0)), mide = campos.filter((fd) => fieldMm(fd) && !deVez(fd) && !(ligados && fd.k === 'alto')), resto = campos.filter((fd) => !fieldMm(fd))
+  const banco = enBanco(st), campos = t.fields.filter((fd) => fieldShown(fd, st.values, c.form.tv ?? 0) && !(banco && fd.k === 'repisas')).map((fd) => (banco && fd.k === 'alto' ? { ...fd, label: 'Alto del hueco' } : fd)), mide = campos.filter((fd) => fieldMm(fd) && !deVez(fd) && !(ligados && fd.k === 'alto')), resto = campos.filter((fd) => !fieldMm(fd))
   const val = (fd: Field) => st.values[fd.k] ?? fd.def
   const tres = mide.length === (ligados ? 2 : 3) && !mide.some((fd) => fd.label.length > 12)
   const avisos = br?.built.notes.filter((n) => n.startsWith(STD_NOTE) && !(c.grande && n.includes('no cabe en una hoja'))) ?? []
@@ -194,6 +194,7 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
       {CON_CAJ50.includes(st.key) && (c.form.tv ?? 0) >= 5 && st.values.cajones !== 0 && (
         <label className="check"><input type="checkbox" checked={!!st.opts.caj50} onChange={(e) => c.ponerMueble({ ...st, opts: { ...st.opts, caj50: e.target.checked } })} /><span>Cajonera de 50 cm de ancho</span></label>
       )}
+      {CON_BANCO.includes(st.key) && st.values.puertas !== 0 && <ConBanco si={!!st.opts.banco} onChange={(si) => c.ponerMueble({ ...st, opts: { ...st.opts, banco: si || undefined } })} />}
       <AvisoFijo nota={fijo} onAparte={aparte ? () => c.ponerMueble({ ...st, values: { ...st.values, maletero: 2 } }) : undefined} />
       {avisos.length > 0 && <div className="notice warn cot-avisos" role="note">{avisos.map((n) => <span key={n}>{n.slice(STD_NOTE.length)}</span>)}</div>}
     </>

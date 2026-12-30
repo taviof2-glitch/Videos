@@ -1333,7 +1333,7 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
    * Empotrado, cuánto baja la puerta desde la punta de arriba de esa tabla: queda a 5 mm del techo; si la división va abajo de una tabla fija,
    * la puerta la tapa y empieza 6 mm más arriba. Si no llega hasta ahí no se marca: se presenta la puerta.
    */
-  const empotrado = pieces.some((p) => /^Marco de lado/i.test(p.n))
+  const empotrado = pieces.some((p) => /^Marco de lado/i.test(p.n)) && !conMarcoDeBanco(pieces), banco = conMarcoDeBanco(pieces)
   // Con fijo, maletero aparte o tablas en dos partes, la puerta no empieza donde la tabla: se presenta en su lugar.
   const apiladas = pieces.some((p) => /^(Fijo de arriba|Puerta de maletero)/i.test(p.n))
   const conTapa = pieces.some((p) => /^(Cubierta|Tapa de arriba)/i.test(p.n)) && !pieces.some((p) => /techo|^Amarre de arriba/i.test(p.n)), zoclo = pieces.find((p) => /^Zoclo/i.test(p.n))?.a ?? 0
@@ -1358,12 +1358,14 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
     } else if (SIDE_RE.test(n) || /^Marco de lado/i.test(n) || /^Vertical|^Divisi[oó]n/i.test(n)) {
       const holes: Hole[] = []
       const notes = [linea !== LINE_37 ? `Puertas por dentro: bases de bisagra a ${linea} mm del canto del frente; las correderas empiezan 15 mm adentro, atrás de la cara del cajón.` : `Línea de herrajes a ${LINE_37} mm del canto del frente (bases de bisagra y correderas).`]
-      const h = doorHeights.find((d) => Math.abs(d - p.l) <= 160)
-      if (doorHeights.length && ((apiladas && p.l > 1250) || /\((abajo|arriba)\)$/.test(n))) notes.push('Bases de bisagra: presenta cada puerta en su lugar y marca donde caen sus cazoletas.')
+      // En el marco de un banco de material la puerta va 3 mm abajo de la tabla de arriba y 1 cm arriba del piso.
+      const marco = banco && /^Marco de lado/i.test(n), h = doorHeights.find((d) => (marco ? p.l - d === 28 : Math.abs(d - p.l) <= 160))
+      if (marco && !h) notes.push('Bases de bisagra: presenta la puerta en su lugar y marca donde caen sus cazoletas.')
+      else if (doorHeights.length && ((apiladas && p.l > 1250) || /\((abajo|arriba)\)$/.test(n))) notes.push('Bases de bisagra: presenta cada puerta en su lugar y marca donde caen sus cazoletas.')
       else if (h && empotrado && Math.abs(p.l - h) > 20) notes.push('Bases de bisagra: presenta la puerta en su lugar y marca donde caen sus cazoletas.')
       else if (h) {
         // Con cubierta encima, la puerta y la tabla terminan juntas arriba; con zoclo, lo que sobra de la tabla queda todo abajo.
-        const off = p.l - h === 2 * LUZ_FRENTE ? LUZ_FRENTE : !empotrado ? (conTapa && Math.abs(p.l - h) <= 20) || (zoclo > 0 && SIDE_RE.test(n) && Math.abs(p.l - h - zoclo) <= 12) ? 2 : Math.round((p.l - h) / 2) : /^Marco|con saque/i.test(n) ? 5 : -6
+        const off = marco ? 18 : p.l - h === 2 * LUZ_FRENTE ? LUZ_FRENTE : !empotrado ? (conTapa && Math.abs(p.l - h) <= 20) || (zoclo > 0 && SIDE_RE.test(n) && Math.abs(p.l - h - zoclo) <= 12) ? 2 : Math.round((p.l - h) / 2) : /^Marco|con saque/i.test(n) ? 5 : -6
         for (const y of hingePositions(h)) holes.push({ x: y + off, y: linea, d: 5, label: `${y + off}` })
         notes.push(`Bases de bisagra a la misma altura que las cazoletas de la puerta (${holes.map((x) => x.label).join(', ')} mm desde arriba).`)
       }
@@ -1384,6 +1386,9 @@ export function drillPlans(todas: BPiece[], sinJaladera = false, jalas?: JalaPue
   return [...merged.values()]
 }
 
+/** Cocina en banco de material: lleva marcos bajitos, no los de un clóset. */
+const conMarcoDeBanco = (ps: BPiece[]): boolean => ps.some((p) => /^Marco de lado/i.test(p.n) && Math.max(p.l, p.a) <= 1200)
+
 // ── Hoja de armado ──────────────────────────────────────────────────────────────────────────────────────────────────
 export type AssemblyStep = { title: string; text: string; pieces: string[]; hardware: string[] }
 
@@ -1398,16 +1403,17 @@ export function assemblySteps(d: ShopData): AssemblyStep[] {
   const steps: AssemblyStep[] = []
   const add = (title: string, text: string, pieces: string[] = [], hardware: string[] = [], always = false) => { if (always || pieces.length || hardware.length) steps.push({ title, text, pieces, hardware }) }
   const pares = Object.entries(d.hw.corr)
-  const emp = d.pieces.some((p) => /^Marco de lado/i.test(p.n))
-  const box = [...group(/^Marco de (lado|arriba)/i), ...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero|Trasera|Fald[oó]n)/i)]
+  const emp = d.pieces.some((p) => /^Marco de lado/i.test(p.n)), banco = conMarcoDeBanco(d.pieces), marcos = group(/^Marco de (lado|arriba)/i)
+  const box = [...(banco ? [] : marcos), ...group(SIDE_RE), ...group(BOTTOM_RE), ...group(/^(Techo|Amarre|Travesa[ñn]o|Cubierta|Tablero|Trasera|Fald[oó]n)/i)]
   const zoclo = group(/^(Zoclo|Pata)/i), otros = d.apoyo?.otros ?? [], niveladoras = d.apoyo ? d.apoyo.niveladoras : d.hw.pata
   const apoyos = otros.map((a) => `${a.n} ${apoyoNombre(a).toLowerCase()}`)
   // Las palomitas van por número de paso: un mueble de antes (sin el alto de sus patas) no gana un paso, su apoyo va con la caja.
   const suyo = zoclo.length > 0 || d.hw.pata > 0 || otros.some((a) => a.alto)
   add('Revisa y separa', 'Junta las piezas por etiqueta y revisa que no falte ninguna. Marca cuál es el frente de cada lateral.', [], [], true)
   add('Perfora antes de armar', 'Haz cazoletas, bases de bisagra, línea de correderas y barrenos de repisas con las piezas todavía sueltas (ve el plano de perforaciones).', [], d.hw.bis ? [`${d.hw.bis} bisagras`] : [], d.hw.bis > 0 || pares.length > 0)
-  if (emp) add('Pon el marco', 'Fija las tablas del marco al muro y al techo con taquete y tornillo, de canto y al ras del frente. Revísalas a plomo y a nivel: si el muro está chueco, calza atrás de la tabla. Los costados contra el muro van atrás del marco, al ras de él.', box, ['Taquetes y tornillos para muro', ...(suyo ? [] : apoyos)])
-  else add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.' + (d.pieces.some((p) => /\(arriba\)$/.test(p.n)) ? ' Antes, junta cada tabla de abajo con la de arriba y ponles un refuerzo por atrás.' : ''), box, ['Tornillos 4 × 50', ...(suyo ? [] : apoyos)])
+  if (banco) add('Pon los marcos', 'En cada hueco del banco de material fija las tablas del marco con taquete y tornillo, de canto y al ras del frente. Revísalas a plomo y a nivel: si el material está chueco, calza atrás de la tabla.', marcos, ['Taquetes y tornillos para muro'])
+  if (emp && !banco) add('Pon el marco', 'Fija las tablas del marco al muro y al techo con taquete y tornillo, de canto y al ras del frente. Revísalas a plomo y a nivel: si el muro está chueco, calza atrás de la tabla. Los costados contra el muro van atrás del marco, al ras de él.', box, ['Taquetes y tornillos para muro', ...(suyo ? [] : apoyos)])
+  else if (!banco || box.length) add('Arma la caja', 'Une laterales con base y techo o amarres. Tornillo de 4 × 50 con barreno guía; revisa escuadra en cada esquina.' + (d.pieces.some((p) => /\(arriba\)$/.test(p.n)) ? ' Antes, junta cada tabla de abajo con la de arriba y ponles un refuerzo por atrás.' : ''), box, ['Tornillos 4 × 50', ...(suyo ? [] : apoyos)])
   add('Zoclo y apoyos', suyo && otros.length ? `Fija ${zoclo.length ? 'el zoclo y ' : ''}${otros.map((a) => (a.tipo === 'ruedas' ? 'las ruedas' : `las ${apoyoNombre(a).toLowerCase()}`)).join(' y ')} con el mueble acostado, bien firmes. Páralo entre dos: no lo arrastres sobre ${otros.some((a) => a.tipo !== 'ruedas') ? 'las patas' : 'las ruedas'}.` : 'Fija el zoclo o las patas con el mueble acostado.', zoclo, suyo ? [...(niveladoras ? [`${niveladoras} patas niveladoras`] : []), ...apoyos] : [])
   add('Divisiones y repisas fijas', 'Mide desde abajo en los dos lados para que queden a nivel.', group(/^(Divisi[oó]n|Vertical|Repisa|Entrepa[ñn]o|Maletero)/i), d.hw.sop ? [`${d.hw.sop} soportes`] : [])
   add('Fondo', 'Antes de clavar, mide las dos diagonales: si miden igual, el mueble está a escuadra. Clavo o grapa cada 12 cm.', group(/^(Fondo(?! de caj)|Respaldo|Panel trasero)/i), ['Clavos o grapas'])

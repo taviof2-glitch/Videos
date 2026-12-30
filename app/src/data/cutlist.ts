@@ -47,6 +47,8 @@ export type CutSpec = {
   nMod?: number
   /** Cocina: cuántos módulos son de cajones (los demás son de puertas). Si hay cajones y no se indica, uno. */
   modCajones?: number
+  /** Bajos de cocina: ya hay banco de material; los módulos con puertas llevan solo su marco y sus puertas. */
+  banco?: true
   /** Closet: puertas abatibles (con bisagras) o corredizas (con riel). */
   puertaTipo?: PuertaTipo
   /** Closet: cuántos tubos para colgar. */
@@ -105,12 +107,16 @@ const AMARRE = 10
 const CAJA_CAJON = 12
 const FRENTE_CAJON = 18
 const CAJONERA = 40
+/** El marco de los que van en banco de material, igual que el del clóset empotrado (cm). */
+const MARCO = 7
 /** Lo que se enciman dos puertas corredizas y lo que se les quita de alto por el riel. */
 const TRASLAPE = 3
 const RIEL = 4
 /** Cuántos módulos de cocina llevan cajones. */
 export const drawerModules = (s: Pick<CutSpec, 'kind' | 'largo' | 'reparto' | 'cajones' | 'modCajones' | 'fijos' | 'nMod'>) =>
   isKitchen(s.kind) && int(s.cajones) > 0 ? Math.min(modules(s).length, int(s.modCajones ?? 1)) : 0
+/** Bajos por medidas en banco de material (solo cuenta si llevan puertas). */
+export const enBancoMed = (s: Pick<CutSpec, 'kind' | 'banco' | 'puertas'>) => s.kind === 'bajo' && !!s.banco && int(s.puertas) > 0
 /** Las torres que se pidieron para un closet (se guardan como divisiones + 1). */
 export const towers = (s: Pick<CutSpec, 'divisiones'>) => int(s.divisiones) + 1
 /** Ancho y fondo de cada torre de closet: siempre 60 cm, para dejar espacio libre a los lados. */
@@ -373,7 +379,7 @@ export function cutList(s: CutSpec): Piece[] {
   const kitchen = isKitchen(s.kind)
   const cuerpo = bajo ? H - ZOCLO : H
   // Cada largo de módulo distinto se despieza una vez y se multiplica por cuántos hay de ese largo.
-  const widths = modules(s)
+  const widths = modules(s), marco = enBancoMed(s)
   // Los cajones van en los primeros módulos (los más largos).
   const conCajones = drawerModules(s)
   for (const w of [...new Set(widths)]) {
@@ -382,20 +388,26 @@ export function cutList(s: CutSpec): Piece[] {
     const nCaj = kitchen ? widths.slice(0, conCajones).filter((x) => x === w).length : 0
     const interior = w - 2 * t
     const hueco = (interior - divisiones * t) / (divisiones + 1)
-    add(PIEZA.lateral, 2 * veces, cuerpo, F)
-    add(PIEZA.base, veces, interior, F)
+    // Los de puertas en banco de material no llevan caja; los de cajones, completa.
+    const cajas = marco ? nCaj : veces
+    if (marco) {
+      add('Marco de lado', 2 * (veces - nCaj), cuerpo, MARCO)
+      add('Marco de arriba', veces - nCaj, interior, MARCO)
+    }
+    add(PIEZA.lateral, 2 * cajas, cuerpo, F)
+    add(PIEZA.base, cajas, interior, F)
     if (bajo) {
-      add('Amarre superior', 2 * veces, interior, AMARRE)
-      add('Zoclo', veces, w, ZOCLO)
-    } else add(PIEZA.techo, veces, interior, F)
-    add('División vertical', divisiones * veces, cuerpo - (bajo ? t : 2 * t), F - 2)
-    add('Fondo trasero', veces, cuerpo - 0.4, w - 0.4, 'fondo')
+      add('Amarre superior', 2 * cajas, interior, AMARRE)
+      add('Zoclo', cajas, w, ZOCLO)
+    } else add(PIEZA.techo, cajas, interior, F)
+    add('División vertical', divisiones * cajas, cuerpo - (bajo ? t : 2 * t), F - 2)
+    add('Fondo trasero', cajas, cuerpo - 0.4, w - 0.4, 'fondo')
 
     if (kitchen) {
       // Un módulo angosto lleva una sola puerta.
       const puertas = Math.min(int(s.puertas), widths.length > 1 && w <= 60 ? 1 : Infinity)
       // Módulos con puertas: sus puertas y entrepaños.
-      add(PIEZA.repisa, entrepanos * (veces - nCaj), hueco - 0.2, F - 2)
+      add(PIEZA.repisa, marco ? 0 : entrepanos * (veces - nCaj), hueco - 0.2, F - 2)
       if (puertas) add('Puerta', puertas * (veces - nCaj), cuerpo - LUZ, w / puertas - LUZ)
       // Módulos con cajones: solo cajones, con los frentes repartidos en todo el alto.
       if (nCaj) drawers(cajones * nCaj, interior, cuerpo / cajones, s.tv ? w - LUZ : undefined)

@@ -155,7 +155,7 @@ export function setATope(s: BaseState, si: boolean): BaseState {
 /** Va por metro como clóset sin contar si va empotrado. */
 const esCloset = (d?: Design) => CLOSET_POR_METRO.includes(d?.origen?.key ?? '')
 /** Se puede empotrar: los clósets y lo que él arma desde cero de buen alto. */
-export const cabeEmpotrar = (s: BaseState): boolean => { const d = s.design ?? DEFAULT_DESIGN; return !d.sinCaja && (!!d.empotrado || esCloset(d) || (!d.origen && altosDe(s).total >= 1500)) }
+export const cabeEmpotrar = (s: BaseState): boolean => { const d = s.design ?? DEFAULT_DESIGN; return !d.sinCaja && !d.empotrado?.banco && (!!d.empotrado || esCloset(d) || (!d.origen && altosDe(s).total >= 1500)) }
 /** Lo hace empotrado (solo su marco; las paredes son las de la casa) o le regresa su caja como estaba. Mide lo mismo por fuera. */
 export function setEmpotrado(s: BaseState, si: boolean): BaseState {
   const d = s.design ?? DEFAULT_DESIGN
@@ -558,7 +558,7 @@ export function camposCasco(s: BaseState, holgCajon?: Holgura): Campo[] {
   const aparte = maleteroAparte(d), W = s.values.ancho, arribaF = camposFijo(s, holgCajon)
   const maletero = [...arribaF, ...(hay || (s.values.alto >= 1500 && va(setMaletero(d, true))) ? [si('maletero', 'Lleva maletero', hay)] : []), ...(arribaF.length ? [] : aparte || (s.values.alto >= 1800 && tienePuertas(d.root) && va(setAparte(d, true, W))) ? [si('aparte', 'Maletero aparte, con sus propias puertas', aparte)] : [])]
   const emp: Campo[] = cabeEmpotrar(s) ? [si('empotrado', 'Clóset empotrado (usa tus paredes, solo lleva marco)', !!d.empotrado)] : []
-  if (d.empotrado) return [...emp, ...frentes, { k: 'marco', label: 'Ancho del marco (hacia adentro)', tipo: 'mm', valor: d.empotrado.marco, min: 30, max: Math.max(d.empotrado.marco, Math.min(200, s.values.fondo - 150)), fijo: true, auto: false }, ...maletero]
+  if (d.empotrado) return [...emp, ...frentes, { k: 'marco', label: 'Ancho del marco (hacia adentro)', tipo: 'mm', valor: d.empotrado.marco, min: 30, max: Math.max(d.empotrado.marco, Math.min(200, s.values.fondo - 150)), fijo: true, auto: false }, ...(d.empotrado.banco ? [] : maletero)]
   return [
     ...emp,
     ...(cabeATope(d) ? [tope(!!d.aTope)] : []), ...frentes,

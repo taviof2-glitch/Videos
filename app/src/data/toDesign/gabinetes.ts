@@ -1,7 +1,7 @@
 // Módulos sueltos de cocina, muebles de baño y de negocio (recepción, mostrador, exhibidor).
 // En los que se atienden por atrás (barras, mostradores, islas) el frente del 3D es el lado de las puertas y los cajones; el cliente queda atrás.
-import { GOLA_BAJOS, golaFits, patasDe, templateOf, type BaseState } from '../bases'
-import { DESIGN_KEY, leaf, split, type Cuerpo, type Design, type DNode, type PiezaLibre } from '../design'
+import { enBanco, GOLA_BAJOS, golaFits, patasDe, templateOf, type BaseState } from '../bases'
+import { DESIGN_KEY, enBancoDeMaterial, leaf, split, type Cuerpo, type Design, type DNode, type PiezaLibre } from '../design'
 import { CUBIERTA_ESP } from '../designEdit'
 import { espacio, int, juntos, paraCajones, paraFrente, type Arma, type Familia, type V } from './comun'
 
@@ -37,6 +37,8 @@ const bajoCocina = (v: V, s: BaseState, root: DNode, conFondo: boolean): Arma =>
     cuerpos: [cuerpo('caja', [0, 100, 0, W, H, D], { root, arriba: 'amarres', fondo: conFondo && f.fondo, armado: { ...f.armado!, niveladoras: 4 } })],
   })
 }
+/** Donde ya hay banco de material: el alto es el del hueco, sin zoclo ni patas. */
+const enSuBanco = (v: V, s: BaseState): Arma => { const c = comprada(s, 20); return { root: espacio(int(v.puertas), 0), zoclo: 0, mide: { ancho: v.ancho, alto: v.alto + c.alto, fondo: v.fondo }, resto: { ...enBancoDeMaterial(), ...(c.cubierta && { cubierta: c.cubierta }) } } }
 /** Alacena: dos soportes y su tira de atrás para colgarla. */
 const colgado = (v: V, s: BaseState): Arma => ({ root: espacio(int(v.puertas), int(v.repisas)), zoclo: 0, resto: { armado: { ...fondoDe(s).armado!, soportes: 2, traseras: 1 } } })
 
@@ -63,9 +65,9 @@ const vanityCaja = (zoclo: number): Familia[string] => (v, s) => {
 
 const ARMA: Familia = {
   // ── Cocina ──
-  coc_bajo: conGola((v, s) => bajoCocina(v, s, espacio(int(v.puertas), int(v.repisas)), true)),
+  coc_bajo: conGola((v, s) => enBanco(s) ? enSuBanco(v, s) : bajoCocina(v, s, espacio(int(v.puertas), int(v.repisas)), true)),
   coc_caj: conGola((v, s) => bajoCocina(v, s, leaf('cajones', Math.max(1, int(v.cajones))), true)),
-  coc_fregadero: conGola((v, s) => bajoCocina(v, s, espacio(int(v.puertas), 0), false)),
+  coc_fregadero: conGola((v, s) => enBanco(s) ? enSuBanco(v, s) : bajoCocina(v, s, espacio(int(v.puertas), 0), false)),
   alacena: conGola((v, s) => colgado(v, s)),
   sobre_refri: conGola((v, s) => colgado(v, s)),
   columna_horno: conGola((v, s) => {

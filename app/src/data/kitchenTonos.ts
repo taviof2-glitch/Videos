@@ -12,7 +12,7 @@ export type TonosModulo = Partial<Record<GrupoTono, Tono>> & { piezas?: (PiezaMo
 
 /** Con qué nombre sale cada pieza en el despiece del módulo. */
 const NOMBRE: Partial<Record<Parte, RegExp>> = {
-  puerta: /^(Puerta|Hoja)/i, cajon: /^Tapa de cajón/i, fijo: /^(Fijo|Panel de ajuste)/i, lateral: /^Lateral(?! de cajón)/i, base: /^Base/i, techo: /^(Techo|Base y techo)/i,
+  puerta: /^(Puerta|Hoja)/i, cajon: /^Tapa de cajón/i, fijo: /^(Fijo|Panel de ajuste)/i, lateral: /^(Lateral(?! de cajón)|Marco de lado)/i, base: /^Base/i, techo: /^(Techo|Base y techo|Marco de arriba)/i,
   amarre: /^Amarre(?! para colgar)/i, repisa: /^Repisa(?! fija)/i, repisa_fija: /^Repisa fija/i, division: /^(División|Vertical)/i, trasera: /^(Trasera|Amarre para colgar)/i, zoclo: /^Zoclo/i, fondo: /^Fondo(?! de cajón)/i,
 }
 /** Las piezas que se pueden pintar una por una, y cómo se llaman. */

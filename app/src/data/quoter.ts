@@ -8,7 +8,7 @@ import { DEFAULT_TARIMA, TARIMA_PRICES, tarima, tarimaName, tarimaSummary, type 
 import { ANUNCIO_PRICES, DEFAULT_ANUNCIO, anuncio, anuncioName, anuncioSummary, type AnuncioSpec } from './anuncio'
 import { PRECIO_NUEVO, sellarBase, sellarSpec, sinTv, sinTvSpec, usableSheet } from './carpentry'
 import { createContact, findContactByPhone, getContact, listContacts, updateContact } from './contacts'
-import { closetLayout, cutList, deskReturn, edgeMeters, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, deFabrica, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
+import { closetLayout, cutList, deskReturn, edgeMeters, enBancoMed, drawerModules, hasMaletero, outerSides, isKitchen, KIND_LABEL, modules, modulesSummary, projectPieces, type CutSpec, deFabrica, DEFAULT_SPECS, type FurnitureKind } from './cutlist'
 import { cualConviene, dosPrecios, type DosPrecios, alacenaPorMetro, bajoPorMetro, baseTitle, baseTitleMm, nombreBase, calcBase, calcBaseOnce, defaultOpts, defaultValues, MDF_SHEET, medidas, precioAlacena, precioRef, sheetOf, templateOf, type BaseState, type BPiece } from './bases'
 import { reglaDe, RIEL_DOBLE_J } from './corredizas'
 import { closetPorMl, precioCloset, type Closet, type Paredes } from './precioMetro'
@@ -562,8 +562,10 @@ export function medSummary(s: CutSpec): string {
   const each = mods ? ' por módulo' : ''
   if (s.puertas > 0) parts.push(plural(s.puertas, 'puerta', 'puertas') + each)
   if (s.cajones > 0) parts.push(plural(s.cajones, 'cajón', 'cajones') + (mods ? ` en ${plural(drawerModules(s), 'módulo', 'módulos')}` : ''))
-  if (s.entrepanos > 0) parts.push(plural(s.entrepanos, 'entrepaño', 'entrepaños') + each)
-  if (s.divisiones > 0) parts.push(plural(s.divisiones, 'división', 'divisiones') + each)
+  const marco = enBancoMed(s)
+  if (marco) parts.push(drawerModules(s) ? 'los de puertas solo con su marco' : 'solo marco y puertas')
+  if (s.entrepanos > 0 && !marco) parts.push(plural(s.entrepanos, 'entrepaño', 'entrepaños') + each)
+  if (s.divisiones > 0 && !marco) parts.push(plural(s.divisiones, 'división', 'divisiones') + each)
   return parts.join(', ')
 }
 
@@ -1104,7 +1106,7 @@ const KIND_TYPE: Record<string, string> = { bajo: 'cocina_inf', alacena: 'cocina
 export type ProjectExtra = { spec: CutSpec; name: string; summary: string; result: QuoterResult }
 
 /** Lo que decide el precio de un mueble del proyecto: sus medidas y las opciones del principal que también lleva. */
-const huellaDe = (s: CutSpec, f: Pick<QuoterForm, 'type' | 'suave' | 'pint' | 'cub' | 'mat' | 'sinFondo'>): string => stableKey([s.kind, s.largo, s.alto, s.fondo, s.puertas, drawerModules(s) || !isKitchen(s.kind) ? s.cajones : 0, s.entrepanos, s.divisiones, modules(s), drawerModules(s), s.puertaTipo ?? 'abatible', s.tubos ?? 0, hasMaletero(s), outerSides(s), ...(s.aparte || s.dificil || s.cobro ? [!!s.aparte, !!s.dificil, s.cobro ?? ''] : []), ...(s.sinFijo ? ['sinFijo'] : []), s.retorno ?? 0, f.type === 'cocina_inf', !!f.suave, !!f.pint, !!f.cub, f.mat ?? '', !!f.sinFondo])
+const huellaDe = (s: CutSpec, f: Pick<QuoterForm, 'type' | 'suave' | 'pint' | 'cub' | 'mat' | 'sinFondo'>): string => stableKey([s.kind, s.largo, s.alto, s.fondo, s.puertas, drawerModules(s) || !isKitchen(s.kind) ? s.cajones : 0, s.entrepanos, s.divisiones, modules(s), drawerModules(s), s.puertaTipo ?? 'abatible', s.tubos ?? 0, hasMaletero(s), outerSides(s), ...(s.aparte || s.dificil || s.cobro ? [!!s.aparte, !!s.dificil, s.cobro ?? ''] : []), ...(s.sinFijo ? ['sinFijo'] : []), ...(s.banco ? ['banco'] : []), s.retorno ?? 0, f.type === 'cocina_inf', !!f.suave, !!f.pint, !!f.cub, f.mat ?? '', !!f.sinFondo])
 /** El mueble del proyecto con lo que ya se cobró por él: se respeta mientras no se le cambie nada. */
 const conCobrado = (s: CutSpec, f: QuoterForm, cents: number): CutSpec => ({ ...s, cobrado: { cents, de: huellaDe(s, f) } })
 /** Al regresar del despiece los muebles vuelven sin su precio cobrado: se le devuelve al que sigue igual. */

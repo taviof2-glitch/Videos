@@ -1,8 +1,8 @@
 // Los muebles cotizados por medidas (cocina, TV, librero, baño, barra) armados como árbol de espacios, con las mismas reglas del despiece por
 // medidas (`cutList`): los mismos módulos, puertas, cajones y repisas. Aquí no se importa `bases`: de ahí se usa para cobrar los bajos por metro.
 import type { BaseState } from '../bases'
-import { DEFAULT_SPECS, drawerModules, modules, type CutSpec } from '../cutlist'
-import { conReglas, DESIGN_KEY, leaf, split, type Cubierta, type Cuerpo, type Design, type DNode, type PiezaLibre } from '../design'
+import { DEFAULT_SPECS, drawerModules, enBancoMed, modules, type CutSpec } from '../cutlist'
+import { conReglas, DESIGN_KEY, enBancoDeMaterial, leaf, split, type Cubierta, type Cuerpo, type Design, type DNode, type PiezaLibre } from '../design'
 import { armando, conPuertas, espacio, int, juntos, paraCajones, reparte, type Arma } from './comun'
 
 /** Alto del zoclo de los bajos y del frente de un cajón apilado (mm), como en el despiece por medidas. */
@@ -40,6 +40,11 @@ export function muebleMedido(s: CutSpec, e: number, o: { cubierta?: Cubierta; si
   const cuerpos: Cuerpo[] = [], libres: PiezaLibre[] = []
   ws.forEach((w, i) => {
     const x = ws.slice(0, i).reduce((a, b) => a + b, 0), va = i === ws.length - 1 ? W - x : w
+    // Donde ya hay banco de material, los de puertas van sin caja: su marco y sus puertas.
+    if (enBancoMed(s) && i >= conCajones) {
+      cuerpos.push({ id: `modulo${i + 1}`, n: ws.length > 1 ? `Módulo ${i + 1}` : 'Mueble', x, y, z: 0, w: va, h: H - y, d: D, ancla: { x: 'p', y: 'e', z: 'e' }, design: { v: 2, root: conPuertas(ws.length > 1 && w <= 600 ? 1 : k, leaf()), zoclo: 0, ...enBancoDeMaterial() } })
+      return
+    }
     cuerpos.push({ id: `modulo${i + 1}`, n: ws.length > 1 ? `Módulo ${i + 1}` : 'Mueble', x, y, z: 0, w: va, h: H - y, d: D, ancla: { x: 'p', y: 'e', z: 'e' }, design: { v: 2, root: root(i), zoclo: 0, fondo, armado: suArmado, ...(bajo && { arriba: 'amarres' as const }) } })
     if (bajo) libres.push({ id: `zoclo${i + 1}`, n: 'Zoclo', mat: 'tablero', eje: 'z', x, y: 0, z: D - 60 - e, w: va, h: ZOCLO, d: e, e: 'D---', ancla: { x: 'p', y: 'i', z: 'f' } })
   })

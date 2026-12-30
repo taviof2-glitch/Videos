@@ -50,7 +50,7 @@ export type Detalle = { boxes: Box[]; pierna?: Box[] }
 export function layoutKitchen(k: KitchenState, esp = 15, detalle?: (m: KModule) => Detalle | undefined): KitchenLayout {
   const mods = modulesOf(k)
   /** Lleva unas cajas a su lugar. Viéndola de frente, la fila de enfrente de una paralela corre al revés. */
-  const lleva = (f: Frame, pos: number, w: number, y: number, bs: Box[], grab: Box['grab']) => { for (const { x, y: by, z, w: bw, h, d, ...b } of bs) boxes.push({ ...boxAt(f, pos + (f.nz === -1 ? w - x - bw : x), bw, y + by, h, z, d, { ...b, face: face(f) }), grab }) }
+  const lleva = (f: Frame, pos: number, w: number, y: number, bs: Box[], grab: Box['grab']) => { for (const { x, y: by, z, w: bw, h, d, ...b } of bs) boxes.push({ ...boxAt(f, pos + (f.nz === -1 ? w - x - bw : x), bw, y + by, h, z, d, { ...b, ...(b.role !== 'pared' && { face: face(f) }) }), grab }) }
   // Lo nuevo lleva sus frentes por dentro: se ven al ras, entre las tablas de su caja.
   const ras = (k.tv ?? 0) >= 5, o = ras ? esp : 0, sale = ras ? 1 - esp : 0
   const fr = frames(k)

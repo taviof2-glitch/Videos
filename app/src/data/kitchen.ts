@@ -20,6 +20,8 @@ export type KitchenState = {
   torre: boolean
   /** Mueble (alacena corta) arriba del refri. */
   sobreRefri?: boolean
+  /** Ya hay banco de material: los de abajo con puertas llevan solo su marco y sus puertas; las cajoneras, completas. */
+  banco?: true
   /** La lista editada a mano; si falta, se reparte sola. */
   modules?: KModule[]
   /** Lo que va de otro color que la cocina, por grupo (ver kitchenTonos.ts). */
@@ -29,7 +31,7 @@ export type KitchenState = {
 }
 
 export type KKind = 'bajo' | 'cajonera' | 'fregadero' | 'estufa' | 'refri' | 'esquinero' | 'ajuste' | 'alacena' | 'torre'
-export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Sus propios colores. */ tonos?: TonosModulo; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number; /** Medida puesta a mano: al repartir no se mueve. */ fijo?: boolean; /** Alacena que va encima del refri (en el 3D se pone sobre él). */ sobre?: 'refri' }
+export type KModule = { id: string; pared: Pared; kind: KKind; ancho: number; /** Sus propios colores. */ tonos?: TonosModulo; /** Este sí (o este no) va en banco de material, distinto que la cocina. */ banco?: boolean; /** Puertas (0 = abierto); si falta, 2 desde 60 cm. */ puertas?: number; /** Cajones de la cajonera (3 si falta). */ cajones?: number; /** Alto de la alacena o de la torre (mm). */ alto?: number; /** Medida puesta a mano: al repartir no se mueve. */ fijo?: boolean; /** Alacena que va encima del refri (en el 3D se pone sobre él). */ sobre?: 'refri' }
 
 /** Puertas, cajones y alto que de verdad lleva un módulo (con lo normal cuando no se ha cambiado). */
 /** Desde la orilla (mm). Puede ir en 0, pero «1.20» son metros. */
@@ -209,9 +211,19 @@ function overFridge(m: KModule): KModule {
 
 export const modulesOf = (k: KitchenState) => k.modules ?? planKitchen(k)
 
+/** Se le puede poner solo marco: los de abajo que llevan puertas. */
+export const cabeBanco = (m: KModule) => ['bajo', 'fregadero', 'estufa', 'esquinero'].includes(m.kind) && modDoors(m) > 0
+/** Este módulo va en banco de material: sin caja, solo su marco y sus puertas. */
+export const vaEnBanco = (k: Pick<KitchenState, 'banco'>, m: KModule) => cabeBanco(m) && (m.banco ?? !!k.banco)
+const sinBanco = ({ banco: _b, ...m }: KModule): KModule => m
+/** Toda la cocina en banco de material o con sus cajas completas. */
+export function ponBanco(k: KitchenState, si: boolean): KitchenState { const { banco: _b, ...r } = k; return { ...r, ...(si && { banco: true as const }), ...(k.modules && { modules: k.modules.map(sinBanco) }) } }
+/** Un solo módulo distinto a la cocina. */
+export const ponBancoModulo = (k: KitchenState, id: string, si: boolean): KitchenState => ({ ...k, modules: modulesOf(k).map((m) => (m.id !== id ? m : si === !!k.banco ? sinBanco(m) : { ...sinBanco(m), banco: si })) })
+
 /** Cómo se arma cada módulo en Bases (con las opciones de la cocina). */
-export function moduleState(m: KModule, opts: BaseOpts): BaseState | undefined {
-  const o = { ...opts, iguales: 1, cubierta: false }
+export function moduleState(m: KModule, opts: BaseOpts, k: Pick<KitchenState, 'banco'> = {}): BaseState | undefined {
+  const { banco: _b, ...resto } = opts, o: BaseOpts = { ...resto, iguales: 1, cubierta: false, ...(vaEnBanco(k, m) && { banco: true as const }) }
   const base = { alto: 780, fondo: 550 }
   switch (m.kind) {
     case 'bajo': return { key: 'coc_bajo', values: { ...base, ancho: m.ancho, puertas: modDoors(m), repisas: modDoors(m) ? 1 : 3 }, opts: o }

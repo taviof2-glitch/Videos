@@ -1,16 +1,20 @@
 // El renglón que la app escribe sola en la descripción de una cocina o un diseño 3D: medidas, cubierta y qué lleva.
 import { altosDe, baseTitle, baseTitleMm, CUBIERTA_LABEL, type BaseState } from './bases'
 import { DEFAULT_DESIGN, DESIGN_KEY, designSummary } from './design'
+import { cabeBanco, modulesOf, vaEnBanco } from './kitchen'
 import { cmTexto } from './medida'
 import { stableKey } from './stableKey'
 
 /** Se arman con módulos (cocina completa) o con piezas libres (diseño 3D): su resumen sí va en la descripción. */
 export const CON_MODULOS = ['cocina', DESIGN_KEY]
 
+/** Cuáles van en el banco de material que ya tiene el cliente. */
+const bancos = (s: BaseState): string => { const k = s.kitchen, ms = k ? modulesOf(k).filter(cabeBanco) : [], n = ms.filter((m) => vaEnBanco(k!, m)).length; return !n ? '' : n === ms.length ? ', los de puertas en su banco de material (solo marco y puertas)' : `, ${n} de puertas en su banco de material (solo marco y puertas)` }
+
 /** `mm`: como se escribía antes, para reconocer lo ya guardado. */
 export function resumenMueble(s: BaseState, mm = false): string {
   const nombre = mm ? baseTitleMm(s) : baseTitle(s), m = (x: number) => (mm ? x : cmTexto(x))
-  if (s.key === 'cocina') return `${nombre}${s.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[s.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}`
+  if (s.key === 'cocina') return `${nombre}${s.opts.cubierta ? `, cubierta de ${CUBIERTA_LABEL[s.opts.cubiertaTipo ?? 'post'].toLowerCase()}` : ', sin cubierta'}${bancos(s)}`
   if (s.key === DESIGN_KEY) return `Diseño ${m(s.values.ancho)}×${m(altosDe(s).total)}×${m(s.values.fondo)} ${mm ? 'mm' : 'cm'}: ${designSummary(s.design ?? DEFAULT_DESIGN)}`
   return nombre
 }

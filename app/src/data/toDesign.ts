@@ -1,6 +1,6 @@
 // Pasa un mueble del catálogo (sus medidas y conteos) a uno que se edita pieza por pieza en el 3D: el mismo mueble, con sus espacios como
 // columnas y niveles. Las piezas salen de `layoutDesign`; aquí solo se arma el árbol y se dice qué cambia contra el despiece del catálogo.
-import { acomodoDe, buildBase, clampCounts, defaultValues, PATA_NORMAL, patasDe, templateOf, TEMPLATES, type BaseState, type BPiece, type Built, type Extra, type Taller } from './bases'
+import { acomodoDe, buildBase, clampCounts, defaultValues, enBanco, PATA_NORMAL, patasDe, templateOf, TEMPLATES, type BaseState, type BPiece, type Built, type Extra, type Taller } from './bases'
 import { AEREOS, conReglas, DESIGN_KEY, type Design } from './design'
 import { extrasDe } from './designEdit'
 import { cmTexto } from './medida'
@@ -118,6 +118,8 @@ export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { h
   if (p !== s) base = { ...base, design: { ...base.design!, origen: { ...base.design!.origen!, opts: s.opts } } }
   const L = acomodoDe(base, cfg)
   if (!L.ok) return { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }
+  // El marco para banco de material sale de aquí mismo: no hay otro despiece contra el cual compararlo.
+  if (enBanco(s)) return { base, perdidas: [] }
   const uno = (x: BaseState) => buildBase({ ...x, opts: { ...x.opts, iguales: 1 } }, cfg), antes = uno(porReglas(s.opts) ? { ...s, opts: { ...s.opts, tv: 4 } } : s)
   let ahora = uno(base)
   const faltan = extrasDe(antes.extras?.filter((x) => SE_PASA.includes(x.price) && !ahora.extras?.some((y) => y.name === x.name)), base.values.ancho, base.values.alto)

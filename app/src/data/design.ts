@@ -102,7 +102,7 @@ export type Design = {
    * Clóset empotrado: los lados, el fondo, el techo y el piso son los de la casa. Solo lleva un marco de canto al frente, pegado al muro
    * (`marco` = su ancho hacia adentro, mm). `antes` = lo que traía, para regresarlo si se quita. Se pone con `setEmpotrado`.
    */
-  empotrado?: { marco: number; antes: Pick<Design, 'zoclo' | 'fondo' | 'sinBase' | 'arriba' | 'armado' | 'cubierta'> & { /** Las patas o ruedas que traía. */ apoyo?: BaseOpts['apoyo']; patas?: number } }
+  empotrado?: { marco: number; /** No es un clóset: es un hueco del banco de material de una cocina. */ banco?: true; antes: Pick<Design, 'zoclo' | 'fondo' | 'sinBase' | 'arriba' | 'armado' | 'cubierta'> & { /** Las patas o ruedas que traía. */ apoyo?: BaseOpts['apoyo']; patas?: number } }
   /** Qué lleva arriba en lugar del techo: dos amarres de 10 cm (bajos de cocina y baño) o nada. */
   arriba?: 'amarres' | 'abierto'
   /** El del catálogo no lleva jaladeras: no se cuentan ni se cobran hasta que él escoja una. */
@@ -128,6 +128,8 @@ export const split = (dir: 'col' | 'row', parts: DNode[], sizes?: (number | null
 
 /** Lo normal del marco de un clóset empotrado: de canto y pegado al muro (mm). */
 export const MARCO = 70
+/** Un hueco del banco de material de una cocina: sin caja, solo su marco y lo que lleve al frente. */
+export const enBancoDeMaterial = (): Omit<Design, 'root' | 'zoclo'> => ({ fondo: false, sinBase: true, armado: { fondo: 'sobrepuesto' }, empotrado: { marco: MARCO, banco: true, antes: { zoclo: 0, fondo: false, arriba: 'amarres' } } })
 /** La cajonera de un clóset siempre es de 50 cm de ancho con sus tablas: 47 por dentro. */
 export const CAJONERA = 470
 /** Lo que miden de alto sus cajones: 30 cm cada uno; de 3 en adelante, 90 entre todos. */
@@ -517,7 +519,7 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
     for (const i of [0, 1]) boxes.push({ name: 'Marco de lado', role: 'casco', ref: { part: 'lateral', i }, x: i ? W - esp : 0, y: 0, z: PF, w: esp, h: Hc, d: M, ...(i && { grab: { id: 'W', axis: 'x' as const, sign: 1 as const } }) })
     boxes.push({ name: 'Marco de arriba', role: 'casco', ref: { part: 'techo' }, x: esp, y: Hc - esp, z: PF, w: iw, h: esp, d: M, grab: { id: 'H', axis: 'y', sign: 1 } })
     piece('Marco de lado', Hc, M, 'D---', 2); piece('Marco de arriba', iw, M, 'D---')
-    notes.push(`Va empotrado: usa tus paredes, piso y techo, y solo lleva su marco de ${cmT(M)}. Mide el hueco arriba, en medio y abajo, y pon la medida más chica.`)
+    notes.push(emp.banco ? `Va en su banco de material: no lleva caja, solo su marco de ${cmT(M)} y sus puertas. Mide el hueco arriba, en medio y abajo, y pon la medida más chica.` : `Va empotrado: usa tus paredes, piso y techo, y solo lleva su marco de ${cmT(M)}. Mide el hueco arriba, en medio y abajo, y pon la medida más chica.`)
     if (PF < 150) falta('z', `Con ${cmT(D)} de fondo y un marco de ${cmT(M)} no queda lugar adentro.`)
   }
   // A tope: arriba y abajo a todo lo ancho, y los costados entre las dos.

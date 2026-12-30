@@ -1182,6 +1182,28 @@ await run('41-gola', async (h) => {
   }
   rec('41 no se sale de lado', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 }, TACTIL)
+// Cocina donde ya hay banco de material: toda, con uno que no, el mueble suelto y los bajos por medidas.
+await run('42-banco', async (h) => {
+  const { p } = h, BANCO = () => p.getByLabel('Ya hay banco de material: solo marco y puertas').filter({ visible: true }).first(), lee = () => p.evaluate(() => JSON.parse(localStorage.getItem(Object.keys(localStorage).find((x) => x.startsWith('houselite-cocina3d-')))).state.kitchen), lienzo = p.locator('.split-stage canvas')
+  p.on('dialog', (x) => x.accept().catch(() => {}))
+  await h.go('/cocina-3d', 2500); await lienzo.waitFor(); await p.waitForTimeout(1200)
+  const total = async () => cents(await p.locator('.fixed-totals strong').first().innerText()), v0 = await total()
+  await BANCO().tap(); await p.waitForTimeout(900); const v1 = await total(); rec('42 toda la cocina en su banco', (await lee()).banco === true && v1 < v0, `${v0} → ${v1}`); await BANCO().scrollIntoViewIfNeeded(); await h.shot('42-opcion')
+  await lienzo.scrollIntoViewIfNeeded(); await p.waitForTimeout(500); await h.shot('42-cerrada'); await p.getByRole('button', { name: 'Abrir puertas y cajones' }).tap(); await p.waitForTimeout(1300); await lienzo.scrollIntoViewIfNeeded(); await h.shot('42-abierta'); await p.getByRole('button', { name: 'Cerrar puertas' }).tap()
+  await p.locator('.kitchen-row').first().getByRole('button', { name: /^(Puertas|Fregadero)/ }).first().tap(); await p.waitForTimeout(400); const g = p.getByRole('group', { name: 'Cómo se arma' }); rec('42 ese módulo dice que va solo con marco', (await g.getByRole('button', { name: 'Solo marco y puertas' }).getAttribute('aria-pressed')) === 'true')
+  await g.getByRole('button', { name: 'Caja completa' }).tap(); await p.waitForTimeout(600); await g.scrollIntoViewIfNeeded(); await h.shot('42-modulo'); const v2 = await total(); rec('42 uno solo con su caja', (await lee()).modules.filter((m) => m.banco === false).length === 1 && v2 > v1 && v2 < v0, `${v2}`)
+  await p.locator('.design-tools').getByRole('button', { name: 'Cajonera', exact: true }).tap(); await p.waitForTimeout(500); rec('42 la cajonera va completa, sin preguntar', (await g.count()) === 0)
+  await p.getByRole('button', { name: 'Ver despiece' }).tap(); await p.waitForTimeout(300); const t = await p.locator('.cut-table').innerText(); rec('42 el despiece trae los marcos y la cajonera', /Marco de lado/.test(t) && /Tapa de cajón/.test(t)); await p.locator('.cut-table').scrollIntoViewIfNeeded(); await h.shot('42-despiece')
+  await p.getByRole('button', { name: 'Pasar al Cotizador' }).tap(); await p.waitForTimeout(1800); const f = await h.form(); rec('42 llega al Cotizador igual', f?.base?.kitchen?.banco === true, await h.price()); await BANCO().scrollIntoViewIfNeeded(); await h.shot('42-cotizador'); rec('42 la descripción lo dice', /banco de material/.test(await p.locator('main').innerText()) || /banco de material/.test(JSON.stringify(await p.evaluate(() => Object.values(localStorage)))))
+  await p.getByText(/^\d+ módulos/).filter({ visible: true }).first().tap(); await p.waitForTimeout(400); const s = p.getByRole('group', { name: 'Cuáles van solo con marco' }); await s.scrollIntoViewIfNeeded(); await h.shot('42-cuales'); const n = await s.locator('.on').count(); await s.locator('.on').first().tap(); await p.waitForTimeout(500); rec('42 desde ahí se quita uno', (await s.locator('.on').count()) === n - 1)
+  await h.save(); const q = (await quotes(h)).at(-1); rec('42 se guarda', !!q.quoter?.base?.kitchen?.banco)
+  // Suelto y por medidas.
+  for (const [k, nom] of [['bajo con puertas', 'suelto'], ['muebles bajos', 'medidas']]) {
+    await h.go('/cotizador?nueva=1', 1200); await p.evaluate(() => Object.keys(localStorage).filter((x) => x.startsWith('houselite-cotizador-')).forEach((x) => localStorage.removeItem(x))); await p.reload(); await p.waitForTimeout(1500); await elige(h, k)
+    if (nom === 'medidas' && !(await BANCO().count())) { await p.getByRole('button', { name: /medidas/i }).filter({ visible: true }).first().tap().catch(() => {}); await p.waitForTimeout(500) }
+    const a = cents(await h.price()); await BANCO().tap(); await p.waitForTimeout(900); const b = cents(await h.price()); rec(`42 ${nom}: baja el precio`, b > 0 && b < a, `${a} → ${b}`); await BANCO().scrollIntoViewIfNeeded(); await h.shot(`42-${nom}`)
+  }
+}, TACTIL)
 await run('26-cocina', async (h) => {
   const { p } = h, a = await armar(h), { e, d } = a, ve = async () => cols(await e.diseno())
   await a.cero(120, 90, 60)

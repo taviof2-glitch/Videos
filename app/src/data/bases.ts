@@ -105,6 +105,8 @@ export type BaseOpts = {
   dificil?: true
   /** Ropero y clóset corredizo: la columna de los cajones mide 50 cm por fuera, como en sus clósets. Sin esto (lo guardado de antes), lo que mida su sección. */
   caj50?: boolean
+  /** Cocina: ya hay banco de material, así que los de puertas llevan solo su marco y sus puertas (ver `enBanco`). */
+  banco?: true
   /** Clóset: por metro o por material, si él lo escogió. Sin esto, lo normal de ese mueble (`cobroDe`). */
   cobro?: 'metro' | 'material'
 }
@@ -2797,6 +2799,12 @@ export type BaseState = { key: string; values: Record<string, number>; opts: Bas
 export function defaultOpts(cfg: Pick<QuoterConfig, 'esp'>, t: Template): BaseOpts {
   return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A', ...(t.ruedas && { apoyo: 'ruedas' as const }), ...(t.apoyo && { apoyo: t.apoyo }), ...(CON_CAJ50.includes(t.key) && { caj50: true }) }
 }
+/** Los de cocina que se pueden poner en un banco de material. Las cajoneras no: van completas. */
+export const CON_BANCO = ['coc_bajo', 'coc_fregadero', 'esquinero_L']
+/** Va solo con marco y puertas, en un banco de material. Sin puertas no hay marco que poner. */
+export const enBanco = (s: BaseState): boolean => !!s.opts.banco && CON_BANCO.includes(s.key) && (s.key === 'esquinero_L' || int({ ...defaultValues(templateOf(s.key)), ...s.values }.puertas) > 0)
+/** La puerta del esquinero en L y lo que tapa su panel ciego cuando va en banco de material (mm). */
+export const ESQUINA_BANCO = { puerta: 300, panel: 350 }
 /** Los que llevan su cajonera de 50. */
 export const CON_CAJ50 = ['ropero', 'closet_corredizo']
 
@@ -2810,7 +2818,7 @@ function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'hol
       if (m.ancho > 0) loose.push({ n: 'Panel de ajuste', l: 776, a: m.ancho, q: 1, e: 'D---', ...(c && { tono: c.n }) })
       continue
     }
-    const st = moduleState(m, o)
+    const st = moduleState(m, o, k)
     if (!st) continue
     const b = buildBase(st, cfg)
     all.push({ ...b, pieces: pintaPiezas(b.pieces, tonosModulo(k, m)) })
@@ -2942,7 +2950,9 @@ export function combineBuilt(list: Built[]): Built {
 
 /** Los clósets, y lo hecho en 3D que es un clóset o pasa de la hoja de alto: sus tablas se parten para que quepan. */
 const ALTOS = new Set(['closet', 'closet_sencillo', 'ropero', 'closet_corredizo'])
-const esAlto = (s: BaseState): boolean => (s.key === DESIGN_KEY ? !!s.design?.empotrado || CLOSET_POR_METRO.includes(s.design?.origen?.key ?? '') || Math.max(s.values.alto, s.values.ancho) > HOJA_ALTO : ALTOS.has(s.key))
+/** Es un clóset empotrado (el hueco de un banco de cocina no lo es). */
+const esCajaDeCasa = (s: BaseState): boolean => !!s.design?.empotrado && !s.design.empotrado.banco
+const esAlto = (s: BaseState): boolean => (s.key === DESIGN_KEY ? esCajaDeCasa(s) || CLOSET_POR_METRO.includes(s.design?.origen?.key ?? '') || Math.max(s.values.alto, s.values.ancho) > HOJA_ALTO : ALTOS.has(s.key))
 
 /** El mueble con que abre la pestaña. */
 export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
@@ -2952,6 +2962,11 @@ export function initialBase(cfg: Pick<QuoterConfig, 'esp'>): BaseState {
 
 /** El mueble del catálogo con las reglas de hoy: sale de su mismo 3D, así las piezas y el dibujo son los mismos. Nada si no se puede pasar: se arma como siempre y se dice. */
 function conReglasHoy(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg, v: Record<string, number>, o: BaseOpts): Built | undefined {
+  if (s.key === 'esquinero_L' && enBanco(s)) {
+    // En la esquina queda un panel ciego en una pared y, en la otra, el marco con su puerta.
+    const x = conReglasHoy({ ...s, key: 'coc_bajo', values: { ancho: ESQUINA_BANCO.puerta, alto: v.alto, fondo: v.fondo, puertas: 1, repisas: 0 } }, cfg, { ...v, ancho: ESQUINA_BANCO.puerta, puertas: 1 }, o)
+    return x && { ...x, front: undefined, pieces: [...x.pieces, { n: 'Panel de ajuste', l: v.alto - 4, a: ESQUINA_BANCO.panel, q: 1, e: 'D---' }] }
+  }
   const d = toDesign(s, cfg)
   if ('no' in d) { const b = templateOf(s.key).build(v, o); return b.puertas + b.cajones ? { ...b, notes: [...b.notes, NOTA_POR_FUERA] } : b }
   return designBuild(d.base.design!, { ...v, ...d.base.values }, { ...o, patas: d.base.opts.patas })
@@ -2965,7 +2980,7 @@ export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & S
   const v = { ...clampCounts(t, { ...defaultValues(t), ...s.values }), __holg: cfg.holgCajon, ...(cfg.corrAlto != null && { __corrAlto: cfg.corrAlto }), ...(cfg.corrAncho != null && { __corrAncho: cfg.corrAncho }), ...(cfg.corrRiel != null && { __corrRiel: cfg.corrRiel }), ...(cfg.golaLuz != null && { __golaLuz: cfg.golaLuz }), ...(cfg.golaC != null && { __golaC: cfg.golaC }) }
   // `patas` solo cuenta con patas de madera y en los muebles que las llevan: en lo demás es como si no estuviera.
   const patas = patasDe(s), opts: BaseOpts = !patas && s.opts.patas !== undefined ? { ...s.opts, patas: undefined } : s.opts
-  const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, opts) : porReglas(s.opts) ? conReglasHoy(s, cfg, v, opts) ?? t.build(v, opts) : t.build(v, opts)
+  const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, opts) : porReglas(s.opts) || enBanco(s) ? conReglasHoy(s, cfg, v, opts) ?? t.build(v, opts) : t.build(v, opts)
   const n = Math.max(1, int(s.opts.iguales))
   const [fw, fh] = s.key === 'cocina' || s.key === DESIGN_KEY ? [0, 0] : t.dims(v)
   // La cocina completa ya trae el estilo en cada módulo.
@@ -3282,7 +3297,7 @@ function vistoCloset(s: BaseState): Closet | undefined {
   if (s.key === DESIGN_KEY) {
     const key = s.design?.origen?.key ?? ''
     // El empotrado siempre es un clóset: va por metro igual que los demás, aunque lleve menos madera.
-    const emp = s.design?.empotrado
+    const emp = esCajaDeCasa(s) ? s.design!.empotrado : undefined
     if (!emp && !CLOSET_POR_METRO.includes(key) && !(s.opts.cobro === 'metro' && conTope(s.opts.tv))) return undefined
     // Las puertas del maletero no cuentan aparte: el precio por metro es del clóset completo.
     const L = acomodoDe(s), suyos = new Map(conTope(s.opts.tv) ? [undefined, ...(s.design!.cuerpos ?? [])].map((c) => [c?.id, deMaletero((c?.design ?? s.design!).root)]) : []), de = (part: string) => L.boxes.filter((b) => b.ref?.part === part && !(part === 'puerta' && suyos.get(b.ref.cuerpo)?.has(b.ref.node!)))
@@ -3317,7 +3332,7 @@ function deMaletero(n: DNode): Set<string> | undefined {
 export function puedeSerCloset(s: BaseState): boolean {
   const d = s.key === DESIGN_KEY ? s.design : undefined, key = d?.origen?.key
   if (!d) return CLOSET_POR_METRO.includes(s.key)
-  return !!d.empotrado || CLOSET_POR_METRO.includes(key ?? '') || (!key && !d.sinCaja && altosDe(s).total >= 1500 && s.values.fondo >= 450)
+  return esCajaDeCasa(s) || CLOSET_POR_METRO.includes(key ?? '') || (!key && !d.sinCaja && !d.empotrado && altosDe(s).total >= 1500 && s.values.fondo >= 450)
 }
 /** Cómo se cobra: lo que él escogió o lo normal (los clósets y todo lo empotrado, por metro; lo demás, por material). */
 export function cobroDe(s: BaseState): 'metro' | 'material' | undefined {
@@ -3408,7 +3423,7 @@ function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
     return { bajos: costoRaw(parte(false), cfg), altos: mods.some(isUpper) ? (altos.precio ?? gana * (altos.material + altos.hours * costoHora(cfg))) : 0, cub: opts.cubierta ? gana * counterMeters(mods) * cubPrice(cfg, opts.cubiertaTipo) * n : 0 }
   }
   // La cocina de referencia: las mismas paredes con sus módulos solos, alacenas y cubierta de postformado.
-  const { modules: _m, ...sola } = k
+  const { modules: _m, banco: _b, ...sola } = k
   const ref = de({ ...sola, alacenas: true, sobreRefri: true, torre: false }, { ...defaultOpts(cfg, t), suave: s.opts.suave, iguales: n, cubierta: true, tv: 3 })
   const hoy = de(k, s.opts)
   if (!(ref.bajos > 0)) return undefined
@@ -3565,7 +3580,7 @@ function titulo(s: BaseState, u: 'cm' | 'mm'): string {
   const { W: w, total: h, D: d } = medidas(s), nombre = nombreBase(s)
   const n = Math.max(1, int(s.opts.iguales))
   const mat = s.opts.tablero === 'mdf' ? ' en MDF' : s.opts.tablero === 'madera' ? ' en madera' : ''
-  return `${nombre}${mat} ${[w, h, d].filter((x) => x > 0).map((x) => (u === 'cm' ? cmTexto(x) : rd(x))).join('×')} ${u}${n > 1 ? ` (×${n})` : ''}`
+  return `${nombre}${enBanco(s) ? ' (solo marco y puertas)' : ''}${mat} ${[w, h, d].filter((x) => x > 0).map((x) => (u === 'cm' ? cmTexto(x) : rd(x))).join('×')} ${u}${n > 1 ? ` (×${n})` : ''}`
 }
 
 /** «1 largo», «2 largos y 1 ancho», «4 lados grueso»… */
