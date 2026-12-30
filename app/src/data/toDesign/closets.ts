@@ -1,7 +1,7 @@
 // Clósets, roperos, zapateras, lockers y gabinetes altos. Los clósets y roperos se siguen cobrando por metro (ver `closetDe`).
 import { conTope, MALETERO_MM } from '../altos'
-import { patasDe } from '../bases'
-import { leaf, split, type Cuerpo, type Design, type DNode, type Leaf, type PiezaLibre } from '../design'
+import { patasDe, type BaseOpts } from '../bases'
+import { CAJONERA, leaf, split, type Cuerpo, type Design, type DNode, type Leaf, type PiezaLibre } from '../design'
 import { conPuertas, espacio, int, juntos, paraCajones, paraFrente, reparte, TAPA, type Arma, type Familia } from './comun'
 
 /** Techo encima de los laterales, sin volar. */
@@ -54,6 +54,12 @@ function porAlto(r: number, altos: number[]): number[] {
   return out
 }
 
+/** Sus secciones: la de los cajones de 50 por fuera y lo demás parejo, si a las otras les quedan 25 cm o más. Con una sola sección se le hace su columna. */
+function conCajonera(n0: number, ancho: number, e: number, c: number, o: BaseOpts): { n: number; anchos?: (number | null)[] } {
+  const n = Math.max(2, n0)
+  return o.caj50 && (o.tv ?? 0) >= 5 && c && (ancho - 2 * e - CAJONERA - (n - 1) * e) / (n - 1) >= 250 ? { n, anchos: [CAJONERA, ...Array<null>(n - 1).fill(null)] } : { n: n0 }
+}
+
 export const CLOSETS: Familia = {
   closet: (v, s) => {
     const e = s.opts.esp, n = Math.max(1, int(v.torres)), H = v.alto, c = int(v.cajones), t = int(v.tubos), corr = !!v.corrediza, k = corr ? 0 : int(v.puertas), mide = { ancho: n * 600, alto: H, fondo: 600 }
@@ -81,11 +87,11 @@ export const CLOSETS: Familia = {
     return { zoclo: z, root: conPuertas(k, seccion({ alto: v.alto - 2 * e - z, e, tubos: int(v.tubos), repisas: int(v.repisas), cajones: 0, tapado: k > 0, presta: true })) }
   },
   ropero: (v, s) => {
-    const e = s.opts.esp, z = int(v.zoclo), tp = int(v.tapeta), n = Math.max(1, int(v.secciones)), c = int(v.cajones), t = Math.min(n, int(v.tubos)), corr = !!v.corrediza, k = corr ? 2 : int(v.puertas), H = v.alto - tp
+    const e = s.opts.esp, z = int(v.zoclo), tp = int(v.tapeta), c = int(v.cajones), { n, anchos } = conCajonera(Math.max(1, int(v.secciones)), v.ancho, e, c, s.opts), t = Math.min(Math.max(1, int(v.secciones)), int(v.tubos)), corr = !!v.corrediza, k = corr ? 2 : int(v.puertas), H = v.alto - tp
     if (z && z < 20) return ZOCLO_BAJO
     // Los cajones van en la sección 1; los tubos, de la última para acá.
     const m = conTope(s.opts.tv) ? int(v.maletero) : 0
-    const root = conMaletero(m, k, v.ancho, corr, (tapado) => juntos('col', Array.from({ length: n }, (_, i) => seccion({ alto: H - 2 * e - z - (m ? MALETERO_MM + e : 0), e, tubos: i >= n - t ? 1 : 0, repisas: 0, cajones: i ? 0 : c, tapado, presta: false }))))
+    const root = conMaletero(m, k, v.ancho, corr, (tapado) => juntos('col', Array.from({ length: n }, (_, i) => seccion({ alto: H - 2 * e - z - (m ? MALETERO_MM + e : 0), e, tubos: i >= n - t ? 1 : 0, repisas: 0, cajones: i ? 0 : c, tapado, presta: false })), anchos))
     const armado = { ...fondoDe(s.opts.fondo).armado, amarre: true as const, niveladoras: 4 }, techo = s.opts.estilo === 'B' ? { cubierta: { ...TECHO.cubierta, esp: e } } : {}
     if (!tp) return { zoclo: z, root, resto: { armado, ...techo } }
     // La tapeta tapa lo que queda del techo del ropero al del cuarto.
@@ -94,11 +100,11 @@ export const CLOSETS: Familia = {
       [{ id: 'tapeta', n: 'Tapeta', mat: 'tablero', eje: 'z', x: e, y: H, z: v.fondo - e, w: v.ancho - 2 * e, h: tp, d: e, e: 'D---', ancla: { x: 'e', y: 'f', z: 'f' } }])
   },
   closet_corredizo: (v, s) => {
-    const e = s.opts.esp, n = int(v.divisiones) + 1, r = int(v.repisas), c = int(v.cajones), t = int(v.tubos), m = conTope(s.opts.tv) ? int(v.maletero) : 0, alto = v.alto - 2 * e - 80 - (m ? MALETERO_MM + e : 0), p = presta(r, v.ancho)
+    const e = s.opts.esp, r = int(v.repisas), c = int(v.cajones), { n, anchos } = conCajonera(int(v.divisiones) + 1, v.ancho, e, c, s.opts), t = int(v.tubos), m = conTope(s.opts.tv) ? int(v.maletero) : 0, alto = v.alto - 2 * e - 80 - (m ? MALETERO_MM + e : 0), p = presta(r, v.ancho)
     // La sección 1 lleva los cajones y repisas; los tubos van en las demás. Las repisas que ya no caben bien ahí se pasan a las otras.
     const ts = n > 1 ? [0, ...reparte(t, n - 1)] : [t], sobre = Math.max(0, alto - (c ? altoCajones(c, e, true) + e : 0)), caben = n > 1 ? Math.min(r, Math.max(1, Math.floor(sobre / 250))) : r
     const rs = [caben, ...(n > 1 ? reparte(r - caben, n - 1) : [])]
-    return { zoclo: 80, root: conMaletero(m, 2, v.ancho, true, () => juntos('col', ts.map((tt, i) => seccion({ alto, e, tubos: tt, repisas: rs[i], cajones: i ? 0 : c, tapado: true, presta: p })))) }
+    return { zoclo: 80, root: conMaletero(m, 2, v.ancho, true, () => juntos('col', ts.map((tt, i) => seccion({ alto, e, tubos: tt, repisas: rs[i], cajones: i ? 0 : c, tapado: true, presta: p })), anchos)) }
   },
   ropero_infantil: (v, s) => {
     const e = s.opts.esp, patas = patasDe(s)

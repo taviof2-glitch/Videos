@@ -133,8 +133,8 @@ export async function POST(request: Request): Promise<Response> {
   const client = new Anthropic()
   try {
     const response = await client.beta.messages.create({
-      // Fotos: Claude Sonnet 5.5. Si declina, la API reintenta con su respaldo.
-      model: 'claude-sonnet-5-5',
+      // Fotos: Claude Sonnet 5.6. Si declina, la API reintenta con su respaldo.
+      model: 'claude-sonnet-5-6',
       max_tokens: kind === 'lista' ? 12000 : 6000,
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: kind === 'pago' ? paySchema : schema } },
       betas: ['server-side-fallback-2026-07-01'],
@@ -143,6 +143,7 @@ export async function POST(request: Request): Promise<Response> {
       messages: [{ role: 'user', content }],
     })
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No pude leer esa foto. Prueba con otra.' }, 200)
+    if ((response.stop_reason as string) === 'schema_enforcement_failed') return json({ error: 'api', message: 'La lectura salió mal y no se usó. Intenta de nuevo.' }, 502)
     if (response.stop_reason === 'max_tokens') return json({ error: 'corte', message: kind === 'lista' ? 'La lista es muy larga. Manda una hoja a la vez.' : 'El ticket es muy largo. Toma la foto en dos partes.' }, 502)
     const raw = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
     if (kind === 'pago') {

@@ -1135,6 +1135,16 @@ await run('38-fijo-medidas', async (h) => {
   await sel.selectOption('aparte'); await p.waitForTimeout(800); rec('38 maletero aparte', (await sel.inputValue()) === 'aparte'); await sel.selectOption('fijo'); await p.waitForTimeout(500)
   await alto.fill('245'); await alto.blur(); await p.waitForTimeout(900); await sel.selectOption('sin'); await p.waitForTimeout(800); rec('38 a 2.45 sí sale sin fijo', (await sel.inputValue()) === 'sin' && !/no caben? en la hoja/i.test(await p.locator('main').innerText())); await h.shot('38-sin')
 }, TACTIL)
+// La cajonera del ropero y del corredizo mide 50 por fuera; se puede quitar y el precio por metro no se mueve.
+await run('39-cajonera-50', async (h) => {
+  const { p } = h
+  for (const k of ['ropero', 'closet_corredizo']) {
+    await h.go('/cotizador'); await elige(h, `base:${k}`); await p.waitForTimeout(700)
+    const ck = p.getByLabel('Cajonera de 50 cm de ancho'); rec(`39 ${k}: viene puesta`, await ck.isChecked()); await ck.scrollIntoViewIfNeeded(); await h.shot(`39-${k}`)
+    const precio = async () => (await p.locator('main').innerText()).match(/\$[\d,]+\.\d\d/g)?.at(-1), a = await precio(); await ck.uncheck(); await p.waitForTimeout(500); rec(`39 ${k}: el precio no se mueve`, (await precio()) === a, a); await ck.check()
+    await al3D(h); await h.shot(`39-${k}-3d`); await p.getByRole('button', { name: /^Abrir/ }).first().tap(); await p.waitForTimeout(1200); await h.shot(`39-${k}-abierto`)
+  }
+}, TACTIL)
 await run('26-cocina', async (h) => {
   const { p } = h, a = await armar(h), { e, d } = a, ve = async () => cols(await e.diseno())
   await a.cero(120, 90, 60)

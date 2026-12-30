@@ -103,6 +103,8 @@ export type BaseOpts = {
   tv?: 2 | 3 | 4 | 5
   /** Clóset con paredes que da más trabajo: se cobra al precio por metro más alto. */
   dificil?: true
+  /** Ropero y clóset corredizo: la columna de los cajones mide 50 cm por fuera, como en sus clósets. Sin esto (lo guardado de antes), lo que mida su sección. */
+  caj50?: boolean
   /** Clóset: por metro o por material, si él lo escogió. Sin esto, lo normal de ese mueble (`cobroDe`). */
   cobro?: 'metro' | 'material'
 }
@@ -2793,8 +2795,10 @@ export function fieldIssues(s: Pick<BaseState, 'key' | 'values'> & Partial<Pick<
 export type BaseState = { key: string; values: Record<string, number>; opts: BaseOpts; /** Solo con key = 'cocina'. */ kitchen?: KitchenState; /** Solo con key = 'disenador': el mueble armado en el diseñador. */ design?: import('./design').Design }
 
 export function defaultOpts(cfg: Pick<QuoterConfig, 'esp'>, t: Template): BaseOpts {
-  return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A', ...(t.ruedas && { apoyo: 'ruedas' as const }), ...(t.apoyo && { apoyo: t.apoyo }) }
+  return { esp: cfg.esp, veta: false, suave: true, cubierta: false, iguales: 1, fondo: t.fondo, estilo: 'A', ...(t.ruedas && { apoyo: 'ruedas' as const }), ...(t.apoyo && { apoyo: t.apoyo }), ...(CON_CAJ50.includes(t.key) && { caj50: true }) }
 }
+/** Los que llevan su cajonera de 50. */
+export const CON_CAJ50 = ['ropero', 'closet_corredizo']
 
 /** Toda la cocina: el despiece de cada módulo junto. Los paneles de ajuste van como piezas sueltas. */
 function kitchenBuild(k: KitchenState, o: BaseOpts, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg): Built {
@@ -3383,7 +3387,7 @@ function porMetro(s: BaseState, cfg: QuoterConfig): number | undefined {
     const precio = precioCloset(closet, cfg)
     if (precio == null) return undefined
     // Tablero, frentes, correderas o patas distintas de las normales: lo que cuesten de más, con su ganancia.
-    const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: s.opts.tv ?? 3, ...(s.opts.dificil && { dificil: true }), ...(s.opts.cobro && { cobro: s.opts.cobro }) }, ...(s.key === DESIGN_KEY && s.design && { design: soloMueble(sinDeArriba(s.design)) }) }
+    const normal: BaseState = { ...s, opts: { ...defaultOpts(cfg, t), caj50: s.opts.caj50, suave: s.opts.suave, fondo: s.opts.fondo, estilo: s.opts.estilo, esp: s.opts.esp, iguales: n, tv: s.opts.tv ?? 3, ...(s.opts.dificil && { dificil: true }), ...(s.opts.cobro && { cobro: s.opts.cobro }) }, ...(s.key === DESIGN_KEY && s.design && { design: soloMueble(sinDeArriba(s.design)) }) }
     const { sin, cuesta } = agregados(s, cfg)
     return n * precio + gana * (Math.max(0, costoRaw(sin, cfg) - costoRaw(normal, cfg)) + cuesta)
   }

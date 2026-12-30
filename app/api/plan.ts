@@ -63,8 +63,8 @@ export async function readPlan(body: PlanBody): Promise<Response> {
   const client = new Anthropic()
   try {
     const response = await client.beta.messages.create({
-      // Planos: Claude Sonnet 5.5, que lee bien las cotas de una foto. Si declina, la API reintenta con su respaldo.
-      model: 'claude-sonnet-5-5',
+      // Planos: Claude Sonnet 5.6, que lee bien las cotas de una foto. Si declina, la API reintenta con su respaldo.
+      model: 'claude-sonnet-5-6',
       max_tokens: 8000,
       output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
       betas: ['server-side-fallback-2026-07-01'],
@@ -73,6 +73,7 @@ export async function readPlan(body: PlanBody): Promise<Response> {
       messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mediaType, data: image } }, { type: 'text', text: `<tipos>\n${list}\n</tipos>\n\nNotas del carpintero: ${text.trim() || '(ninguna)'}` }] }],
     })
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No pude leer esa foto. Prueba con otra.' }, 200)
+    if ((response.stop_reason as string) === 'schema_enforcement_failed') return json({ error: 'api', message: 'La lectura salió mal y no se usó. Intenta de nuevo.' }, 502)
     if (response.stop_reason === 'max_tokens') return json({ error: 'corte', message: 'El plano trae demasiado; recórtalo en dos fotos.' }, 502)
     const raw = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
     const out = JSON.parse(raw) as { renglones: { tipo: string; nombre: string; cuarto: string; ancho: number; alto: number; cantidad: number; esquinas: number; nota: string }[]; m2: number; supuestos: string[]; confianza: string }

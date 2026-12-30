@@ -193,8 +193,8 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
   const client = new Anthropic()
   try {
     const response = await client.beta.messages.create({
-      // Fotos: Claude Sonnet 5.5, que ve bien las imágenes a menor costo que Opus. Si declina, la API reintenta con su respaldo.
-      model: 'claude-sonnet-5-5',
+      // Fotos: Claude Sonnet 5.6, que ve bien las imágenes a menor costo que Opus. Si declina, la API reintenta con su respaldo.
+      model: 'claude-sonnet-5-6',
       max_tokens: 4000,
       output_config: { effort: 'medium', format: { type: 'json_schema', schema } },
       betas: ['server-side-fallback-2026-07-01'],
@@ -203,6 +203,7 @@ export async function analyze(body: AnalyzeBody): Promise<Response> {
       messages: [{ role: 'user', content }],
     })
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No pude analizar esa foto. Prueba con otra.' }, 200)
+    if ((response.stop_reason as string) === 'schema_enforcement_failed') return json({ error: 'api', message: 'La lectura salió mal y no se usó. Intenta de nuevo.' }, 502)
     if (response.stop_reason === 'max_tokens') return json({ error: 'corte', message: 'La respuesta salió incompleta. Intenta de nuevo.' }, 502)
     const raw = response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
     const out = JSON.parse(raw) as { clave: string; campos: { campo: string; valor: number }[]; explicacion: string; supuestos: string[]; confianza: string; cliente?: { nombre?: string; telefono?: string; cuando?: string; direccion?: string; resumen?: string } }
@@ -286,7 +287,7 @@ function paraCampo(item: CatalogItem, f: CatalogItem['fields'][number], d: Dato)
 
 const modelo = (client: Anthropic, o: { system: string; schema: object; content: Anthropic.Beta.BetaContentBlockParam[]; tokens: number; effort: 'low' | 'medium' }, ajustes?: Anthropic.RequestOptions) =>
   client.beta.messages.create({
-    model: 'claude-sonnet-5-5', max_tokens: o.tokens, output_config: { effort: o.effort, format: { type: 'json_schema', schema: o.schema as Record<string, unknown> } },
+    model: 'claude-sonnet-5-6', max_tokens: o.tokens, output_config: { effort: o.effort, format: { type: 'json_schema', schema: o.schema as Record<string, unknown> } },
     betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', system: o.system, messages: [{ role: 'user', content: o.content }],
   }, ajustes)
 const leido = (r: { content: Anthropic.Beta.BetaContentBlock[] }) => JSON.parse(r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')) as unknown
@@ -311,6 +312,7 @@ async function conFicha(images: string[], mediaType: 'image/png' | 'image/jpeg',
     // Si el formato completo no se acepta, se lee con el de siempre: es mejor sin colores que sin mueble.
     const response = await lee(en3D).catch((e: unknown) => { if (en3D === 2 && e instanceof Anthropic.BadRequestError && /schema|grammar|format/i.test(e.message)) return lee(1); throw e })
     if (response.stop_reason === 'refusal') return json({ error: 'rechazo', message: 'No pude analizar esa foto. Prueba con otra.' }, 200)
+    if ((response.stop_reason as string) === 'schema_enforcement_failed') return json({ error: 'api', message: 'La lectura salió mal y no se usó. Intenta de nuevo.' }, 502)
     if (response.stop_reason === 'max_tokens') return json({ error: 'corte', message: 'La respuesta salió incompleta. Intenta de nuevo.' }, 502)
     const out = leido(response) as Salida
     const queEs = clase ?? (['mueble', 'chat', 'ticket', 'otro'].includes(out.clase) ? out.clase : 'mueble')

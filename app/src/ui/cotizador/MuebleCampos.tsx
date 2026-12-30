@@ -2,7 +2,7 @@ import { esNotaFijo } from '../../data/altos'
 import { AvisoFijo } from '../ClosetPrecio'
 import { Star } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
-import { altosDe, calcBase, fieldCount, fieldMm, fieldShown, fieldWide, opcionesDe, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
+import { altosDe, calcBase, fieldCount, fieldMm, fieldShown, fieldWide, opcionesDe, CON_CAJ50, MAX_COUNT, MAX_IGUALES, STD_NOTE, templateOf, type BaseState, type Field } from '../../data/bases'
 import { DESIGN_KEY } from '../../data/design'
 import { removeFavorite } from '../../data/favorites'
 import { formDeBase } from '../../data/ficha'
@@ -190,6 +190,9 @@ function Medidas({ c, st }: { c: Cot; st: BaseState }) {
         <div className="chips scroll-x" role="group" aria-label="Medidas comunes">
           {t.presets.map((ps) => <button key={ps.name} type="button" className="chip" onClick={() => { c.visto(...Object.keys(ps.v)); c.ponerMueble(conSugerida(st, ps)) }}>{enCm(ps.name)}</button>)}
         </div>
+      )}
+      {CON_CAJ50.includes(st.key) && (c.form.tv ?? 0) >= 5 && st.values.cajones !== 0 && (
+        <label className="check"><input type="checkbox" checked={!!st.opts.caj50} onChange={(e) => c.ponerMueble({ ...st, opts: { ...st.opts, caj50: e.target.checked } })} /><span>Cajonera de 50 cm de ancho</span></label>
       )}
       <AvisoFijo nota={fijo} onAparte={aparte ? () => c.ponerMueble({ ...st, values: { ...st.values, maletero: 2 } }) : undefined} />
       {avisos.length > 0 && <div className="notice warn cot-avisos" role="note">{avisos.map((n) => <span key={n}>{n.slice(STD_NOTE.length)}</span>)}</div>}
