@@ -4,6 +4,7 @@
 // ve; las cuentas las hace la app. Sin esa marca, la respuesta es la de siempre (apps que no se han actualizado y «Enseñar cortes»).
 import Anthropic from '@anthropic-ai/sdk'
 import { allowed } from './_auth.js'
+import { botHandler } from './_bot.js'
 import { renderHandler } from './_render.js'
 
 export const config = { maxDuration: 60 }
@@ -130,6 +131,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 export async function POST(request: Request): Promise<Response> {
   // Imagen de cómo quedaría (Gemini): comparte esta función (límite de 12 funciones en Vercel).
   if (new URL(request.url).searchParams.has('render')) return renderHandler(request)
+  // Probar el bot de WhatsApp desde la app: también comparte esta función.
+  if (new URL(request.url).searchParams.has('bot')) return botHandler(request)
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
   if (!token) return json({ error: 'sin_sesion', message: 'Entra a tu cuenta en «Cuenta y nube» para usar el asistente.' }, 401)
   if (!process.env.ANTHROPIC_API_KEY) return json({ error: 'sin_llave', message: 'El asistente todavía no está activado: falta la llave de Anthropic en el servidor.' }, 503)

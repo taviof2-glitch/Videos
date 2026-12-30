@@ -39,7 +39,7 @@ async function session(mas = {}) {
     class Dictado { start() { window.__dictado = this; setTimeout(() => this.onstart?.(), 0) } stop() { setTimeout(() => this.onend?.(), 0) } abort() { this.stop() } }
     window.SpeechRecognition = window.webkitSpeechRecognition = Dictado
   })
-  await p.route(/\/src\/sync\/assistant(V2)?\.ts/, async (r) => {
+  await p.route(/\/src\/sync\/(assistant(V2)?|bot)\.ts/, async (r) => {
     const res = await r.fetch()
     const body = (await res.text()).replace(/await sessionToken\(\)\.catch\(\(\) => (undefined|void 0)\)/g, '"prueba"')
     await r.fulfill({ response: res, body })
@@ -1144,6 +1144,25 @@ await run('39-cajonera-50', async (h) => {
     const precio = async () => (await p.locator('main').innerText()).match(/\$[\d,]+\.\d\d/g)?.at(-1), a = await precio(); await ck.uncheck(); await p.waitForTimeout(500); rec(`39 ${k}: el precio no se mueve`, (await precio()) === a, a); await ck.check()
     await al3D(h); await h.shot(`39-${k}-3d`); await p.getByRole('button', { name: /^Abrir/ }).first().tap(); await p.waitForTimeout(1200); await h.shot(`39-${k}-abierto`)
   }
+}, TACTIL)
+// El bot de WhatsApp se prueba como cliente: precio, imagen de verdad (la del servidor) y lo que recibe el dueño, hasta el Cotizador.
+await run('40-bot', async (h) => {
+  const { p } = h, { cotizaBot } = await import('../api/_motor.js'), { png } = await import('../api/_png.ts')
+  const c = cotizaBot({ muebles: [{ clave: 'closet', cantidad: 1, color: 'nogal', datos: [{ campo: 'ancho', valor: 2.4, unidad: 'm', dicho: '2.40' }] }] }, { id: 'x', name: 'x', currency: 'MXN', country: 'MX' })
+  let falla = false, vio
+  await p.route(/\/api\/furniture\?bot=1$/, async (r) => {
+    vio = r.request().postDataJSON()
+    if (falla) return r.fulfill({ status: 502, contentType: 'application/json', body: '{"message":"El bot no pudo contestar. Intenta de nuevo en un momento."}' })
+    const fin = vio.hilo.length > 1
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fin ? { texto: '¡Gracias, Ana! El dueño te confirma el precio exacto por aquí.', imagenes: [], pasar: { motivo: 'Le gustó el clóset de 2.40 y quiere el precio exacto.', nombre: 'Ana' } } : { texto: 'Un clóset de 2.40 m con 5 puertas y 4 cajones sale aproximado de $12,800 a $17,300. ¿Así te gusta?', imagenes: [png(c.dibujos[0]).toString('base64')], para: c.para }) })
+  })
+  await h.go('/bot'); await p.getByText('Pruébalo como si fueras un cliente.').waitFor(); await h.shot('40-inicio')
+  await p.getByRole('button', { name: '¿Cuánto cuesta un clóset de 2.40?' }).tap(); await p.getByAltText('Dibujo del mueble').waitFor(); await p.waitForTimeout(500); await h.shot('40-precio')
+  rec('40 la imagen carga', await p.getByAltText('Dibujo del mueble').evaluate((i) => i.naturalWidth === 1000))
+  falla = true; await p.getByLabel('Mensaje del cliente').fill('Sí, soy Ana'); await p.getByRole('button', { name: 'Enviar' }).tap(); await p.getByRole('alert').waitFor(); rec('40 si falla, el mensaje regresa a la caja', (await p.getByLabel('Mensaje del cliente').inputValue()) === 'Sí, soy Ana'); await h.shot('40-falla')
+  h.S.errs.length = 0; falla = false; await p.getByRole('button', { name: 'Enviar' }).tap(); await p.getByText('Le gustó el clóset').waitFor(); await p.waitForTimeout(400); await h.shot('40-llega'); rec('40 manda la plática completa', vio.hilo.length === 3 && vio.hilo[1].de === 'bot')
+  rec('40 no se sale de lado', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await p.getByRole('button', { name: 'Revisar y poner el precio exacto' }).tap(); await p.waitForTimeout(1800); const f = await h.form(); rec('40 llega al Cotizador con su precio', f?.type === 'closet' && cents(await h.price()) === c.para.precioVistoCents, String(await h.price())); await h.shot('40-cotizador')
 }, TACTIL)
 await run('26-cocina', async (h) => {
   const { p } = h, a = await armar(h), { e, d } = a, ve = async () => cols(await e.diseno())

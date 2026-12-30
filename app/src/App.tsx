@@ -51,6 +51,7 @@ const NoteEdit = lazy(() => import('./pages/NoteEdit'))
 const Gallery = lazy(() => import('./pages/Gallery'))
 const Trash = lazy(() => import('./pages/Trash'))
 const CashCut = lazy(() => import('./pages/CashCut'))
+const BotTest = lazy(() => import('./pages/BotTest'))
 const Assistant = lazy(() => import('./pages/Assistant'))
 const MyCalendar = lazy(() => import('./pages/MyCalendar'))
 const Materials = lazy(() => import('./pages/Materials'))
@@ -162,6 +163,7 @@ export default function App() {
         <Route path="obras" element={<Jobs business={business} />} />
         <Route path="agenda" element={<Agenda business={business} />} />
         <Route path="mi-calendario" element={<Need perm="owner"><MyCalendar business={business} /></Need>} />
+        <Route path="bot" element={aiOk ? <Need perm="owner"><BotTest business={business} /></Need> : <Navigate to="/" replace />} />
         <Route path="campanas" element={<Campaigns business={business} />} />
         <Route path="buscar" element={<Search business={business} />} />
         <Route path="taller/:id" element={<Shop business={business} />} />

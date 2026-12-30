@@ -1,6 +1,6 @@
 // El menú de «Más»: la única lista de pantallas por grupo. De aquí salen el menú (pages/More) y la migaja
 // «Más · grupo» de arriba (ui/where), para que una pantalla nueva no quede sin su regreso.
-import { Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarCheck, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, NotebookPen, UserCog, Trash2, ReceiptText, Clock, type LucideIcon } from 'lucide-react'
+import { Bot, Box, CookingPot, Scissors, Home as HomeIcon, Wrench, Boxes, CalendarCheck, CalendarClock, ChartLine, Hammer, FileText, Inbox, Package, ShoppingBag, ShoppingCart, Store, Tag, Truck, Users, Zap, CalendarDays, Images, Wallet, Megaphone, CalendarRange, PackageSearch, LayoutDashboard, PiggyBank, HardHat, NotebookPen, UserCog, Trash2, ReceiptText, Clock, type LucideIcon } from 'lucide-react'
 
 export type MenuNeed = 'owner' | 'ai' | 'expenses' | 'inventory' | 'balance'
 export type MenuItem = { to: string; label: string; hint?: string; icon: LucideIcon; need?: MenuNeed; /** Otras palabras con las que se busca. */ keywords?: string }
@@ -12,6 +12,7 @@ export const MENU: { title: string; color: string; items: MenuItem[] }[] = [
     { to: '/cotizaciones', label: 'Cotizaciones', icon: FileText, keywords: 'presupuestos folios' },
     { to: '/ventas', label: 'Ventas', hint: 'todas las anotadas', icon: ReceiptText, need: 'balance', keywords: 'notas recibos ingresos' },
     { to: '/pedidos', label: 'Pedidos', hint: 'del catálogo', icon: Inbox, keywords: 'órdenes encargos' },
+    { to: '/bot', label: 'Bot de WhatsApp', hint: 'pruébalo como cliente', icon: Bot, need: 'owner', keywords: 'robot contestar automático cotizar solo mensajes prueba' },
     { to: '/campanas', label: 'Campañas', hint: 'mensajes de temporada', icon: Megaphone, keywords: 'promociones whatsapp avisos' },
     { to: '/galeria', label: 'Galería', hint: 'trabajos terminados', icon: Images, keywords: 'fotos portafolio' },
     { to: '/catalogo', label: 'Catálogo en línea', icon: ShoppingBag, need: 'owner', keywords: 'tienda página productos' },
