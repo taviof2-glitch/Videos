@@ -4,7 +4,7 @@ import { avisoTarja, jalaDe, type AccPrecio, type Jala } from './accesorios'
 import { autoFront, fClip, fDoors, fDoorsOf, fDrawerRow, fDrawers, fDrawersOf, fOpen, fOpenCols } from './front'
 import { cmTexto, notaCm } from './medida'
 import { aLaHoja, conTope, corredizaConFijo, fijoSiempre, HOJA_ALTO, MALETERO_MM, notaFijo, piezaFijo, puertaYFijo } from './altos'
-import { avisoHojaAncha, hojaCorrediza, reglaDe, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
+import { avisoHojaAncha, GOLA, hojaCorrediza, reglaDe, RIEL_DOBLE_J, type ReglaCorrediza } from './corredizas'
 import { costoHora, precioCloset, type Closet, type Paredes } from './precioMetro'
 import { HOLGURA_CAJA, KITS, PRECIO_NUEVO, sinTvBase, sellarBase, slideOf, slidingLeaf, usoDe } from './carpentry'
 import { lectorPlan, planCm, type LectorPlan, type PackOpts, type Piece as CmPiece } from './cutlist'
@@ -2742,7 +2742,7 @@ export function cuerpoMin(s: ConOpts): number {
 }
 
 /** Lo de «Mis costos» que cambia medidas de piezas: la holgura atrás del cajón y la regla de las corredizas. */
-export type Taller = Partial<Pick<QuoterConfig, 'holgCajon' | 'corrAlto' | 'corrAncho' | 'corrRiel'>>
+export type Taller = Partial<Pick<QuoterConfig, 'holgCajon' | 'corrAlto' | 'corrAncho' | 'corrRiel' | 'golaLuz' | 'golaC'>>
 /** El acomodo en 3D de un mueble con diseño, con sus patas y la holgura de «Mis costos»: las mismas cajas y piezas que cotiza `buildBase`. */
 export function acomodoDe(s: ConOpts & Pick<BaseState, 'design'>, cfg?: Taller): DesignLayout {
   const d = s.design ?? DEFAULT_DESIGN
@@ -2842,9 +2842,9 @@ export const GOLA_ALTOS = ['alacena', 'sobre_refri', 'esquinero_alto']
 export const GOLA_TORRES = ['torre', 'columna_horno']
 export const golaFits = (key: string) => key === 'cocina' || GOLA_BAJOS.includes(key) || GOLA_ALTOS.includes(key) || GOLA_TORRES.includes(key)
 /** Lo que se le quita al frente de arriba para que entre la mano bajo el perfil L (mm). */
-export const GOLA_LUZ = 24
+export const GOLA_LUZ = GOLA.luz
 /** Lo que se reparten las dos tapas que comparten un perfil C (mm). */
-export const GOLA_C = 26
+export const GOLA_C = GOLA.c
 /** Lo que baja la puerta de una alacena con gola (mm). */
 export const GOLA_UNERO = 20
 /** Ancho de las tiras del marco shaker (mm). */
@@ -2962,7 +2962,7 @@ export const NOTA_POR_FUERA = 'Ojo: este mueble todavía sale como antes, con su
 /** Arma el mueble: piezas (ya multiplicadas por «cuántos iguales»), herrajes y conteos. */
 export function buildBase(s: BaseState, cfg: Pick<QuoterConfig, 'holgCajon'> & StyleCfg): Built {
   const t = templateOf(s.key)
-  const v = { ...clampCounts(t, { ...defaultValues(t), ...s.values }), __holg: cfg.holgCajon, ...(cfg.corrAlto != null && { __corrAlto: cfg.corrAlto }), ...(cfg.corrAncho != null && { __corrAncho: cfg.corrAncho }), ...(cfg.corrRiel != null && { __corrRiel: cfg.corrRiel }) }
+  const v = { ...clampCounts(t, { ...defaultValues(t), ...s.values }), __holg: cfg.holgCajon, ...(cfg.corrAlto != null && { __corrAlto: cfg.corrAlto }), ...(cfg.corrAncho != null && { __corrAncho: cfg.corrAncho }), ...(cfg.corrRiel != null && { __corrRiel: cfg.corrRiel }), ...(cfg.golaLuz != null && { __golaLuz: cfg.golaLuz }), ...(cfg.golaC != null && { __golaC: cfg.golaC }) }
   // `patas` solo cuenta con patas de madera y en los muebles que las llevan: en lo demás es como si no estuviera.
   const patas = patasDe(s), opts: BaseOpts = !patas && s.opts.patas !== undefined ? { ...s.opts, patas: undefined } : s.opts
   const b0 = s.key === 'cocina' ? kitchenBuild(s.kitchen ?? DEFAULT_KITCHEN, s.opts, cfg) : s.key === DESIGN_KEY ? designBuild(s.design ?? DEFAULT_DESIGN, v, opts) : porReglas(s.opts) ? conReglasHoy(s, cfg, v, opts) ?? t.build(v, opts) : t.build(v, opts)

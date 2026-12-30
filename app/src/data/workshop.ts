@@ -1300,7 +1300,7 @@ export const CUP_CENTER = 22
 export const LINE_37 = 37
 
 /** «4 Jaladera arco de 96 mm y 1 Jaladera botón». */
-const cualesJalas = (js: JalaPuesta[]) => { const m = new Map<string, number>(); for (const x of js) m.set(nombreJala(x.j), (m.get(nombreJala(x.j)) ?? 0) + x.q); return [...m].map(([n, q]) => `${q} ${n}`).join(' y ') }
+const cualesJalas = (js: JalaPuesta[]) => { const m = new Map<string, number>(); for (const x of js) m.set(nombreJala(x.j), (m.get(nombreJala(x.j)) ?? 0) + x.q); return [...m].map(([n, q]) => (n === 'Perfil gola' ? `${n} en ${q} ${q > 1 ? 'frentes' : 'frente'}` : `${q} ${n}`)).join(' y ') }
 /** Los barrenos de la jaladera de esas piezas y qué decir. Si iguales piezas llevan distintas, no se marca nada: es mejor que marcar mal. */
 function barrenoJala(p: BPiece, jalas: JalaPuesta[], puerta: boolean): { holes: Hole[]; nota: string } {
   const suyas = jalas.filter((x) => x.n === p.n && x.l === Math.round(p.l) && x.a === Math.round(p.a)), otras = p.q - suyas.reduce((q, x) => q + x.q, 0)

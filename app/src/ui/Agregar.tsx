@@ -11,6 +11,9 @@ export type Cosa = { t: 'item'; it: CatItem } | { t: 'jala'; it: JalaItem }
 /** El porqué con su nombre, si no lo trae ya. */
 const conNombre = (n: string, r: string) => (r.startsWith(n) ? r : `${n}: ${r.charAt(0).toLowerCase()}${r.slice(1)}`)
 
+/** Dónde va el perfil gola de una puerta. Según su alto: arriba en las bajas y al lado en las altas. */
+const GOLAS: [string, Pick<Jala, 'o' | 'y'>][] = [['Según su alto', {}], ['Arriba', { o: 'h', y: 'arriba' }], ['Al lado', { o: 'v' }], ['Abajo', { o: 'h', y: 'abajo' }]]
+
 /** Cambia un dato de la jaladera; lo que es normal en ese diseño no se guarda, para que siga siendo la de siempre. */
 const conDato = (j: Jala, m: Partial<Jala>, normal: { o: 'h' | 'v'; y: 'arriba' | 'centro' | 'abajo' } | undefined): Jala => {
   const x = { ...j, ...m }
@@ -87,7 +90,7 @@ export default function Agregar({ sec, onSec, no, de, precio, precioJala, notaPr
       <AccIcono id={c.it.id} /><span>{c.it.nombre}</span>{(r || abajo) && <small>{r ? (/^Ya /.test(r) ? 'Ya lo lleva' : 'No cabe') : abajo}</small>}
     </button>
   )
-  const it = jalaDe(jala.k), normal = frente && solo ? { o: frente.que === 'cajon' || frente.sube ? 'h' as const : 'v' as const, y: frente.sube ? 'abajo' as const : 'centro' as const } : undefined, fija = ['ninguna', 'perfil'].includes(it.id), este = frente?.que === 'cajon' ? 'este cajón' : 'esta puerta'
+  const it = jalaDe(jala.k), normal = frente && solo ? { o: frente.que === 'cajon' || frente.sube ? 'h' as const : 'v' as const, y: frente.sube ? 'abajo' as const : 'centro' as const } : undefined, fija = ['ninguna', 'perfil', 'gola'].includes(it.id), este = frente?.que === 'cajon' ? 'este cajón' : 'esta puerta'
   const chip = (l: string, on: boolean, m: Partial<Jala>) => <button key={l} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => onJala(conDato(jala, m, normal))}>{l}</button>
   return (
     <section className={`sheet pz-hoja ag-hoja ${lejos ? 'ag-lejos' : ''}`} role="dialog" aria-label="Agregar" onKeyDown={(e) => { if (e.key === 'Escape' && !lejos) onClose() }}>
@@ -102,6 +105,9 @@ export default function Agregar({ sec, onSec, no, de, precio, precioJala, notaPr
         {(dice?.de === de || aviso) && <p className={`notice ${dice?.de === de || !aviso?.startsWith('Listo') ? 'warn' : ''}`} role="status">{dice?.de === de ? dice.texto : aviso}</p>}
         {jalas && (frente ? <div className="seg" role="group" aria-label="A cuál se le pone"><button type="button" className={solo ? '' : 'on'} aria-pressed={!solo} onClick={() => onSolo(false)}>Todo el mueble</button><button type="button" className={solo ? 'on' : ''} aria-pressed={solo} onClick={() => onSolo(true)}>Solo {este}</button></div>
           : <small className="muted">Va en todo el mueble. Para cambiar una sola, toca esa puerta o cajón en el mueble.</small>)}
+        {jalas && it.id === 'gola' && (!frente || !solo || (frente.que === 'puerta' && !frente.sube)) && <div className="chips wrap" role="group" aria-label="Dónde va la gola en las puertas"><small className="muted">En las puertas</small>
+          {GOLAS.map(([l, m]) => { const on = jala.o === m.o && jala.y === m.y; return <button key={l} type="button" className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => onJala({ k: 'gola', ...m })}>{l}</button> })}
+        </div>}
         {jalas && !fija && <details className="mini-fold"><summary>Medida y posición de la jaladera</summary><div className="pz-cuerpo">
           {it.centros.length > 1 && <div className="chips wrap" role="group" aria-label="Medida entre barrenos"><small className="muted">Entre barrenos</small>{it.centros.map((c) => chip(`${cmTexto(c)} cm`, (jala.c ?? it.centros[0]) === c, { c }))}</div>}
           {it.tornillos !== 1 && <div className="chips wrap" role="group" aria-label="Cómo va"><small className="muted">Cómo va</small>{chip('Acostada', (jala.o ?? normal?.o) === 'h', { o: 'h' })}{chip('Parada', (jala.o ?? normal?.o) === 'v', { o: 'v' })}</div>}

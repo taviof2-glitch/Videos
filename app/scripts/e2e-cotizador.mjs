@@ -1164,6 +1164,24 @@ await run('40-bot', async (h) => {
   rec('40 no se sale de lado', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await p.getByRole('button', { name: 'Revisar y poner el precio exacto' }).tap(); await p.waitForTimeout(1800); const f = await h.form(); rec('40 llega al Cotizador con su precio', f?.type === 'closet' && cents(await h.price()) === c.para.precioVistoCents, String(await h.price())); await h.shot('40-cotizador')
 }, TACTIL)
+// Perfil gola: en todo el mueble desde el Cotizador y desde el 3D, o en un solo cajón o una sola puerta.
+await run('41-gola', async (h) => {
+  const { p } = h, a = await armar(h), { e } = a, d = async () => (await e.diseno()).design, golas = async () => (JSON.stringify(await d()).match(/"k":"gola"/g) ?? []).length
+  p.on('dialog', (x) => x.accept().catch(() => {}))
+  await a.cero(120, 90, 60); await a.toca('General', 'Pared vertical'); await a.en(0.5, 0.5); await a.listo()
+  await a.toca('Cocina', '3 cajones'); await a.lista(/columna 1/); await a.listo(); await a.toca('General', '2 puertas'); await a.lista(/columna 2/); await a.listo(); await h.shot('41-antes')
+  const p0 = await a.precio(); await a.toca('Jaladeras', 'Perfil gola'); await h.shot('41-hoja'); rec('41 gola en todo el mueble', (await d()).jala?.k === 'gola' && (await golas()) === 1); rec('41 se cobra', (await a.precio()) > p0, `${p0} → ${await a.precio()}`)
+  rec('41 todo se alcanza con el dedo', !(await e.chicos()), await e.chicos()); await a.listo(); await h.shot('41-todo'); await p.getByRole('button', { name: /^Abrir/ }).first().tap(); await p.waitForTimeout(1300); await h.shot('41-todo-abierto'); await p.getByRole('button', { name: /^Cerrar puertas/ }).first().tap(); await p.waitForTimeout(900)
+  await a.toca('Jaladeras', 'Barra'); await a.listo(); await a.lleva('Jaladeras', 'Perfil gola', /solo este cajón/, '41-lleva', [0.2, 0.45], [0.4, 0.8]); rec('41 solo en ese cajón', !(await d()).jala && (await golas()) === 1, `${await golas()}`); await a.listo(); await h.shot('41-un-cajon')
+  await a.lleva('Jaladeras', 'Perfil gola', /solo esta puerta/, undefined, [0.55, 0.8], [0.4, 0.8]); rec('41 y solo en esa puerta', (await golas()) === 2); await p.getByRole('group', { name: 'Dónde va la gola en las puertas' }).getByRole('button', { name: 'Al lado' }).tap(); await p.waitForTimeout(500); await h.shot('41-puerta-lado'); rec('41 la puerta la lleva al lado', /"k":"gola","o":"v"/.test(JSON.stringify(await d()))); await a.listo(); await h.shot('41-puerta')
+  for (const [k, al] of [['Cómoda'], ['base:ropero', 1]]) {
+    await h.go('/cotizador'); await elige(h, k); await p.waitForTimeout(800); const v0 = await h.price()
+    await p.locator('details.cot-opciones').evaluate((x) => { x.open = true }); const g = p.getByRole('group', { name: 'Cómo abre' }).getByRole('button', { name: 'Gola' }); await g.scrollIntoViewIfNeeded(); await g.tap(); await p.waitForTimeout(1000)
+    const f = await h.form(); rec(`41 ${k}: gola desde el Cotizador`, f?.base?.design?.jala?.k === 'gola' && (await h.price()) >= v0 && (await g.getAttribute('aria-pressed')) === 'true', `${v0} → ${await h.price()}`); rec(`41 ${k}: dice cómo ponerla en uno solo`, (await p.getByText('Para ponerla solo en un cajón o una puerta').count()) === 1); await g.evaluate((x) => x.scrollIntoView({ block: 'center' })); await h.shot(`41-cotizador-${al ? 'ropero' : 'comoda'}`)
+    await al3D(h); await p.waitForTimeout(600); await h.shot(`41-3d-${al ? 'ropero' : 'comoda'}`)
+  }
+  rec('41 no se sale de lado', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+}, TACTIL)
 await run('26-cocina', async (h) => {
   const { p } = h, a = await armar(h), { e, d } = a, ve = async () => cols(await e.diseno())
   await a.cero(120, 90, 60)

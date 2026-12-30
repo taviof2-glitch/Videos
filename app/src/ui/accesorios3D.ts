@@ -464,7 +464,8 @@ export function afueraAcc(T: T3, b: Box, boxes: Box[], m: Mats): THREE.Group | u
 /** Una jaladera ya acostada (`o: 'h'`, lo normal) o parada. `largo`: el del frente, para el perfil. */
 export function dibujaJala(T: T3, j: Jala, largo: number, m: Mats): THREE.Group | undefined {
   const it = jalaDe(j.k), c = j.c ?? it.centros[0] ?? 0
-  if (it.id === 'ninguna') return undefined
+  // La gola no va en el frente: su perfil es una pieza del mueble.
+  if (it.id === 'ninguna' || it.id === 'gola') return undefined
   const L = it.id === 'perfil' ? largo : c + it.sobra, H = L / 2, s = it.sale
   const g = saca(T, m, `jala|${it.id}|${L}`, (f) => {
     const postes = (mt: Mat, radio: number, z: number) => { for (const k of [-1, 1]) f.disco(mt, radio, z, [(k * c) / 2, 0, z / 2], [Math.PI / 2, 0, 0], undefined, 10) }

@@ -124,7 +124,7 @@ El dibujo tiene que quedar igual a la foto, no parecido. Antes de contestar reco
 - Lo que escribió el carpintero manda sobre la foto: haz el dibujo ya con ese cambio («igual pero con 4 cajones», «sin la puerta de la derecha», «los cajones del otro lado»). Lo que no mencione queda como en la foto. Si pide varios cambios, vale el último.
 - "acabado": los colores que se ven o que dijo, cada uno como «Nombre #rrggbb» y el color real del material, sin sombras ni reflejos. Si se parece a uno de estos usa su nombre: Blanco, Arena, Encino, Roble, Tzalam, Nogal, Chocolate, Gris, Grafito, Negro. "cuerpo": la caja del mueble. "frentes": puertas y tapas de cajón. "cajones": el cajón por dentro. "dentro": repisas y divisiones. "fondo": el respaldo. Texto vacío en lo que no se ve, no lleva o es igual al cuerpo.
 - "color" de un espacio: solo si sus puertas o cajones van de otro color que los demás frentes, igual escrito.
-- "jaladera": la que se ve en puertas y cajones; "ninguna" si no tienen. "estilo": "shaker" si los frentes llevan marco alrededor, "liso" si son planos.`
+- "jaladera": la que se ve en puertas y cajones; "gola" si en lugar de jaladera hay un canal de aluminio corrido entre los frentes o abajo de la cubierta; "ninguna" si no tienen. "estilo": "shaker" si los frentes llevan marco alrededor, "liso" si son planos.`
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } })
 
@@ -268,7 +268,7 @@ const { duda: _duda, ...SUB } = ESPACIO.properties
 const ESPACIO_FIEL = { ...ESPACIO, properties: { ...ESPACIO.properties, lleva: { type: 'string', enum: [...ESPACIO.properties.lleva.enum, 'partido'] }, color: texto, partido: cerrado({ en: { type: 'string', enum: ['columnas', 'niveles'] }, espacios: { type: 'array', items: { ...ESPACIO, properties: { ...SUB, color: texto } } } }) } }
 const REPARTO_FIEL = cerrado({
   ...REPARTO.properties, partes: { type: 'array', items: cerrado({ mide: numero, espacios: { type: 'array', items: ESPACIO_FIEL } }) },
-  acabado: cerrado({ cuerpo: texto, frentes: texto, cajones: texto, dentro: texto, fondo: texto, jaladera: { type: 'string', enum: ['no_se_ve', 'ninguna', 'barra', 'boton', 'arco', 'larga', 'concha', 'perfil'] }, estilo: { type: 'string', enum: ['no_se_ve', 'liso', 'shaker'] } }),
+  acabado: cerrado({ cuerpo: texto, frentes: texto, cajones: texto, dentro: texto, fondo: texto, jaladera: { type: 'string', enum: ['no_se_ve', 'ninguna', 'barra', 'boton', 'arco', 'larga', 'concha', 'perfil', 'gola'] }, estilo: { type: 'string', enum: ['no_se_ve', 'liso', 'shaker'] } }),
 })
 /** El reparto tal cual, si de verdad es un objeto y no viene enorme: la app lo revisa pieza por pieza. */
 const repartoDe = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) && JSON.stringify(x).length < 12_000 ? x : undefined)

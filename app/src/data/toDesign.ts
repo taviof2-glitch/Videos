@@ -113,6 +113,8 @@ export function toDesign(s: BaseState, cfg: Taller & { holgCajon: number } = { h
   const v = clampCounts(t, { ...defaultValues(t), ...s.values }), a = armando(porDentro(s.opts), () => arma(v, p))
   if ('no' in a) return a
   let base = armaDiseno(a, { key: s.key, values: s.values, opts: p.opts, mide: { ancho: v.ancho, alto: v.alto, fondo: v.fondo } })
+  // Ya va en su jaladera: con el estilo de cocina puesto, el diseño saldría sin perfil.
+  if (base.design!.jala?.k === 'gola') { const { gola: _g, ...opts } = base.opts; base = { ...base, opts } }
   if (p !== s) base = { ...base, design: { ...base.design!, origen: { ...base.design!.origen!, opts: s.opts } } }
   const L = acomodoDe(base, cfg)
   if (!L.ok) return { no: `Con estas medidas no se puede armar pieza por pieza. ${L.faltas.map((f) => f.texto).join(' ')}`.trim() }

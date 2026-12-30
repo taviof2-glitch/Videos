@@ -87,7 +87,7 @@ describe('cocina, baño y negocio al 3D editable', () => {
     expect(toDesign(de('recepcion', { retorno: 1200 }), cfg)).toMatchObject({ no: expect.stringContaining('en L') })
     expect(toDesign(de('barra', { repisero: 1 }), cfg)).toMatchObject({ no: expect.stringContaining('colgado') })
     expect(toDesign(de('vanity', { espejo: 700 }, { cubierta: true }), cfg)).toMatchObject({ no: expect.stringContaining('espejo') })
-    expect(toDesign(de('coc_bajo', {}, { gola: true }), cfg)).toMatchObject({ no: expect.stringContaining('gola') })
+    expect(toDesign(de('alacena', {}, { gola: true }), cfg)).toMatchObject({ no: expect.stringContaining('gola') })
     expect(toDesign(de('bote_basura'), cfg)).toHaveProperty('no')
   })
 })

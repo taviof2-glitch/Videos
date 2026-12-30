@@ -57,7 +57,7 @@ describe('dibujos de accesorios', () => {
 describe('jaladeras', () => {
   for (const j of JALADERAS) it(`${j.nombre}: base en el frente, sale y mide lo que dice`, () => {
     const g = dibujaJala(THREE, { k: j.id }, 600, mats())
-    if (j.id === 'ninguna') { expect(g).toBeUndefined(); return }
+    if (j.id === 'ninguna' || j.id === 'gola') { expect(g).toBeUndefined(); return }
     const m = mide(g!), L = j.id === 'perfil' ? 600 : (j.centros[0] ?? 0) + j.sobra
     expect(m.min.z).toBeGreaterThanOrEqual(-1)
     expect(m.max.z).toBeLessThanOrEqual(j.sale + 1)

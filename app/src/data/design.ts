@@ -4,7 +4,7 @@
 import type { BaseOpts, BPiece, Built, CubiertaTipo, Extra, FrontPart, Hardware } from './bases'
 import { accDe, FUENTE, jalaDe, LED, nombreCompra, nombreJala, type AccItem, type Jala, type Medida } from './accesorios'
 import { conTope, corredizaConFijo, FIJO, FIJO_MIN, fijoSiempre, HOJA_ALTO, LUZ_FIJO, notaFijo, PUERTA_CORTA, puertaYFijo, tirasFijo } from './altos'
-import { avisoHojaAncha, hojaCorrediza, reglaDe, type ReglaCorrediza } from './corredizas'
+import { avisoHojaAncha, GOLA, hojaCorrediza, reglaDe, type ReglaCorrediza } from './corredizas'
 
 export type Fill = 'abierto' | 'repisas' | 'tubo' | 'tubo2' | 'puerta' | 'puertas' | 'cajones'
 export const FILL_LABEL: Record<Fill, string> = { abierto: 'Abierto', repisas: 'Repisas', tubo: 'Tubo', tubo2: 'Doble tubo', puerta: 'Puerta', puertas: '2 puertas', cajones: 'Cajones' }
@@ -303,7 +303,7 @@ export function dragDivider(d: Design, grabId: string, sizes: number[], delta: n
 }
 
 // ── Acomodo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-export type Parte = 'lateral' | 'base' | 'techo' | 'zoclo' | 'amarre' | 'fondo' | 'cubierta' | 'division' | 'repisa_fija' | 'repisa' | 'tubo' | 'puerta' | 'cajon' | 'pata' | 'trasera' | 'libre' | 'accesorio' | 'fijo'
+export type Parte = 'lateral' | 'base' | 'techo' | 'zoclo' | 'amarre' | 'fondo' | 'cubierta' | 'division' | 'repisa_fija' | 'repisa' | 'tubo' | 'puerta' | 'cajon' | 'pata' | 'trasera' | 'libre' | 'accesorio' | 'fijo' | 'gola'
 /** Qué pieza es una caja: `node` = el espacio (repisa, tubo, puerta, cajón) o el grupo (división, repisa fija); `i` = cuál, contando de abajo hacia arriba y de izquierda a derecha (las repisas fijas y los tubos, de arriba hacia abajo). `cuerpo` = de cuál de `Design.cuerpos` es; en una pieza suelta (`libre`), `node` es su id; en un accesorio, el id del `Acc` (no el del espacio) e `i` cuál de sus cajas. */
 export type BoxRef = { node?: string; part: Parte; i?: number; cuerpo?: string }
 export const mismaRef = (a?: BoxRef, b?: BoxRef) => !!a && !!b && a.part === b.part && a.node === b.node && a.cuerpo === b.cuerpo && (a.i ?? 0) === (b.i ?? 0)
@@ -462,6 +462,22 @@ export type ReglaFijo = { siempre: boolean; total: number; hasta?: number; /** E
 export const topeDe = (tv: number | undefined, d?: Pick<Design, 'fijo'>): boolean => conTope(tv) || !!d?.fijo?.si
 export const reglaFijo = (tv: number | undefined, alto: number, d?: Pick<Design, 'fijo'>): ReglaFijo | undefined => ((d?.fijo ? d.fijo.si : fijoSiempre(tv)) ? { siempre: true, total: alto, ...(d?.fijo?.alto && { alto: d.fijo.alto }) } : undefined)
 const llevaPuertas = (n: DNode): boolean => (n.kind === 'leaf' ? puertasDe(n) > 0 : n.parts.some(llevaPuertas))
+/** De este alto para arriba (mm), la gola de una puerta va parada, del lado que abre: arriba no se alcanza. */
+export const GOLA_ALTA = 1200
+/** Lo que el perfil baja por atrás del frente de abajo y lo que sube por atrás del de arriba (mm): la caja del cajón no debe toparlo. */
+const GOLA_BAJA = 35, GOLA_SUBE = 25
+/** De qué lado va la gola de una puerta de `alto` mm. La que abre hacia arriba siempre la lleva abajo. */
+export const ladoGola = (j: Jala, alto: number, sube = false): 'arriba' | 'abajo' | 'lado' => (sube ? 'abajo' : j.o === 'v' ? 'lado' : j.y === 'abajo' ? 'abajo' : j.o === 'h' || j.y ? 'arriba' : alto > GOLA_ALTA ? 'lado' : 'arriba')
+/** Arriba de cuáles cajones (de abajo hacia arriba) va un perfil: uno hasta arriba y uno por cada dos cajones que siguen, que lo comparten. */
+export function canalesGola(gola: boolean[]): boolean[] {
+  const canal = gola.map(() => false), n = gola.length
+  for (let i = n - 1; i >= 0; i--) {
+    if (!gola[i]) continue
+    if (i < n - 1 && i > 0 && gola[i - 1]) canal[--i] = true
+    else canal[i] = true
+  }
+  return canal
+}
 /**
  * `H` es el alto del cuerpo con todo y cubierta. Con `patas` (mm) el zoclo se quita, todo sube y abajo van las 4 patas de madera; las piezas no
  * cambian por ellas. `holg` = lo que se deja atrás del cajón (`cfg.holgCajon`). Cada caja de tablero es una pieza del despiece y al revés; la
@@ -555,10 +571,20 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   if (!caja) { /* sin caja no hay espacios */ } else if (inner.w <= 50 || inner.h <= 50) { ok = false; falta(inner.w <= 50 ? 'x' : 'y', 'El mueble queda muy chico: no le queda lugar por dentro.') }
 
   const jalas: JalaPuesta[] = [], enCajon: Box[] = []
+  /** Los perfiles gola (los cajones de atrás de una puerta solo si él se los puso): cada uno es una tira en el hueco que dejan los frentes. No es pieza de tablero: se compra por metro. */
+  const llevaGola = (n: Leaf, i: number, oculto = false) => { const j = n.jalas?.[i] ?? (oculto ? undefined : d.jala); return j?.k === 'gola' ? j : undefined }, luzG = corr.gola ?? GOLA, cortesGola = new Map<string, number>()
+  let golas = 0
+  const canal = (n: Leaf, c: { x: number; y: number; w: number; h: number }, z: number, que: 'L' | 'C', donde: string) => {
+    const largo = Math.max(c.w, c.h)
+    boxes.push({ name: 'Perfil gola', role: 'aparato', ref: { node: n.id, part: 'gola', i: golas++ }, ...c, z, d: 3 })
+    extra({ name: 'Perfil gola', qty: largo / 1000, unit: 'm', price: 'golaML', hours: 'hGola', acc: true })
+    const t = `de ${cmT(largo)} en ${que}, ${donde}`
+    cortesGola.set(t, (cortesGola.get(t) ?? 0) + 1)
+  }
   const pon = (p: JalaPuesta) => { const ya = jalas.find((o) => o.n === p.n && o.l === p.l && o.a === p.a && o.alta === p.alta && JSON.stringify(o.j) === JSON.stringify(p.j)); if (ya) ya.q += p.q; else jalas.push({ ...p }) }
   /** La jaladera de un frente: la normal del taller se cuenta en `hw.jal`, como siempre; la especial se compra aparte y sustituye a una normal. */
-  const jaladera = (n: Leaf, i: number, b: Box, pieza: string, va: 'cajon' | 'puerta' | 'sube' | 'corrediza') => {
-    const j = n.jalas?.[i] ?? d.jala
+  const jaladera = (n: Leaf, i: number, b: Box, pieza: string, va: 'cajon' | 'puerta' | 'sube' | 'corrediza', oculto = false) => {
+    const suya = n.jalas?.[i] ?? d.jala, sinCanal = suya?.k === 'gola' && (va === 'corrediza' || (oculto && !n.jalas?.[i])), j = sinCanal ? { k: 'ninguna' } : suya
     pon({ n: pieza, l: Math.round(Math.max(b.w, b.h)), a: Math.round(Math.min(b.w, b.h)), q: 1, j: j ?? NORMAL, ...(va === 'cajon' && b.h > b.w && { alta: true as const }) })
     if (n.tonos?.[i]) b.tono = n.tonos[i]!
     if (b.caja && n.tonosCaja?.[i]) b.caja.tono = n.tonosCaja[i]!
@@ -566,6 +592,8 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
     b.jala = j
     const it = jalaDe(j.k), o = j.o ?? (va === 'cajon' || va === 'sube' ? 'h' : 'v'), lado = o === 'h' ? b.w : b.h, largo = (j.c ?? it.centros[0] ?? 0) + it.sobra, que = va === 'cajon' ? 'un cajón' : 'una puerta'
     if (it.id !== j.k) notes.push('Trae una jaladera que esta versión no conoce: actualiza la app.')
+    if (sinCanal) { notes.push(va === 'corrediza' ? 'Las hojas corredizas no llevan gola: van sin jaladera y se recorren por el canto.' : 'Los cajones de atrás de las puertas van sin gola: se abren por el canto.'); return }
+    if (it.id === 'gola') { extra({ name: 'Perfil gola', qty: 0, unit: 'm', price: 'golaML', hours: 'hGola', acc: true, quita: 1 }); return }
     if (it.id === 'ninguna') { notes.push(`${va === 'cajon' ? 'Un cajón' : 'Una puerta'} va sin jaladera: se abre por el canto.`); return }
     if (va === 'corrediza' && !['embutida', 'concha', 'perfil'].includes(it.id)) notes.push('En las hojas corredizas esa jaladera estorba al recorrerlas: mejor embutida, de concha o perfil de canto.')
     if (it.por === 'uno' && (it.precio || j.c) && largo + 20 > lado + 0.01) falta(o === 'h' ? 'x' : 'y', `La jaladera de ${cmT(largo)} no cabe en ${que} de ${cmT(lado)}.`)
@@ -816,7 +844,12 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
           else if (n.dentro) place(n.dentro, x, y, w, h, true, F2)
           break
         }
-        const dw = k === 1 ? fw : (fw - luzP * (k - 1)) / k
+        // Con gola parada la puerta se hace angosta del lado que abre; las dos que se juntan comparten su perfil.
+        const gola = Array.from({ length: k }, (_, i) => { const j = nuevo && n.vidrio ? undefined : llevaGola(n, i); return j && ladoGola(j, fh, nuevo && !!n.abatible) })
+        const ranura = gola.map(() => 0)
+        gola.forEach((g, i) => { if (g === 'lado') ranura[k > 1 && i === k - 1 ? i - 1 : i] = k === 1 ? luzG.luz : luzG.c })
+        const dw = k === 1 ? fw - ranura[0] : (fw - luzP * (k - 1) - ranura.reduce((a, x) => a + x, 0)) / k
+        const xp = (i: number) => fx + i * (dw + luzP) + ranura.slice(0, i).reduce((a, x) => a + x, 0)
         // La que llega hasta arriba junto a una más alta que la hoja termina en su misma línea, también la de vidrio y la que sube.
         const pareja = fh - LUZ_FIJO - linea, sigue = linea > 0 && arriba && pareja >= PUERTA_CORTA
         if (nuevo && n.vidrio) {
@@ -828,11 +861,21 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
         } else {
           const sube = nuevo && !!n.abatible
           const { puerta: ph, fijo } = sigue ? { puerta: pareja, fijo: linea } : !tope || sube ? { puerta: fh, fijo: 0 } : puertaYFijo(fh)
-          for (let i = 0; i < k; i++) { boxes.push({ name: 'Puerta', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: fx + i * (dw + luzP), y: fy, z: ZF, w: dw, h: ph, d: esp, hinge: k > 1 && i === k - 1 ? 'r' : 'l', ...(sube ? { sube: true as const, bis: { n: 2, v: ovT } } : { bis: { n: hinges(ph), ...(k > 1 && i === k - 1 ? { v: ovR } : !i && { v: ovL }) } }) }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, sube ? 'Puerta abatible hacia arriba' : 'Puerta', sube ? 'sube' : 'puerta') }
-          piece(sube ? 'Puerta abatible hacia arriba' : 'Puerta', ph, dw, 'GGGG', k)
-          if (al === 'dentro') { pieces[pieces.length - 1].dentro = true; if (!sube) notes.push('Las puertas van por dentro, al ras: usa bisagra interior (codo alto) y pon sus bases 15 mm más atrás. Lo de atrás de las puertas va remetido 2 cm.') }
+          const altoP = gola.map((g) => ph - (g === 'arriba' || g === 'abajo' ? luzG.luz : 0))
+          for (let i = 0; i < k; i++) { boxes.push({ name: 'Puerta', role: 'frente', ref: { node: n.id, part: 'puerta', i }, x: xp(i), y: fy + (gola[i] === 'abajo' ? luzG.luz : 0), z: ZF, w: dw, h: altoP[i], d: esp, hinge: k > 1 && i === k - 1 ? 'r' : 'l', ...(sube ? { sube: true as const, bis: { n: 2, v: ovT } } : { bis: { n: hinges(altoP[i]), ...(k > 1 && i === k - 1 ? { v: ovR } : !i && { v: ovL }) } }) }); frentes.push({ b: boxes[boxes.length - 1] }); jaladera(n, i, frentes[i].b, sube ? 'Puerta abatible hacia arriba' : 'Puerta', sube ? 'sube' : 'puerta') }
+          for (const a of new Set(altoP)) { piece(sube ? 'Puerta abatible hacia arriba' : 'Puerta', a, dw, 'GGGG', altoP.filter((q) => q === a).length); if (al === 'dentro') pieces[pieces.length - 1].dentro = true }
+          for (let i = 0; i < k; i++) {
+            const g = gola[i]
+            if (ranura[i]) canal(n, { x: xp(i) + dw, y: fy, w: k === 1 ? ranura[i] : ranura[i] + luzP, h: ph }, ZF, k === 1 ? 'L' : 'C', k === 1 ? 'parado, del lado que abre la puerta' : 'parado, entre las dos puertas')
+            // Una sola tira corre por todas las puertas seguidas.
+            if ((g !== 'arriba' && g !== 'abajo') || (i && gola[i - 1] === g && !ranura[i - 1])) continue
+            let u = i
+            while (u + 1 < k && gola[u + 1] === g && !ranura[u]) u++
+            canal(n, { x: xp(i), y: g === 'arriba' ? fy + ph - luzG.luz : fy, w: xp(u) + dw - xp(i), h: luzG.luz }, ZF, 'L', g === 'arriba' ? 'arriba de las puertas' : 'abajo de las puertas')
+          }
+          if (al === 'dentro') { if (!sube) notes.push('Las puertas van por dentro, al ras: usa bisagra interior (codo alto) y pon sus bases 15 mm más atrás. Lo de atrás de las puertas va remetido 2 cm.') }
           if (fijo) fijoDe(n, fx, fy + fh - fijo, ZF, fw, fijo)
-          hw.bis += k * (sube ? 2 : hinges(ph))
+          hw.bis += altoP.reduce((q, a) => q + (sube ? 2 : hinges(a)), 0)
           if (sube) hw.piston += 2 * k
           puertas += k
         }
@@ -844,7 +887,9 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
       case 'cajones': {
         const k = Math.max(1, Math.round(n.n))
         const fijos = !!n.altos?.some((a) => a != null)
-        const ths = fijos ? altosCajon(n, fh) : [], th0 = (fh - 3 * (k - 1)) / k, th = fijos ? Math.min(...ths) : th0
+        // Con gola los cajones se reparten lo que dejan libre los perfiles.
+        const gola = canalesGola(Array.from({ length: k }, (_, i) => !!llevaGola(n, i, tapado))), hueco = gola.map((g, i) => (!g ? 0 : i === k - 1 ? luzG.luz : luzG.c)), fc = fh - hueco.reduce((a, x) => a + x, 0), sube = (i: number) => hueco.slice(0, i).reduce((a, x) => a + x, 0)
+        const ths = fijos ? altosCajon(n, fc) : [], th0 = (fc - 3 * (k - 1)) / k, th = fijos ? Math.min(...ths) : th0
         const room = (d.armado ? F - atras : F - Math.max(20, atras)) - (tapado ? Math.max(holg, esp) : al === 'dentro' ? esp + holg : holg)
         const slide = (x: number) => [...SLIDES].reverse().find((s) => s <= x) ?? SLIDES[0]
         let lc = slide(room)
@@ -853,17 +898,24 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
         if (al) lc = slide(lateral)
         // Fondo en ranura de 4 mm por lado; a 15 mm da lo mismo que la cuenta de antes.
         const fondoL = nuevo ? lateral - 2 * esp + 8 : lateral - 22, fondoA = nuevo ? w - claro - 2 * esp + 8 : w - 48
-        const caja = (alto: number, q: number) => {
-          const hb = altoDe(alto)
+        /** La caja de cada cajón, ya librando el perfil de arriba y el de abajo de su tapa. */
+        const bajoTapa = (i: number, alto: number) => { const lo = i && gola[i - 1] ? GOLA_SUBE : 20, hi = gola[i] ? GOLA_BAJA : 0, libre = !!hi || lo > 20, hb = libre ? Math.min(altoDe(alto), Math.max(50, Math.floor(alto - lo - hi))) : altoDe(alto); return { hb, y: libre ? Math.max(0, Math.min(lo, alto - hb)) : Math.min(20, Math.max(0, (alto - hb) / 2)) } }
+        const caja = (alto: number, q: number, hb = altoDe(alto)) => {
           piece('Lateral de cajón', lateral, hb, 'D---', 2 * q, false, nuevo)
           piece('Frente y contrafrente de cajón', w - claro - 2 * esp, hb, 'D---', 2 * q, false, nuevo)
           piece('Tapa de cajón', fw, alto, 'GGGG', q)
           piece('Fondo de cajón', fondoL, fondoA, '----', q, true)
         }
         cajon = { w: w - claro - 2 * esp, d: lateral - 2 * esp }
-        const tapa = (i: number, y1: number, alto: number) => { boxes.push({ name: 'Tapa de cajón', role: 'frente', ref: { node: n.id, part: 'cajon', i }, x: fx, y: y1, z: tapado ? F - esp : ZF, w: fw, h: alto, d: esp, drawer: true, caja: { x: x + claro / 2 - fx, y: Math.min(20, Math.max(0, (alto - altoDe(alto)) / 2)), w: w - claro, h: altoDe(alto), l: lateral, corr: lc } }); frentes.push({ b: boxes[boxes.length - 1], hb: altoDe(alto) }); jaladera(n, i, frentes[i].b, 'Tapa de cajón', 'cajon') }
-        if (fijos) { let y1 = fy; ths.forEach((a, i) => { tapa(i, y1, a); y1 += a + 3 }); for (const a of new Set(ths)) caja(a, ths.filter((t) => t === a).length) }
-        else { for (let i = 0; i < k; i++) tapa(i, fy + i * (th + 3), th); caja(th, k) }
+        const tapa = (i: number, y1: number, alto: number) => { const b = bajoTapa(i, alto); boxes.push({ name: 'Tapa de cajón', role: 'frente', ref: { node: n.id, part: 'cajon', i }, x: fx, y: y1, z: tapado ? F - esp : ZF, w: fw, h: alto, d: esp, drawer: true, caja: { x: x + claro / 2 - fx, y: b.y, w: w - claro, h: b.hb, l: lateral, corr: lc } }); frentes.push({ b: boxes[boxes.length - 1], hb: b.hb }); jaladera(n, i, frentes[i].b, 'Tapa de cajón', 'cajon', tapado) }
+        if (fijos) { let y1 = fy; ths.forEach((a, i) => { tapa(i, y1, a); y1 += a + 3 + hueco[i] }); if (!gola.includes(true)) for (const a of new Set(ths)) caja(a, ths.filter((t) => t === a).length) }
+        else { for (let i = 0; i < k; i++) tapa(i, fy + i * (th + 3) + sube(i), th); if (!gola.includes(true)) caja(th, k) }
+        if (gola.includes(true)) {
+          const grupos = new Map<string, [number, number, number]>(), zg = tapado ? F - esp : ZF
+          frentes.forEach((f) => { const id = `${f.b.h}|${f.hb}`, g = grupos.get(id); if (g) g[1]++; else grupos.set(id, [f.b.h, 1, f.hb!]) })
+          for (const g of grupos.values()) caja(...g)
+          for (let i = k - 1; i >= 0; i--) { if (!gola[i]) continue; const b = frentes[i].b, y1 = b.y + b.h; canal(n, { x: fx, y: y1, w: fw, h: hueco[i] + (i < k - 1 ? 3 : 0) }, zg, i === k - 1 ? 'L' : 'C', i === k - 1 ? 'arriba del cajón de arriba' : 'entre cajones') }
+        }
         hw.corr[lc] = (hw.corr[lc] ?? 0) + k
         cajones += k
         if (th < 100) notes.push('Hay cajones de menos de 10 cm de alto: quita uno o dale más alto al espacio.')
@@ -882,6 +934,10 @@ export function layoutDesign(dis: Design, W: number, H: number, D: number, esp: 
   }
   if (caja) place(d.root, inner.x, inner.y, inner.w, inner.h)
   ponFijos()
+  if (cortesGola.size) {
+    notes.push(`Perfil gola, corta: ${[...cortesGola].map(([t, q]) => `${q} ${t}`).join('; ')}.`)
+    notes.push(al === 'dentro' ? 'La gola va por dentro, entre los costados: preséntala con tu perfil antes de atornillar, y deja las repisas 3 cm atrás del frente donde pase.' : 'Donde pasa la gola, los costados llevan un saque al frente: mídelo con tu perfil antes de cortar. Los frentes ya salen más cortos para que entre la mano.')
+  }
   if (saqueFijo) notes.push(`A la división «con saque» quítale arriba, al frente, ${cmT(esp)} de fondo × ${cmT(saqueFijo)} de alto: por ahí pasa corrido el fijo.`)
   if (saques) notes.push(`Las tablas que dicen «con saque» llegan al frente: córtales la esquina que topa con el marco (${cmT(esp)} × ${cmT(emp!.marco)}).`)
   if (emp && emp.marco < 50 && hw.bis) notes.push('Para colgar puertas el marco debe medir al menos 5 cm: ahí van las bases de las bisagras.')
@@ -1171,7 +1227,7 @@ export const esRueda = (b: Box): boolean => b.role === 'aparato' && !b.face && !
 /** Para Bases: el mueble diseñado como cualquier otro (piezas, herrajes y conteos). */
 export function designBuild(dis: Design, v: Record<string, number>, o: BaseOpts): Built {
   const d = o.pushOpen || o.gola ? sinJalas(dis) : dis
-  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas, reglaDe({ corrAlto: v.__corrAlto, corrAncho: v.__corrAncho, corrRiel: v.__corrRiel }), false, topeDe(o.tv, d), reglaFijo(o.tv, (v.alto || 1000) + (o.patas ?? 0), d))
+  const L = layoutDesign(d, v.ancho || 1000, v.alto || 1000, v.fondo || 500, o.esp || 15, v.__holg || 20, o.patas, reglaDe({ corrAlto: v.__corrAlto, corrAncho: v.__corrAncho, corrRiel: v.__corrRiel, golaLuz: v.__golaLuz, golaC: v.__golaC }), false, topeDe(o.tv, d), reglaFijo(o.tv, (v.alto || 1000) + (o.patas ?? 0), d))
   const sin = !!d.sinJaladeras && !d.jala && !o.pushOpen && !o.jaladera && L.puertas + L.cajones > 0
   const notes = !sin ? L.notes : [...L.notes, ...(L.cajones ? ['Sin jaladeras: los cajones se abren por el canto de arriba de la tapa (deja 3 mm entre tapas).'] : []), ...(L.puertas ? [`Sin jaladeras: chapas o portacandados: ${L.puertas} (se compran aparte).`] : [])]
   // Sin jaladeras en el mueble, solo se cuentan las que él puso en una puerta o un cajón.

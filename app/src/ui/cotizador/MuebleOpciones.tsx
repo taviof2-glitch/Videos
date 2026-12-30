@@ -1,7 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { APOYO_LABEL, conApoyo, CUBIERTA_LABEL, cubPrice, defaultOpts, faltaPatas, fieldMm, patasDe, templateOf, tipsDe, type Apoyo, type BaseState, type CubiertaTipo } from '../../data/bases'
 import { cmTexto } from '../../data/medida'
+import { setJala } from '../../data/designEdit'
 import { opcionesQueCuentan } from '../../data/quoter'
+import { deCotizador3D } from '../muebles3D'
 import StylePicker from '../StylePicker'
 import { Conteo, conteosDeVez, sinCero } from './MuebleCampos'
 import { esAOjo, Extras } from './TrabajoCampos'
@@ -11,6 +13,7 @@ import type { Cot } from './useCotizador'
 export default function MuebleOpciones({ c }: { c: Cot }) {
   const { cfg, types, money, e, set, form, extra, solo } = c, st = solo ? undefined : form.base, o = st?.opts
   const cuentan = useMemo(() => opcionesQueCuentan(cfg, types, form), [cfg, types, form])
+  const [aviso, setAviso] = useState<{ /** Se le puso: el aviso dura mientras la lleve. */ puesta?: true; key: string; texto: string }>()
   if (solo || esAOjo(c)) return null
   const conSuave = !st && cuentan.suave, conFondo = !st && cuentan.fondo, extras = extra.mat > 0 || extra.hrs > 0
   const t = st && templateOf(st.key), normal = t && defaultOpts(cfg, t)
@@ -22,12 +25,22 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
     c.ponerMueble(x)
     if (faltaPatas(x)) setTimeout(() => { const el = document.getElementById('pregunta-patas'); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }) }, 60)
   }
+  /** Fuera de la cocina la gola va pieza por pieza: el mueble pasa a su diseño 3D y ahí se le pone. */
+  const ponGola = () => {
+    if (!st) return
+    const x = st.design ? { base: st } : deCotizador3D(form, cfg)
+    if (!x || 'no' in x) { setAviso({ key: st.key, texto: `No se le puede poner gola. ${x?.no ?? ''}`.trim() }); return }
+    const r = setJala(x.base, { k: 'gola' }, undefined, cfg)
+    if (!r.ok) { setAviso({ key: st.key, texto: r.avisos.join(' ') }); return }
+    setAviso({ puesta: true, key: r.base.key, texto: st.design ? '' : 'Lleva gola en todos sus frentes. Para ponerla solo en un cajón o una puerta, ábrelo en 3D y tócalo.' })
+    c.ponerMueble(r.base)
+  }
   const deVez = st && !st.kitchen && !st.design ? conteosDeVez(st) : []
   const cambio = [
     ...deVez.map((fd) => { const n = st!.values[fd.k] ?? 0, que = sinCero(fd.label).toLowerCase(); return n > 0 ? (fieldMm(fd) ? `${que} ${cmTexto(n)}` : `${n} ${que}`) : '' }),
     ...(o && normal ? [
       o.esp !== normal.esp && `${o.esp} mm`, o.veta && !normal.veta && 'con veta', o.fondo !== normal.fondo && (o.fondo === 'ninguno' ? 'sin fondo' : `fondo ${o.fondo}`),
-      o.frentes === 'fuera' && 'frentes por fuera', o.gola && !normal.gola && 'gola', o.pushOpen && !normal.pushOpen && 'push-open', o.frente === 'shaker' && normal.frente !== 'shaker' && 'shaker', o.suave && !normal.suave && 'cierre suave',
+      o.frentes === 'fuera' && 'frentes por fuera', ((o.gola && !normal.gola) || (st?.design?.jala?.k === 'gola' && !o.pushOpen)) && 'gola', o.pushOpen && !normal.pushOpen && 'push-open', o.frente === 'shaker' && normal.frente !== 'shaker' && 'shaker', o.suave && !normal.suave && 'cierre suave',
       (o.apoyo ?? 'normal') !== (normal.apoyo ?? 'normal') && (patasDe(st!) ? `patas ${cmTexto(patasDe(st!))} cm` : APOYO_LABEL[o.apoyo ?? 'normal'].split(' (')[0].toLowerCase()), t!.cubierta && (o.cubierta ? 'con cubierta' : 'sin cubierta'),
     ] : []),
     conSuave && e.f.suave && 'cierre suave', conFondo && e.sinFondo && 'sin fondo', extras && 'material u horas extra',
@@ -81,7 +94,8 @@ export default function MuebleOpciones({ c }: { c: Cot }) {
             </div>
             <label className="check"><input type="checkbox" checked={o.veta} onChange={(x) => opt({ veta: x.target.checked, vetaSola: undefined })} /><span>Color con veta (no girar piezas)</span></label>
             <label className="check"><input type="checkbox" checked={o.suave} onChange={(x) => opt({ suave: x.target.checked })} /><span>Herrajes de cierre suave</span></label>
-            <StylePicker state={st} onChange={c.ponerMueble} />
+            <StylePicker state={st} onChange={c.ponerMueble} onGola={t.fields.some((fd) => /puerta|caj[oó]n/i.test(`${fd.k} ${fd.label}`)) || st.design ? ponGola : undefined} />
+            {aviso?.texto && aviso.key === st.key && (!aviso.puesta || (st.design?.jala?.k === 'gola' && !o.pushOpen)) && <p className="notice" role="status">{aviso.texto}</p>}
             {t.cubierta && <label className="check"><input type="checkbox" checked={o.cubierta} onChange={(x) => opt({ cubierta: x.target.checked })} /><span>Incluir cubierta ({money(Math.round(cubPrice(cfg, o.cubiertaTipo) * 100))} por metro)</span></label>}
             {t.cubierta && o.cubierta && (
               <label>

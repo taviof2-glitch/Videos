@@ -1,6 +1,6 @@
 // Módulos sueltos de cocina, muebles de baño y de negocio (recepción, mostrador, exhibidor).
 // En los que se atienden por atrás (barras, mostradores, islas) el frente del 3D es el lado de las puertas y los cajones; el cliente queda atrás.
-import { golaFits, patasDe, templateOf, type BaseState } from '../bases'
+import { GOLA_BAJOS, golaFits, patasDe, templateOf, type BaseState } from '../bases'
 import { DESIGN_KEY, leaf, split, type Cuerpo, type Design, type DNode, type PiezaLibre } from '../design'
 import { CUBIERTA_ESP } from '../designEdit'
 import { espacio, int, juntos, paraCajones, paraFrente, type Arma, type Familia, type V } from './comun'
@@ -21,8 +21,13 @@ const comprada = (s: BaseState, f = 0): { alto: number; cubierta?: Design['cubie
 }
 /** Un fondo que solo tapa una parte del mueble, clavado por atrás. */
 const fondoEn = (s: BaseState, id: string, n: string, W: number, y: number, h: number): PiezaLibre[] => (s.opts.fondo === 'ninguno' || h < 20 ? [] : [{ id, n, mat: 'mdf', eje: 'z', x: 0, y, z: -3, w: W, h, d: 3, e: '----' }])
-const GOLA = { no: 'Lleva perfil gola y ese todavía no se edita en 3D. Ponle jaladera para poder pasarlo.' }
-const sinGola = (f: Familia[string]): Familia[string] => (v, s) => (s.opts.gola && golaFits(s.key) ? GOLA : f(v, s))
+const GOLA = { no: 'La gola de las alacenas y las torres todavía no se edita en 3D. Ponle jaladera para poder pasarlo.' }
+/** En los bajos la gola pasa como la jaladera del diseño; las alacenas y las torres se abren de otro modo y no pasan. */
+const conGola = (f: Familia[string]): Familia[string] => (v, s) => {
+  if (!s.opts.gola || !golaFits(s.key)) return f(v, s)
+  const a = GOLA_BAJOS.includes(s.key) ? f(v, s) : GOLA
+  return 'no' in a ? a : { ...a, resto: { ...a.resto, jala: { k: 'gola' } } }
+}
 
 /** Bajo de cocina o de lavabo: la caja va sobre patas niveladoras, el zoclo aparte abajo y la cubierta encima. */
 const bajoCocina = (v: V, s: BaseState, root: DNode, conFondo: boolean): Arma => {
@@ -58,12 +63,12 @@ const vanityCaja = (zoclo: number): Familia[string] => (v, s) => {
 
 const ARMA: Familia = {
   // ── Cocina ──
-  coc_bajo: sinGola((v, s) => bajoCocina(v, s, espacio(int(v.puertas), int(v.repisas)), true)),
-  coc_caj: sinGola((v, s) => bajoCocina(v, s, leaf('cajones', Math.max(1, int(v.cajones))), true)),
-  coc_fregadero: sinGola((v, s) => bajoCocina(v, s, espacio(int(v.puertas), 0), false)),
-  alacena: sinGola((v, s) => colgado(v, s)),
-  sobre_refri: sinGola((v, s) => colgado(v, s)),
-  columna_horno: sinGola((v, s) => {
+  coc_bajo: conGola((v, s) => bajoCocina(v, s, espacio(int(v.puertas), int(v.repisas)), true)),
+  coc_caj: conGola((v, s) => bajoCocina(v, s, leaf('cajones', Math.max(1, int(v.cajones))), true)),
+  coc_fregadero: conGola((v, s) => bajoCocina(v, s, espacio(int(v.puertas), 0), false)),
+  alacena: conGola((v, s) => colgado(v, s)),
+  sobre_refri: conGola((v, s) => colgado(v, s)),
+  columna_horno: conGola((v, s) => {
     const { ancho: W, alto: H, fondo: D } = v, e = s.opts.esp, nc = int(v.cajones), abajo = v.base - 100, arriba = H - v.base - v.nicho - 50, Wi = W - 2 * e
     // Del piso: zoclo, cajones, el horno sobre su entrepaño (a `base`), la rejilla y, si queda lugar, el gabinete de arriba.
     const cajones = nc ? leaf('cajones', nc) : leaf(), hueco = leaf(), hondo = abajo - 2 * e, alHorno = v.nicho + 50

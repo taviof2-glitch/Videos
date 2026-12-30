@@ -885,7 +885,7 @@ function Editor({ business, de, otraVez }: { business: Business; de?: Cotizado; 
         <small className="muted">Para una sola pieza, tócala en el 3D. Cada color se corta de su propia hoja.</small>
         <button type="button" className="btn ghost" onClick={() => { setSel(undefined); abreCat('jaladeras') }}>Jaladeras: {nomJala(jalaEn(state))} · Cambiar</button>
         <details className="mini-fold"><summary>Cómo abre, medidas y ropa de ejemplo</summary>
-        <StylePicker state={state} onChange={change} />
+        <StylePicker state={state} onChange={change} onGola={() => ponJala({ k: 'gola' })} />
         <div className="chips wrap">
           <button type="button" className={`chip ${dims ? 'on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Medidas y persona</button>
           <button type="button" className={`chip ${dress ? 'on' : ''}`} aria-pressed={dress} onClick={() => setDress(!dress)}>Ropa de ejemplo</button>

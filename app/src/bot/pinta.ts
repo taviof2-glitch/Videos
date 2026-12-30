@@ -24,7 +24,7 @@ const LUZ = uno([0.42, 0.75, 0.85])
 /** La jaladera de una puerta o cajón, como caja pegada a su frente. */
 function jaladera(b: Box): Box | undefined {
   const f = b.face ?? '+z', lado = f === '+z' || f === '-z', fw = lado ? b.w : b.d
-  if (fw < 120 || b.h < 60) return undefined
+  if (fw < 120 || b.h < 60 || b.jala?.k === 'gola' || b.jala?.k === 'ninguna') return undefined
   const acostada = b.drawer || fw > b.h, largo = Math.min(160, (acostada ? fw : b.h) * 0.5), g = 12, orilla = Math.min(45, fw * 0.15)
   // Visto de frente: la jaladera va del lado contrario a las bisagras. Viendo hacia atrás o a la derecha, el ancho corre al revés.
   const alReves = f === '-z' || f === '+x', derecha = (b.hinge !== 'r') !== alReves

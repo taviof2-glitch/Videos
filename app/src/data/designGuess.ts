@@ -8,7 +8,7 @@ import { armaDiseno, conLista } from './toDesign'
 import { int, juntos, reparte, TAPA } from './toDesign/comun'
 
 const LLEVA = ['abierto', 'repisas', 'tubo', 'cajones', 'puertas'] as const, ADENTRO = ['no_se_ve', 'vacio', 'repisas', 'tubo', 'cajones'] as const
-const JALA = ['no_se_ve', 'ninguna', 'barra', 'boton', 'arco', 'larga', 'concha', 'perfil'] as const
+const JALA = ['no_se_ve', 'ninguna', 'barra', 'boton', 'arco', 'larga', 'concha', 'perfil', 'gola'] as const
 const ABRE = ['normal', 'corrediza', 'arriba'] as const, BASE = ['no_se_ve', 'zoclo', 'patas', 'piso', 'colgado', 'ruedas'] as const, CUBIERTA = ['no', 'tablero', 'postformado', 'piedra'] as const, FONDO = ['no_se_ve', 'si', 'no'] as const
 /** Un espacio del mueble. `mide`: qué parte (%) le toca de su columna o nivel. */
 export type EspacioFoto = {
@@ -256,6 +256,7 @@ export function disenoDeFoto(f: DisenoFoto | undefined, b: BaseState, o: Lo, cfg
   const { colores = {}, jaladera = 'no_se_ve', shaker } = f.acabado ?? {}
   if (Object.keys(colores).length) base = { ...base, design: tonosSin({ ...base.design!, tonos: colores }, '') }
   if (shaker) base = { ...base, opts: { ...base.opts, frente: 'shaker' } }
+  if (dicho.gola) { const j = setJala(base, { k: 'gola' }, undefined, cfg); if (j.ok) base = j.base }
   if (jaladera !== 'no_se_ve' && L.puertas + L.cajones && dicho.gola === undefined && dicho.pushOpen === undefined && dicho.jaladera === undefined) { const j = setJala(base, { k: jaladera }, undefined, cfg); if (j.ok) base = j.base }
   return { base: conLista({ ...base, design: limpia({ ...base.design!, revisa }) }, b, cfg), dudas: dudas.slice(0, 5), sinVer: repisas === undefined ? vistos.length : 0, cajones: L.cajones, puertas: L.puertas }
 }

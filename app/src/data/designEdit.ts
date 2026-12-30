@@ -463,9 +463,9 @@ export type Campo = {
 }
 export type Pieza = { ref: BoxRef; nombre: string; /** Lo que mide la pieza ahora (mm), para enseñarlo: no se edita. */ mide: { w: number; h: number; d: number }; campos: Campo[]; /** Qué más se mueve o por qué no se cambia. */ nota?: string }
 
-const NOMBRE: Record<Parte, string> = { lateral: 'Lateral', base: 'Base', techo: 'Techo', zoclo: 'Zoclo', amarre: 'Amarre de atrás', fondo: 'Fondo', cubierta: 'Cubierta', division: 'Pared vertical (división)', repisa_fija: 'Pared horizontal (repisa fija)', repisa: 'Repisa', tubo: 'Tubo', puerta: 'Puerta', cajon: 'Cajón', pata: 'Patas', trasera: 'Trasera para fijar a la pared', libre: 'Pieza suelta', fijo: 'Fijo de arriba', accesorio: 'Accesorio' }
+const NOMBRE: Record<Parte, string> = { gola: 'Perfil gola', lateral: 'Lateral', base: 'Base', techo: 'Techo', zoclo: 'Zoclo', amarre: 'Amarre de atrás', fondo: 'Fondo', cubierta: 'Cubierta', division: 'Pared vertical (división)', repisa_fija: 'Pared horizontal (repisa fija)', repisa: 'Repisa', tubo: 'Tubo', puerta: 'Puerta', cajon: 'Cajón', pata: 'Patas', trasera: 'Trasera para fijar a la pared', libre: 'Pieza suelta', fijo: 'Fijo de arriba', accesorio: 'Accesorio' }
 const NOTA: Partial<Record<Parte, string>> = {
-  division: 'Al arrastrarla, un lado crece y el otro se encoge.', repisa_fija: 'Al arrastrarla, un nivel crece y el otro se encoge.', cajon: 'Los demás cajones se reparten lo que queda.', puerta: 'La puerta mide lo de su espacio.', fijo: 'La hoja mide 2.44 m: esto es lo que falta para arriba. Si le pones el maletero con sus propias puertas, se quita.',
+  division: 'Al arrastrarla, un lado crece y el otro se encoge.', repisa_fija: 'Al arrastrarla, un nivel crece y el otro se encoge.', gola: 'De aquí se abre metiendo los dedos. Para quitarlo, toca su cajón o su puerta y cambia la jaladera.', cajon: 'Los demás cajones se reparten lo que queda.', puerta: 'La puerta mide lo de su espacio.', fijo: 'La hoja mide 2.44 m: esto es lo que falta para arriba. Si le pones el maletero con sus propias puertas, se quita.',
   repisa: 'Las que no tienen medida se reparten.', pata: 'El alto total no cambia: el mueble se hace más chico o más alto.', tubo: 'Los que no tienen medida van donde siempre.', libre: 'Se mueve hasta topar con otra pieza.', accesorio: 'Déjalo presionado para llevarlo a otro lado.',
 }
 
@@ -649,7 +649,7 @@ function piezaBase(s: BaseState, ref: BoxRef, holgCajon?: Holgura): Pieza | unde
       campos.push(cuenta('cajones', 'Cuántos cajones', k, 1, Math.max(1, fijos.length + Math.floor((hueco - fijos.reduce((a, x) => a + x + 3, 0)) / (CAJON_MIN + 3))), n.id))
       if (d.frentes) {
         // La caja sale con la regla del taller; aquí se le cambia en casos especiales y vale para todos los de ese espacio.
-        const cara = Math.min(...L.boxes.filter((b) => b.ref?.node === n.id && b.ref.part === 'cajon').map((b) => b.h)), hondo = Math.max(250, Math.min(600, s.values.fondo - 45)), h = n.caja?.h ?? altoCaja(cara), l = n.caja?.l ?? Math.min(CAJON.maxLargo, s.values.fondo - CAJON.menosFondo)
+        const cara = Math.min(...L.boxes.filter((b) => b.ref?.node === n.id && b.ref.part === 'cajon').map((b) => b.h)), hondo = Math.max(250, Math.min(600, s.values.fondo - 45)), h = n.caja?.h ?? Math.min(altoCaja(cara), ...L.boxes.filter((b) => b.ref?.node === n.id && b.caja).map((b) => b.caja!.h)), l = n.caja?.l ?? Math.min(CAJON.maxLargo, s.values.fondo - CAJON.menosFondo)
         campos.push({ k: 'caja_alto', label: 'Alto de la caja, por dentro', tipo: 'mm', valor: h, min: Math.min(h, 50), max: Math.max(h, Math.floor(cara - 20)), fijo: n.caja?.h != null, auto: true, node: n.id }, { k: 'caja_largo', label: 'Largo de la caja, hacia el fondo', tipo: 'mm', valor: l, min: Math.min(l, 250), max: Math.max(l, hondo), fijo: n.caja?.l != null, auto: true, node: n.id })
       }
     } else if (ref.part === 'repisa') {

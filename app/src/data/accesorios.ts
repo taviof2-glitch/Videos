@@ -138,18 +138,19 @@ const palabras = (q: string) => plano(q).split(/[^a-z0-9]+/).filter((w) => w && 
 /** Lo del catálogo y las jaladeras que se llaman así o parecido. */
 export function busca(q: string): { items: CatItem[]; jalas: JalaItem[] } {
   const ws = palabras(q), va = (t: string) => { const x = plano(t); return ws.length > 0 && ws.every((w) => x.includes(w)) }
-  return { items: CATALOGO.filter((c) => va(`${c.nombre} ${c.corto} ${TAMBIEN[c.id] ?? ''}`)), jalas: JALADERAS.filter((j) => va(`${j.nombre} jaladera manija agarradera`)) }
+  return { items: CATALOGO.filter((c) => va(`${c.nombre} ${c.corto} ${TAMBIEN[c.id] ?? ''}`)), jalas: JALADERAS.filter((j) => va(`${j.nombre} jaladera manija agarradera${j.id === 'gola' ? ' canal aluminio uñero' : ''}`)) }
 }
 
 // ── Jaladeras ──
 /** La que lleva un frente. `c` = entre barrenos (mm); `o` = acostada o parada; `y` = a qué altura de la puerta. Lo que falta es lo normal de ese diseño. */
+/** La gola usa `o` y `y` en las puertas: `v` = al lado, de arriba a abajo; `h` = arriba, o abajo con `y: 'abajo'`; sin nada, según el alto de la puerta. */
 export type Jala = { k: string; c?: number; o?: 'h' | 'v'; y?: 'arriba' | 'centro' | 'abajo' }
 export type JalaItem = {
   id: string; nombre: string
   /** Medidas entre barrenos; la primera es la normal. Vacío: no lleva dos barrenos. */
   centros: number[]; tornillos: 0 | 1 | 2
   /** Sin precio propio: es la normal del taller (`cfg.jal`). */
-  precio?: AccPrecio
+  precio?: AccPrecio | 'golaML'
   /** `frente`: se compra por metro, del largo del frente (cajón) o del alto (puerta). */
   por: 'uno' | 'frente'
   /** Lo que sobra de largo afuera de los barrenos (mm) y cuánto sale del frente. */
@@ -167,6 +168,7 @@ export const JALADERAS: JalaItem[] = [
   { id: 'concha', nombre: 'Concha', centros: [76], tornillos: 2, precio: 'jalConcha', por: 'uno', sobra: 20, sale: 25, vieja: 'barra' },
   { id: 'embutida', nombre: 'Embutida', centros: [], tornillos: 0, precio: 'jalEmbutida', por: 'uno', sobra: 70, sale: 1, vieja: 'barra', nota: 'Va en una caja fresada en el frente: usa la plantilla de la jaladera.' },
   { id: 'perfil', nombre: 'Perfil de canto', centros: [], tornillos: 0, precio: 'jalPerfil', por: 'frente', sobra: 0, sale: 18, vieja: 'barra', nota: 'Va en el canto, del largo del frente.' },
+  { id: 'gola', nombre: 'Perfil gola', centros: [], tornillos: 0, precio: 'golaML', por: 'frente', sobra: 0, sale: 0, vieja: 'barra', nota: 'Va en el mueble, no en el frente: el frente no se perfora y se abre metiendo los dedos en el canal.' },
   { id: 'piel', nombre: 'Tirador de piel', centros: [150], tornillos: 2, precio: 'jalPiel', por: 'uno', sobra: 30, sale: 12, vieja: 'barra' },
   { id: 'argolla', nombre: 'Argolla', centros: [], tornillos: 1, precio: 'jalArgolla', por: 'uno', sobra: 50, sale: 18, vieja: 'boton' },
   { id: 'madera', nombre: 'Tirador de madera', centros: [], tornillos: 1, precio: 'jalMadera', por: 'uno', sobra: 40, sale: 30, vieja: 'boton' },

@@ -83,6 +83,7 @@ const DIBUJO: Record<string, ReactNode> = {
   larga: <>{t('M10 3h20v34H10z')}{l('M25 6v28', 3.4)}{l('M25 10h-4M25 30h-4', 2.2)}</>,
   concha: <>{frente}{p('M9 24c0-13 22-13 22 0z')}{l('M7.5 24h25', 2.2)}</>,
   embutida: <>{frente}<rect x={9} y={14.5} width={22} height={11} rx={5.5} strokeWidth={2} fill="currentColor" fillOpacity={0.45} /></>,
+  gola: <>{t('M4 4.5h32v10H4zM4 22h32v13.5H4z')}{r(4, 14.5, 32, 7.5, 0.5)}{l('M20 28v-8M20 20l-3 3M20 20l3 3', 1.7)}</>,
   perfil: <>{t('M4 14h32v19H4z')}{r(4, 9, 32, 5, 1)}{l('M4 14h32', 2.6)}</>,
   piel: <>{frente}<path d="M8 17.5c6-4 18-4 24 0v5c-6-4-18-4-24 0z" strokeWidth={1.8} fill="currentColor" fillOpacity={0.35} />{s(11, 19.2, 1.3)}{s(29, 19.2, 1.3)}</>,
   argolla: <>{frente}{s(20, 14.5, 3)}<circle cx={20} cy={21.5} r={6} strokeWidth={2.4} /></>,
